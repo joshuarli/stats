@@ -446,6 +446,27 @@ On 2026-11-26 at 15:53 UTC the OpenOrange units, the stats-infra-collector,
 the Engine container, Docker and all their data were deleted from the guest;
 its root filesystem went from 92% to 7% used. There is no OpenOrange rollback.
 
+On 2026-11-27 around 04:21 UTC the host's
+`~/.local/share/stats-live-recovery/20261118/` was removed while QEMU still held
+the qcow2 open, so the installation kept serving until Threadripper rebooted on
+2026-11-28; with no disk or seed ISO the VM could not start and the public
+origin returned 502. The guest was rebuilt fresh at 21:07 UTC from the Alpine
+3.24 cloud base at the same path: Node 26.13.1 in `/opt/node`, release
+`2d848e680d70`, and an empty installation with no host or service registrations.
+All telemetry before 2026-11-28 21:09 UTC is gone; the producers need to be
+re-registered. The stale 19.2 GiB Nov 18 guest backup was deleted. The new guest
+has a new SSH host key: Lisa's and the host's `known_hosts` entries for
+`stats-native-rehearsal` were replaced to match, and the guest's
+`/etc/ssh/sshd_config.d/01-rehearsal-forward.conf` permits the loopback forward
+to 8080.
+
+Boot survival is three OpenRC entries, all in the default runlevel:
+`stats-recovery-vm` and its watchdog on Threadripper, `stats-node.main` in the
+guest, and `oo-stats-live-tunnel` on Lisa. The VM unit fails loudly if its disk
+or seed ISO is missing, and the Node unit retries without limit. On 2026-11-28
+each entry's runlevel link and started status were verified without a host
+reboot; no reboot was performed as part of the repair.
+
 The guest has 2 GiB and a virtio balloon with free page reporting
 ([unit](../deploy/orange/recovery/stats-recovery-vm.openrc)); its cgroup
 reserves `memory.min 1G`. Until 2026-11-26 it had 4 GiB and a 5 GiB
