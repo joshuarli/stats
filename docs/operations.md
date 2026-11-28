@@ -453,15 +453,19 @@ the qcow2 open, so the installation kept serving until Threadripper rebooted on
 origin returned 502. The guest was rebuilt fresh at 21:07 UTC from the Alpine
 3.24 cloud base at the same path: Node 26.13.1 in `/opt/node`, release
 `2d848e680d70`, and an empty installation with no host or service registrations.
-All telemetry before 2026-11-28 21:09 UTC is gone; the producers need to be
-re-registered. The stale 19.2 GiB Nov 18 guest backup was deleted. The new guest
+All telemetry before 2026-11-28 21:09 UTC is gone. At 21:25 UTC the four
+reachable producers (`threadripper`, `lisa`, `tim`, `m1-max`) were re-registered
+with `deploy/node/restore-registrations.mjs` from SHA-256 verifiers computed on
+each host, and all four resumed reporting. `sentry` is offline and no service
+credential files were reachable, so `sentry` and all service registrations stay
+absent. The stale 19.2 GiB Nov 18 guest backup was deleted. The new guest
 has a new SSH host key: Lisa's and the host's `known_hosts` entries for
 `stats-native-rehearsal` were replaced to match, and the guest's
 `/etc/ssh/sshd_config.d/01-rehearsal-forward.conf` permits the loopback forward
-to 8080. The overlay disk still names the cloud base under
-`~/.local/share/stuff-primary-build/`; a copy (`base.qcow2`) sits beside it in
-the recovery directory as a recovery point. Rebasing the overlay onto that copy
-requires a planned guest stop, so it was not done during this repair.
+to 8080. The overlay disk now names the copied `base.qcow2` beside it in the
+recovery directory, so it no longer depends on the build tree. The rebase was
+done during a planned guest stop at 21:28 UTC; the Node unit came back without
+intervention and public health stayed 200.
 
 Boot survival is three OpenRC entries, all in the default runlevel:
 `stats-recovery-vm` and its watchdog on Threadripper, `stats-node.main` in the
