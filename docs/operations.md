@@ -458,7 +458,10 @@ re-registered. The stale 19.2 GiB Nov 18 guest backup was deleted. The new guest
 has a new SSH host key: Lisa's and the host's `known_hosts` entries for
 `stats-native-rehearsal` were replaced to match, and the guest's
 `/etc/ssh/sshd_config.d/01-rehearsal-forward.conf` permits the loopback forward
-to 8080.
+to 8080. The overlay disk still names the cloud base under
+`~/.local/share/stuff-primary-build/`; a copy (`base.qcow2`) sits beside it in
+the recovery directory as a recovery point. Rebasing the overlay onto that copy
+requires a planned guest stop, so it was not done during this repair.
 
 Boot survival is three OpenRC entries, all in the default runlevel:
 `stats-recovery-vm` and its watchdog on Threadripper, `stats-node.main` in the
