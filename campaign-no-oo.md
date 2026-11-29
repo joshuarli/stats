@@ -252,3 +252,9 @@ Discover's untracked `handoff.md` is user work and was left untouched.
 - Native Stats commands: `deploy/native/deploy.sh`, `deploy/native/cleanup-guard.sh`, `statsctl native series`.
 
 All owner decisions needed for this campaign — staged edge/store activation, Wine deployment and snapshot, guest enrollment and service attribution, Lisa incident-era cleanup and the `stats-prod` namespace archive — were approved. Do not re-ask for them.
+
+### Low-load recovery attempt (2026-11-29 19:37–19:40 UTC)
+
+The original Zig qualification jobs had exited. Lisa's one-minute load was 2.46, and `oo wait store 5` passed. Engine passed OpenRC readiness and settled at 12–14% of one core across three samples. Starting only `oo-app.discover-preview` reproduced Engine storage deadlines and refused envoy registration within seconds. Engine used about three cores during the failure, Lisa's one-minute load reached 11.38, and preview missed its 90-second readiness deadline. Both services were stopped and their containers were gone at 19:39:45 UTC. Store readiness still passed, and the five health routes through Lisa ingress all returned 502.
+
+The one clean retry is spent. The next recovery decision is whether to validate a depot backup in isolation or recover the apps on replacement runtimes. The latest protected physical snapshot has a 2026-11-14 fence. Confirm post-fence state coverage before considering a live restore.
