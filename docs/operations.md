@@ -24,8 +24,12 @@ into `.work/llvm-agent-build/target-<arch>`, never `agent/target`.
 
 ## Deployment
 
-`deploy/hosts.json` is the host inventory: SSH target, musl target, init
-(`systemd` or `openrc`), and elevation (`sudo` or `doas`) per host.
+`deploy/hosts.json` records each host's SSH transport, musl target, init system
+and elevation. Threadripper and Lisa use normal SSH. Stuff uses
+`~/.config/stuff/primary/ssh_config`. The Stats guest reaches its existing
+verified forward through Lisa and Threadripper with
+[`guest-ssh.sh`](../deploy/native/guest-ssh.sh). Both guest connections log
+in as root.
 `deploy/deploy-host.sh` installs the binary and service unit from
 `agent/contrib/`, restarts only when the SHA-256 or unit content changed,
 preserves `/etc/stats/agent.json` and the token, and fails when the config is

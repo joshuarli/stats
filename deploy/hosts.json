@@ -3,6 +3,7 @@
     "threadripper": {
       "name": "threadripper",
       "ssh": "josh@threadripper",
+      "transport": "ssh",
       "target": "x86_64-unknown-linux-musl",
       "init": "openrc",
       "elevate": "doas"
@@ -10,9 +11,25 @@
     "lisa": {
       "name": "lisa",
       "ssh": "josh@lisa",
+      "transport": "ssh",
       "target": "x86_64-unknown-linux-musl",
       "init": "openrc",
       "elevate": "doas"
+    },
+    "stats-recovery-vm": {
+      "name": "stats-recovery-vm",
+      "transport": "stats-native",
+      "target": "x86_64-unknown-linux-musl",
+      "init": "openrc",
+      "elevate": "root"
+    },
+    "stuff-primary": {
+      "name": "stuff-primary",
+      "ssh": "stuff-primary",
+      "transport": "stuff-primary",
+      "target": "x86_64-unknown-linux-musl",
+      "init": "openrc",
+      "elevate": "root"
     }
   }
 }

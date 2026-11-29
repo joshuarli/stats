@@ -17,7 +17,7 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Area:** Operations · Hosts
 - **Where:** `stuff-primary` and `stats-recovery-vm` guests on threadripper; deploy/hosts.json; `make add-host`
 - **Status:** Both guests are enrolled and report CPU, memory and I/O for their native service cgroups. The registry points `stats` and `stuff` to their guest hosts. Stuff's publisher and two readers are visible as three distinct series on the Stuff guest. See [guest enrollment](campaign-no-oo.md#guest-enrollment).
-- **Remaining:** Integrate the guest transports into the fleet deploy inventory. A single combined Stuff service series requires a shared parent cgroup or multiple-unit support.
+- **Remaining:** A single combined Stuff service series requires a shared parent cgroup or multiple-unit support. Fleet deploys already include both guest transports.
 - **Fix with:** none
 - **Effort:** M
 

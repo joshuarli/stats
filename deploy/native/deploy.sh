@@ -21,22 +21,19 @@ done
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
-ssh_opts='-o BatchMode=yes -o ConnectTimeout=10'
 lisa=${NATIVE_DEPLOY_HOST:-josh@lisa}
-guest_key=${NATIVE_GUEST_KEY:-/home/josh/.local/share/stats-live-recovery/20261118/live-forward}
-guest_known_hosts=${NATIVE_GUEST_KNOWN_HOSTS:-/home/josh/.local/share/stats-live-recovery/20261118/known_hosts}
-
-remote_guest() {
-  ssh $ssh_opts "$lisa" "ssh -o BatchMode=yes -o ConnectTimeout=15 -J threadripper -i '$guest_key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlias=stats-native-rehearsal -o UserKnownHostsFile='$guest_known_hosts' -p 49177 root@127.0.0.1 '$*'"
+remote_lisa() {
+  timeout 300 ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$lisa" "$@"
 }
 
 if [ "$mode" = check ]; then
   echo "native-deploy: checking guest $guest_alias through $lisa"
-  remote_guest 'cat /etc/conf.d/stats-node.main; rc-service stats-node.main status; wget -q -O - http://127.0.0.1:8080/health'
+  sh deploy/native/guest-ssh.sh 'cat /etc/conf.d/stats-node.main; rc-service stats-node.main status; wget -q -O - http://127.0.0.1:8080/health'
   exit 0
 fi
 
-test -z "$(git status --porcelain --untracked-files=no)" || { echo "native-deploy: commit tracked changes first, so the release name is its content" >&2; exit 1; }
+status=$(git status --porcelain --untracked-files=no)
+test -z "$status" || { echo "native-deploy: commit tracked changes first, so the release name is its content" >&2; exit 1; }
 commit=$(git rev-parse --short=12 HEAD)
 source_commit=$(git rev-parse HEAD)
 stage="$root/.work/tmp/native-release/$commit"
@@ -50,10 +47,10 @@ cp -R cloudflare/.cloudflare/output/v0/workers/default/assets "$stage/cloudflare
 (cd "$stage" && find . -type f -print | LC_ALL=C sort | xargs shasum -a 256 > MANIFEST.sha256)
 
 echo "native-deploy: staging $commit on $lisa"
-tar -C "$stage" -c . | ssh $ssh_opts "$lisa" "rm -rf ~/native-releases/$commit && mkdir -p ~/native-releases/$commit && tar -x -C ~/native-releases/$commit"
+tar -C "$stage" -c . | remote_lisa "rm -rf ~/native-releases/$commit && mkdir -p ~/native-releases/$commit && tar -x -C ~/native-releases/$commit"
 
 echo "native-deploy: activating $commit on guest $guest_alias"
-ssh $ssh_opts "$lisa" "sh -s -- '$commit' '$source_commit'" <<'REMOTE'
+remote_lisa "sh -s -- '$commit' '$source_commit'" <<'REMOTE'
 set -eu
 commit=$1
 source_commit=$2

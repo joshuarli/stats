@@ -301,7 +301,7 @@ Both `stats-recovery-vm` and `stuff-primary` have fresh Stats receipts. The Stat
 
 Stuff's agent collects its publisher and both reader cgroups. The host resource API returned CPU, memory and I/O points for `stuff-publisher`, `stuff-reader-a` and `stuff-reader-b`. The `stuff` registry entry points to `stuff-primary` and probes its live public health URL. Read the three resource series from the guest host. A combined service series would require a shared parent cgroup or support for multiple units.
 
-On the Stats guest, OpenRC enables cgroup v2 at sysinit. A single restart placed the Stats Node supervisor and its worker in `openrc.stats-node.main`. Guest-local and public health returned 200. The agent configuration maps this cgroup to `stats`, the host resource API returned CPU, memory and I/O points, and the existing Stats registry entry now points to the guest and actual unit. The pre-attribution agent configs are preserved on both guests. Fleet deploy inventory for the two guest transports remains open under STA-143.
+On the Stats guest, OpenRC enables cgroup v2 at sysinit. A single restart placed the Stats Node supervisor and its worker in `openrc.stats-node.main`. Guest-local and public health returned 200. The agent configuration maps this cgroup to `stats`, the host resource API returned CPU, memory and I/O points, and the existing Stats registry entry now points to the guest and actual unit. The pre-attribution agent configs are preserved on both guests. Both guests are in the normal [fleet deploy inventory](deploy/hosts.json).
 
 ### Preview standby on Lisa (2026-11-29)
 

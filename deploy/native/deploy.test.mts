@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,4 +37,23 @@ esac
   assert.match(recorded, /49177/u);
   assert.doesNotMatch(recorded, /restart/u);
   assert.doesNotMatch(recorded, /tar -x/u);
+});
+
+test("the guest transport preserves shell quoting and forwards stdin", t => {
+  const scratch = join(root, ".work/tmp");
+  mkdirSync(scratch, { recursive: true });
+  const directory = mkdtempSync(join(scratch, "guest-ssh-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  writeFileSync(join(directory, "ssh"), `#!/bin/sh
+for command do :; done
+exec sh -c "$command"
+`, { mode: 0o755 });
+  const result = spawnSync("sh", ["deploy/native/guest-ssh.sh", "printf '<%s>\\n' \"$(cat)\""], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
+    input: "agent's configuration $HOME",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "<agent's configuration $HOME>\n");
 });

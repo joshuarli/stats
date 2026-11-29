@@ -26,7 +26,7 @@ field() {
 }
 
 label=$(field name)
-ssh_target=$(field ssh)
+transport=$(field transport)
 rust_target=$(field target)
 init=$(field init)
 elevate=$(field elevate)
@@ -37,9 +37,14 @@ case "$init" in
 esac
 case "$elevate" in
   sudo|doas) ;;
+  root) elevate= ;;
   *) echo "deploy: $name has unsupported elevation '$elevate'" >&2; exit 2 ;;
 esac
-
+case "$transport" in
+  ssh|stuff-primary) ssh_target=$(field ssh) ;;
+  stats-native) ;;
+  *) echo "deploy: $name has unsupported transport '$transport'" >&2; exit 2 ;;
+esac
 
 case "$init" in
   systemd)
@@ -54,7 +59,8 @@ case "$init" in
     ;;
 esac
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/stats-host.XXXXXX")
+mkdir -p "$repo/.work/tmp"
+work=$(mktemp -d "$repo/.work/tmp/stats-host.XXXXXX")
 remote_tmp=
 cleanup() {
   if [ -n "$remote_tmp" ]; then
@@ -109,7 +115,8 @@ wait_for_upload() {
     if [ -n "$current" ] && [ "$current" -gt "$baseline" ]; then
       return 0
     fi
-    if [ "$(date +%s)" -ge "$deadline" ]; then
+    now=$(date +%s)
+    if [ "$now" -ge "$deadline" ]; then
       echo "$label: no fresh receipt for $host_id within 90s" >&2
       return 1
     fi
@@ -120,8 +127,20 @@ wait_for_upload() {
 ssh_opts=${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10}
 # shellcheck disable=SC2086,SC2029
 remote() {
-  ssh $ssh_opts -- "$ssh_target" "$@"
+  case "$transport" in
+    ssh) timeout 120 ssh $ssh_opts -- "$ssh_target" "$@" ;;
+    stuff-primary) timeout 120 ssh $ssh_opts -F "$HOME/.config/stuff/primary/ssh_config" -- "$ssh_target" "$@" ;;
+    stats-native) sh "$repo/deploy/native/guest-ssh.sh" "$@" ;;
+  esac
 }
+
+if [ -z "$elevate" ]; then
+  uid=$(remote 'id -u')
+  if [ "$uid" != 0 ]; then
+    echo "$label: the configured guest transport must log in as root" >&2
+    exit 1
+  fi
+fi
 
 hash_file() {
   sha256sum "$1" | cut -d' ' -f1
