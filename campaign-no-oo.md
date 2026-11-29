@@ -169,3 +169,25 @@ The completion criterion should be:
 That is stronger than “Engine is currently stopped,” and it directly addresses the incidents and slow iteration you want to escape.
 
 I would put the shared retirement campaign in **Stuff’s existing roadmap**, with native Stats continuation in **Stats’ existing roadmap** and each app’s migration in its owning repository. The attached campaign provides that division and the exact acceptance gates. The first implementation slice should produce independent edge/store definitions, a recoverable native Stats installation and a qualified—or decisively rejected—Discover preview runtime. Those are concrete steps toward getting the stack completely out.
+
+## Execution status (2026-11-29)
+
+Done and verified:
+
+- **Corrected roadmaps and defaults.** Stats' Status no longer treats Engine reproduction as a prerequisite (`dadf07515`). `make stats-deploy` now runs `deploy/native/deploy.sh`; `--check` was exercised against the live guest and printed release `2d848e680d70`, service status `started` and a 200 health body. `make node-deploy` fails loudly; Cloudflare and Orange work stays behind `cloudflare-check` and `orange-*` (`a89c3e3bd`).
+- **Moved live definitions out of `deploy/orange`.** The VM, watchdog, direct-proxy/tunnel units and Caddyfile are under `deploy/native/`; the watchdog and native-deploy tests pass (`a89c3e3bd`, `83c6b46bd`).
+- **Recovery guard.** `deploy/native/cleanup-guard.sh` refuses removal when the unit's `recovery_dir`, a QEMU cwd/command line, or `lsof` still references the directory; four focused tests pass (`83c6b46bd`).
+- **Native observations are read.** Samples now carry release, source commit, Node version and process start time; `GET /api/observe/stats-infra/metrics/native` and `statsctl native series --family FAMILY --window RANGE --json` serve them. Typecheck, metrics/node tests and CLI help checks pass (`2d5f4bf53`).
+- **Independent shared definitions.** Stuff has `deploy/native/store.openrc`, `replica-sync.openrc` and `edge/` (Caddyfile, Corefile, four units) with root-only env files and pinned images; `deploy/test-native-units.sh` checks independence, paths and pins (`04eef6ba10`, `f1c374ca9c`).
+- **Plain workerd bounded proof.** Pinned `workerd@1.20261129.1` served a Worker and persisted a SQLite Durable Object across a restart with `--data-dir`. The Linux binary needs glibc, so Alpine packaging and the real preview migration are still open (`0bcd01e1`).
+- **Wine blocker pinned.** The live operator credential reads status, but export fails with `unknown operator route` because image `discover-wine:43c45441` predates `5bae1c3f` that mounts migration routes (`d202290f`).
+
+Remaining, in order:
+
+1. Activate the independent edge/store units in a staged, reload-safe cutover. This changes live shared services and needs an owner-chosen window.
+2. Enroll the Stuff and Stats guests as Stats hosts and attribute their actual units (STA-143). The local `stats-standby` key is rejected by the rebuilt guest; deployment must go through lisa's protected forward key, which the current `add-host` wrapper does not use.
+3. Deploy a Wine build containing the migration routes, then take and verify the first logical snapshot (DSC-78). This is a parked-app production change and needs an owner decision.
+4. Complete the Alpine glibc packaging proof and migrate preview, then Discover, Wine, Nanoshop and agentctl one at a time.
+5. Run the 24 h native soak and one controlled improvement using the new attributable samples (NS4).
+
+Completion criterion remains unchanged: the retained system must serve, deploy, restart and recover with OpenOrange and Rivet unavailable. Steps 1–3 are blocked by owner decisions about live service changes; steps 4–5 are implementation work that can proceed once those decisions are made.
