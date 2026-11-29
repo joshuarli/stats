@@ -4,7 +4,8 @@
 	persist_config off
 }
 
-:8080 {
+http://127.0.0.1:18467 {
+	bind 127.0.0.1
 	@applicationEvents {
 		method POST
 		path_regexp ^/ingest/observe/v1/[a-z][a-z0-9-]{0,31}/batches$
@@ -18,14 +19,14 @@
 		request_header -Stats-Tailnet-Identity
 		request_header -Tailscale-*
 		request_header -X-OO-*
-		reverse_proxy unix//run/stats-direct/app.sock
+		reverse_proxy 127.0.0.1:18489
 	}
 	handle @applicationEvents {
 		request_header -Stats-Gateway-Secret
 		request_header -Stats-Tailnet-Identity
 		request_header -Tailscale-*
 		request_header -X-OO-*
-		reverse_proxy unix//run/stats-direct/app.sock
+		reverse_proxy 127.0.0.1:18489
 	}
 	handle {
 		respond 404

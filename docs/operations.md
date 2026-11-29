@@ -448,7 +448,7 @@ otherwise. The Worker applies the same rule behind the gateway.
 Since 2026-11-26 production Stats is the Node server in the
 `stats-recovery-vm` guest, behind the unchanged route: Lisa's Caddy
 (`stats.17166969.xyz`, identity sidecar, `Stats-Gateway-Secret`) →
-`127.0.0.1:18489` → `oo-stats-live-tunnel` → guest `127.0.0.1:8080`.
+`127.0.0.1:18489` → `stats-live-tunnel` → guest `127.0.0.1:8080`.
 On 2026-11-26 at 15:53 UTC the OpenOrange units, the stats-infra-collector,
 the Engine container, Docker and all their data were deleted from the guest;
 its root filesystem went from 92% to 7% used. There is no OpenOrange rollback.
@@ -477,7 +477,7 @@ intervention and public health stayed 200.
 
 Boot survival is three OpenRC entries, all in the default runlevel:
 `stats-recovery-vm` and its watchdog on Threadripper, `stats-node.main` in the
-guest, and `oo-stats-live-tunnel` on Lisa. The VM unit fails loudly if its disk
+guest, and `stats-live-tunnel` on Lisa. The VM unit fails loudly if its disk
 or seed ISO is missing, and the Node unit retries without limit. On 2026-11-28
 each entry's runlevel link and started status were verified without a host
 reboot; no reboot was performed as part of the repair. Durable roots are

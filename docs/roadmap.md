@@ -49,7 +49,7 @@ runtime does not close them as repaired.
 
 | Fact | Observed |
 | --- | --- |
-| Route | Lisa Caddy `stats.17166969.xyz` (tailnet only, identity sidecar, `Stats-Gateway-Secret`) → `127.0.0.1:18489` → `oo-stats-live-tunnel` → Threadripper `127.0.0.1:49177` → guest `127.0.0.1:8080`; direct ingest/markers via `oo-stats-direct-proxy` |
+| Route | Lisa Caddy `stats.17166969.xyz` (tailnet only, identity sidecar, `Stats-Gateway-Secret`) → `127.0.0.1:18489` → `stats-live-tunnel` → Threadripper `127.0.0.1:49177` → guest `127.0.0.1:8080`; direct ingest/markers via `stats-direct-proxy` |
 | Guest | `stats-recovery-vm` (`~/.local/share/stats-live-recovery/20261118`, 8 vCPU, 4 GiB, `cpu.weight 10000`, `memory.min 5G`); root filesystem 91% used (2.2 GiB free) |
 | Processes | `native-stats` (`orange serve` + two runners, 13 respawns recorded), rivet-engine container (≈4 cores busy continuously, the STA-135 spin), `stats-infra-collector` |
 | Observer | Threadripper `stats-observer` (Node 26.13.1 musl), 60 s probes of Stats health, synthetic ingest and registry status codes |
