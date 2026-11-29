@@ -51,13 +51,13 @@ export class MetricStoreCore {
       this.db.run("DELETE FROM native_runtime_samples WHERE at_ms IN (SELECT at_ms FROM native_runtime_samples ORDER BY at_ms DESC LIMIT -1 OFFSET 8640)");
     });
   }
-  nativeSeries(family: string, from: number, to: number): { atMs: number; value: NativeMetricValue }[] {
+  nativeSeries(family: string, from: number, to: number): { atMs: number; identity: unknown; value: NativeMetricValue }[] {
     if (!Object.hasOwn(nativeCatalog, family)) throw new RangeError("unknown native metric family");
     if (this.db.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'native_runtime_samples'").length === 0) return [];
     const rows = this.db.rows<{ at_ms: number; payload: string }>("SELECT at_ms, payload FROM native_runtime_samples WHERE at_ms >= ? AND at_ms <= ? ORDER BY at_ms LIMIT 8640", from, to);
     return rows.map(row => {
-      const payload = JSON.parse(row.payload) as { families?: Record<string, NativeMetricValue> };
-      return { atMs: row.at_ms, value: payload.families?.[family] ?? null };
+      const payload = JSON.parse(row.payload) as { identity?: unknown; families?: Record<string, NativeMetricValue> };
+      return { atMs: row.at_ms, identity: payload.identity ?? null, value: payload.families?.[family] ?? null };
     });
   }
   private prepare(query: string) {

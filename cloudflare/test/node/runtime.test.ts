@@ -13,6 +13,8 @@ await test("runtime samples are stored, expose unavailable data honestly, and re
   const directory = scratchDirectory("node-runtime");
   const metrics = new MetricStore(join(directory, "metrics.sqlite"));
   const runtime = new NodeRuntime(() => metrics);
+  runtime.setIdentity({ release: "stats-node-test", sourceCommit: "0123456789abcdef", node: process.version,
+    schemas: { installation: 1, applicationEvents: 1, metrics: "test", metricsCatalog: 1, observations: null } });
   const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", runtime });
   const server = createStatsServer({ installation: request => installation.core.fetch(request), assets: async () => new Response("ok"), transport: "tcp", runtime });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -30,6 +32,10 @@ await test("runtime samples are stored, expose unavailable data honestly, and re
     const rss = metrics.nativeSeries("rss_bytes", sample.atMs - 10_000, sample.atMs + 10_000);
     assert.equal(rss.length, 1);
     assert.ok(typeof rss[0]!.value === "number" && rss[0]!.value > 0);
+    const identity = rss[0]!.identity as { release: string | null; sourceCommit: string | null; node: string; processStartMs: number };
+    assert.equal(typeof identity.node, "string");
+    assert.ok(Number.isSafeInteger(identity.processStartMs) && identity.processStartMs > 0);
+    assert.ok(Object.hasOwn(identity, "release") && Object.hasOwn(identity, "sourceCommit"));
     const statements = metrics.nativeSeries("sqlite_statements", sample.atMs - 10_000, sample.atMs + 10_000);
     assert.ok((statements[0]!.value as Record<string, number>)["installation"]! > 0);
     assert.throws(() => metrics.nativeSeries("sqlite_rows_read", 0, Date.now()), RangeError);

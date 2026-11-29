@@ -6,6 +6,7 @@ import { compareCommand } from "./compare.ts";
 import { costCommand } from "./cost.ts";
 import { deploymentsCommand } from "./deployments.ts";
 import { healthCommand } from "./health.ts";
+import { nativeSeriesCommand } from "./native-series.ts";
 import { observeApplicationCommand, observeDeploymentCommand, observeIssuesCommand, observeOperationsCommand, observeRoutesCommand, observeTracesCommand } from "./observe.ts";
 import { observeRolloutsCommand } from "./observe-rollouts.ts";
 import { projectsCommand } from "./projects.ts";
@@ -14,4 +15,4 @@ import { deployMarkCommand, serviceCheckCommand, serviceCreateCommand, serviceUp
 import { snapshotCommand } from "./snapshot.ts";
 import { verifyCommand } from "./verify.ts";
 
-export const REGISTRY = new Registry([projectsCommand, healthCommand, costCommand, snapshotCommand, deploymentsCommand, compareCommand, observeOperationsCommand, observeApplicationCommand, observeRoutesCommand, observeTracesCommand, observeIssuesCommand, observeDeploymentCommand, observeRolloutsCommand, checkHostsCommand, verifyCommand, verifyReleaseCommand, deployMarkCommand, servicesCommand, servicesUsageCommand, serviceCreateCommand, serviceUpdateCommand, serviceInspectCommand, serviceDeploymentsCommand, serviceTokenRotateCommand, serviceTokenRevokeCommand, serviceCheckCommand, backupObjectsCommand, backupStatusCommand, backupFenceCommand, backupExportCommand, backupImportCommand]);
+export const REGISTRY = new Registry([projectsCommand, healthCommand, nativeSeriesCommand, costCommand, snapshotCommand, deploymentsCommand, compareCommand, observeOperationsCommand, observeApplicationCommand, observeRoutesCommand, observeTracesCommand, observeIssuesCommand, observeDeploymentCommand, observeRolloutsCommand, checkHostsCommand, verifyCommand, verifyReleaseCommand, deployMarkCommand, servicesCommand, servicesUsageCommand, serviceCreateCommand, serviceUpdateCommand, serviceInspectCommand, serviceDeploymentsCommand, serviceTokenRotateCommand, serviceTokenRevokeCommand, serviceCheckCommand, backupObjectsCommand, backupStatusCommand, backupFenceCommand, backupExportCommand, backupImportCommand]);

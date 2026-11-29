@@ -218,6 +218,13 @@ export async function handleStatsRequest(request: Request, target: StatsTarget):
     if (!target.metricsAvailable || target.metrics === undefined) return error(503, "unavailable", "infrastructure metrics unavailable");
     return secure(await target.metrics(new Request(`https://metrics/sources${new URL(request.url).search}`)));
   }
+  if (path === `/api/observe/${INFRA_SERVICE}/metrics/native`) {
+    if (request.method !== "GET") return error(405, "invalid_request", "GET required");
+    const decision = await target.authorize(request);
+    if (!decision.ok) return denied(decision);
+    if (!target.metricsAvailable || target.metrics === undefined) return error(503, "unavailable", "infrastructure metrics unavailable");
+    return secure(await target.metrics(new Request(`https://metrics/native${new URL(request.url).search}`)));
+  }
   if (path.startsWith(`${OBSERVE_PREFIX}/`)) return observe(request, target, path);
   if (RETIRED_INGEST_PATHS.has(path)) {
     logIngestRejection("gone");

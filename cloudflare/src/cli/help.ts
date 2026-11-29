@@ -83,7 +83,7 @@ export function commandHelp(command: Command): string {
     ...command.description,
     "",
     `access: ${command.access === "mutation" ? "MUTATION, it changes remote state" : "read-only"}`,
-    `targets: ${command.targets.length === 2 ? "orange origin and Node origin" : "orange origin only; exits 2 with unsupported_on_target on a Node origin"}`,
+    `targets: ${command.targets.map(target => target === "orange" ? "orange origin" : "Node origin").join(" and ")}; exits 2 with unsupported_on_target on another target`,
     "",
     ...optionBlock("options:", command.options),
     ...(rules.length === 0 ? [] : ["option rules (violations exit 2):", ...rules, ""]),

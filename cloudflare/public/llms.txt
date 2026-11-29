@@ -1,6 +1,6 @@
 # stats
 
-Host and application telemetry for one owner, running on OpenOrange. Data and asset routes require the owner's tailnet gateway; health and token-authenticated ingest have their own boundaries. This file describes the API under /api/v1. Everything is JSON except history responses, which are binary frames (see "History frames").
+Host and application telemetry for one owner, running on the native Node backend in the Threadripper guest. Data and asset routes require the owner's tailnet gateway; health and token-authenticated ingest have their own boundaries. This file describes the API under /api/v1. Everything is JSON except history responses, which are binary frames (see "History frames").
 
 ## Authentication
 
@@ -31,6 +31,15 @@ The Cloudflare provider adapter is retained but disabled in the default OpenOran
     GET /api/v1/projects
     GET /api/v1/projects/:id/history?range=1h|6h|24h|7d|30d&kind=worker|routes|durable-objects|r2|probes|collector
     GET /api/v1/projects/:id/history?range=1h&kinds=worker,r2,collector
+
+## Native runtime series
+
+The native server stores bounded runtime samples with their release, source commit, Node version and process start time. Read one family over a safe window; each point carries the identity that produced it.
+
+    GET /api/observe/stats-infra/metrics/native?family=rss_bytes&from=MS&to=MS
+    statsctl native series --family rss_bytes --window 24h --json
+
+`family` must be a catalogued family; an unknown family or invalid window is 400. Empty points is a valid result, not a failure. The read path is authenticated by the same gateway as other data routes.
 
 `/projects` lists the configured project ids, resources and collector status. `workerBilling` distinguishes `requests-and-cpu` from `cpu-only`. `kinds` replaces `kind` and returns the selected histories as one bundle, decoded `{projectId, histories: {kind: history}}`. History responses carry `ETag`; send `If-None-Match` to receive `304` when the source data has not changed.
 

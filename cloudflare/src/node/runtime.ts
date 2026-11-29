@@ -147,7 +147,7 @@ export class NodeRuntime {
     this.utilization = performance.eventLoopUtilization(current, this.previousUtilization).utilization;
     this.previousUtilization = current;
     const snapshot = this.snapshot();
-    try { this.store().recordNativeRuntime(snapshot.atMs, JSON.stringify({ families: this.families(snapshot) })); }
+    try { this.store().recordNativeRuntime(snapshot.atMs, JSON.stringify({ identity: { ...snapshot.identity, processStartMs: snapshot.process.startTimeMs }, families: this.families(snapshot) })); }
     catch (error) {
       this.exportFailures += 1;
       console.error(JSON.stringify({ event: "runtime_sample_failed", name: error instanceof Error ? error.name : typeof error }));

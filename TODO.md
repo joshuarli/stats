@@ -7,8 +7,8 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 
 - **Area:** Metrics · Storage
 - **Where:** cloudflare/src/metrics/store-core.ts:54 (`nativeSeries`), cloudflare/src/metrics/catalog.ts (`nativeCatalog`)
-- **Problem:** Only tests read the native runtime families that commit aa0828f7 started storing, so about 8,640 samples a day are written with no consumer.
-- **Recommendation:** Add the read route and dashboard view that motivated them, or stop writing them and drop the families.
+- **Problem:** Only tests read the native runtime families that commit aa0828f7 started storing, so about 8,640 samples a day are written with no consumer. On 2026-11-29 a bounded authenticated read path was added: stored samples now carry release, source commit, Node version and process start time, `GET /api/observe/stats-infra/metrics/native` reads one family over a window, and `statsctl native series --family FAMILY --window RANGE --json` renders it. A compact dashboard view and a controlled comparison of two releases remain unbuilt.
+- **Recommendation:** Add the compact dashboard view, run one controlled improvement comparison with exact process identity, then decide whether to keep the families.
 - **Fix with:** dead-code-archaeology
 - **Effort:** S
 

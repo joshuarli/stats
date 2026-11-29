@@ -32,5 +32,20 @@ export async function handleMetricRequest(request: Request, store: MetricStoreCo
     }
     return Response.json({ sources: store.sources(from, to, release, Date.now()) });
   }
+  if (request.method === "GET" && url.pathname === "/native") {
+    const family = url.searchParams.get("family");
+    const from = Number(url.searchParams.get("from"));
+    const to = Number(url.searchParams.get("to"));
+    if (family === null || !url.searchParams.has("from") || !url.searchParams.has("to") ||
+        !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from) {
+      return Response.json({ error: { code: "invalid_request", message: "invalid native series window" } }, { status: 400 });
+    }
+    try {
+      return Response.json({ family, from, to, points: store.nativeSeries(family, from, to) });
+    } catch (error) {
+      if (error instanceof RangeError) return Response.json({ error: { code: "unknown_family", message: "unknown native metric family" } }, { status: 400 });
+      throw error;
+    }
+  }
   return new Response(null, { status: 404 });
 }
