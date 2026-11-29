@@ -182,9 +182,26 @@ Done and verified:
 - **Plain workerd bounded proof.** Pinned `workerd@1.20261129.1` served a Worker and persisted a SQLite Durable Object across a restart with `--data-dir`. On Lisa, Alpine `gcompat`/`libc6-compat` failed with `__res_init: symbol not found`, but the same binary ran in `debian:bookworm-slim` on the Alpine host and persisted DO SQL across a container restart. The real preview migration is still open (`0bcd01e1`, `81371c83`).
 - **Wine recovery closed.** `make orange-test` passed and `discover-wine:81371c83a516` was deployed with a delivered marker. Migration routes, a daily snapshot schedule and schema 6 are live; `backup-1795972496754` is finalized. `discover migration export --remote` wrote 1,170 rows in 47 chunks, `verifySnapshotManifest` verified them, and an isolated `replacement-20261129T171608Z` restore verified all 1,170 rows (`5546c77c`).
 
+### Blocked: live edge/store cutover attempt (2026-11-29)
+
+An approved staged cutover was attempted on Lisa. Stopping `oo-store` cascaded
+through OpenRC to all five dependent apps and exposed the documented STA-135
+Engine registration loop (`refusing envoy connect that storage could not
+register`, `request_deadline_exceeded`). The replacement `stuff-store` unit also
+failed its 10 s readiness check and its log directory was missing; both are
+fixed in Stuff `ddf75c327a`. Repeated Engine restarts and app retries made the
+loop worse: with zig qualification builds already loading the 8-core host, load
+reached 87 and the Engine spun near four cores. All five apps currently return
+502. The retry loop and a temporary readiness-gate bypass were stopped and
+reverted; the zig builds were left running at the owner's request. No further
+live change should be attempted until service is restored. The Engine has no
+declared log-shard or cold-cache capacity (`zone: None`), and the documented
+capacity, command-timeout and CPU-cap levers did not clear this loop on the
+standby; a clean recovery needs low host load or a validated depot restore.
+
 Remaining, in order:
 
-1. Activate the independent edge/store units in a staged, reload-safe cutover. This changes live shared services and needs an owner-chosen window.
+1. Restore the five app deployments to 200 health before any further cutover. Do not retry `oo-store`/`stuff-store` switching under load.
 2. Enroll the Stuff and Stats guests as Stats hosts and attribute their actual units (STA-143). The local `stats-standby` key is rejected by the rebuilt guest; deployment must go through lisa's protected forward key, which the current `add-host` wrapper does not use.
 3. Migrate preview, then Discover and agentctl one at a time, using the proven glibc-container packaging path for Workers-based apps. Wine's recovery is already closed, so its runtime cutover can follow the same method.
 4. Enroll the Stats and Stuff guests, attribute their actual units and finish Nanoshop's native admin integration.
