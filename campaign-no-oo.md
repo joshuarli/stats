@@ -147,7 +147,7 @@ There is a further issue for recursive optimization: the runtime snapshot contai
 
 Complete STA-143 as well: enroll the Stats and Stuff guests and attribute their actual service units. Host-side QEMU accounting cannot distinguish application consumption from guest overhead. [STA-143](https://github.com/joshuarli/stats/blob/7065c9e890c4f24e4eee21a645c6c8a9f2735c08/TODO.md)
 
-Then finish NS4 with a fresh native soak and one controlled improvement. The loop should produce an attributable result—accepted, rejected or inconclusive—with correctness, performance and recovery evidence. That is enough to begin serious self-optimization without adding another telemetry system.
+Finish NS4 with one controlled improvement. The loop should produce an attributable result—accepted, rejected or inconclusive—with correctness, performance and recovery evidence. The owner waived the 24-hour native soak on 2026-11-29.
 
 ## 5. The sequence I recommend
 
@@ -160,7 +160,7 @@ Then finish NS4 with a fresh native soak and one controlled improvement. The loo
 
 Then perform app cutovers one at a time: preview, Discover, Wine, Nanoshop and agentctl is a reasonable initial order. Implementation can proceed in parallel; fresh activity or an explicit retirement decision may justify changing the cutover order.
 
-After the final app disconnects, stop Engine and remove the old runtime, SDK, runner-generation, installer and operational dependencies. Use a defined 24-hour observation window that covers real requests, producers and background work. It can overlap the native soak.
+After the final app disconnects, stop Engine and remove the old runtime, SDK, runner-generation, installer and operational dependencies. The separate 24-hour retirement observation window covers real requests, producers and background work.
 
 The completion criterion should be:
 
@@ -205,7 +205,7 @@ Remaining, in order:
 2. Enroll the Stuff and Stats guests as Stats hosts and attribute their actual units (STA-143). The local `stats-standby` key is rejected by the rebuilt guest; deployment must go through lisa's protected forward key, which the current `add-host` wrapper does not use.
 3. Migrate preview, then Discover and agentctl one at a time, using the proven glibc-container packaging path for Workers-based apps. Wine's recovery is already closed, so its runtime cutover can follow the same method.
 4. Enroll the Stats and Stuff guests, attribute their actual units and finish Nanoshop's native admin integration.
-5. Run the 24 h native soak and one controlled improvement using the new attributable samples (NS4).
+5. Run one controlled improvement using the new attributable samples (NS4). The owner waived the 24-hour native soak.
 
 Completion criterion remains unchanged: the retained system must serve, deploy, restart and recover with OpenOrange and Rivet unavailable. Steps 1–2 were approved; step 3 onward is implementation work in the owning repositories.
 
@@ -240,13 +240,13 @@ Discover's untracked `handoff.md` is user work and was left untouched.
 1. **Restore service before any further live change.** Do not retry the store cutover under load. Wait for the zig builds to finish, then make one clean attempt: confirm `oo-store` health, start `oo-engine`, wait for it to settle near 0.1 core with no warnings, then start one app with `rc-service oo-app.NAME start` and watch for up to five minutes. If it reaches 200, start the remaining apps one at a time. If a clean low-load attempt still fails, stop and escalate: the remaining options are a validated depot restore (no complete backup of all app actor state exists) or accepting downtime until the apps are migrated off Rivet. Do not run aggressive app retry loops; they amplified the spin.
 2. **STA-143:** enroll the Stuff and Stats guests and attribute their actual units. The local `stats-standby` key is rejected by the rebuilt guest; route through Lisa's protected `live-forward` key with `ProxyJump threadripper`.
 3. **Migrate apps one at a time:** preview onto plain workerd in a `debian:bookworm-slim` container (Alpine `gcompat` fails with `__res_init: symbol not found`), then Discover production, Wine, Nanoshop (finish native admin integration) and agentctl. Each needs a state transfer and a writer handoff.
-4. **24 h native soak and NS4** with the attributable samples; begin the controlled improvement.
+4. **NS4:** begin the controlled improvement with attributable samples. The owner waived the 24-hour native soak.
 5. **Final removal:** stop the Engine, delete the OpenOrange/Rivet runtime and operational dependencies, and verify serve, deploy, restart and recovery with both unavailable.
 
 ### Evidence and procedures
 
 - STA-135 mechanism and failed levers: `stats/TODO.md` (lines 55–58), `stats/docs/openorange.md` §§226–286, `stats/bench/results/2026-11-22-engine-degradation/README.md`.
-- Wine snapshot: `discover/.work/snapshots/wine-20261129T171455Z` (1,170 rows, 47 chunks, manifest verified) and isolated restore space `replacement-20261129T171608Z`.
+- Wine snapshot: `~/backups/openorange/discover/wine-20261129T171455Z` (1,170 rows, 47 chunks, manifest verified, both files checked byte-for-byte against the export) and isolated restore space `replacement-20261129T171608Z`.
 - Workerd proof: `discover/docs/plain-workerd-trial.md` and `discover/TODO.md` (DSC-78 closed).
 - Native Stats commands: `deploy/native/deploy.sh`, `deploy/native/cleanup-guard.sh`, `statsctl native series`.
 
