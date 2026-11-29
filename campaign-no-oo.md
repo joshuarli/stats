@@ -208,3 +208,46 @@ Remaining, in order:
 5. Run the 24 h native soak and one controlled improvement using the new attributable samples (NS4).
 
 Completion criterion remains unchanged: the retained system must serve, deploy, restart and recover with OpenOrange and Rivet unavailable. Steps 1–2 were approved; step 3 onward is implementation work in the owning repositories.
+
+## Handoff to the next agent (2026-11-29 18:45 UTC)
+
+### Live state on Lisa
+
+- **Host is cool.** Load fell from 87 to 13 (1-minute average) after the Engine was stopped at 18:41 UTC. The zig qualification builds are still running at about four cores; the owner explicitly asked that they not be stopped, frozen or re-niced. Do not touch them.
+- **Stopped deliberately:** `oo-engine` and all five `oo-app.*` services. All five app health endpoints return 502. This is an active outage.
+- **Still running and healthy:** `oo-store`, `oo-ingress`, `oo-identity`, `oo-dns`, `oo-tunnel`, `oo-platform`, `oo-rivet`, and the tunnels.
+- **Clean host state:** `/etc/init.d/oo-app` and its five app symlinks were restored to their original content (`start_post` uses `oo_wait app "$OO_APP" 90`). No retry loops or patched units remain. Backups are at `/home/josh/.work/tmp/oo-app-init-backup/` on Lisa.
+- **Installed but not activated:** the independent Stuff units `stuff-store`, `stuff-replica-sync`, `stuff-caddy`, `stuff-dns`, `stuff-tunnel`, `stuff-identity`, with root-only env files in `/etc/stuff-native/` and helper scripts in `/opt/stuff-native/replica-sync/`. None is in the default runlevel and no cutover succeeded.
+
+### What broke
+
+`rc-service oo-store stop` cascaded through OpenRC `depend()` to all five apps and replica-sync. The replacement `stuff-store` failed its readiness check; rollback restarted the store but not the apps. The apps then failed RivetKit registration (`did not register within 30000ms`, exit 1) and the Engine entered the documented STA-135 loop (`refusing envoy connect that storage could not register`, `request_deadline_exceeded`, `zone: None`, `unknown_zone_tablets=1`). Repeated Engine restarts and app retry loops amplified it; combined with the zig load, the Engine spun at 771% and load reached 87.
+
+Levers known not to clear this loop: declared log-shard/cold-cache capacities, `command_timeout_ms` 30000, `max_background_cold_reads` 16, and an 8-CPU cap. Lisa has no declared capacities and its auto-sized budget is far above the resident shard, so the standby's mechanism does not apply. The two documented recoveries — an Engine restart while apps were running, and roughly 19 minutes of unlimited supervised retries — were both attempted here and failed under the current load and Engine state.
+
+### Repositories (all pushed, clean worktrees)
+
+| Repo | HEAD | Change |
+| --- | --- | --- |
+| `stats` | `625e79d210` | Incident and blocker recorded in this file |
+| `stuff` | `ddf75c327a` | Store unit uses a 90 s readiness window, creates its log directory, and both are guarded by `deploy/test-native-units.sh` |
+| `discover` | `5546c77c73` | DSC-78 closed after Wine snapshot and isolated restore |
+
+Discover's untracked `handoff.md` is user work and was left untouched.
+
+### Next steps, in order
+
+1. **Restore service before any further live change.** Do not retry the store cutover under load. Wait for the zig builds to finish, then make one clean attempt: confirm `oo-store` health, start `oo-engine`, wait for it to settle near 0.1 core with no warnings, then start one app with `rc-service oo-app.NAME start` and watch for up to five minutes. If it reaches 200, start the remaining apps one at a time. If a clean low-load attempt still fails, stop and escalate: the remaining options are a validated depot restore (no complete backup of all app actor state exists) or accepting downtime until the apps are migrated off Rivet. Do not run aggressive app retry loops; they amplified the spin.
+2. **STA-143:** enroll the Stuff and Stats guests and attribute their actual units. The local `stats-standby` key is rejected by the rebuilt guest; route through Lisa's protected `live-forward` key with `ProxyJump threadripper`.
+3. **Migrate apps one at a time:** preview onto plain workerd in a `debian:bookworm-slim` container (Alpine `gcompat` fails with `__res_init: symbol not found`), then Discover production, Wine, Nanoshop (finish native admin integration) and agentctl. Each needs a state transfer and a writer handoff.
+4. **24 h native soak and NS4** with the attributable samples; begin the controlled improvement.
+5. **Final removal:** stop the Engine, delete the OpenOrange/Rivet runtime and operational dependencies, and verify serve, deploy, restart and recovery with both unavailable.
+
+### Evidence and procedures
+
+- STA-135 mechanism and failed levers: `stats/TODO.md` (lines 55–58), `stats/docs/openorange.md` §§226–286, `stats/bench/results/2026-11-22-engine-degradation/README.md`.
+- Wine snapshot: `discover/.work/snapshots/wine-20261129T171455Z` (1,170 rows, 47 chunks, manifest verified) and isolated restore space `replacement-20261129T171608Z`.
+- Workerd proof: `discover/docs/plain-workerd-trial.md` and `discover/TODO.md` (DSC-78 closed).
+- Native Stats commands: `deploy/native/deploy.sh`, `deploy/native/cleanup-guard.sh`, `statsctl native series`.
+
+All owner decisions needed for this campaign — staged edge/store activation, Wine deployment and snapshot, guest enrollment and service attribution, Lisa incident-era cleanup and the `stats-prod` namespace archive — were approved. Do not re-ask for them.
