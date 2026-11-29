@@ -64,6 +64,9 @@ installs on the machine running the command. A rerun updates only the binary,
 config, or service unit that changed. A Linux host also needs an entry in
 `deploy/hosts.json` to receive `make deploy-hosts` updates.
 
+With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
+privileges. Block-latency collection requires util-linux `setpriv` and tracefs.
+
 `make stats-deploy` and `make worker-deploy` build and install the OpenOrange
 image on `lisa` (`ORANGE_HOST` overrides the SSH destination), then run the live
 smoke through the tailnet gateway. A failed health or smoke check restores the
