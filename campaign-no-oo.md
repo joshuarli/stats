@@ -325,6 +325,14 @@ Discover production's held export at `~/backups/openorange/discover/discover-fen
 
 Wine's live export at `~/backups/openorange/discover/wine-live-20261129T221250Z` verified 1,170 rows and 132 objects. The object inventory matched the earlier verified archive. The standby `discover-wine-workerd` restored these into `replacement-workerd-wine-20261129`, epoch `workerd-wine-20261129`, on `127.0.0.1:18463`. Its descriptor and state use the same `/etc/discover-workerd/wine/` and `/var/lib/discover-workerd/wine/` layout. After Discover production, compare against a held source export, bootstrap the existing Wine owner credential, and reissue the researcher credential with the exact five scopes, three kinds and concurrency captured from its authenticated status. Verify the researcher and Foradori requests through Wine's existing `172.29.80.28:8080` route after the handoff.
 
+### Discover production and Wine live cutovers
+
+Discover production's final held export at `~/backups/openorange/discover/discover-fenced-20261129T221712Z` matched 15,477 rows and all 234 objects. With more than five CPU cores idle and I/O wait below 2% at the handoff, the selected workerd space opened publication, took `172.29.80.22:8080` and became the production writer. Public health and reads, private admin and authenticated operator access passed. The original service is stopped and removed from its boot runlevel.
+
+Wine's final held export at `~/backups/openorange/discover/wine-fenced-20261129T222159Z` matched 1,170 rows and 132 objects. The selected workerd space at `172.29.80.28:8080` now owns writes. The Wine owner credential continued to work. A replacement researcher credential passed live with the same scopes, task kinds and concurrency, and the old credential returned 403. The Foradori page, private admin, operator status and public health passed. The original service is stopped and removed from its boot runlevel. Remove the temporary bootstrap binding at the next controlled Wine restart.
+
+All five app health endpoints returned 200 after both changes. Nanoshop and agentctl remain on Engine and Store. The three Discover containers still use their assigned addresses on the retained Docker network. Switch the independent ingress to the loopback listeners before removing that network.
+
 ### Agentctl transport rehearsal
 
 The exact live image `agentctl:f1189d8a1dc7` uses uplink v2. On the isolated Linux workerd restoration of all 11 tables, a temporary enrolled host authenticated and exchanged frames in both directions with an authenticated browser. After restarting workerd, the same store epoch reconnected with a new process epoch and a higher generation. Resending the acknowledged attention sequence received the same acknowledgment and left the projected inbox item identical. The live uplinks and the authoritative state handoff still need verification.
