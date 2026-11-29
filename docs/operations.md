@@ -473,7 +473,12 @@ Boot survival is three OpenRC entries, all in the default runlevel:
 guest, and `oo-stats-live-tunnel` on Lisa. The VM unit fails loudly if its disk
 or seed ISO is missing, and the Node unit retries without limit. On 2026-11-28
 each entry's runlevel link and started status were verified without a host
-reboot; no reboot was performed as part of the repair.
+reboot; no reboot was performed as part of the repair. Durable roots are
+declared in `/etc/conf.d/stats-recovery-vm`; never remove the recovery
+directory while QEMU holds its disk or a backing file. Run
+`deploy/native/cleanup-guard.sh DIR [CONFIG]` first: it refuses when the
+unit's `recovery_dir`, a QEMU process's cwd/command line, or an open file
+still points into that directory.
 
 The guest has 2 GiB and a virtio balloon with free page reporting
 ([unit](../deploy/native/stats-recovery-vm.openrc)); its cgroup
