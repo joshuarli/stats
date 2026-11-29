@@ -405,7 +405,7 @@ passes health, and restores it if
 the replacement fails. Preflight uses an empty database and cannot prove a
 production data migration. Take the stopped backup before an upgrade.
 
-On Node, `statsctl backup` lists and exports only the `installation` object.
+On Node, `statsctl backup objects` lists only the `installation` object; `statsctl backup export --out DIR` exports it.
 Observation stores (`stats.sqlite.observe/`) and the metrics store
 (`stats.sqlite.metrics/`) are not part of the logical backup, and their object
 routes answer 404. A complete Node backup is a copy of the whole data
@@ -458,7 +458,7 @@ remote producers (`threadripper`, `lisa`, `tim`, `m1-max`) were re-registered
 with `deploy/node/restore-registrations.mjs` from SHA-256 verifiers computed on
 each host. `sentry` is this Mac: its host and the nine services in
 `~/.config/stats/services/` were restored at 21:37 UTC from their own token
-verifiers, with `statsctl check hosts` passing for all five expected hosts. The
+verifiers, with `statsctl check hosts --hosts lisa,threadripper,sentry,tim,m1-max` passing for all five expected hosts. The
 stale 19.2 GiB Nov 18 guest backup was deleted. The new guest
 has a new SSH host key: Lisa's and the host's `known_hosts` entries for
 `stats-native-rehearsal` were replaced to match, and the guest's
@@ -525,7 +525,7 @@ of `stats` and the deploy token of `tansu`). Telemetry before 2026-11-26
 The rebuild missed `m1-max`, whose agent was not among the configurations
 read; it was registered at 09:30 UTC from its own `hostId` and token
 verifier, so the agent kept its credential. At 09:35 UTC each token named in
-`RESET.json` was rotated with `statsctl service token rotate` into
+`RESET.json` was rotated with `statsctl service token rotate --service NAME --credential-file FILE` into
 `~/.config/stats/services/NAME.json` on sentry. Each new ingest token was
 confirmed with a non-JSON batch (415 rather than 401) and each deploy token
 with an empty marker (400 rather than 401), so nothing was written. No
