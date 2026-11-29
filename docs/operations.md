@@ -454,11 +454,12 @@ origin returned 502. The guest was rebuilt fresh at 21:07 UTC from the Alpine
 3.24 cloud base at the same path: Node 26.13.1 in `/opt/node`, release
 `2d848e680d70`, and an empty installation with no host or service registrations.
 All telemetry before 2026-11-28 21:09 UTC is gone. At 21:25 UTC the four
-reachable producers (`threadripper`, `lisa`, `tim`, `m1-max`) were re-registered
+remote producers (`threadripper`, `lisa`, `tim`, `m1-max`) were re-registered
 with `deploy/node/restore-registrations.mjs` from SHA-256 verifiers computed on
-each host, and all four resumed reporting. `sentry` is offline and no service
-credential files were reachable, so `sentry` and all service registrations stay
-absent. The stale 19.2 GiB Nov 18 guest backup was deleted. The new guest
+each host. `sentry` is this Mac: its host and the nine services in
+`~/.config/stats/services/` were restored at 21:37 UTC from their own token
+verifiers, with `statsctl check hosts` passing for all five expected hosts. The
+stale 19.2 GiB Nov 18 guest backup was deleted. The new guest
 has a new SSH host key: Lisa's and the host's `known_hosts` entries for
 `stats-native-rehearsal` were replaced to match, and the guest's
 `/etc/ssh/sshd_config.d/01-rehearsal-forward.conf` permits the loopback forward
