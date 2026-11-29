@@ -316,3 +316,9 @@ The old preview telemetry endpoint targets `172.29.80.20:8080`, where `oo-stats-
 ### Agentctl transport rehearsal
 
 The exact live image `agentctl:f1189d8a1dc7` uses uplink v2. On the isolated Linux workerd restoration of all 11 tables, a temporary enrolled host authenticated and exchanged frames in both directions with an authenticated browser. After restarting workerd, the same store epoch reconnected with a new process epoch and a higher generation. Resending the acknowledged attention sequence received the same acknowledgment and left the projected inbox item identical. The live uplinks and the authoritative state handoff still need verification.
+
+### NS4 native series candidate
+
+The hypothesis is that candidate `2d5f4bf53` exposes process-attributed samples on the native metrics route while keeping the existing installation usable through an upgrade and rollback. The deployed baseline `2d848e680d70` answered 404. Build both Node bundles on Node 26.13.1 and give them identical assets and gateway configuration. On a disposable installation, enroll a host on baseline, start the candidate against the same data, and check `rss_bytes` for its exact release, source commit, Node version and process start. Require 401 without gateway identity. Start baseline again and confirm health and the same host registration. This rehearsal passed.
+
+Five interleaved startup pairs on the busy arm64 Mac measured process user plus system CPU through the first authenticated runtime read after health, with a fresh SQLite directory per run. Baseline median was 79.277 ms (72.137–83.758), and candidate median was 79.365 ms (72.252–85.727). The median paired ratio was 1.024 (0.911–1.084). All ten runs returned the expected health and runtime checks. The difference was within the spread of this startup workload. Production deployment, attributed samples and the steady-state comparison remain open.
