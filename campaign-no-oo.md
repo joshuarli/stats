@@ -180,14 +180,14 @@ Done and verified:
 - **Native observations are read.** Samples now carry release, source commit, Node version and process start time; `GET /api/observe/stats-infra/metrics/native` and `statsctl native series --family FAMILY --window RANGE --json` serve them. Typecheck, metrics/node tests and CLI help checks pass (`2d5f4bf53`).
 - **Independent shared definitions.** Stuff has `deploy/native/store.openrc`, `replica-sync.openrc` and `edge/` (Caddyfile, Corefile, four units) with root-only env files and pinned images; `deploy/test-native-units.sh` checks independence, paths and pins (`04eef6ba10`, `f1c374ca9c`).
 - **Plain workerd bounded proof.** Pinned `workerd@1.20261129.1` served a Worker and persisted a SQLite Durable Object across a restart with `--data-dir`. On Lisa, Alpine `gcompat`/`libc6-compat` failed with `__res_init: symbol not found`, but the same binary ran in `debian:bookworm-slim` on the Alpine host and persisted DO SQL across a container restart. The real preview migration is still open (`0bcd01e1`, `81371c83`).
-- **Wine blocker pinned.** The live operator credential reads status, but export fails with `unknown operator route` because image `discover-wine:43c45441` predates `5bae1c3f` that mounts migration routes (`d202290f`).
+- **Wine recovery closed.** `make orange-test` passed and `discover-wine:81371c83a516` was deployed with a delivered marker. Migration routes, a daily snapshot schedule and schema 6 are live; `backup-1795972496754` is finalized. `discover migration export --remote` wrote 1,170 rows in 47 chunks, `verifySnapshotManifest` verified them, and an isolated `replacement-20261129T171608Z` restore verified all 1,170 rows (`5546c77c`).
 
 Remaining, in order:
 
 1. Activate the independent edge/store units in a staged, reload-safe cutover. This changes live shared services and needs an owner-chosen window.
 2. Enroll the Stuff and Stats guests as Stats hosts and attribute their actual units (STA-143). The local `stats-standby` key is rejected by the rebuilt guest; deployment must go through lisa's protected forward key, which the current `add-host` wrapper does not use.
-3. Deploy a Wine build containing the migration routes, then take and verify the first logical snapshot (DSC-78). This is a parked-app production change and needs an owner decision.
-4. Migrate preview, then Discover, Wine, Nanoshop and agentctl one at a time, using the proven glibc-container packaging path for any Workers-based app.
+3. Migrate preview, then Discover and agentctl one at a time, using the proven glibc-container packaging path for Workers-based apps. Wine's recovery is already closed, so its runtime cutover can follow the same method.
+4. Enroll the Stats and Stuff guests, attribute their actual units and finish Nanoshop's native admin integration.
 5. Run the 24 h native soak and one controlled improvement using the new attributable samples (NS4).
 
-Completion criterion remains unchanged: the retained system must serve, deploy, restart and recover with OpenOrange and Rivet unavailable. Steps 1–3 are blocked by owner decisions about live service changes; steps 4–5 are implementation work that can proceed once those decisions are made.
+Completion criterion remains unchanged: the retained system must serve, deploy, restart and recover with OpenOrange and Rivet unavailable. Steps 1–2 were approved; step 3 onward is implementation work in the owning repositories.
