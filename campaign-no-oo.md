@@ -313,6 +313,12 @@ A new Zig build and I/O wait raised Lisa's one-minute load above the eight-core 
 
 The old preview telemetry endpoint targets `172.29.80.20:8080`, where `oo-stats-direct-proxy` now forwards to native Stats. `discover-preview` is absent from the current Stats service registry. The standalone config omits this private endpoint. Restore the registration and provide a dedicated producer path that preserves workerd's public-only source fetch before closing retirement verification. The production Stats release `2d848e680d70` still returns 404 for the native metric-series read route, so NS4 needs current-release measurement evidence.
 
+### Preview live cutover (2026-11-29 22:02 UTC)
+
+With Lisa below four on eight cores at both cutover checks, the held preview export matched the verified standby's 669 rows and object inventory. The private receipt is `~/backups/openorange/discover/preview-fenced-20261129T220148Z`. The selected standby authenticated the existing operator and opened publication at epoch `workerd-preview-20261129` while the source was fenced. OpenRC stopped `oo-app.discover-preview` and removed it from the default runlevel. The workerd container took over `172.29.80.23:8080` without an ingress reload. It owns preview writes. Reverse any future handoff from the active workerd state.
+
+All five Lisa health routes returned 200. Preview's public reader, private admin and authenticated operator status passed on release `5cdec3e4639a`. The public connector's preview admin route returned 404. Engine and Store continued serving the four remaining apps. Preview's writable state, descriptor and standalone listener are documented above. Move the route to `127.0.0.1:18461` during the independent ingress cutover, then the old network dependency can be removed.
+
 ### Agentctl transport rehearsal
 
 The exact live image `agentctl:f1189d8a1dc7` uses uplink v2. On the isolated Linux workerd restoration of all 11 tables, a temporary enrolled host authenticated and exchanged frames in both directions with an authenticated browser. After restarting workerd, the same store epoch reconnected with a new process epoch and a higher generation. Resending the acknowledged attention sequence received the same acknowledgment and left the projected inbox item identical. The live uplinks and the authoritative state handoff still need verification.
