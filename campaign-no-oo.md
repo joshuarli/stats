@@ -1,0 +1,171 @@
+**I recommend completing the removal, with Engine debugging taken off the critical path.** My earlier recommendation to retain and repair OpenOrange/Rivet is obsolete given the production migrations.
+
+The replacement I’d choose is straightforward: **independently managed edge services, the native Stats and Stuff backends you already have, Nanoshop’s existing native backend, and a short qualification of plain `workerd` for the remaining Workers-based applications.** There is no reason to rebuild a general application platform to finish this exit.
+
+I reviewed Stats at `7065c9e8`, Stuff at `d113e15d`, and the current Discover, Nanoshop and agentctl sources. I also wrote the updated formal campaign, including sequencing, state-transfer requirements, roadmap dispositions and completion criteria:
+
+[openorange-rivet-retirement-campaign-2026-11-29.md](https://chatgpt.com/library?file_id=libfile_fde3_f-fa247f7810f0819184fbdeffdad8d05c_c6613e489d2c8191b79f26486c730b26&account_id=personal)
+
+## 1. The remaining problem is finite
+
+Your description of Stats is correct. STA-135 explicitly records its disposition as retired by replacement, with the cause unresolved. The November 29 recheck records roughly 0.2 core on Lisa, occasional bursts, and no CPU change after archiving the old Stats namespace. I would preserve that evidence and stop investigating the caller unless it becomes necessary to keep an app functioning during migration. [STA-135](https://github.com/joshuarli/stats/blob/7065c9e890c4f24e4eee21a645c6c8a9f2735c08/TODO.md)
+
+There are, however, **more operational dependencies than the five app processes**:
+
+| Remaining dependency | What needs to happen |
+|---|---|
+| Lisa’s Caddy, identity, DNS and tunnels | Give them independent configuration, build, startup and recovery definitions. |
+| Five parked app deployments | Migrate or explicitly retire each one, preserving its required state and behavior. |
+| Stuff’s Versity store | Extract its service management from `oo-store`; keep the existing store and data layout. |
+| Stuff’s R2 replica sync | Extract its unit, helper scripts, credentials by reference and replication ledger. |
+| Development, deployment and recovery tooling | Remove paths that still invoke or reconstruct Orange/Rivet after production has moved away. |
+
+The store and replication dependencies matter. Native Stuff still uses `oo-store`, whose startup invokes `/opt/openorange` tooling. The replica-sync unit also executes scripts under that tree and declares an `oo-store` dependency. Deleting the old tree while leaving current processes alive would produce a system that breaks on restart or reconstruction. [Store unit](https://github.com/laputa-systems/stuff/blob/d113e15db593c1497aecfb0c255eb78b4b741bc7/deploy/openorange/openrc/oo-store) · [Replica-sync unit](https://github.com/laputa-systems/stuff/blob/d113e15db593c1497aecfb0c255eb78b4b741bc7/deploy/openorange/openrc/oo-replica-sync)
+
+The newer Stuff migration record says R2 replication is running from the guest store and records the native canary reaching R2. That supersedes the older “no replica is fed” record. Preserve that working path and verify its freshness during implementation. [Stuff migration record](https://github.com/laputa-systems/stuff/blob/d113e15db593c1497aecfb0c255eb78b4b741bc7/docs/roadmap.md#campaign-native-stats-and-stuff)
+
+## 2. The lean replacement I’d choose
+
+### Keep the ordinary infrastructure; remove OpenOrange’s ownership of it
+
+Caddy, CoreDNS, cloudflared, SSH forwards and Versity are not inherently the problem. Replacing those components would enlarge this migration without necessarily simplifying their responsibilities.
+
+I would retain them under a small, explicit deployment directory containing their configuration, pinned build inputs and service units. That directory should be able to reconstruct the retained services without an Orange app manifest, Engine configuration, actor registration or the `oo` command.
+
+In particular:
+
+- **Caddy** keeps the current routing, TLS state and Cloudflare DNS module.
+- **Identity** keeps the existing tailnet verification and fail-closed behavior.
+- **Tunnels and DNS** keep the current identities, restricted keys, host-key checks and routing.
+- **Versity** keeps its exact data, version and IAM directories, permissions, fsync behavior and bucket identities.
+- **Replica sync** keeps object verification before advancing `current`, with an explicit dependency on its actual guest-store source.
+
+The current renderer mixes ingress generation with Engine configuration and app ordering. The existing `drain --apps` command also explicitly stops the shared tunnel and ingress. Those are concrete dependencies to eliminate. [Renderer and lifecycle commands](https://github.com/laputa-systems/stuff/blob/d113e15db593c1497aecfb0c255eb78b4b741bc7/deploy/openorange/bin/oo) · [Drain behavior](https://github.com/laputa-systems/stuff/blob/d113e15db593c1497aecfb0c255eb78b4b741bc7/deploy/openorange/bin/drain)
+
+**This extraction should initially preserve the running configuration and processes.** Changing ownership does not require changing hostnames, moving store data or renaming every service immediately.
+
+There is a specific reason for that restraint: Stuff’s current documentation records connection resets during Caddy reloads. Its native reader rollout already avoids ingress reloads by withdrawing, draining, restarting and restoring one reader at a time. Keep that procedure. Any later edge switch needs its own demonstrated no-reset method. [Native Stuff operations](https://github.com/laputa-systems/stuff/blob/d113e15db593c1497aecfb0c255eb78b4b741bc7/docs/native-host.md#build-release-and-rollout)
+
+### Use native Node where it already exists
+
+Stats and Stuff should stay on their current implementations. Nanoshop also has substantial native support, discussed below.
+
+This removes an entire category of unnecessary work: another runtime migration for applications that have already escaped.
+
+### Qualify plain `workerd` for the applications that still benefit from Workers semantics
+
+This is the replacement worth investigating first.
+
+Current upstream supports direct Wrangler configuration and disk-backed Durable Objects. The storage interface remains marked experimental; assets, R2 and crons also involve experimental configuration. Linux prebuilt binaries require glibc, so packaging on your Alpine environment needs a real proof. These capabilities justify a trial, rather than an immediate production commitment. [raw.githubusercontent.com](https://raw.githubusercontent.com/cloudflare/workerd/main/README.md?utm_source=chatgpt.com)
+
+My proposed trial is deliberately small:
+
+> **One pinned upstream runtime, one app process, one explicit configuration and one durable state directory, running Discover preview’s existing application.**
+
+Qualify restart, restore, authentication, artifacts and background work. Use a small fixed container if that is the cleanest packaging solution on Lisa. Avoid a custom runtime fork or new distributed machinery.
+
+I would give this **one focused implementation day**, with a second day only for a specific bounded packaging or configuration issue. If it starts requiring another application registry, scheduler service, actor directory or deployment controller, select the app-owned native adapter instead.
+
+That preserves your eventual Cloudflare option while allowing the current exit to proceed.
+
+## 3. What I would do with each parked app
+
+The five deployments come from **three repositories**. Discover production, preview and Wine can share most of the runtime work.
+
+| Deployment | Recommended destination | Main qualification requirement |
+|---|---|---|
+| **discover-preview** | First plain-workerd candidate | Existing Worker, SQL state, artifact bytes, auth, tasks/alarms, restart and restore. |
+| **Discover production** | Follow the proven preview method | Fresh authoritative production export and an explicit writer handoff. |
+| **discover-wine** | Same runtime family as Discover | First obtain and verify a production logical snapshot and artifact recovery. |
+| **Nanoshop** | Existing native Node/SQLite backend | Complete production identity/admin integration and preserve commerce restore behavior. |
+| **agentctl** | Existing Worker on qualified plain workerd | Preserve outbound uplinks, browser channels, attention state, reconnect and replay prevention. |
+
+These are proposed migration destinations. “Parked” does not establish that an app is unused. An explicitly unwanted deployment can instead take a verified archive-and-retire path.
+
+### Discover: preserve the existing application before undertaking a port
+
+Discover’s `ResearchSpace` remains substantially coupled to Durable Object storage and lifecycle APIs. The Node SQL support visible in the repository is a test adapter, not a completed native production backend. That makes direct workerd a reasonable first choice. [ResearchSpace](https://github.com/joshuarli/discover/blob/e25a848b2a9c7d4e770cf602ca476af5b332047a/apps/artists/cloudflare/src/research-space.ts) · [Node test adapter](https://github.com/joshuarli/discover/blob/e25a848b2a9c7d4e770cf602ca476af5b332047a/packages/research-core/test/support/sql.ts)
+
+There are two important migration details:
+
+**The backup fence is insufficient for cutover.** Discover releases its export fence when export finishes, and that fence can expire. The source must remain unable to accept mutations or run autonomous writers from the final authoritative export until destination activation. Otherwise writes can land between snapshot and cutover.
+
+**Restore deliberately changes some state.** It requires compatible schema, excludes credentials and old-epoch receipts, expires live attempts and returns leased tasks to ready. The migration must retain bootstrap access, reissue credentials and verify old-token/old-epoch rejection. [Discover migration contract](https://github.com/joshuarli/discover/blob/e25a848b2a9c7d4e770cf602ca476af5b332047a/docs/migration.md)
+
+Also decouple the daily sweep from its current `RUNTIME === "openorange"` condition and deliberately choose one scheduler. That is a small application change with a real consequence if overlooked.
+
+### Wine: recovery is the first task
+
+Wine’s current roadmap explicitly says the deployed space has **no verified logical snapshot**. Source code containing snapshot endpoints does not establish that the live deployment can recover. Verify export and isolated restore, including referenced artifact bytes, before changing its runtime or retiring it. [DSC-78 and current status](https://github.com/joshuarli/discover/blob/e25a848b2a9c7d4e770cf602ca476af5b332047a/docs/roadmap.md)
+
+This work should start early, even while the preview runtime trial runs.
+
+### Nanoshop: finish the native integration already present
+
+Nanoshop already has native SQLite, filesystem media, background work, payments/webhooks, checkout and publication. The concrete gap is that the current **Node release does not serve merchant admin with production identity**. There is an authentication seam to complete; this should remain a finite integration task. [Native assembly](https://github.com/joshuarli/nanoshop/blob/0f205f99c8da34efcbb075d2934792c2b3bf9c4e/src/app/assemble.ts) · [Release and operations contract](https://github.com/joshuarli/nanoshop/blob/0f205f99c8da34efcbb075d2934792c2b3bf9c4e/docs/operations.md)
+
+Reuse its canonical state transfer and restore hold. Preserve carts, sessions, commerce identities, media and pending work; reconcile provider outcomes before resuming. Once the replacement accepts commerce writes, routing back to an older database is not a valid rollback.
+
+### agentctl: retain the current control plane
+
+The deployed control plane uses ordinary Durable Object SQL, alarms and WebSocket APIs. I found no source-supported reason to rewrite it before trying the qualified runtime. Give it additional tests for long-lived host uplinks, bounded channels, acknowledgements, cursors, restart/reconnect and replay refusal. [Current ControlPlane](https://github.com/joshuarli/agentctl/blob/b0865308f323a0f7c22514dfdf9d76cfec39636c/apps/orange/src/control-plane.ts)
+
+The existing native `apps/hub` is an older topology. Its connection direction, authentication and attention collection differ from the current system; substituting it would lose current behavior. [Topology history](https://github.com/joshuarli/agentctl/blob/b0865308f323a0f7c22514dfdf9d76cfec39636c/docs/pilot.md)
+
+There is also a recovery gap: the backup script covers local hub/inbox/node databases, not the deployed ControlPlane DO. Add a bounded state export/import or verify a consistent extraction. Human read, dismissal and decision state cannot all be reconstructed by replaying events. [Backup scope](https://github.com/joshuarli/agentctl/blob/b0865308f323a0f7c22514dfdf9d76cfec39636c/scripts/ops/backup.mjs)
+
+## 4. Stats needs its own native continuation
+
+I would run this alongside platform retirement. These are now higher-return Stats tasks than Engine investigation.
+
+### First: make the native installation recoverable
+
+The November 28 outage followed deletion of the active VM disk directory while QEMU still held it open. The failure appeared on host reboot. That is a persistent-state ownership problem that removing Rivet does not address.
+
+The replacement has a local backing image and checked boot entries, but the repair record does not include a host reboot test. The next proof should be an **isolated reconstruction and restore**, using declared durable roots and backups independent of the VM/build workspace. Cleanup should refuse referenced live disks and their backing files. [Native guest incident and repair](https://github.com/joshuarli/stats/blob/7065c9e890c4f24e4eee21a645c6c8a9f2735c08/docs/operations.md#production-in-the-threadripper-guest)
+
+The backup scope matters too: `statsctl backup` currently covers Installation only. Observation stores and native metric history require the complete stopped data-directory copy. A successful logical backup alone does not establish full native recovery. [Native backup contract](https://github.com/joshuarli/stats/blob/7065c9e890c4f24e4eee21a645c6c8a9f2735c08/docs/operations.md)
+
+### Second: make the default commands operate the actual production architecture
+
+This is a concrete contributor to the complexity you are feeling:
+
+- Default development still uses Orange.
+- `make stats-deploy` and aggregate deployment still target Orange.
+- Default checks still pull in Orange.
+- `make node-deploy` targets the retired host Docker installation.
+
+The actual guest-native deployment needs one authoritative command. Renaming `node-deploy` is insufficient if its implementation still targets the wrong installation. [Makefile](https://github.com/joshuarli/stats/blob/7065c9e890c4f24e4eee21a645c6c8a9f2735c08/Makefile) · [Current Node deployment script](https://github.com/joshuarli/stats/blob/7065c9e890c4f24e4eee21a645c6c8a9f2735c08/deploy/node/deploy.sh)
+
+Make native dev/test/build/deploy the default, retain a separate direct Cloudflare compatibility lane, and retire obsolete commands. Move the live VM/watchdog/tunnel definitions out of `deploy/orange` before deleting it.
+
+### Third: finish consuming the observations already collected
+
+STA-145 records around **8,640 native runtime samples per day with only test consumers**. The useful raw measurements largely exist: CPU, memory, event-loop behavior, GC, SQLite/WAL and telemetry delivery. The immediate work is a bounded authenticated read API/CLI, followed by a compact view where it helps. [STA-145](https://github.com/joshuarli/stats/blob/7065c9e890c4f24e4eee21a645c6c8a9f2735c08/TODO.md)
+
+There is a further issue for recursive optimization: the runtime snapshot contains release identity, but the persisted sample currently stores only metric families. **The historical measurements need exact release/source/runtime and process-start identity attached.** Otherwise comparing two releases is unnecessarily ambiguous. [Native sampler](https://github.com/joshuarli/stats/blob/7065c9e890c4f24e4eee21a645c6c8a9f2735c08/cloudflare/src/node/runtime.ts)
+
+Complete STA-143 as well: enroll the Stats and Stuff guests and attribute their actual service units. Host-side QEMU accounting cannot distinguish application consumption from guest overhead. [STA-143](https://github.com/joshuarli/stats/blob/7065c9e890c4f24e4eee21a645c6c8a9f2735c08/TODO.md)
+
+Then finish NS4 with a fresh native soak and one controlled improvement. The loop should produce an attributable result—accepted, rejected or inconclusive—with correctness, performance and recovery evidence. That is enough to begin serious self-optimization without adding another telemetry system.
+
+## 5. The sequence I recommend
+
+**Start with four parallel preparation tasks:**
+
+1. **Correct the canonical roadmaps and operating instructions.** Stats’ current Status still points at Engine restart/reproduction work despite recording native production. Remove those obsolete prerequisites while retaining the incident evidence.
+2. **Inventory and extract edge/store/replication management.** Capture the actual effective configurations and reconstruct them in isolation with OpenOrange unavailable.
+3. **Protect and restore native Stats, then fix its default commands.**
+4. **Run the Discover preview runtime proof and close the Wine/agentctl recovery gaps.**
+
+Then perform app cutovers one at a time: preview, Discover, Wine, Nanoshop and agentctl is a reasonable initial order. Implementation can proceed in parallel; fresh activity or an explicit retirement decision may justify changing the cutover order.
+
+After the final app disconnects, stop Engine and remove the old runtime, SDK, runner-generation, installer and operational dependencies. Use a defined 24-hour observation window that covers real requests, producers and background work. It can overlap the native soak.
+
+The completion criterion should be:
+
+> **The retained system can serve, deploy, restart and recover with OpenOrange and Rivet unavailable.**
+
+That is stronger than “Engine is currently stopped,” and it directly addresses the incidents and slow iteration you want to escape.
+
+I would put the shared retirement campaign in **Stuff’s existing roadmap**, with native Stats continuation in **Stats’ existing roadmap** and each app’s migration in its owning repository. The attached campaign provides that division and the exact acceptance gates. The first implementation slice should produce independent edge/store definitions, a recoverable native Stats installation and a qualified—or decisively rejected—Discover preview runtime. Those are concrete steps toward getting the stack completely out.
