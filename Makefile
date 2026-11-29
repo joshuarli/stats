@@ -6,6 +6,7 @@ SECRETS_FILE ?=
 SSH ?= local
 STUFF ?= stuff
 ORANGE_HOST ?= lisa
+NATIVE_DEPLOY ?= deploy/native/deploy.sh
 export STATS_DOMAIN
 export STATS_URL
 
@@ -19,7 +20,7 @@ dev-doctor: node-ready
 bench-dev: work-ready node-ready
 	TMPDIR='$(CURDIR)/.work/tmp' node cloudflare/bench/dev-loop.ts $(BENCH_ARGS)
 
-.PHONY: test-ci orange-dev orange-ready orange-pilot orange-test work-ready node-ready auth-ready fixtures fixtures-write ingest-bench smoke-local dev-local reset-local integration-local integration-producer bench-local profile-local profile-test observe-bundle agent-e2e node-e2e agent-test agent-build agent-build-macos add-host add-host-check cloudflare-test dashboard-test dashboard-bench lint worker-check worker-bundle observe-deploy observe-sourcemap worker-deploy stats-deploy worker-test deploy deploy-hosts push-hosts deploy-threadripper node-deploy smoke-deployed release release-artifacts build-statsctl publish-producer publish-producer-crate test check preview
+.PHONY: test-ci dev orange-dev orange-ready orange-pilot orange-test native-test work-ready node-ready auth-ready fixtures fixtures-write ingest-bench smoke-local dev-local reset-local integration-local integration-producer bench-local profile-local profile-test observe-bundle agent-e2e node-e2e agent-test agent-build agent-build-macos add-host add-host-check cloudflare-test cloudflare-check dashboard-test dashboard-bench lint worker-check worker-bundle observe-deploy observe-sourcemap worker-deploy stats-deploy stats-deploy-check native-deploy native-deploy-check orange-deploy orange-deploy-check worker-test deploy deploy-hosts push-hosts deploy-threadripper node-deploy smoke-deployed release release-artifacts build-statsctl publish-producer publish-producer-crate test check preview
 work-ready:
 	@set -eu; \
 	exclude="$$(git rev-parse --git-path info/exclude)"; \
@@ -44,6 +45,10 @@ orange-pilot: work-ready orange-ready worker-bundle observe-bundle
 
 orange-test: work-ready orange-ready worker-bundle observe-bundle
 	TMPDIR='$(CURDIR)/.work/tmp' node --experimental-strip-types --test --test-concurrency=1 $(wildcard deploy/orange/*.test.mts deploy/orange/qualification/*.test.mts)
+
+.PHONY: native-test
+native-test: work-ready node-ready
+	TMPDIR='$(CURDIR)/.work/tmp' node --experimental-strip-types --test $(wildcard deploy/native/*.test.mts)
 
 fixtures: node-ready
 	node scripts/check-fixtures.mjs
@@ -112,6 +117,9 @@ worker-check: node-ready
 	cd cloudflare && pnpm build && cf -q deploy --prebuilt --dry-run --mode production
 	cd cloudflare && pnpm run build:observe && cd observe-worker && cf -q deploy --prebuilt --dry-run --mode production
 
+.PHONY: cloudflare-check
+cloudflare-check: worker-check
+
 worker-bundle: node-ready
 	cd cloudflare && pnpm build
 
@@ -121,11 +129,19 @@ observe-bundle: node-ready
 observe-deploy:
 	@echo 'Cloudflare deployment is retired: this tree authenticates through the tailnet gateway; see docs/openorange.md' >&2; exit 1
 
-.PHONY: stats-deploy-check
-stats-deploy-check: work-ready node-ready
+.PHONY: stats-deploy-check native-deploy-check
+stats-deploy-check native-deploy-check: work-ready node-ready
+	$(NATIVE_DEPLOY) --check
+
+.PHONY: stats-deploy native-deploy worker-deploy
+stats-deploy native-deploy worker-deploy: work-ready node-ready
+	$(NATIVE_DEPLOY)
+
+.PHONY: orange-deploy-check orange-deploy
+orange-deploy-check: work-ready orange-ready
 	deploy/orange/deploy.sh --check '$(ORANGE_HOST)'
 
-stats-deploy worker-deploy: work-ready node-ready
+orange-deploy: work-ready orange-ready
 	deploy/orange/deploy.sh '$(ORANGE_HOST)'
 
 .PHONY: standby-deploy-check standby-deploy
@@ -213,9 +229,8 @@ integration-producer: work-ready node-ready worker-bundle observe-bundle
 agent-e2e: work-ready node-ready
 	cd cloudflare && TMPDIR='$(CURDIR)/.work/tmp' pnpm run test:agent-e2e
 
-node-deploy: work-ready node-ready
-	deploy/node/deploy.sh $(or $(HOST),josh@threadripper) > .work/tmp/node-deploy.log 2>&1 || { tail -20 .work/tmp/node-deploy.log; exit 1; }
-	tail -1 .work/tmp/node-deploy.log
+node-deploy:
+	@echo 'node-deploy is retired: the host Docker installation was removed; use make stats-deploy (native guest)' >&2; exit 1
 
 node-e2e: work-ready node-ready
 	cd cloudflare && TMPDIR='$(CURDIR)/.work/tmp' pnpm run test:node-e2e
@@ -258,7 +273,7 @@ test-ci: fixtures agent-test cloudflare-test agent-e2e node-e2e smoke-local
 
 test: test-ci dashboard-test $(OFFLINE_SANDBOX_CHECK)
 
-check: fixtures agent-test release orange-test cloudflare-test agent-e2e node-e2e smoke-local dashboard-test lint $(OFFLINE_SANDBOX_CHECK)
+check: fixtures agent-test release native-test cloudflare-test agent-e2e node-e2e smoke-local dashboard-test lint $(OFFLINE_SANDBOX_CHECK)
 
 .PHONY: bench bench-check bench-list
 bench:

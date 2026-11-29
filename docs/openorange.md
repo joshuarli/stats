@@ -184,7 +184,7 @@ missing until the collector was started at 23:15. The qemu threads were reniced 
 `-10` at 03:01; that does not survive a VM restart. Follow-up is STA-135.
 
 Since 03:45 the VM's OpenRC cgroup reserves its resources against host load,
-set live and persisted in `deploy/orange/recovery/stats-recovery-vm.openrc`
+set live and persisted in `deploy/native/stats-recovery-vm.openrc`
 through `rc_cgroup_settings`: `cpu.weight 10000` (loose root-cgroup build
 threads each weigh as much as a default cgroup, so at weight 100 the VM's four
 vCPUs shared one build thread's share), `memory.min 5G` with
@@ -240,7 +240,7 @@ stayed 502. Its supervisor kept retrying without limit, as STA-138 requires.
 The documented 03:01 renice was lost at the 03:57 VM restart, so the running
 VM and all 28 of its threads were reniced to `-10` live. The persistent part
 now lives in `start_post()` in
-`deploy/orange/recovery/stats-recovery-vm.openrc` and in the live
+`deploy/native/stats-recovery-vm.openrc` and in the live
 `/etc/init.d/stats-recovery-vm`: each start re-nices every qemu thread, so a
 watchdog restart restores the priority that the 03:46 drill validated. No
 process was stopped to apply it.
@@ -318,7 +318,7 @@ checks this policy under the guest's OpenRC version and needs Docker.
   pre-reboot-20261120 stats.qcow2` with the guest down), since it grows the
   image.
 - **Deployment markers.** Lisa's relay at `172.29.80.20:8080`
-  (`deploy/orange/recovery/stats-direct.Caddyfile`) also forwards
+  (`deploy/native/stats-direct.Caddyfile`) also forwards
   `POST /ingest/services/NAME/deployments`, which Stats authenticates with the
   service deploy token. OpenOrange's `record-deployment` and `sync-deployments`
   deliver again; the queued Discover and Wine markers were drained.
@@ -340,7 +340,7 @@ checks this policy under the guest's OpenRC version and needs Docker.
   renewals leave tailscaled's file alone. Agents buffer about four minutes,
   so samples from most of the window are lost and read as gaps. STA-130
   tracks guest supervision and independent alerting.
-- **Crash watchdog.** `deploy/orange/recovery/stats-recovery-vm-watchdog`
+- **Crash watchdog.** `deploy/native/stats-recovery-vm-watchdog`
   (installed as `/usr/local/libexec/stats-recovery-vm-watchdog` with the
   OpenRC unit `stats-recovery-vm-watchdog.openrc`, default runlevel) checks
   `stats-recovery-vm` every 30 s. Only an OpenRC `crashed` state triggers it:

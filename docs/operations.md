@@ -476,7 +476,7 @@ each entry's runlevel link and started status were verified without a host
 reboot; no reboot was performed as part of the repair.
 
 The guest has 2 GiB and a virtio balloon with free page reporting
-([unit](../deploy/orange/recovery/stats-recovery-vm.openrc)); its cgroup
+([unit](../deploy/native/stats-recovery-vm.openrc)); its cgroup
 reserves `memory.min 1G`. Until 2026-11-26 it had 4 GiB and a 5 GiB
 reservation, and QEMU kept every page the guest had touched, so the host
 showed about 4.1 GiB resident while Stats used under 300 MiB (mostly page
@@ -492,13 +492,17 @@ used.
 | Data | `/var/lib/stats-node/main/`: `stats.sqlite`, `stats.sqlite.observe/`, `stats.sqlite.metrics/`, `RESET.json` |
 
 The server runs with `STATS_AUTH=gateway` and the guest's ordinary network, so
-service probes reach their health URLs. Build a release with
-`pnpm --dir cloudflare build && (cd cloudflare && node scripts/bundle-node.mjs)`,
-copy `main.mjs` to `cloudflare/src/node/` and the assets directory to
-`cloudflare/.cloudflare/output/v0/workers/default/` of a new release
-directory, point `stats_release` at it and run
-`rc-service stats-node.main restart`. A restart takes about one second to
-readiness (ten cycles measured 0.66–1.03 s).
+service probes reach their health URLs. The authoritative deployment command is
+`make stats-deploy` ([source](../deploy/native/deploy.sh)): it refuses an
+uncommitted tree, builds and checksums a release, stages it on Lisa, transfers
+it through the guest's restricted forward, switches `stats_release` and
+`stats_source_commit`, restarts `stats-node.main` and waits for `/health`.
+`make stats-deploy-check` is the read-only form: it prints the guest's release,
+service status and health response without changing them. A restart takes about
+one second to readiness (ten cycles measured 0.66–1.03 s). `make node-deploy`
+is retired and fails loudly; the old host Docker installation is gone. The
+Cloudflare compatibility lane is `make cloudflare-check`, and the retired
+Orange tools remain under explicit `orange-*` targets.
 
 The cutover started a fresh installation: the OpenOrange installation answered
 503 on its admin and host routes, so no logical export was possible. Host IDs,

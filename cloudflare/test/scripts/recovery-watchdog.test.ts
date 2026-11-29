@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 const root = resolve(import.meta.dirname, "../../..");
-const watchdog = join(root, "deploy/orange/recovery/stats-recovery-vm-watchdog");
+const watchdog = join(root, "deploy/native/stats-recovery-vm-watchdog");
 
 function shim(dir: string, name: string, body: string): void {
   writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
