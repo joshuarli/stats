@@ -44,10 +44,21 @@ rm -rf "$stage"
 mkdir -p "$stage/cloudflare/src/node" "$stage/cloudflare/.cloudflare/output/v0/workers/default"
 cp .work/tmp/node-bundle/main.mjs "$stage/cloudflare/src/node/"
 cp -R cloudflare/.cloudflare/output/v0/workers/default/assets "$stage/cloudflare/.cloudflare/output/v0/workers/default/"
-(cd "$stage" && find . -type f -print | LC_ALL=C sort | xargs shasum -a 256 > MANIFEST.sha256)
+(cd "$stage" && find . -type f ! -name MANIFEST.sha256 -exec sha256sum {} +) > "$stage/MANIFEST.sha256"
+test -s "$stage/MANIFEST.sha256"
 
 echo "native-deploy: staging $commit on $lisa"
-tar -C "$stage" -c . | remote_lisa "rm -rf ~/native-releases/$commit && mkdir -p ~/native-releases/$commit && tar -x -C ~/native-releases/$commit"
+archive=$(mktemp "$stage.tar.XXXXXX")
+cleanup_archive() { rm -f "$archive"; }
+interrupt_archive() { cleanup_archive; trap - "$1"; kill -s "$1" "$$"; }
+trap cleanup_archive EXIT
+trap 'interrupt_archive HUP' HUP
+trap 'interrupt_archive INT' INT
+trap 'interrupt_archive TERM' TERM
+(cd "$stage" && COPYFILE_DISABLE=1 tar -cf "$archive" .)
+remote_lisa "rm -rf ~/native-releases/$commit && mkdir -p ~/native-releases/$commit && tar -x -C ~/native-releases/$commit" < "$archive"
+cleanup_archive
+trap - EXIT HUP INT TERM
 
 echo "native-deploy: activating $commit on guest $guest_alias"
 remote_lisa "sh -s -- '$commit' '$source_commit'" <<'REMOTE'
