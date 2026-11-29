@@ -147,7 +147,7 @@ There is a further issue for recursive optimization: the runtime snapshot contai
 
 Complete STA-143 as well: enroll the Stats and Stuff guests and attribute their actual service units. Host-side QEMU accounting cannot distinguish application consumption from guest overhead. [STA-143](https://github.com/joshuarli/stats/blob/7065c9e890c4f24e4eee21a645c6c8a9f2735c08/TODO.md)
 
-Finish NS4 with one controlled improvement. The loop should produce an attributable result—accepted, rejected or inconclusive—with correctness, performance and recovery evidence. The owner waived the 24-hour native soak on 2026-11-29.
+Finish NS4 with one controlled improvement alongside the retirement work. The loop should produce an attributable result—accepted, rejected or inconclusive—with correctness, performance and recovery evidence. The owner waived the 24-hour native soak on 2026-11-29.
 
 ## 5. The sequence I recommend
 
@@ -180,6 +180,7 @@ Done and verified:
 - **Native observations are read.** Samples now carry release, source commit, Node version and process start time; `GET /api/observe/stats-infra/metrics/native` and `statsctl native series --family FAMILY --window RANGE --json` serve them. Typecheck, metrics/node tests and CLI help checks pass (`2d5f4bf53`).
 - **Independent shared definitions.** Stuff has `deploy/native/store.openrc`, `replica-sync.openrc` and `edge/` (Caddyfile, Corefile, four units) with root-only env files and pinned images; `deploy/test-native-units.sh` checks independence, paths and pins (`04eef6ba10`, `f1c374ca9c`).
 - **Plain workerd bounded proof.** Pinned `workerd@1.20261129.1` served a Worker and persisted a SQLite Durable Object across a restart with `--data-dir`. On Lisa, Alpine `gcompat`/`libc6-compat` failed with `__res_init: symbol not found`, but the same binary ran in `debian:bookworm-slim` on the Alpine host and persisted DO SQL across a container restart. The real preview migration is still open (`0bcd01e1`, `81371c83`).
+- **Discover preview fixture rehearsal.** The built preview Worker passed local gateway and operator auth, fixture import, original-byte readback after restart, and snapshot export and verified restore on plain workerd. The Orange media-rendering path returned 503 because workerd does not implement `child_process.spawn`. The same fixture completed with the existing operator-side rendition renderer and uploaded verified WebP objects. App-specific Linux qualification, production artifact transfer, readiness and the daily source watch remain open.
 - **Wine recovery closed.** `make orange-test` passed and `discover-wine:81371c83a516` was deployed with a delivered marker. Migration routes, a daily snapshot schedule and schema 6 are live; `backup-1795972496754` is finalized. `discover migration export --remote` wrote 1,170 rows in 47 chunks, `verifySnapshotManifest` verified them, and an isolated `replacement-20261129T171608Z` restore verified all 1,170 rows (`5546c77c`).
 
 ### Blocked: live edge/store cutover attempt (2026-11-29)
@@ -205,7 +206,7 @@ Remaining, in order:
 2. Enroll the Stuff and Stats guests as Stats hosts and attribute their actual units (STA-143). The local `stats-standby` key is rejected by the rebuilt guest; deployment must go through lisa's protected forward key, which the current `add-host` wrapper does not use.
 3. Migrate preview, then Discover and agentctl one at a time, using the proven glibc-container packaging path for Workers-based apps. Wine's recovery is already closed, so its runtime cutover can follow the same method.
 4. Enroll the Stats and Stuff guests, attribute their actual units and finish Nanoshop's native admin integration.
-5. Run one controlled improvement using the new attributable samples (NS4). The owner waived the 24-hour native soak.
+5. Continue NS4 with one controlled improvement using the new attributable samples, alongside retirement. The owner waived the 24-hour native soak.
 
 Completion criterion remains unchanged: the retained system must serve, deploy, restart and recover with OpenOrange and Rivet unavailable. Steps 1–2 were approved; step 3 onward is implementation work in the owning repositories.
 
