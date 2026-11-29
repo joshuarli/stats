@@ -529,6 +529,14 @@ is left to their owner. Tansu reads its deploy token through
 
 ### In a container on threadripper
 
+This deployment was retired on 2026-11-28. The owner moved the host to ctrs;
+the `stats-node` container, its `tailscale serve` entries on 18790/18791 and
+the `stats-node-agent` that reported to them were removed. Docker was stopped,
+taken out of the default runlevel and its `/var/lib/docker` tree deleted,
+reclaiming 172.6 GB (root filesystem 89% to 80% used). ctrs and its
+`/var/lib/ctrs` state were untouched. Public Stats never used this container:
+it runs in the guest. This section remains as the historical packaging record.
+
 The Vite SSR build bundles its runtime dependencies. The packaging regression
 stages only that bundle and its assets, then denies workspace reads.
 
