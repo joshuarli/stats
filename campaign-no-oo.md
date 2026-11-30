@@ -315,6 +315,8 @@ Stuff's agent collects its publisher and both reader cgroups. The host resource 
 
 On the Stats guest, OpenRC enables cgroup v2 at sysinit. A single restart placed the Stats Node supervisor and its worker in `openrc.stats-node.main`. Guest-local and public health returned 200. The agent configuration maps this cgroup to `stats`, the host resource API returned CPU, memory and I/O points, and the existing Stats registry entry now points to the guest and actual unit. The pre-attribution agent configs are preserved on both guests. Both guests are in the normal [fleet deploy inventory](deploy/hosts.json).
 
+The post-removal audit found a gap in the Stats unit series. The 23:06 UTC Node rollout recreated its directory as root-only. At 00:47 UTC, the running group was given read and traversal access for group `stats`, and the Node startup hook was updated to grant it on future starts. The receiver remained healthy. The next resource read showed fresh Stats CPU, memory and I/O points, along with fresh points for all three Stuff units.
+
 ### Preview standby on Lisa (2026-11-29)
 
 Discover commit `5cdec3e4` gives standalone workerd the existing durable 09:00 UTC watch and readiness endpoint. The test advances the watch and checks the next alarm after restart. Linux workerd `1.20261129.1` reached a public HTTPS host and refused loopback using its default outbound capability. The Orange-specific Node connector failed because workerd does not implement its custom DNS lookup option.

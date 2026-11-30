@@ -37,6 +37,11 @@ start_pre() {
 }
 
 start_post() {
+	cgroup="/sys/fs/cgroup/openrc.${RC_SVCNAME}"
+	if [ -d "$cgroup" ] && id stats >/dev/null 2>&1; then
+		chgrp stats "$cgroup" && chmod 0750 "$cgroup" ||
+			ewarn "could not enable stats agent reads of $cgroup"
+	fi
 	i=0
 	while [ "$i" -lt 30 ]; do
 		wget -q -T 2 -O /dev/null "http://${stats_listen}/health" && return 0

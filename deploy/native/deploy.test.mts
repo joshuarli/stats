@@ -57,3 +57,27 @@ exec sh -c "$command"
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, "<agent's configuration $HOME>\n");
 });
+
+test("the Node startup hook enables read-only agent access to the new OpenRC cgroup", t => {
+  const scratch = join(root, ".work/tmp");
+  mkdirSync(scratch, { recursive: true });
+  const directory = mkdtempSync(join(scratch, "stats-node-cgroup-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const cgroup = join(directory, "openrc.stats-node.main");
+  mkdirSync(cgroup, { mode: 0o700 });
+  const unit = readFileSync(join(root, "deploy/node/stats-node.openrc"), "utf8")
+    .replace("/sys/fs/cgroup/", `${directory}/`);
+  const localUnit = join(directory, "unit.sh");
+  writeFileSync(localUnit, unit);
+  const result = spawnSync("sh", ["-c", `
+    id() { test "$1" = stats; }
+    chgrp() { printf 'group <%s> <%s>\n' "$1" "$2"; }
+    chmod() { printf 'mode <%s> <%s>\n' "$1" "$2"; }
+    wget() { return 0; }
+    RC_SVCNAME=stats-node.main
+    . "$1"
+    start_post
+  `, "test", localUnit], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, `group <stats> <${cgroup}>\nmode <0750> <${cgroup}>\n`);
+});

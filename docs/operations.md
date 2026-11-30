@@ -502,6 +502,10 @@ used.
 | Secrets | `/etc/stats-node/gateway-secret`, `/etc/stats-node/verifiers.env` (`INFRA_METRICS_TOKEN_SHA256`; its `PLATFORM_BRIDGE_TOKEN_SHA256` is read only by the Cloudflare adapter), root:stats-node 0640 |
 | Data | `/var/lib/stats-node/main/`: `stats.sqlite`, `stats.sqlite.observe/`, `stats.sqlite.metrics/`, `RESET.json` |
 
+OpenRC creates a cgroup for each instance. The startup hook gives group
+`stats` read and traversal access on the instance cgroup so the host agent
+can collect CPU, memory and I/O counters after each restart.
+
 The server runs with `STATS_AUTH=gateway` and the guest's ordinary network, so
 service probes reach their health URLs. The authoritative deployment command is
 `make stats-deploy` ([source](../deploy/native/deploy.sh)): it refuses an
