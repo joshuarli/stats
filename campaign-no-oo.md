@@ -6,7 +6,7 @@ Lisa's five app health endpoints recovered at 21:14 UTC on November 29. Discover
 
 Lisa's OpenOrange and Rivet runtime was removed at 23:11 UTC. The cold `stats-prod` depot and retired installation are protected in `/var/lib/retired-openorange/20261129T231100Z`. The independent edge, identity, DNS, tunnels, Store and replica sync are active. The Stats and Stuff guests report their own unit samples. NS4 passed native release attribution, rollback and paired correctness checks. The 24-hour native soak was waived.
 
-The separate post-removal observation remains open through November 30 at 23:14 UTC. Check routed health, accepted release-tagged events and replica freshness against the [runtime removal record](#lisa-runtime-removal). Repository cleanup is still in progress.
+The separate post-removal observation remains open through November 30 at 23:14 UTC. Workstation probes record routed health every five minutes in `~/.local/state/stats-retirement/20261129T231100Z/health.log`. Use the final `observation-ended` entry, release-tagged events, and Lisa's replica log to close the window. The first audit found HTTP 200 for all five apps and Stats after removal. The repository and guest startup changes are recorded under [post-removal checks](#post-removal-deployment-and-producer-checks).
 
 ## Original assessment
 
@@ -394,3 +394,11 @@ Discover preview `2d5966d44f45` and production `784137fa5640` deployed through t
 Nanoshop's default deployment built `4f589a80e1b9` for Linux amd64, verified the pinned toolchain checksums and loaded the exact image on Lisa. The disk-load check postponed activation. Once headroom returned, the same activation command verified the image ID and switched the live container. Public health and the storefront, private admin and the original operator credential passed. Stats recorded the release marker.
 
 Agentctl routed its existing event producer to the scoped Stats receiver. Live host and inbox list requests, probes and uplink admission produced accepted events under `f1189d8a1dc7`. Threadripper and `m1-max` both reconnected.
+
+The Stuff guest Store's active init script was replaced with the independent Versity unit at 00:15 UTC on November 30. The replacement preserves the Docker invocation, private address, attached data disk, IAM and version mounts, and service name. The same container ID and start time passed health afterward. The remaining guest paths and bridge carry their original names. Caddy and identity images rebuilt from the standalone Stuff definitions, and the Caddy binary exposed its DNS module.
+
+Both Stuff readers and the publisher restarted on `native-db5c4ad01313` after replacing their rejected Stats credential with the current scoped credential. Both readers, the Store tunnel, npm and OCI passed. Stats accepted `registry.request` and a release-tagged `stuff.native.runtime` event from reader A. Continue checking sample coverage during observation.
+
+The current Stats development and deployment paths, Discover and Nanoshop packages, and the agentctl bundler run independently of the retired runtime. Stats passed `make cloudflare-test` with 1,060 Node cases (one skipped) and 375 Workers cases. Its historical compatibility files and the existing CI install step remain. Agentctl's source integration gate passed on standalone workerd, including restart, recovery and signal cleanup. Its active v2 deployment uses the archived exact release. Deploying current v3 source requires a coordinated host rollout.
+
+Stuff's normal native deploy path in `7ce135f2b0` passed the native test gate and verified candidate `cecfadad3f47` on the guest with `--check`. An isolated forced second-reader failure restored both prior selections with the publisher untouched. Concurrent-lock and interrupt checks passed. The candidate includes different WebAssembly bytes from the production release, which continues to serve as `native-db5c4ad01313`.

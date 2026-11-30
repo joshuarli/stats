@@ -1,5 +1,9 @@
 # Stats on OpenOrange
 
+This is the historical deployment and incident record. Lisa's OpenOrange and
+Rivet runtime was removed on November 29, 2026. For active deployment and
+recovery, see [Operations](operations.md#production-in-the-threadripper-guest).
+
 Stats is reachable at `https://stats.17166969.xyz` (a DNS-only A record to
 `lisa`'s Tailscale address). Since 2026-11-18 the writer is the native Stats
 app in the `stats-recovery-vm` guest on Threadripper. `lisa` supplies only the
