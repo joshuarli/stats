@@ -423,6 +423,12 @@ Threadripper's 02:39 UTC probe also timed out. The guest and public route both r
 
 The workstation's 02:53 UTC round timed out before receiving HTTP responses from Discover preview and Stats. The other four app checks returned 200. Discover preview returned 200 on immediate repeat from the workstation, Threadripper, and its standalone Lisa listener. Stats also returned 200 on repeat. Threadripper's 02:54 UTC round passed all six endpoints.
 
+### Native Stats storage follow-up
+
+At 03:46 UTC, the guest's Node main thread waited in `fsync` through ext4's `jbd2_log_wait_commit`. Guest `/proc` syscall and descriptor samples put the waits on the installation, application observation, and infrastructure metrics SQLite WAL files. The Stats host and Lisa's routed probes both timed out while the guest was stalled.
+
+The approved live experiment capped only Threadripper's `openrc.ctrs` writes to 20 MiB/s from 03:48:36 through 03:51:36 UTC. One workstation sent the same public Stats health request before, during, and after. Five of eight requests timed out before the cap, five of 48 during it, and four of 15 after restoring the old setting. The later misses occurred while the cap was still active. The NVMe still built up a queue, and follow-up process counters showed substantial writes outside `openrc.ctrs`. This single busy-host experiment did not establish a durable mitigation. The cap automatically expired and the original `io.max` was verified. SQLite durability settings and service processes were unchanged.
+
 The current Stats development and deployment paths, Discover and Nanoshop packages, and the agentctl bundler run independently of the retired runtime. Stats passed `make cloudflare-test` with 1,060 Node cases (one skipped) and 375 Workers cases. Its historical compatibility files and the existing CI install step remain. Agentctl's source integration gate passed on standalone workerd, including restart, recovery and signal cleanup. Its active v2 deployment uses the archived exact release. Deploying current v3 source requires a coordinated host rollout.
 
 Stuff's normal native deploy path in `7ce135f2b0` passed the native test gate and verified candidate `cecfadad3f47` on the guest with `--check`. An isolated forced second-reader failure restored both prior selections with the publisher untouched. Concurrent-lock and interrupt checks passed. The candidate includes different WebAssembly bytes from the production release, which continues to serve as `native-db5c4ad01313`.
