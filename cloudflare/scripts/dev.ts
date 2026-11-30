@@ -59,11 +59,11 @@ export async function runDev(args = process.argv.slice(2)): Promise<void> {
   };
   const activate = async (artifacts: BuiltArtifact[], initialize: boolean): Promise<void> => {
     status("dev-reloading");
-    backend = undefined;
+    await stopBackend();
     controller.signal.throwIfAborted();
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:CLOUDFLARE_|CF_)/u.test(name)));
-    const child = runtime ?? owner.start("backend", process.execPath, [join(ROOT, "local/dev-backend.ts")], { cwd: ROOT, env: { ...env, CLOUDFLARE_DEV_REGISTRY_PATH: join(owner.directory, "registry") }, ipc: true });
-    if (runtime === undefined) void child.done.then(() => {
+    const child = owner.start("backend", process.execPath, [join(ROOT, "local/dev-backend.ts")], { cwd: ROOT, env: { ...env, CLOUDFLARE_DEV_REGISTRY_PATH: join(owner.directory, "registry") }, ipc: true });
+    void child.done.then(() => {
       if (runtime === child && !controller.signal.aborted) { fatal = new Error("active backend exited"); controller.abort(); }
     }, error => { if (runtime === child && !controller.signal.aborted) { fatal = error; controller.abort(); } });
     runtime = child;

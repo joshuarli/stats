@@ -5,7 +5,6 @@ STATS_URL ?= https://$(STATS_DOMAIN)
 SECRETS_FILE ?=
 SSH ?= local
 STUFF ?= stuff
-ORANGE_HOST ?= lisa
 NATIVE_DEPLOY ?= deploy/native/deploy.sh
 export STATS_DOMAIN
 export STATS_URL
@@ -20,7 +19,7 @@ dev-doctor: node-ready
 bench-dev: work-ready node-ready
 	TMPDIR='$(CURDIR)/.work/tmp' node cloudflare/bench/dev-loop.ts $(BENCH_ARGS)
 
-.PHONY: test-ci dev orange-dev orange-ready orange-pilot orange-test native-test work-ready node-ready auth-ready fixtures fixtures-write ingest-bench smoke-local dev-local reset-local integration-local integration-producer bench-local profile-local profile-test observe-bundle agent-e2e node-e2e agent-test agent-build agent-build-macos add-host add-host-check cloudflare-test cloudflare-check dashboard-test dashboard-bench lint worker-check worker-bundle observe-deploy observe-sourcemap worker-deploy stats-deploy stats-deploy-check native-deploy native-deploy-check orange-deploy orange-deploy-check worker-test deploy deploy-hosts push-hosts deploy-threadripper node-deploy smoke-deployed release release-artifacts build-statsctl publish-producer publish-producer-crate test check preview
+.PHONY: test-ci dev orange-dev orange-ready orange-pilot orange-test native-test work-ready node-ready fixtures fixtures-write ingest-bench smoke-local dev-local reset-local integration-local integration-producer bench-local profile-local profile-test observe-bundle agent-e2e node-e2e agent-test agent-build agent-build-macos add-host add-host-check cloudflare-test cloudflare-check dashboard-test dashboard-bench lint worker-check worker-bundle observe-deploy observe-sourcemap worker-deploy stats-deploy stats-deploy-check native-deploy native-deploy-check worker-test deploy deploy-hosts push-hosts deploy-threadripper node-deploy smoke-deployed release release-artifacts build-statsctl publish-producer publish-producer-crate test check preview
 work-ready:
 	@set -eu; \
 	exclude="$$(git rev-parse --git-path info/exclude)"; \
@@ -84,7 +83,7 @@ add-host: add-host-check
 	$(MAKE) --no-print-directory "$$build"; \
 	deploy/add-host.sh '$(NAME)' '$(SSH)'
 
-cloudflare-test: work-ready orange-ready
+cloudflare-test: work-ready node-ready
 	TMPDIR='$(CURDIR)/.work/tmp' pnpm --filter @stats/telemetry typecheck
 	TMPDIR='$(CURDIR)/.work/tmp' pnpm --filter @stats/telemetry test
 
@@ -108,10 +107,6 @@ preview: work-ready node-ready
 
 lint: node-ready
 	pnpm --filter @stats/telemetry lint
-	pnpm --dir cloudflare exec oxlint --type-aware '$(CURDIR)/deploy/orange/command.mts' '$(CURDIR)/deploy/orange/deploy.mts' '$(CURDIR)/deploy/orange/standby-deploy.mts' '$(CURDIR)/deploy/orange/app-release.mts' '$(CURDIR)/deploy/orange/recovery/check-capabilities.mts'
-
-auth-ready:
-	ssh '$(ORANGE_HOST)' 'test -x /opt/openorange/bin/oo && doas -n true'
 
 worker-check: node-ready
 	cd cloudflare && pnpm build && cf -q deploy --prebuilt --dry-run --mode production
@@ -136,20 +131,6 @@ stats-deploy-check native-deploy-check: work-ready node-ready
 .PHONY: stats-deploy native-deploy worker-deploy
 stats-deploy native-deploy worker-deploy: work-ready node-ready
 	$(NATIVE_DEPLOY)
-
-.PHONY: orange-deploy-check orange-deploy
-orange-deploy-check: work-ready orange-ready
-	deploy/orange/deploy.sh --check '$(ORANGE_HOST)'
-
-orange-deploy: work-ready orange-ready
-	deploy/orange/deploy.sh '$(ORANGE_HOST)'
-
-.PHONY: standby-deploy-check standby-deploy
-standby-deploy-check: work-ready node-ready
-	node --experimental-strip-types deploy/orange/standby-deploy.mts --check
-
-standby-deploy: work-ready node-ready
-	node --experimental-strip-types deploy/orange/standby-deploy.mts
 
 observe-sourcemap: node-ready
 	@test -n '$(VERSION)' || { echo 'VERSION is the stats Worker version ID' >&2; exit 1; }

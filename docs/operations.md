@@ -1,9 +1,9 @@
 # Operations
 
-Production runs on OpenOrange on Lisa. See [OpenOrange](openorange.md) for
-deployment and recovery. Cloudflare collection, tail and cost sections below
-describe the retained provider adapter and historical data. They do not imply
-that the default deployment collects new Cloudflare telemetry.
+Production runs on Node in the Threadripper guest with a standalone tunnel on
+Lisa. See [production in the Threadripper guest](#production-in-the-threadripper-guest)
+for deployment and recovery. Cloudflare collection, tail and cost sections
+describe the provider adapter and historical data.
 
 ## Release build
 
@@ -71,11 +71,9 @@ config, or service unit that changed. A Linux host also needs an entry in
 With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
 privileges. Block-latency collection requires util-linux `setpriv` and tracefs.
 
-`make stats-deploy` and `make worker-deploy` build and install the OpenOrange
-image on `lisa` (`ORANGE_HOST` overrides the SSH destination), then run the live
-smoke through the tailnet gateway. A failed health or smoke check restores the
-previous image. `make observe-deploy` is retired; observation storage is bundled
-in the same Orange image. See [OpenOrange deployment](openorange.md#deploy).
+`make stats-deploy` and `make worker-deploy` install the Node release in the
+Threadripper guest through Lisa. Failed health restores the previous release.
+Observation storage ships with the Node receiver.
 `make observe-sourcemap VERSION=...` uploads a source map from a tailnet device
 with no credential.
 
@@ -92,7 +90,8 @@ After deployment, run `make smoke-deployed` and check fresh receipts and retaine
 history for every host. A pause longer than the in-memory queue loses samples.
 
 Roll back the receiver and affected agents together across a protocol break.
-Receiver rollback and state recovery are documented in [OpenOrange](openorange.md).
+See [Node recovery](#production-in-the-threadripper-guest) for receiver rollback
+and state recovery.
 `make rollback-host-<key>` restores the previous host binary and restarts it.
 
 ## Measuring a deployment with statsctl
@@ -513,8 +512,7 @@ it through the guest's restricted forward, switches `stats_release` and
 service status and health response without changing them. A restart takes about
 one second to readiness (ten cycles measured 0.66–1.03 s). `make node-deploy`
 is retired and fails loudly; the old host Docker installation is gone. The
-Cloudflare compatibility lane is `make cloudflare-check`, and the retired
-Orange tools remain under explicit `orange-*` targets.
+Cloudflare compatibility lane is `make cloudflare-check`.
 
 The cutover started a fresh installation: the OpenOrange installation answered
 503 on its admin and host routes, so no logical export was possible. Host IDs,

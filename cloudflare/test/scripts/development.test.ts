@@ -108,8 +108,9 @@ int main(int argc, char **argv) {
       }
     };
     const initialTree = tree(first.child.child.pid!);
-    assert.ok(initialTree.some(line => line.includes(`${initial.backendPid} `) && /open-orange\/dist\/bin\.js dev/u.test(line)));
-    assert.ok(initialTree.every(line => !/workerd/u.test(line)));
+    assert.ok(initialTree.some(line => line.includes(`${initial.backendPid} `) && /local\/dev-backend\.ts/u.test(line)));
+    assert.ok(initialTree.some(line => /workerd/u.test(line)));
+    assert.ok(initialTree.every(line => !/open-orange/u.test(line)));
     const rssKb = rss(initialTree);
     assert.ok(rssKb > 0);
     second = launch("second", otherWorkspace);

@@ -1,3 +1,15 @@
+# OpenOrange and Rivet retirement
+
+## Status
+
+Lisa's five app health endpoints recovered at 21:14 UTC on November 29. Discover preview (`2d5966d44f45`), Discover production (`784137fa5640`), Wine (`5cdec3e4639a`), Nanoshop (`4f589a80e1b9`), and agentctl (`f1189d8a1dc7`) now serve from standalone runtimes. Every app restarted and returned HTTP 200 after runtime removal. Both original agentctl hosts reconnected over uplink v2.
+
+Lisa's OpenOrange and Rivet runtime was removed at 23:11 UTC. The cold `stats-prod` depot and retired installation are protected in `/var/lib/retired-openorange/20261129T231100Z`. The independent edge, identity, DNS, tunnels, Store and replica sync are active. The Stats and Stuff guests report their own unit samples. NS4 passed native release attribution, rollback and paired correctness checks. The 24-hour native soak was waived.
+
+The separate post-removal observation remains open through November 30 at 23:14 UTC. Check routed health, accepted release-tagged events and replica freshness against the [runtime removal record](#lisa-runtime-removal). Repository cleanup is still in progress.
+
+## Original assessment
+
 **I recommend completing the removal, with Engine debugging taken off the critical path.** My earlier recommendation to retain and repair OpenOrange/Rivet is obsolete given the production migrations.
 
 The replacement I’d choose is straightforward: **independently managed edge services, the native Stats and Stuff backends you already have, Nanoshop’s existing native backend, and a short qualification of plain `workerd` for the remaining Workers-based applications.** There is no reason to rebuild a general application platform to finish this exit.
@@ -374,3 +386,11 @@ At 23:11 UTC, Lisa had no enabled OpenOrange service, running OpenOrange contain
 All five containers restarted individually with the OpenOrange runtime paths removed and returned HTTP 200 on both their standalone and routed endpoints. The unused egress bridge and the retired Engine and platform image tags were removed. After restart agentctl still showed nine inbox items. Threadripper reconnected over uplink v2. The other enrollment, `m1-max`, had last reported at 23:07 UTC and timed out over SSH during verification.
 
 Discover revision `f7b76c37e505` switched the default preview and production deploy commands to workerd. A preview attempt with unreadable packaged files restored the old healthy container. The corrected nonroot package passed an isolated boot and then deployed through `make cloud-preview` at the exact revision. The preview reader and private admin returned 200. Stats accepted deployment markers from separate service credentials for Discover production and preview, Nanoshop, and agentctl. Application event delivery is a separate check.
+
+### Post-removal deployment and producer checks
+
+Discover preview `2d5966d44f45` and production `784137fa5640` deployed through their normal workerd targets. The exact production revision passed `make check` and `make cloud-check`. Its health, reader and private admin returned 200. A private thumbnail returned bytes matching the SHA-256 in the fenced export. Stats accepted live page, admin and status events with each exact release.
+
+Nanoshop's default deployment built `4f589a80e1b9` for Linux amd64, verified the pinned toolchain checksums and loaded the exact image on Lisa. The disk-load check postponed activation. Once headroom returned, the same activation command verified the image ID and switched the live container. Public health and the storefront, private admin and the original operator credential passed. Stats recorded the release marker.
+
+Agentctl routed its existing event producer to the scoped Stats receiver. Live host and inbox list requests, probes and uplink admission produced accepted events under `f1189d8a1dc7`. Threadripper and `m1-max` both reconnected.

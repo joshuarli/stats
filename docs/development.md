@@ -31,7 +31,7 @@ build and replace the backend. A compilation error leaves the previous backend
 serving. Fix the error to recover automatically. A backend activation failure
 reports a separate error and retains the state directory.
 
-The OpenOrange backend sits behind a local gateway (`cloudflare/local/gateway.ts`) that
+The Miniflare workerd backend sits behind a local gateway (`cloudflare/local/gateway.ts`) that
 asserts a test tailnet identity with a per-session secret, as the production
 gateway does. The backend still rejects requests that bypass it.
 The local UI uses disposable test identity. No production credentials are needed.
@@ -46,8 +46,9 @@ No two backend runtimes write the same development state concurrently.
 
 ## Keep or reset state
 
-Development state lives in `.work/local/state`. Restarting or editing code keeps
-history and fixture identity. Only an empty installation is seeded at startup.
+Development state lives in `.work/local/state/workerd`. Restarting or editing
+code keeps history and fixture identity. Only an empty installation is seeded
+at startup. Earlier local runtime files are retained in the parent directory.
 
 Use separate state directories for simultaneous instances:
 
@@ -69,7 +70,7 @@ To reset a named state, run
 `make dev DEV_ARGS='--state ../.work/local/experiment --reset'`.
 Reset uses the same ownership lock and refuses a live owner.
 
-For Cloudflare producer tail fixtures, use `node cloudflare/scripts/local-stack.mjs dev --producer DIR`. The Miniflare local stack also supports `--producer-worker DIR --service NAME` and `--producer-var NAME=VALUE`; see [profiling](profiling.md). The OpenOrange dev workflow rejects these options.
+For Cloudflare producer tail fixtures, use `node cloudflare/scripts/local-stack.mjs dev --producer DIR`. This command also supports `--producer-worker DIR --service NAME` and `--producer-var NAME=VALUE`. See [profiling](profiling.md).
 
 ## Select tests
 
@@ -162,7 +163,3 @@ The `cloudflare compatibility candidate` workflow runs this command daily and
 on manual dispatch. It uploads the proposal and results for review. It creates
 no notification task and does not deploy. See the implementation constraints
 and measured evidence in the [development loop data](dev-loop/comparison.json).
-
-### OpenOrange runtime
-
-Run `make orange-dev` to build both Workers and start the pinned local OpenOrange runtime behind a loopback identity gateway. This uses generated production-derived descriptors and a disposable state directory under `.work/tmp`; stopping the command removes it. This workflow does not provide frontend HMR or persistent state.

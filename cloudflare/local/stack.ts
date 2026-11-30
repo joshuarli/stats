@@ -5,7 +5,7 @@ import type { Miniflare, V4WorkerOptions } from "miniflare";
 import { gatewayAssertion, gatewaySecret, startGateway } from "./gateway.ts";
 import { offlineAnalytics, type OfflineAnalytics } from "./analytics.ts";
 import type { Scenario } from "./scenario.ts";
-import { describeUnexpected, offlineOutbound, probeUrls, type OfflineOutbound } from "./outbound.ts";
+import { describeUnexpected, loopbackPassthrough, offlineOutbound, probeUrls, type OfflineOutbound } from "./outbound.ts";
 import { readProducerExport, refuseCollisions, seedProducerState, type ProducerExport } from "./producer.ts";
 import { readWorkerProducer, workerProducerBuckets, type WorkerProducer } from "./worker-producer.ts";
 import { CLOUDFLARE_ROOT, OBSERVE_OUTPUT, STATS_OUTPUT, openWorkers, readBuiltWorker, readTestVars, RUN_ALARM_METHOD, FETCH_AT_METHOD, type BuiltWorker, type FetchedAt, type Collector } from "./topology.ts";
@@ -26,6 +26,7 @@ export interface WorkerProducerStart {
 export interface StackStart {
   readonly persist?: string;
   readonly nowMs: number | null;
+  readonly environment?: "development";
   readonly projectsJson?: string;
   readonly collector?: Collector;
   readonly port?: number;
@@ -33,6 +34,7 @@ export interface StackStart {
   readonly statsOutput?: string;
   readonly observeOutput?: string;
   readonly testBindings?: Readonly<Record<string, string>>;
+  readonly probeOrigin?: URL;
   readonly producers?: readonly string[];
   readonly workerProducers?: readonly WorkerProducerStart[];
   readonly producerTail?: V4WorkerOptions;
@@ -165,7 +167,11 @@ function createDiscardedOnExit(create: () => string): { readonly directory: stri
 async function launch(shared: Shared, start: StackStart & { readonly persist: string }): Promise<Stack> {
   const secret = gatewaySecret();
   const mf = openWorkers(shared.stats, shared.observe, {
-    text: { ENVIRONMENT: "test", ...(start.projectsJson === undefined ? {} : { PROJECTS: start.projectsJson }) },
+    text: {
+      ENVIRONMENT: start.environment ?? "test",
+      ...(start.environment === "development" ? { PROJECT_SOURCE: "services" } : {}),
+      ...(start.projectsJson === undefined ? {} : { PROJECTS: start.projectsJson })
+    },
     secrets: {
       ...start.testBindings,
       GATEWAY_SECRET: secret,
@@ -173,7 +179,7 @@ async function launch(shared: Shared, start: StackStart & { readonly persist: st
     },
     analytics: shared.analytics.binding,
     collector: start.collector ?? { kind: "attached" },
-    outbound: shared.outbound.handler,
+    outbound: start.probeOrigin === undefined ? shared.outbound.handler : loopbackPassthrough([start.probeOrigin], shared.outbound.handler),
     persist: { directory: start.persist },
     extraWorkers: [shared.analytics.worker],
     producers: shared.producers,
