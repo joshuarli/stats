@@ -3,9 +3,7 @@ import { readdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { test } from "node:test";
 import { SCRATCH, ephemeralPrefix, openStatsWorker, startStack } from "../../local/stack.ts";
-import { plantBeside, plantStatsOutput } from "./support.ts";
-
-const HEALTH_ROUTE = `if (path === "/health" && request.method === "GET")`;
+import { plantStatsOutput, plantUnexpectedOutbound } from "./support.ts";
 
 function stackDirectories(): Set<string> {
   return new Set(readdirSync(SCRATCH).filter(name => name.startsWith(ephemeralPrefix(process.pid))));
@@ -37,7 +35,7 @@ await test("a stack whose runtime fails to start leaves no scratch directory", a
 });
 
 await test("a stats test worker fails its disposal on an undeclared outbound request", async () => {
-  const planted = plantStatsOutput(plantBeside(HEALTH_ROUTE, `if (path === "/planted-outbound") return fetch("https://example.com/");`));
+  const planted = plantUnexpectedOutbound();
   try {
     const worker = openStatsWorker({ testNowMs: String(Date.now()), statsOutput: planted.output });
     let disposed = false;

@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { startStack } from "../../local/stack.ts";
-import { plantBeside, plantStatsOutput } from "./support.ts";
-
-const HEALTH_ROUTE = `if (path === "/health" && request.method === "GET")`;
+import { plantUnexpectedOutbound } from "./support.ts";
 
 await test("an outbound request the scenario did not declare fails the run and names the URL", async () => {
-  const planted = plantStatsOutput(plantBeside(HEALTH_ROUTE, `if (path === "/planted-outbound") return fetch("https://example.com/");`));
+  const planted = plantUnexpectedOutbound();
   try {
     const stack = await startStack({ nowMs: null, statsOutput: planted.output });
     let disposed = false;

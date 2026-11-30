@@ -23,3 +23,10 @@ export function plantBeside(anchor: string, planted: string): (bundle: string) =
     return bundle.replace(anchor, `${planted}\n${anchor}`);
   };
 }
+
+export function plantUnexpectedOutbound(): PlantedOutput {
+  return plantStatsOutput(plantBeside(
+    'if (path === "/health" && request.method === "GET") return secure(await (target.health?.()',
+    'if (path === "/planted-outbound") return fetch("https://example.com/");'
+  ));
+}

@@ -159,7 +159,10 @@ export async function start(collector: Collector, bindings: Record<string, strin
     observe: async path => (await (await mf.getWorker("stats-observe")).fetch(`https://observe/stats${path}`)).json(),
     observeService: async (service, path) => (await (await mf.getWorker("stats-observe")).fetch(`https://observe/${service}${path}`)).json(),
     memories: async path => (await mf.getWorker("usr-memories")).fetch(`https://memories.example${path}`),
-    scheduled: async () => stats.scheduled({ cron: "*/5 * * * *", scheduledTime: clock === "fixed" ? new Date(Number(TEST_NOW_MS)) : new Date() }),
+    scheduled: async () => stats.scheduled({
+      cron: "*/5 * * * *",
+      scheduledTime: new Date(clock === "fixed" ? Number(TEST_NOW_MS) : Math.floor(Date.now() / 300_000) * 300_000)
+    }),
     stop,
     dispose: async () => { await stop(); rmSync(persist, { recursive: true, force: true }); }
   };
