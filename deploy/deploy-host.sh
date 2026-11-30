@@ -14,22 +14,39 @@ case "$mode" in
   *) echo "deploy: unsupported mode '$mode'" >&2; exit 2 ;;
 esac
 
-# shellcheck disable=SC2016
-if ! jaq -e --arg host "$name" '.hosts[$host] != null' "$manifest" >/dev/null; then
-  echo "deploy: unknown host '$name' in $manifest" >&2
-  exit 2
+iac_scope=stats
+iac_host=$name
+iac_scope=${iac_scope:-}
+iac_host=${iac_host:-}
+[ -n "$iac_scope" ] || { printf 'iac: no scope selected\n' >&2; exit 1; }
+if [ -n "${IAC_ROOT:-}" ]; then iac=$IAC_ROOT/bin/iac; else iac=$(command -v iac) || iac=; fi
+[ -n "$iac" ] && [ -x "$iac" ] || { printf 'iac: set IAC_ROOT to a checkout with bin/iac, or put iac on PATH\n' >&2; exit 1; }
+inventory=$("$iac" inventory --json) || { printf 'iac: cannot read the inventory\n' >&2; exit 1; }
+printf '%s\n' "$inventory" | jaq -e '.schema == 1' >/dev/null || { printf 'iac: the inventory schema is not 1\n' >&2; exit 1; }
+if [ -n "$iac_host" ]; then printf '%s\n' "$inventory" | jaq -e --arg scope "$iac_scope" --arg host "$iac_host" ".schema == 1 and any(.scopes[]; .id == \$scope and any(.hosts[]; . == \$host)) and any(.hosts[]; .id == \$host)" >/dev/null || { printf 'iac: the inventory does not describe host %s in scope %s\n' "$iac_host" "$iac_scope" >&2; exit 1; }; fi
+if [ -z "$iac_host" ]; then printf '%s\n' "$inventory" | jaq -e --arg scope "$iac_scope" ".schema == 1 and any(.scopes[]; .id == \$scope)" >/dev/null || { printf 'iac: the inventory does not describe scope %s\n' "$iac_scope" >&2; exit 1; }; fi
+
+manifest_hosts=$(jaq -r '.hosts | keys | sort | join(" ")' "$manifest")
+scope_hosts=$(printf '%s\n' "$inventory" | jaq -r '.scopes[] | select(.id == "stats") | .hosts | sort | join(" ")')
+if [ "$manifest_hosts" != "$scope_hosts" ]; then
+  echo "deploy: $manifest disagrees with iac's stats scope; update the projection" >&2
+  exit 1
 fi
 
 field() {
-  # shellcheck disable=SC2016
-  jaq -er --arg host "$name" --arg field "$1" '.hosts[$host][$field]' "$manifest"
+  printf '%s\n' "$inventory" | jaq -r --arg host "$name" --arg field "$1" ".hosts[] | select(.id == \$host) | .[\$field] // \"\""
 }
 
-label=$(field name)
+label=$name
 transport=$(field transport)
-rust_target=$(field target)
 init=$(field init)
 elevate=$(field elevate)
+rust_target=$(jaq -er --arg host "$name" ".hosts[\$host].target" "$manifest")
+
+if [ -z "$transport" ]; then
+  echo "deploy: iac has no transport for '$name'" >&2
+  exit 1
+fi
 
 case "$init" in
   systemd|openrc) ;;
@@ -37,14 +54,35 @@ case "$init" in
 esac
 case "$elevate" in
   sudo|doas) ;;
-  root) elevate= ;;
+  root|none) elevate= ;;
   *) echo "deploy: $name has unsupported elevation '$elevate'" >&2; exit 2 ;;
 esac
+ssh_config=
 case "$transport" in
-  ssh|stuff-primary) ssh_target=$(field ssh) ;;
-  stats-native) ;;
+  ssh)
+    ssh_target=$(field ssh)
+    [ -n "$ssh_target" ] || { echo "deploy: iac has no ssh target for '$name'" >&2; exit 1; }
+    ;;
+  ssh_config)
+    ssh_target=$(field ssh_host)
+    ssh_config=$(field ssh_config)
+    [ -n "$ssh_target" ] && [ -n "$ssh_config" ] || { echo "deploy: iac has no ssh_config transport for '$name'" >&2; exit 1; }
+    case "$ssh_config" in
+      \~/*) ssh_config=$HOME/${ssh_config#\~/} ;;
+    esac
+    ;;
+  guest_ssh) ;;
   *) echo "deploy: $name has unsupported transport '$transport'" >&2; exit 2 ;;
 esac
+
+if [ "$transport" = guest_ssh ]; then
+  placement=$(field placement)
+  [ -n "$placement" ] || { echo "deploy: iac has no placement for '$name'" >&2; exit 1; }
+  if ! printf '%s\n' "$inventory" | jaq -e --arg scope "$iac_scope" --arg host "$placement" "any(.hosts[]; .id == \$host) and any(.scopes[]; .id == \$scope and any(.hosts[]; . == \$host))" >/dev/null; then
+    echo "deploy: iac places '$name' on '$placement', which is not in scope $iac_scope" >&2
+    exit 1
+  fi
+fi
 
 case "$init" in
   systemd)
@@ -129,8 +167,8 @@ ssh_opts=${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10}
 remote() {
   case "$transport" in
     ssh) timeout 120 ssh $ssh_opts -- "$ssh_target" "$@" ;;
-    stuff-primary) timeout 120 ssh $ssh_opts -F "$HOME/.config/stuff/primary/ssh_config" -- "$ssh_target" "$@" ;;
-    stats-native) sh "$repo/deploy/native/guest-ssh.sh" "$@" ;;
+    ssh_config) timeout 120 ssh $ssh_opts -F "$ssh_config" -- "$ssh_target" "$@" ;;
+    guest_ssh) sh "$repo/deploy/native/guest-ssh.sh" "$@" ;;
   esac
 }
 
