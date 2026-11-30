@@ -411,6 +411,8 @@ By 00:59 UTC, Stats had accepted 19 runtime samples. Recent event detail include
 
 Wine's authenticated operator status showed its first scheduled snapshot on workerd due November 30 at 22:14 UTC, with a 24-hour interval and seven retained snapshots. The retirement receipt collects the latest scheduled job ID, result and finish time from `/api/v1/operator/status`.
 
+The workstation's 02:08 UTC probe to Stats `/health` reached its 10-second timeout before receiving a response. All five app probes in that round returned HTTP 200. Direct Stats checks from both hosts returned HTTP 200 on repeat, as did the 02:09 Threadripper and 02:13 workstation rounds. The monitor retains the timeout in its count of unsuccessful probes.
+
 The current Stats development and deployment paths, Discover and Nanoshop packages, and the agentctl bundler run independently of the retired runtime. Stats passed `make cloudflare-test` with 1,060 Node cases (one skipped) and 375 Workers cases. Its historical compatibility files and the existing CI install step remain. Agentctl's source integration gate passed on standalone workerd, including restart, recovery and signal cleanup. Its active v2 deployment uses the archived exact release. Deploying current v3 source requires a coordinated host rollout.
 
 Stuff's normal native deploy path in `7ce135f2b0` passed the native test gate and verified candidate `cecfadad3f47` on the guest with `--check`. An isolated forced second-reader failure restored both prior selections with the publisher untouched. Concurrent-lock and interrupt checks passed. The candidate includes different WebAssembly bytes from the production release, which continues to serve as `native-db5c4ad01313`.
