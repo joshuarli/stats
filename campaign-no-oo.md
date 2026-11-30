@@ -409,6 +409,8 @@ At 00:39 UTC, Stats had accepted 3,290 registry events and two runtime samples. 
 
 By 00:59 UTC, Stats had accepted 19 runtime samples. Recent event detail included `native-reader-8090`, `native-reader-8092` and `native-publisher-8094`, each tagged `native-db5c4ad01313`. Both guest host receipts were fresh, and both agentctl hosts were connected and AHP-ready.
 
+Wine's authenticated operator status showed its first scheduled snapshot on workerd due November 30 at 22:14 UTC, with a 24-hour interval and seven retained snapshots. The retirement receipt collects the latest scheduled job ID, result and finish time from `/api/v1/operator/status`.
+
 The current Stats development and deployment paths, Discover and Nanoshop packages, and the agentctl bundler run independently of the retired runtime. Stats passed `make cloudflare-test` with 1,060 Node cases (one skipped) and 375 Workers cases. Its historical compatibility files and the existing CI install step remain. Agentctl's source integration gate passed on standalone workerd, including restart, recovery and signal cleanup. Its active v2 deployment uses the archived exact release. Deploying current v3 source requires a coordinated host rollout.
 
 Stuff's normal native deploy path in `7ce135f2b0` passed the native test gate and verified candidate `cecfadad3f47` on the guest with `--check`. An isolated forced second-reader failure restored both prior selections with the publisher untouched. Concurrent-lock and interrupt checks passed. The candidate includes different WebAssembly bytes from the production release, which continues to serve as `native-db5c4ad01313`.
