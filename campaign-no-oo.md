@@ -6,7 +6,9 @@ Lisa's five app health endpoints recovered at 21:14 UTC on November 29. Discover
 
 Lisa's OpenOrange and Rivet runtime was removed at 23:11 UTC. The cold `stats-prod` depot and retired installation are protected in `/var/lib/retired-openorange/20261129T231100Z`. The independent edge, identity, DNS, tunnels, Store and replica sync are active. The Stats and Stuff guests report their own unit samples. NS4 passed native release attribution, rollback and paired correctness checks. The 24-hour native soak was waived.
 
-The separate post-removal observation remains open through November 30 at 23:14 UTC. Workstation probes record routed health every five minutes in `~/.local/state/stats-retirement/20261129T231100Z/health.log`. Threadripper began an independent set at 00:54 UTC and records to the same relative path on that host. A separate launchd job collects both sets of probe counts, producer aggregates, guest unit activity, agentctl host status and Lisa's replica state in `receipt.txt` at 23:16 UTC. Verify the `observation-ended` entries and review the receipt before closing the window. The 00:29 UTC audit counted 42 HTTP 200s, observed Discover alarms and agentctl inbox pruning, and confirmed a completed replica pass. The repository and guest startup changes are recorded under [post-removal checks](#post-removal-deployment-and-producer-checks).
+Production retirement closed early on November 30 with owner approval to expedite. The 03:10 UTC review confirmed all six routed endpoints healthy, fresh application events from Discover, Discover preview, agentctl and Stuff, attributable Stats and Stuff guest samples, both agentctl hosts connected, Discover alarms, agentctl inbox pruning, and a completed replica pass. Lisa had no old runtime paths, enabled units, running containers, network, or image tags. The archive remains root-owned with mode `0700`.
+
+The two monitors recorded 402 HTTP 200s out of 408 probes by that review. The six misses were timeouts, five on Stats and one on Discover preview, and both endpoints subsequently recovered. Stats' intermittent guest journal stalls are documented below. The active app releases passed standalone restart and recovery checks, including Wine's verified logical restore. Wine's first scheduled workerd backup is due later on November 30. Passive probing continues to 23:14 UTC and the existing collector writes `receipt.txt` at 23:16 UTC under `~/.local/state/stats-retirement/20261129T231100Z/`. These later checks are follow-up to the expedited decision. The repository and guest startup changes are recorded under [post-removal checks](#post-removal-deployment-and-producer-checks).
 
 ## Original assessment
 
@@ -172,7 +174,7 @@ Finish NS4 with one controlled improvement alongside the retirement work. The lo
 
 Then perform app cutovers one at a time: preview, Discover, Wine, Nanoshop and agentctl is a reasonable initial order. Implementation can proceed in parallel; fresh activity or an explicit retirement decision may justify changing the cutover order.
 
-After the final app disconnects, stop Engine and remove the old runtime, SDK, runner-generation, installer and operational dependencies. The separate 24-hour retirement observation window covers real requests, producers and background work.
+After the final app disconnects, stop Engine and remove the old runtime, SDK, runner-generation, installer and operational dependencies. The original 24-hour retirement observation covered real requests, producers and background work. The owner authorized closing this gate early on November 30 after independent service, producer, and background work verification.
 
 The completion criterion should be:
 
