@@ -61,9 +61,10 @@ export async function withWorkspace<T>(use: (workspace: Workspace) => Promise<T>
       writeFileSync(join(bin, name), `#!/bin/sh\n${body}`);
       chmodSync(join(bin, name), 0o755);
     };
+    install("iac", `printf '%s\\n' '{"schema":1,"scopes":[{"id":"stats","hosts":["threadripper","lisa","stats-recovery-vm","stuff-primary"]}],"hosts":[{"id":"threadripper","transport":"ssh","ssh":"test-host","init":"openrc","elevate":"doas"}]}'\n`);
     const run: Workspace["run"] = async (script, args, env, whileRunning) => {
       copyFileSync(join(repo, "deploy", script), join(tree, "deploy", script));
-      const child = spawn("/bin/sh", [join(tree, "deploy", script), ...args], { env: { ...process.env, ...env, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: tmp, STUB_STATE: state, STUB_LOG: log, STUB_BLOCKED: blocked }, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn("/bin/sh", [join(tree, "deploy", script), ...args], { env: { ...process.env, IAC_ROOT: "", ...env, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: tmp, STUB_STATE: state, STUB_LOG: log, STUB_BLOCKED: blocked }, stdio: ["ignore", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", chunk => { stdout += String(chunk); });
