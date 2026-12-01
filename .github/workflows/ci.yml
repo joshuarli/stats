@@ -93,7 +93,7 @@ jobs:
 
   dashboard:
     name: dashboard
-    runs-on: xcode-27
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     permissions:
       contents: read
@@ -114,9 +114,10 @@ jobs:
           pnpm install --frozen-lockfile
 
       - name: Install Playwright chromium
-        run: pnpm --filter @stats/telemetry exec playwright install chromium
+        run: pnpm --filter @stats/telemetry exec playwright install --with-deps chromium
+
+      - name: Build dashboard
+        run: pnpm --filter @stats/telemetry build:all
 
       - name: Dashboard tests
-        run: |
-          pnpm --filter @stats/telemetry build:all
-          pnpm --filter @stats/telemetry test:ui
+        run: pnpm --filter @stats/telemetry test:ui --ignore-snapshots

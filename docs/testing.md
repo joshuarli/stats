@@ -30,10 +30,11 @@ Linux before changing them.
 ## Where each subsystem is tested
 
 `make test` takes about 3 minutes warm on macOS after `make orange-ready`.
-Linux CI runs `make test-ci`: everything except the macOS-rendered dashboard
-goldens, which the macOS `dashboard` job runs, and without the separate
-offline `integration-local` gate. That gate needs macOS, or Linux with
-user and network namespaces enabled.
+Linux CI runs `make test-ci` and the dashboard browser tests without screenshot
+comparisons. The opt-in macOS dashboard workflow runs the same browser tests
+with the macOS-rendered goldens and is required for release publication. CI
+does not run the separate offline `integration-local` gate. That gate needs
+macOS, or Linux with user and network namespaces enabled.
 
 | Subsystem | Tests |
 | --- | --- |

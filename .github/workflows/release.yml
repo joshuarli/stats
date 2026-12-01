@@ -23,6 +23,11 @@ defaults:
     shell: bash -euo pipefail {0}
 
 jobs:
+  dashboard-macos:
+    uses: ./.github/workflows/dashboard-macos.yml
+    permissions:
+      contents: read
+
   build-agent-linux:
     runs-on: ubuntu-26.04-arm
     steps:
@@ -126,7 +131,7 @@ jobs:
             dist/SHA256SUMS.statsctl
 
   publish:
-    needs: [build-agent-linux, build-agent-macos, build-statsctl]
+    needs: [build-agent-linux, build-agent-macos, build-statsctl, dashboard-macos]
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
