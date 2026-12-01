@@ -37,9 +37,11 @@ function window(value: string | undefined): RangeKey {
 
 function display(value: unknown): string {
   if (value === null) return "-";
-  if (typeof value === "number") return String(value);
   if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
+  if (typeof value === "function") return value.toString();
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "bigint" || typeof value === "boolean" || typeof value === "symbol") return String(value);
+  return "undefined";
 }
 
 export const nativeSeriesCommand = defineCommand<NativeSeriesPayload>({

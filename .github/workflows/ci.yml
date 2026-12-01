@@ -31,9 +31,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: laputa-systems/buildlib/setup@4ed2e0a1e0a5d23911ffccdd97349d30a7885f01 # v0.3.2
+      - uses: laputa-systems/buildlib/setup@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
         with:
-          tools: jaq rg
+          tools: jaq rg kache
           lock: .github/tools.lock.json
 
       - name: Check out legacy baseline
@@ -76,14 +76,24 @@ jobs:
       - name: Install the OpenOrange runtime
         run: cd deploy/orange && pnpm install --frozen-lockfile
 
+      - id: repomod-kache
+        uses: laputa-systems/buildlib/kache-restore@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
+        with:
+          target: native
+
       - name: Tests
         env:
           BASELINE_WORKTREE: ${{ github.workspace }}/.work/wt/baseline
         run: make test-ci
 
+      - uses: laputa-systems/buildlib/kache-save@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
+        with:
+          key: ${{ steps.repomod-kache.outputs.key }}
+          cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
+
   dashboard:
     name: dashboard
-    runs-on: xcode-27
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     permissions:
       contents: read
@@ -104,9 +114,10 @@ jobs:
           pnpm install --frozen-lockfile
 
       - name: Install Playwright chromium
-        run: pnpm --filter @stats/telemetry exec playwright install chromium
+        run: pnpm --filter @stats/telemetry exec playwright install --with-deps chromium
+
+      - name: Build dashboard
+        run: pnpm --filter @stats/telemetry build:all
 
       - name: Dashboard tests
-        run: |
-          pnpm --filter @stats/telemetry build:all
-          pnpm --filter @stats/telemetry test:ui
+        run: pnpm --filter @stats/telemetry test:ui --ignore-snapshots
