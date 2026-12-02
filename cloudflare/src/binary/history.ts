@@ -1,3 +1,4 @@
+import { HOST_BYTE_FIELDS, type ByteTotals, type HostVolume } from "../host-volume.ts";
 import type { HistoryKind } from "../limits.ts";
 import { decodeColumns, isPresent, type ColumnView, type FrameView, type TableView } from "./columns.ts";
 
@@ -53,7 +54,7 @@ export interface SeriesView { readonly form: "series"; readonly metadata: Object
 export interface MetricsView { readonly form: "metrics"; readonly metadata: ObjectValue; readonly table: TableView }
 export interface CollectorView { readonly form: "collector"; readonly value: ObjectValue }
 export type SingleView = PointsView | SeriesView | MetricsView | CollectorView;
-export interface BundleView { readonly form: "bundle"; readonly metadata: ObjectValue; readonly entries: readonly { readonly name: string; readonly history: SingleView }[] }
+export interface BundleView { readonly form: "bundle"; readonly metadata: ObjectValue; readonly volume?: HostVolume; readonly entries: readonly { readonly name: string; readonly history: SingleView }[] }
 export type HistoryView = SingleView | BundleView;
 
 function fail(message: string): never { throw new Error(`stats history: ${message}`); }
@@ -79,9 +80,33 @@ export function bundleIdentity(value: ObjectValue): { readonly key: "hostId" | "
   const project = Object.hasOwn(value, "projectId");
   if (host === project) fail("bundle must have exactly one identity");
   const key = host ? "hostId" : "projectId";
-  exact(value, [key]);
+  exact(value, host ? [key, "volume"] : [key]);
   return { key, id: text(value[key]) };
 }
+function decimalCount(value: unknown): string {
+  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)$/u.test(value)) fail("invalid decimal count");
+  return value;
+}
+
+function volumeTotals(value: unknown): ByteTotals {
+  const found = object(value);
+  exact(found, HOST_BYTE_FIELDS);
+  const totals: Partial<Record<keyof ByteTotals, string>> = {};
+  for (const key of HOST_BYTE_FIELDS) {
+    const amount = found[key];
+    if (amount !== undefined) totals[key] = decimalCount(amount);
+  }
+  return totals;
+}
+
+function hostVolume(value: unknown): HostVolume {
+  const found = object(value);
+  exact(found, ["window", "sinceBoot", "boundaryLimited", "uptimeMs"]);
+  const { boundaryLimited, uptimeMs } = found;
+  if (typeof boundaryLimited !== "boolean") fail("invalid volume boundary flag");
+  return { window: volumeTotals(found.window), sinceBoot: volumeTotals(found.sinceBoot), boundaryLimited, ...(uptimeMs === undefined ? {} : { uptimeMs: decimalCount(uptimeMs) }) };
+}
+
 export function bundleEntry(identity: { readonly key: "hostId" | "projectId"; readonly id: string }, name: string, value: ObjectValue): void {
   if (identity.key === "hostId" ? !Object.hasOwn(SCHEMAS, name) : name !== "collector" && !(PROJECT_METRIC_KINDS as readonly string[]).includes(name)) fail("invalid bundled history kind");
   if (value.kind !== name || value[identity.key] !== identity.id) fail("history bundle identity or kind mismatch");
@@ -188,8 +213,9 @@ export function openHistory(input: ArrayBuffer | Uint8Array): { readonly root: H
     exact(top, ["form", "metadata", "entries"]);
     const bundle = object(top.metadata);
     const identity = bundleIdentity(bundle);
+    const volume = bundle.volume === undefined ? {} : { volume: hostVolume(bundle.volume) };
     const names = new Set<string>();
-    root = { form: "bundle", metadata: bundle, entries: list(top.entries).map(value => {
+    root = { form: "bundle", metadata: bundle, ...volume, entries: list(top.entries).map(value => {
       const entry = object(value);
       exact(entry, ["name", "node"]);
       const name = text(entry.name);

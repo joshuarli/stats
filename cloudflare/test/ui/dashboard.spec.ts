@@ -270,7 +270,15 @@ async function mock(page: Page, options: { online?: boolean; empty?: boolean; em
       return body;
     };
     if (kinds !== null) {
-      return fulfillHistory(route, { hostId, histories: Object.fromEntries(kinds.split(",").map(kind => [kind, historyBody(kind)])) });
+      const volume = url.searchParams.get("volume") === "1" ? {
+        volume: {
+          uptimeMs: "4500000",
+          window: { diskReadBytes: url.searchParams.has("from") ? "1024" : "4096", netRxBytes: "8192" },
+          sinceBoot: { diskReadBytes: "16384", netRxBytes: "32768" },
+          boundaryLimited: false
+        }
+      } : {};
+      return fulfillHistory(route, { hostId, ...volume, histories: Object.fromEntries(kinds.split(",").map(kind => [kind, historyBody(kind)])) });
     }
     return fulfillHistory(route, historyBody(kind));
   });
@@ -323,7 +331,6 @@ test("fleet and host views render charts, ranges, and keyboard controls", { tag:
   await expect(system).toContainText("kernel 7.2.9-2-stable · x86_64");
   await expect(system).toContainText("alpha-box");
   await expect(system).toContainText("8 GiB");
-  await expect(system).toContainText("Uptime");
   await page.keyboard.press("Escape");
   await expect(system).toHaveCount(0);
   await expect(page.getByLabel("Host metadata")).toHaveCount(0);
@@ -598,6 +605,11 @@ test("dragging a chart zooms the time window, and escape returns to live", async
   await page.goto("/");
   await page.getByRole("table", { name: "Fleet hosts" }).getByRole("link", { name: "alpha" }).click();
   await expect(page.getByRole("heading", { name: "Block latency" })).toBeVisible();
+  const volume = page.getByRole("table", { name: "Host data volume" });
+  const diskRead = volume.getByRole("row", { name: /Disk read/u });
+  await expect(diskRead.getByRole("cell").first()).toHaveText("4 KiB");
+  await expect(diskRead.getByRole("cell").last()).toHaveText("16 KiB");
+  await expect(page.getByText("Uptime 1 h 15 min")).toBeVisible();
   await page.waitForLoadState("networkidle");
   const plot = page.locator(".chart-plot .u-over").first();
   await expect(plot).toBeVisible();
@@ -617,7 +629,11 @@ test("dragging a chart zooms the time window, and escape returns to live", async
   await expect(page.getByRole("button", { name: "1h" })).toHaveAttribute("aria-pressed", "false");
   await expect.poll(() => requests.some(request => /[?&]from=\d+&to=\d+&kinds=summary,/u.test(request) && !request.includes("range="))).toBe(true);
 
+  await expect(diskRead.getByRole("cell").first()).toHaveText("1 KiB");
+  await expect(diskRead.getByRole("cell").last()).toHaveText("16 KiB");
+
   await page.keyboard.press("Escape");
+  await expect(diskRead.getByRole("cell").first()).toHaveText("4 KiB");
   await expect(page.getByRole("button", { name: /Reset/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Live" })).toHaveAttribute("aria-pressed", "true");
 });

@@ -617,12 +617,17 @@ function summaryFromRaw(row: RawRow): SummaryPoint {
   return { atMs, coverageMs: row.delta.intervalMs, partial: false, ...(cpu === undefined ? {} : { cpu }), ...(load === undefined ? {} : { load }), ...(mem === undefined ? {} : { mem }), ...(psi === undefined ? {} : { psi }), ...(gpu === undefined ? {} : { gpu }), ...(power === undefined ? {} : { power }), ...(row.sample.cpuCount === undefined ? {} : { cpuCount: row.sample.cpuCount }), ...(row.sample.uptimeMs === undefined ? {} : { uptimeMs: Number(row.sample.uptimeMs) }) };
 }
 
-function diskPoints(row: RawRow): Array<{ id: string; name: string; point: DiskPoint }> {
+type RawDiskPoint = Pick<Disk, "id" | "name" | "readSectors" | "writeSectors"> & { readonly point: DiskPoint };
+type RawNetPoint = Pick<Net, "id" | "rxBytes" | "txBytes"> & { readonly point: NetPoint };
+
+function diskPoints(row: RawRow): RawDiskPoint[] {
   if (row.delta.intervalMs <= 0) return [];
   const atMs = Number(row.sample.atMs);
   return Object.values(row.delta.disks).map((disk: Disk) => ({
     id: disk.id,
     name: disk.name,
+    readSectors: disk.readSectors,
+    writeSectors: disk.writeSectors,
     point: {
       atMs,
       readBytesPerSec: (Number(disk.readSectors) * 512 * 1000) / row.delta.intervalMs,
@@ -639,11 +644,13 @@ function diskPoints(row: RawRow): Array<{ id: string; name: string; point: DiskP
   }));
 }
 
-function netPoints(row: RawRow): Array<{ id: string; point: NetPoint }> {
+function netPoints(row: RawRow): RawNetPoint[] {
   if (row.delta.intervalMs <= 0) return [];
   const atMs = Number(row.sample.atMs);
   return Object.values(row.delta.nets).map((net: Net) => ({
     id: net.id,
+    rxBytes: net.rxBytes,
+    txBytes: net.txBytes,
     point: {
       atMs,
       rxBytesPerSec: (Number(net.rxBytes) * 1000) / row.delta.intervalMs,
@@ -668,8 +675,8 @@ export type HistoryPoints = SummaryPoint[] | Series<DiskPoint>[] | Series<NetPoi
 export interface RowPoints {
   readonly atMs: number;
   readonly summary: SummaryPoint;
-  readonly disks: readonly { readonly id: string; readonly name: string; readonly point: DiskPoint }[];
-  readonly nets: readonly { readonly id: string; readonly point: NetPoint }[];
+  readonly disks: readonly RawDiskPoint[];
+  readonly nets: readonly RawNetPoint[];
   readonly filesystems: readonly { readonly id: string; readonly point: FilesystemPoint }[];
   readonly block?: BlockPoint;
 }

@@ -242,6 +242,19 @@ is rejected. Keep the backing ArrayBuffer alive and immutable while using views.
 Compression must be decoded before these views exist; network and SQLite copies
 are not removed by this format.
 
+Host bundles requested with `volume=1` include a `volume` object in the bundle
+metadata. Its `window` and `sinceBoot` objects contain any reported
+`diskReadBytes`, `diskWriteBytes`, `netRxBytes`, and `netTxBytes` as decimal
+strings. `uptimeMs` is the latest sample's reported uptime, also as a decimal
+string, when available. The window sums retained same-boot deltas assigned by
+their ending sample's timestamp, with both requested endpoints included.
+Rollup windows sum whole buckets and use finer data at the edges.
+`boundaryLimited` signals that the finest retained tier could not resolve an
+edge and the cut bucket was skipped. Missing counters are omitted. Since-boot
+totals sum the cumulative counters present in the latest raw sample, independent
+of the requested window. This metadata does not require additional columns or
+change the ingest format.
+
 History metadata is `{format:"stats-history",node}`. Nodes distinguish a host
 summary, device series, a project metric table (one `f64` column per metric),
 collector JSON metadata, or a bundle of those; `docs/architecture.md` lists the

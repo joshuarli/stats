@@ -423,7 +423,7 @@ export function getSummary(hostId: string, query: HistoryQuery, signal: AbortSig
 }
 
 export function getHostHistories(hostId: string, query: HistoryQuery, signal: AbortSignal): Promise<HostHistories> {
-  return getHistory(`${historyUrl(hostId, query)}&kinds=summary,disks,nets,filesystems,block`, decodeHostHistories, hostCache, signal);
+  return getHistory(`${historyUrl(hostId, query)}&kinds=summary,disks,nets,filesystems,block&volume=1`, decodeHostHistories, hostCache, signal);
 }
 
 export function getFleetHistories(hostId: string, query: HistoryQuery, signal: AbortSignal): Promise<FleetHistories> {

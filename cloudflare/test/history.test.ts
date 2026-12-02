@@ -4,6 +4,7 @@ import type { Installation } from "../src/cloudflare/installation";
 import { retentionDelayMs } from "../src/core/installation/schema";
 import { historyQuery } from "../src/aggregate";
 import { HISTORY_CONTENT_TYPE } from "../src/binary/history";
+import { DAY_MS, HOUR_MS } from "../src/limits";
 import { gatewayHeaders } from "./gateway-headers";
 import { readFrame as frame } from "./support/history";
 import { fixtureText, frame as encode, frameFor, post, source } from "./ingest-worker";
@@ -161,10 +162,54 @@ describe("history", () => {
       expect(series!.every(entry => entry.points.length > 0), kind).toBe(true);
     }
 
-    for (const search of ["kinds=summary,memory", "kind=summary&kinds=summary", "kinds="]) {
+    for (const search of ["kinds=summary,memory", "kind=summary&kinds=summary", "kinds=", "kind=summary&volume=1", "kinds=summary&volume=2"]) {
       expect((await historySearch(host.hostId, search)).status, search).toBe(400);
     }
     expect((await historySearch("h_0123456789abcdef0123456789abcdef", "range=1h&kinds=summary")).status).toBe(404);
+  });
+
+  it("returns exact volume across history tiers and keeps the latest boot counters when zoomed", async () => {
+    const host = await createHost();
+    const batch = source("linux-normal");
+    const [first, last] = batch.samples;
+    const offset = 9_007_199_254_740_993n;
+    const samples = batch.samples.map((sample, index) => ({
+      ...sample,
+      nets: [{
+        id: "eth0", rxBytes: (offset + 62_501n * BigInt(index)).toString(),
+        txBytes: String(900_000_000 + 50_000 * index),
+        rxPackets: String(900_000 + 50 * index), txPackets: String(450_000 + 25 * index),
+        rxDrops: "0", rxErrors: "0", txDrops: "0", txErrors: "0"
+      }]
+    }));
+    expect((await post(host.token, encode({ ...batch, hostId: host.hostId, samples }))).status).toBe(200);
+
+    const sinceBoot = {
+      diskReadBytes: "6144614400", diskWriteBytes: "3072307200",
+      netRxBytes: (62_501n + offset).toString(), netTxBytes: "900050000"
+    };
+    const window = { diskReadBytes: "614400", diskWriteBytes: "307200", netRxBytes: "62501", netTxBytes: "50000" };
+    const kinds = "kinds=summary,disks,nets";
+    const volume = `${kinds}&volume=1`;
+    for (const [range, boundaryLimited] of [["1h", false], ["24h", false], ["30d", true]] as const) {
+      const body = await frame(await historySearch(host.hostId, `range=${range}&${volume}`));
+      expect(body).toMatchObject({ volume: { window, sinceBoot, boundaryLimited, uptimeMs: "900015000" } });
+    }
+    const earliest = Number(first!.atMs);
+    const latest = Number(last!.atMs);
+    const hourStart = Math.floor(earliest / HOUR_MS) * HOUR_MS;
+    for (const start of [earliest, earliest - DAY_MS, hourStart - 8 * DAY_MS]) {
+      const before = await frame(await historySearch(host.hostId, `from=${start}&to=${latest - 1}&${volume}`));
+      expect(before).toHaveProperty("volume", { window: {}, sinceBoot, boundaryLimited: false, uptimeMs: "900015000" });
+    }
+    const closedHour = await frame(await historySearch(host.hostId, `from=${hourStart - 8 * DAY_MS}&to=${hourStart + HOUR_MS - 1}&${volume}`));
+    expect(closedHour).toHaveProperty("volume", { window, sinceBoot, boundaryLimited: false, uptimeMs: "900015000" });
+
+    const without = await historySearch(host.hostId, `range=1h&${kinds}`);
+    const withVolume = await historySearch(host.hostId, `range=1h&${volume}`, { "If-None-Match": without.headers.get("etag")! });
+    expect(withVolume.status).toBe(200);
+    expect(await frame(without)).not.toHaveProperty("volume");
+    expect((await historySearch(host.hostId, `range=1h&${volume}`, { "If-None-Match": withVolume.headers.get("etag")! })).status).toBe(304);
   });
 
   it("answers with 304 until ingest changes the history version", async () => {

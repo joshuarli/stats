@@ -230,7 +230,11 @@ only a count every 60 seconds. On exit it prints `accepted`, `duplicates`,
 Open `https://stats.17166969.xyz` from a tailnet device (no login), or use the Node
 installation's tailnet origin. Hosts are at `/`, projects at `#/projects`, and
 services at `#/services`. Host pages show resource status, charts and device
-tables. Native project pages show deployment markers, request events, issues and
+tables. Uptime is measured at the latest sample. Data volume shows disk bytes
+read and written and network bytes received and sent, both for the selected
+window and from the cumulative counters on the latest sample. The since-boot
+column covers the disks and interfaces still reporting; devices and interfaces
+can reset their own counters. Native project pages show deployment markers, request events, issues and
 signal charts from application telemetry; service pages add host resource
 comparisons. Production has no Cloudflare collector or tail consumer.
 Cloudflare project histories and cost views remain available through the opt-in

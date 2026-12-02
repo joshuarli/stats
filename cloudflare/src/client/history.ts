@@ -1,3 +1,4 @@
+import type { HostVolume } from "../host-volume.ts";
 import type { BundleView, HistoryView, HostField, HostKind, ObjectValue, ProjectMetricKind, SingleView, SummaryField } from "../binary/history.ts";
 import { RANGES, type RangeKey } from "../limits.ts";
 import { gridAxis, hostAxis, Table, type Track } from "./columns.ts";
@@ -40,6 +41,7 @@ export interface HostHistories {
   readonly nets: DeviceHistory<"nets">;
   readonly filesystems: DeviceHistory<"filesystems">;
   readonly block: DeviceHistory<"block">;
+  readonly volume?: HostVolume;
 }
 
 export type FleetHistories = Pick<HostHistories, "summary" | "disks" | "nets" | "filesystems">;
@@ -167,7 +169,8 @@ export function decodeHostHistories(root: HistoryView): HostHistories {
   const bundle = bundled(root);
   return {
     ...decodeFleetHistories(root),
-    block: devicesFrom(entry(bundle, "block"), "block")
+    block: devicesFrom(entry(bundle, "block"), "block"),
+    ...(bundle.volume === undefined ? {} : { volume: bundle.volume })
   };
 }
 

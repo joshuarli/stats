@@ -62,8 +62,10 @@ await test("the same fixture frames give identical acknowledgment bytes, history
           assert.deepEqual(fromCore, await worker(`/api/v1/hosts/${host.hostId}/history?${search}`), `${entry.name} history ${search}`);
           if (fromCore.status === 200) frames += 1;
         }
-        const bundle = `range=${range}&kinds=${HISTORY_KINDS.join("+")}`;
-        assert.deepEqual(await core(`/hosts/${host.hostId}/history?${bundle}`), await worker(`/api/v1/hosts/${host.hostId}/history?${bundle}`), `${entry.name} history ${bundle}`);
+        for (const volume of ["", "&volume=1"]) {
+          const bundle = `range=${range}&kinds=${HISTORY_KINDS.join("+")}${volume}`;
+          assert.deepEqual(await core(`/hosts/${host.hostId}/history?${bundle}`), await worker(`/api/v1/hosts/${host.hostId}/history?${bundle}`), `${entry.name} history ${bundle}`);
+        }
       }
 
       for (const suffix of ["latest", "system"]) {

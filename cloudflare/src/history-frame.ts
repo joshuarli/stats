@@ -1,3 +1,4 @@
+import type { HostVolume } from "./host-volume.ts";
 import type { BlockPoint, DiskPoint, FilesystemPoint, NetPoint, Series, SummaryPoint } from "./aggregate";
 import { encodeColumns, type ColumnView, type TableView } from "./binary/columns.ts";
 import { SCHEMAS, type HostField, type HostKind, type ObjectValue } from "./binary/history.ts";
@@ -164,10 +165,10 @@ export function encodeHostHistory(columns: HostHistoryColumns): Uint8Array<Array
   return frame(hostNode(tables, columns), tables);
 }
 
-export function encodeHostBundle(hostId: string, columns: readonly HostHistoryColumns[]): Uint8Array<ArrayBuffer> {
+export function encodeHostBundle(hostId: string, columns: readonly HostHistoryColumns[], volume?: HostVolume): Uint8Array<ArrayBuffer> {
   const tables = new Tables();
   const entries = columns.map(entry => ({ name: entry.kind, node: hostNode(tables, entry) }));
-  return frame({ form: "bundle", metadata: { hostId }, entries }, tables);
+  return frame({ form: "bundle", metadata: { hostId, ...(volume === undefined ? {} : { volume }) }, entries }, tables);
 }
 
 function projectNode(tables: Tables, history: ProjectHistory) {

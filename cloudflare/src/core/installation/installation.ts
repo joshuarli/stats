@@ -9,6 +9,7 @@ import type { SampleRejection } from "../../observe/producer/channel.ts";
 import type { ExternalEventRecord } from "../../observe/ingest/model.ts";
 import { mediaProblem } from "../../ingest/http.ts";
 import { computeDelta, parseDelta } from "../../delta.ts";
+import { sinceBootVolume, type HostVolume } from "../../host-volume.ts";
 import { combineRollups, downsample, historyQuery, kindValue, kindsValue, pointsFromRows, rollupPoints, rollupFromRaw, type HistoryPoints, type HistoryQuery, type RawRow, type RollupPayload } from "../../aggregate.ts";
 import { encodeHostBundle, encodeHostHistory, encodeProjectBundle, encodeProjectHistory, hostHistoryColumns, type HostHistory, type HostHistoryColumns } from "../../history-frame.ts";
 import { HOUR_MS, HOUR_RETENTION_MS, MAX_BODY_BYTES, MAX_POINTS, MINUTE_MS, MINUTE_RETENTION_MS, PROJECT_SETTLE_MS, RAW_HISTORY_SPAN_MS, RAW_RETENTION_MS, RAW_STEP_MS, RANGE_MS, type HistoryKind, type RangeKey } from "../../limits.ts";
@@ -26,6 +27,7 @@ import { hostHistoryClass, hostHistoryExtent, OperationRun, projectHistoryClass,
 import type { Clock, Scheduler } from "../ports.ts";
 import type { SqlDatabase, SqlScopes } from "../sql.ts";
 import { RawRowCache } from "./raw-rows.ts";
+import { rawWindowVolume, rolledWindowVolume } from "./window-volume.ts";
 import { etagMatches, failure, frameResponse, historyEtag, historyWindowKey, json, notModified, validName } from "./responses.ts";
 import { migrate, retentionDelayMs, UPSERT_ROLLUP } from "./schema.ts";
 import { authenticateDeployToken, authenticateIngestToken, createService, deleteService, listServices, listServicesWithDeployments, MARKERS_LISTED, MAX_MARKER_BODY_BYTES, MAX_SERVICE_BODY_BYTES, purgeServiceDeployments, readService, readServiceDeployments, recordMarker, rotateServiceDeployToken, rotateServiceIngestToken, serviceProbeOwner, updateService } from "./services.ts";
@@ -103,10 +105,15 @@ export type AdminResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly status: 400 | 404 | 409; readonly code: "invalid_request" | "not_found" | "conflict"; readonly message: string };
 
+interface HistoryWindow {
+  readonly columns: (kind: HistoryKind) => HostHistoryColumns;
+  readonly volume: (sql: SqlDatabase) => HostVolume;
+}
+
 export class InstallationCore {
   private readonly ports: InstallationPorts;
   private readonly config: InstallationConfig;
-  private readonly historyCache = new Map<string, (kind: HistoryKind) => HostHistoryColumns>();
+  private readonly historyCache = new Map<string, HistoryWindow>();
   private readonly rawRows = new RawRowCache();
   private probingServices = false;
 
@@ -207,10 +214,14 @@ export class InstallationCore {
     }));
   }
 
-  async latest(hostId: string): Promise<LatestSample | null> {
-    const row = this.unpublished().rows<{ payload: string; received_at_ms: number }>("SELECT payload, received_at_ms FROM samples WHERE host_id = ? ORDER BY at_ms DESC, received_at_ms DESC LIMIT 1", hostId)[0];
+  private latestSample(sql: SqlDatabase, hostId: string): LatestSample | null {
+    const row = sql.rows<{ payload: string; received_at_ms: number }>("SELECT payload, received_at_ms FROM samples WHERE host_id = ? ORDER BY at_ms DESC, received_at_ms DESC LIMIT 1", hostId)[0];
     if (row === undefined) return null;
     return { hostId, receivedAtMs: row.received_at_ms, sample: JSON.parse(row.payload) as Sample };
+  }
+
+  async latest(hostId: string): Promise<LatestSample | null> {
+    return this.latestSample(this.unpublished(), hostId);
   }
 
   async system(hostId: string): Promise<{ hostId: string; reportedAtMs: number; system: SystemInfo } | null> {
@@ -273,7 +284,7 @@ export class InstallationCore {
     return { fromMs, toMs, resolution, range };
   }
 
-  private historyWindow(sql: SqlDatabase, hostId: string, query: HistoryQuery): ((kind: HistoryKind) => HostHistoryColumns) | null {
+  private historyWindow(sql: SqlDatabase, hostId: string, query: HistoryQuery): HistoryWindow | null {
     if (this.host(sql, hostId) === undefined) return null;
     const now = this.now();
     const { fromMs, toMs, resolution, range } = this.historyShape(query, now);
@@ -287,20 +298,23 @@ export class InstallationCore {
     return build;
   }
 
-  private historyBuilder(sql: SqlDatabase, hostId: string, fromMs: number, toMs: number, range: { range?: RangeKey }, resolution: HostHistoryResolution, now: number): (kind: HistoryKind) => HostHistoryColumns {
+  private historyBuilder(sql: SqlDatabase, hostId: string, fromMs: number, toMs: number, range: { range?: RangeKey }, resolution: HostHistoryResolution, now: number): HistoryWindow {
     const bucketMs = resolution === "raw" ? RAW_STEP_MS : resolution === "1m" ? MINUTE_MS : HOUR_MS;
     let pointsFor: (kind: HistoryKind) => HistoryPoints;
+    let windowVolume: (sql: SqlDatabase) => Pick<HostVolume, "window" | "boundaryLimited">;
     if (resolution === "raw") {
       const rows = this.rawRows.between(sql, hostId, fromMs, toMs, now);
       pointsFor = kind => pointsFromRows(rows, kind);
+      windowVolume = () => rawWindowVolume(rows);
     } else {
       if (resolution === "1h") sql.transaction(() => this.finalizeHours(sql, hostId));
       const rows = sql.rows<{ payload: string; bucket_ms: number }>("SELECT payload, bucket_ms FROM rollups WHERE host_id = ? AND resolution = ? AND bucket_ms >= ? AND bucket_ms <= ? ORDER BY bucket_ms ASC", hostId, resolution, fromMs, toMs);
       const payloads = rows.map(row => JSON.parse(row.payload) as RollupPayload);
       pointsFor = kind => rollupPoints(payloads, kind);
+      windowVolume = readSql => rolledWindowVolume(readSql, hostId, { fromMs, toMs }, resolution, now, payloads);
     }
     const built = new Map<HistoryKind, HostHistoryColumns>();
-    return kind => {
+    const columnsFor = (kind: HistoryKind): HostHistoryColumns => {
       const existing = built.get(kind);
       if (existing !== undefined) return existing;
       const points = pointsFor(kind);
@@ -320,6 +334,11 @@ export class InstallationCore {
       const columns = hostHistoryColumns(history);
       built.set(kind, columns);
       return columns;
+    };
+    let volume: HostVolume | undefined;
+    return {
+      columns: columnsFor,
+      volume: readSql => volume ??= { ...windowVolume(readSql), ...sinceBootVolume(this.latestSample(readSql, hostId)?.sample) }
     };
   }
 
@@ -699,17 +718,20 @@ export class InstallationCore {
           if (kind === null) return failure("invalid_request", "range, from and to, or kind is not supported", 400);
           kinds = [kind];
         }
+        const volume = url.searchParams.get("volume");
+        if (volume !== null && (volume !== "1" || kindsParam === null)) return failure("invalid_request", "volume must be 1 and requires kinds", 400);
+        const includeVolume = volume === "1";
         const shape = this.historyShape(query, this.now());
         const workloadClass = hostHistoryClass(shape.resolution, kinds);
-        const etag = historyEtag(`host:${found.host_id}`, this.historyVersion(sql, found.host_id), `${historyWindowKey(query)}&to=${shape.toMs}&res=${shape.resolution}`, kinds.join("+"));
+        const etag = historyEtag(`host:${found.host_id}`, this.historyVersion(sql, found.host_id), `${historyWindowKey(query)}&to=${shape.toMs}&res=${shape.resolution}`, kinds.join("+") + (includeVolume ? "+volume" : ""));
         if (etagMatches(request, etag)) {
           operation.describe(() => ({ operation: "host.history", workloadClass, work: { points: 0, cells: 0, outputBytes: 0, cache: "hit-304" } }));
           return notModified(etag);
         }
         const build = this.historyWindow(sql, found.host_id, query);
         if (build === null) return failure("not_found", "host not found", 404);
-        const columns = kinds.map(build);
-        const frame = kindsParam !== null ? encodeHostBundle(found.host_id, columns) : encodeHostHistory(columns[0]!);
+        const columns = kinds.map(build.columns);
+        const frame = kindsParam !== null ? encodeHostBundle(found.host_id, columns, includeVolume ? build.volume(sql) : undefined) : encodeHostHistory(columns[0]!);
         const extent = hostHistoryExtent(columns);
         operation.describe(() => ({ operation: "host.history", workloadClass, work: { ...extent, outputBytes: frame.byteLength, cache: "rebuilt" } }));
         return frameResponse(frame, etag);

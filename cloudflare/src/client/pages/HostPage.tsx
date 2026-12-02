@@ -6,6 +6,7 @@ import { getHostHistories, getSummary, getSystem, type Host } from "../api";
 import { createServiceResources, ServiceResourcesView } from "../components/ServiceResources";
 import { lastCell } from "../metrics";
 import { errorMessage } from "../format";
+import { duration } from "../health";
 import { createUpdateEffect } from "../effect";
 import { createListQuery, createRefreshRetention, loadQuery, loadServices } from "../queries";
 import { windowParams } from "../history-path";
@@ -30,6 +31,7 @@ import type { PsiWindow } from "../psi";
 import { rebootEvents } from "./host/shared";
 import { StatusStrip } from "./host/Status";
 import { SystemInfo } from "./host/System";
+import { HostVolumeWidget } from "./host/Volume";
 
 export function HostPage(): JSX.Element {
   const params = useParams();
@@ -74,6 +76,11 @@ function HostView(props: { readonly host: Host }): JSX.Element {
     )
   );
   const summary = () => histories().summary;
+  const volume = () => histories().volume;
+  const uptimeLabel = () => {
+    const ms = volume()?.uptimeMs;
+    return ms === undefined ? undefined : `Uptime ${duration(Number(ms))}`;
+  };
   const disks = () => histories().disks;
   const nets = () => histories().nets;
   const filesystems = () => histories().filesystems;
@@ -133,7 +140,10 @@ function HostView(props: { readonly host: Host }): JSX.Element {
             <Badge tone={status().tone} dot>{status().label}</Badge>
             <Errored fallback={null}>
               <Loading fallback={null}>
-                <SystemInfo system={system()} memoryBytes={() => lastCell(table().cells("mem.total"))} uptimeMs={() => lastCell(table().cells("uptimeMs"))} />
+                <Show when={uptimeLabel()}>{label => <Badge tone="neutral">{label()}</Badge>}</Show>
+              </Loading>
+              <Loading fallback={null}>
+                <SystemInfo system={system()} memoryBytes={() => lastCell(table().cells("mem.total"))} />
               </Loading>
             </Errored>
           </>
@@ -146,6 +156,7 @@ function HostView(props: { readonly host: Host }): JSX.Element {
 
       <Errored fallback={(error) => <ErrorState error={error()} compact />}>
         <Loading fallback={<SummarySkeleton />}>
+          <Show when={volume()}>{data => <HostVolumeWidget volume={data()} />}</Show>
           <Show
             when={table().rows > 0}
             fallback={
