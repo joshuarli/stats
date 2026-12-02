@@ -135,7 +135,7 @@ rivetkit 3.1.2-rc.1. `pnpm-workspace.yaml` lists `@rivet-dev/services` in
 installed. OpenOrange starts the services binary only beside a local Engine
 with tail consumers, and the generated descriptors drop every tail consumer.
 The package is UNLICENSED with no available source. The application image
-pins Node 26.13.1 Debian by digest. The Alpine standby already runs
+pins Node 26.14 Debian by digest. The Alpine standby already runs
 `@rivetkit/rivetkit-napi-linux-x64-musl`. Musl qualification of the rest of
 the closure, including the gnu-only `@rivet-dev/agentos-runtime-sidecar`, is
 unproven, so the image stays on Debian.
