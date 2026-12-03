@@ -23,7 +23,7 @@ source_commit=$(git rev-parse HEAD)
 pnpm --dir cloudflare build
 (cd cloudflare && node scripts/bundle-node.mjs)
 stage=$(mktemp -d "$root/.work/tmp/native-release.XXXXXX")
-cleanup() { rm -rf -- "$stage"; }
+cleanup() { rm -rf "$stage"; }
 interrupt() { cleanup; trap - "$1"; kill -s "$1" "$$"; }
 trap cleanup EXIT
 trap 'interrupt HUP' HUP
