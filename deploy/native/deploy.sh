@@ -61,10 +61,9 @@ cleanup_archive
 trap - EXIT HUP INT TERM
 
 echo "native-deploy: activating $commit on guest $guest_alias"
-remote_lisa "sh -s -- '$commit' '$source_commit'" <<'REMOTE'
+remote_lisa "sh -s -- '$commit'" <<'REMOTE'
 set -eu
 commit=$1
-source_commit=$2
 key=/home/josh/.local/share/stats-live-recovery/20261118/live-forward
 known=/home/josh/.local/share/stats-live-recovery/20261118/known_hosts
 guest() {
@@ -76,17 +75,5 @@ release="/opt/stats-node/releases/$commit"
 cd "$HOME/native-releases/$commit"
 tar -c . | guest "mkdir -p '$release' && tar -x -C '$release'"
 guest "cd '$release' && sha256sum -c MANIFEST.sha256 >/dev/null"
-printf 'stats_release=%s\nstats_source_commit=%s\nstats_data=/var/lib/stats-node/main\nstats_listen=127.0.0.1:8080\n' "$commit" "$source_commit" > stats-node.main.conf
-guest "cat > /etc/conf.d/stats-node.main.new" < stats-node.main.conf
-guest 'mv /etc/conf.d/stats-node.main.new /etc/conf.d/stats-node.main && rc-service stats-node.main restart'
-for n in 1 2 3 4 5 6 7 8 9 10; do
-  if guest 'wget -q -O - http://127.0.0.1:8080/health' > health.json 2>/dev/null; then
-    echo "native-deploy: $commit is ready"
-    exit 0
-  fi
-  sleep 1
-done
-guest 'rc-service stats-node.main status; tail -20 /var/log/stats-node.log' >&2 || true
-echo "native-deploy: health check failed for $commit" >&2
-exit 1
 REMOTE
+NATIVE_GUEST_TIMEOUT=300 sh deploy/native/guest-ssh.sh "exec 9>/run/stats-node.main.deploy.lock; flock -n 9 && /usr/bin/node --input-type=module - '$commit' '$source_commit' 9>&-" < deploy/native/activate.mjs

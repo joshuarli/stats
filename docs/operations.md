@@ -73,8 +73,8 @@ privileges. Block-latency collection requires util-linux `setpriv` and tracefs.
 
 `make stats-deploy` and `make worker-deploy` install the Node release in the
 Threadripper guest through Lisa. Observation storage ships with the Node
-receiver. Save the current release configuration before deployment in case
-you need to restore it.
+receiver. The activator checks the current release before changing the
+selection and verifies that health reports the expected release after restart.
 `make observe-sourcemap VERSION=...` uploads a source map from a tailnet device
 with no credential.
 
@@ -522,10 +522,11 @@ service probes reach their health URLs. The authoritative deployment command is
 uncommitted tree, builds and checksums a release, stages it on Lisa, transfers
 it through the guest's restricted forward, switches `stats_release` and
 `stats_source_commit`, restarts `stats-node.main` and waits for `/health`.
-A failed restart or readiness check requires manual receiver rollback.
-Verify the previous release's manifest in the guest, restore the saved
-`/etc/conf.d/stats-node.main` configuration and restart `stats-node.main`.
-Check guest-local and canonical health and keep the existing SQLite data.
+After a failed restart or readiness check, the activator restores the saved
+`/etc/conf.d/stats-node.main` and verifies the previous release. If automatic
+rollback fails or an interrupted process leaves a transaction directory, check
+its saved configuration and the selected release before retrying. Keep the
+existing SQLite data and verify guest-local and canonical health.
 
 `make stats-deploy-check` is the read-only form: it prints the guest's release,
 service status and health response without changing them. A restart takes about

@@ -27,5 +27,5 @@ if [ -n "${NATIVE_GUEST_KNOWN_HOSTS:-}" ]; then
   quoted_known_hosts=$(quote "$NATIVE_GUEST_KNOWN_HOSTS")
 fi
 quoted_command=$(quote "$1")
-exec timeout 120 ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$lisa" \
+exec timeout "${NATIVE_GUEST_TIMEOUT:-120}" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$lisa" \
   "exec ssh -o BatchMode=yes -o ConnectTimeout=15 -J threadripper -i $quoted_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlias=stats-native-rehearsal -o UserKnownHostsFile=$quoted_known_hosts -p 49177 root@127.0.0.1 $quoted_command"

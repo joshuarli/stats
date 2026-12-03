@@ -54,10 +54,10 @@ Stage Stats-only Caddy and identity on Threadripper's Tailscale address, with a
 supervised loopback connection to the guest. Verify against the canonical
 hostname using a client-local DNS override first. The current IaC deploy
 command exercises a disposable Discover target. IaC `b51690c69982` supports a
-runner on the placement host without a jump. The current Stats deploy script
-leaves the candidate selected after a failed health check. Qualify application
-rollback and run the IaC production operation against the existing guest
-before marking deployment exercised.
+runner on the placement host without a jump. The receiver activator now has a
+local regression test for restoring the prior selection when candidate health
+reports the wrong release. Exercise deployment and rollback through IaC
+against the existing guest before marking deployment exercised.
 
 The live Discover production, Discover preview and agentctl workerd configs
 use Lisa's private bridge listener on port 18467. Move those producers and
