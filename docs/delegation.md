@@ -1,5 +1,11 @@
 # Delegation
 
-Historical: host selection now delegates to iac; the application keeps build, activation and rollback.
+Set `IAC_ROOT` to the IaC checkout or put `iac` on `PATH`. Stats uses the
+inventory to select the receiver and run guest SSH. IaC uploads the archive,
+invokes the application activator and records a receipt. Stats owns the build,
+release readiness and rollback. Use `make stats-deploy-check` for a read-only
+check through the production transport.
 
-`deploy/deploy-host.sh` resolves `iac` through `IAC_ROOT` or `PATH`, requires the `stats` scope and the named host, and then runs the application's existing activation path. The previous direct selection from `deploy/hosts.json` is historical; `hosts.json` is now a projection of the iac inventory.
+`deploy/deploy-host.sh` uses the IaC Stats scope to select the agent host and
+keeps the application's activation path. `deploy/hosts.json` records build
+targets for that scope.

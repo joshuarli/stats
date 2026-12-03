@@ -4,8 +4,7 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
-- [Threadripper consolidation](#campaign-threadripper-consolidation) is blocked on a healthy receiver and a verified backup. Lisa still handles ingress.
-- Production runs on Node in the Threadripper guest through Lisa ingress. See [operations](operations.md#production-in-the-threadripper-guest) for the cutover, reset and recovery history. Continue with native recovery and self-improvement.
+- [Threadripper consolidation](#campaign-threadripper-consolidation) moved canonical ingress, the receiver deployment path and producer ingress to Threadripper. The shared Lisa edge remains in service.
 - Last accepted repository revision: `7065c9e890c4f24e4eee21a645c6c8a9f2735c08`; integration green at this revision is not established. S0 recorded a green fresh-checkout `make cloudflare-test`.
 - The Engine incident and failed soak are archived in the [load contention record](openorange.md#load-contention-2026-11-25) and [standby soak](../bench/results/2026-11-22-standby-soak/README.md). The owner waived the 24-hour native soak on November 29.
 - Performance P6–P9 remain unqualified. The fresh fixture preparation and first overhead study are consumed; STUF-90's tenth Engine shutdown is historical evidence.
@@ -29,42 +28,33 @@ Preserve exact acknowledged data, authentication, bounded queues and gap semanti
 
 ## Campaign: Threadripper consolidation
 
-Keep the QEMU guest and its SQLite state. Move HTTPS, tailnet identity,
-private producer routing, deployment and recovery off Lisa. Keep the Stats
-agent on Lisa and leave its shared edge services serving their other routes.
-IaC owns placement, ingress, DNS and deployment orchestration.
+Stats now terminates tailnet HTTPS on Threadripper and forwards locally to the
+existing Node and SQLite guest. IaC owns the Cloudflare record, ingress,
+producer routing and guest SSH placement. Lisa remains a monitored host.
 
-On December 3 Cloudflare reported a DNS-only Stats A record for Lisa with a
-60-second TTL. The public and Tailscale resolvers both returned Lisa's address. Both hosts accepted SSH. The Threadripper guest timed out
-on loopback while Node was in disk sleep at `jbd2_log_wait_commit`; five
-consecutive canonical health requests timed out while Stuff and Discover
-health returned 200. Threadripper's root filesystem reported 99% used.
-No current complete SQLite backup was verified. The CLI's logical export
-covers Installation only, so it cannot establish recovery of observations
-and infrastructure metrics.
+The December 3 cutover preserved the guest and its SQLite state. Before
+cutover, the exclusive SQLite writer stopped for a cold copy and the same
+release returned healthy 19 seconds after the backup began. The off-host
+archive `stats-threadripper-20261203.q6lqtP/snapshot.tar.gz` passed SHA-256
+verification and SQLite checks on all seven databases. The temporary guest copy
+was removed after off-host verification.
 
-Resume with repeated guest-loopback and canonical health checks, and verify a
-fresh off-host backup of the installation, observation and metrics stores.
-Check `sh deploy/native/guest-ssh.sh 'wget -T 5 -qO- http://127.0.0.1:8080/health'`
-and the guest's Node wait channel to distinguish a guest stall from ingress
-failure. Keep a known-good baseline and preserve the old ingress through DNS
-convergence.
+IaC deployed `0e8ef0ad19b0`, rolled back to `6b59676ee407`, then deployed
+`0e8ef0ad19b0` again. The receipts are in IaC's ownership inventory. Public and
+Tailscale DNS converged on Threadripper. Lisa's shared Caddy removed the
+Stats site with a graceful reload and kept its start time. Its former tunnel
+and producer proxy are disabled and removed from active configuration.
 
-Stage Stats-only Caddy and identity on Threadripper's Tailscale address, with a
-supervised loopback connection to the guest. Verify against the canonical
-hostname using a client-local DNS override first. The current IaC deploy
-command exercises a disposable Discover target. IaC `b51690c69982` supports a
-runner on the placement host without a jump. The receiver activator now has a
-local regression test for restoring the prior selection when candidate health
-reports the wrong release. Exercise deployment and rollback through IaC
-against the existing guest before marking deployment exercised.
+Discover preview, Discover production and agentctl now use the write-only
+HTTPS listener on the canonical Stats hostname. Lisa needs only a scoped
+container egress rule for its own producers. Their existing credentials,
+application releases and data directories were kept. A preview deployment
+marker was accepted on the scoped listener.
 
-The live Discover production, Discover preview and agentctl workerd configs
-use Lisa's private bridge listener on port 18467. Move those producers and
-verify accepted events and markers with existing credentials before retiring
-the proxy. Test ingress, ingestion,
-history and release rollback with Lisa unreachable from the test paths.
-Check services and boot ordering separately from any coordinated host reboot.
+A full Threadripper reboot needs a window for its other workloads. The guest
+receiver and ingress services have separate restart checks and production boot
+entries. The registered `tim` host was offline before DNS cutover. Its
+last Tailscale sighting was 17:01 UTC and SSH timed out during verification.
 
 ## Campaign: Native Stats
 

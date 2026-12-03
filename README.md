@@ -2,8 +2,8 @@
 
 Stats monitors Linux and macOS hosts and displays their telemetry in a
 tailnet-only dashboard. The agent samples every 15 seconds by default and
-uploads binary batches over HTTPS. Lisa handles HTTPS and tailnet identity.
-Node.js and SQLite run in `stats-recovery-vm` on Threadripper.
+uploads binary batches over HTTPS. Threadripper handles HTTPS and tailnet
+identity. Node.js and SQLite run in its `stats-recovery-vm` guest.
 
 See [host provisioning](docs/operations.md#deployment) and the
 [application telemetry guide](docs/integration.md).

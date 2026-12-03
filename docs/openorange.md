@@ -308,7 +308,7 @@ checks this policy under the guest's OpenRC version and needs Docker.
   pre-reboot-20261120 stats.qcow2` with the guest down), since it grows the
   image.
 - **Deployment markers.** Lisa's relay at `172.29.80.20:8080`
-  (`deploy/native/stats-direct.Caddyfile`) also forwards
+  also forwarded
   `POST /ingest/services/NAME/deployments`, which Stats authenticates with the
   service deploy token. OpenOrange's `record-deployment` and `sync-deployments`
   deliver again; the queued Discover and Wine markers were drained.

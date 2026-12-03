@@ -1,7 +1,7 @@
 # Operations
 
-Production runs on Node in the Threadripper guest with a standalone tunnel on
-Lisa. See [production in the Threadripper guest](#production-in-the-threadripper-guest)
+Production runs on Node in the Threadripper guest behind Threadripper ingress.
+See [production in the Threadripper guest](#production-in-the-threadripper-guest)
 for deployment and recovery. Cloudflare collection, tail and cost sections
 describe the provider adapter and historical data.
 
@@ -446,12 +446,14 @@ otherwise. The Worker applies the same rule behind the gateway.
 
 ### Production in the Threadripper guest
 
-Lisa terminates HTTPS for `stats.17166969.xyz` on its Tailscale address.
+Threadripper terminates HTTPS for `stats.17166969.xyz` on its Tailscale address.
 Caddy uses the identity sidecar and forwards authenticated traffic with
-`Stats-Gateway-Secret` to `127.0.0.1:18489`. On Lisa, `stats-live-tunnel`
-forwards that port through Threadripper to `127.0.0.1:8080` in
-`stats-recovery-vm`. The guest runs `stats-node.main` and owns the SQLite data.
-Lisa also runs the private producer proxy and stages guest releases.
+`Stats-Gateway-Secret` to `127.0.0.1:18489`. The local SSH forward reaches
+`127.0.0.1:8080` in `stats-recovery-vm`. The guest runs `stats-node.main`
+and owns the SQLite data. The same hostname on port 18467 accepts only
+signed application-event and deployment-marker POSTs. Lisa's Workerd
+containers use a scoped egress rule to reach that listener. Lisa's former Stats
+handlers and forwarding units are retired.
 
 Production moved to Node on 2026-11-26.
 On 2026-11-26 at 15:53 UTC the OpenOrange units, the stats-infra-collector,
@@ -485,9 +487,9 @@ recovery directory, so it no longer depends on the build tree. The rebase was
 done during a planned guest stop at 21:28 UTC; the Node unit came back without
 intervention and public health stayed 200.
 
-Boot survival is three OpenRC entries, all in the default runlevel:
-`stats-recovery-vm` and its watchdog on Threadripper, `stats-node.main` in the
-guest, and `stats-live-tunnel` on Lisa. The VM unit fails loudly if its disk
+The default OpenRC runlevel starts `stats-recovery-vm` and its watchdog,
+`stats-local-tunnel`, `stats-edge-identity`, and `stats-edge` on Threadripper.
+The guest starts `stats-node.main`. The VM unit fails loudly if its disk
 or seed ISO is missing, and the Node unit retries without limit. On 2026-11-28
 each entry's runlevel link and started status were verified without a host
 reboot; no reboot was performed as part of the repair. Durable roots are
