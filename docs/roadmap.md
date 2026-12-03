@@ -37,7 +37,9 @@ cutover, the exclusive SQLite writer stopped for a cold copy and the same
 release returned healthy 19 seconds after the backup began. The off-host
 archive `stats-threadripper-20261203.q6lqtP/snapshot.tar.gz` passed SHA-256
 verification and SQLite checks on all seven databases. The temporary guest copy
-was removed after off-host verification.
+was removed after off-host verification. A sandboxed Node process opened a
+disposable extraction and served the host roster, service inventory and
+pre-cutover host history.
 
 IaC deployed `0e8ef0ad19b0`, rolled back to `6b59676ee407`, then deployed
 `0e8ef0ad19b0` again. The receipts are in IaC's ownership inventory. Public and
@@ -50,6 +52,22 @@ HTTPS listener on the canonical Stats hostname. Lisa needs only a scoped
 container egress rule for its own producers. Their existing credentials,
 application releases and data directories were kept. A preview deployment
 marker was accepted on the scoped listener.
+
+Five HTTP 200 responses per endpoint gave these workstation medians in
+milliseconds. The measurements came from separate windows under changing load.
+
+| Request | Lisa ingress | Threadripper ingress |
+| --- | ---: | ---: |
+| `/health` | 125 | 131 |
+| `/api/v1/hosts` | 102 | 89 |
+| `/api/v1/services` | 120 | 72 |
+
+The two former dedicated Lisa supervisor cgroups used 4.9 MiB in the
+baseline sample. The three Threadripper supervisor cgroups used 14.4 MiB
+and held six processes after restart. The separate Caddy and identity
+container PIDs used 32.8 MiB and 16.6 MiB RSS. Lisa's shared Caddy and
+identity processes still serve unrelated routes. The IaC rollback took
+8.3 seconds and the repeat deployment took 7.1 seconds with a cached build.
 
 A full Threadripper reboot needs a window for its other workloads. The guest
 receiver and ingress services have separate restart checks and production boot
