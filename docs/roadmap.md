@@ -73,6 +73,7 @@ A full Threadripper reboot needs a window for its other workloads. The guest
 receiver and ingress services have separate restart checks and production boot
 entries. The registered `tim` host was offline before DNS cutover. Its
 last Tailscale sighting was 17:01 UTC and SSH timed out during verification.
+The owner accepted the cutover with `tim` offline.
 
 ## Campaign: Native Stats
 
