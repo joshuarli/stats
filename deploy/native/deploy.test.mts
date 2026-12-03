@@ -8,50 +8,38 @@ import { test } from "node:test";
 
 const root = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/u, "");
 
-test("native deploy check is read-only and reaches the guest through the pinned forward", () => {
+test("native deploy check delegates to IaC without building or activating a release", t => {
   const directory = mkdtempSync(join(tmpdir(), "native-deploy-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
   const bin = join(directory, "bin");
   const calls = join(directory, "calls");
   mkdirSync(bin);
-  writeFileSync(join(bin, "ssh"), `#!/bin/sh
-printf '%s\\n' "$*" >> "${calls}"
-case "$*" in
-  *'cat /etc/conf.d/stats-node.main'*)
-    echo 'stats_release=abc123456789'
-    echo '* status: started'
-    echo '{"status":"ok","service":"stats","release":"stats-node-abc123456789"}'
-    ;;
-esac
-`, { mode: 0o755 });
+  writeFileSync(join(bin, "iac"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$CALLS"\n', { mode: 0o755 });
   const result = spawnSync("sh", ["deploy/native/deploy.sh", "--check"], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, NATIVE_DEPLOY_HOST: "fake-host" }
+    env: { ...process.env, IAC_ROOT: directory, CALLS: calls },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /stats_release=abc123456789/u);
-  assert.match(result.stdout, /"status":"ok"/u);
-  const recorded = readFileSync(calls, "utf8");
-  assert.match(recorded, /fake-host/u);
-  assert.match(recorded, /stats-native-rehearsal/u);
-  assert.match(recorded, /49177/u);
-  assert.doesNotMatch(recorded, /restart/u);
-  assert.doesNotMatch(recorded, /tar -x/u);
+  assert.equal(readFileSync(calls, "utf8"), "stats-deploy\n--check\n");
 });
 
-test("the guest transport preserves shell quoting and forwards stdin", t => {
+test("the IaC guest transport receives the command and stdin unchanged", t => {
   const scratch = join(root, ".work/tmp");
   mkdirSync(scratch, { recursive: true });
   const directory = mkdtempSync(join(scratch, "guest-ssh-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  writeFileSync(join(directory, "ssh"), `#!/bin/sh
-for command do :; done
-exec sh -c "$command"
-`, { mode: 0o755 });
+  mkdirSync(join(directory, "bin"));
+  writeFileSync(join(directory, "bin/iac"), [
+    "#!/bin/sh",
+    '[ "$1" = stats-guest ] || exit 1',
+    'exec sh -c "${2#--guest-command=}"',
+    "",
+  ].join("\n"), { mode: 0o755 });
   const result = spawnSync("sh", ["deploy/native/guest-ssh.sh", "printf '<%s>\\n' \"$(cat)\""], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
+    env: { ...process.env, IAC_ROOT: directory },
     input: "agent's configuration $HOME",
   });
   assert.equal(result.status, 0, result.stderr);

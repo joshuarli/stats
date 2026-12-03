@@ -71,8 +71,9 @@ config, or service unit that changed. A Linux host also needs an entry in
 With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
 privileges. Block-latency collection requires util-linux `setpriv` and tracefs.
 
-`make stats-deploy` and `make worker-deploy` install the Node release in the
-Threadripper guest through Lisa. Observation storage ships with the Node
+`make stats-deploy` and `make worker-deploy` build a Node release and invoke
+`iac stats-deploy` to install it in the Threadripper guest.
+Observation storage ships with the Node
 receiver. The activator checks the current release before changing the
 selection and verifies that health reports the expected release after restart.
 `make observe-sourcemap VERSION=...` uploads a source map from a tailnet device
@@ -519,17 +520,18 @@ can collect CPU, memory and I/O counters after each restart.
 The server runs with `STATS_AUTH=gateway` and the guest's ordinary network, so
 service probes reach their health URLs. The authoritative deployment command is
 `make stats-deploy` ([source](../deploy/native/deploy.sh)): it refuses an
-uncommitted tree, builds and checksums a release, stages it on Lisa, transfers
-it through the guest's restricted forward, switches `stats_release` and
-`stats_source_commit`, restarts `stats-node.main` and waits for `/health`.
+uncommitted tree and builds and checksums a release. IaC selects the receiver
+and transfers artifacts directly through Threadripper's guest SSH route.
+The application switches `stats_release` and `stats_source_commit`, restarts
+`stats-node.main` and checks `/health`.
 After a failed restart or readiness check, the activator restores the saved
 `/etc/conf.d/stats-node.main` and verifies the previous release. If automatic
 rollback fails or an interrupted process leaves a transaction directory, check
 its saved configuration and the selected release before retrying. Keep the
 existing SQLite data and verify guest-local and canonical health.
 
-`make stats-deploy-check` is the read-only form: it prints the guest's release,
-service status and health response without changing them. A restart takes about
+`make stats-deploy-check` is the read-only form. It verifies service status
+and health and prints the guest and running release. A restart takes about
 one second to readiness (ten cycles measured 0.66–1.03 s). `make node-deploy`
 is retired and fails loudly; the old host Docker installation is gone. The
 Cloudflare compatibility lane is `make cloudflare-check`.

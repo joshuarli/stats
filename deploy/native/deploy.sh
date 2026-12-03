@@ -1,79 +1,40 @@
 #!/bin/sh
-# Deploy the native Node server to the stats-recovery-vm guest.
 set -eu
 
-usage() {
-  echo "usage: deploy/native/deploy.sh [--check] [--guest-alias NAME]" >&2
-  exit 2
-}
+if [ -n "${IAC_ROOT:-}" ]; then
+  iac=$IAC_ROOT/bin/iac
+else
+  iac=$(command -v iac) || iac=
+fi
+[ -n "$iac" ] && [ -x "$iac" ] || { echo 'Set IAC_ROOT to an IaC checkout with bin/iac, or put iac on PATH.' >&2; exit 1; }
 
-mode=deploy
-guest_alias=stats-standby
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --check) mode=check ;;
-    --guest-alias) shift; [ "$#" -gt 0 ] || usage; guest_alias=$1 ;;
-    *) usage ;;
-  esac
-  shift
-done
+case "$#:$*" in
+  1:--check) exec "$iac" stats-deploy --check ;;
+  0:) ;;
+  *) echo 'usage: deploy/native/deploy.sh [--check]' >&2; exit 2 ;;
+esac
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-
-lisa=${NATIVE_DEPLOY_HOST:-josh@lisa}
-remote_lisa() {
-  timeout 300 ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$lisa" "$@"
-}
-
-if [ "$mode" = check ]; then
-  echo "native-deploy: checking guest $guest_alias through $lisa"
-  sh deploy/native/guest-ssh.sh 'cat /etc/conf.d/stats-node.main; rc-service stats-node.main status; wget -q -O - http://127.0.0.1:8080/health'
-  exit 0
-fi
-
 status=$(git status --porcelain --untracked-files=no)
-test -z "$status" || { echo "native-deploy: commit tracked changes first, so the release name is its content" >&2; exit 1; }
-commit=$(git rev-parse --short=12 HEAD)
+test -z "$status" || { echo 'Commit tracked changes before deploying a receiver release.' >&2; exit 1; }
 source_commit=$(git rev-parse HEAD)
-stage="$root/.work/tmp/native-release/$commit"
 
 pnpm --dir cloudflare build
 (cd cloudflare && node scripts/bundle-node.mjs)
-rm -rf "$stage"
-mkdir -p "$stage/cloudflare/src/node" "$stage/cloudflare/.cloudflare/output/v0/workers/default"
-cp .work/tmp/node-bundle/main.mjs "$stage/cloudflare/src/node/"
-cp -R cloudflare/.cloudflare/output/v0/workers/default/assets "$stage/cloudflare/.cloudflare/output/v0/workers/default/"
-(cd "$stage" && find . -type f ! -name MANIFEST.sha256 -exec sha256sum {} +) > "$stage/MANIFEST.sha256"
-test -s "$stage/MANIFEST.sha256"
+stage=$(mktemp -d "$root/.work/tmp/native-release.XXXXXX")
+cleanup() { rm -rf -- "$stage"; }
+interrupt() { cleanup; trap - "$1"; kill -s "$1" "$$"; }
+trap cleanup EXIT
+trap 'interrupt HUP' HUP
+trap 'interrupt INT' INT
+trap 'interrupt TERM' TERM
+trap 'interrupt QUIT' QUIT
+mkdir -p "$stage/bundle/cloudflare/src/node" "$stage/bundle/cloudflare/.cloudflare/output/v0/workers/default"
+cp .work/tmp/node-bundle/main.mjs "$stage/bundle/cloudflare/src/node/"
+cp -R cloudflare/.cloudflare/output/v0/workers/default/assets "$stage/bundle/cloudflare/.cloudflare/output/v0/workers/default/"
+(cd "$stage/bundle" && find . -type f ! -name MANIFEST.sha256 -exec sha256sum {} +) > "$stage/bundle/MANIFEST.sha256"
+test -s "$stage/bundle/MANIFEST.sha256"
+COPYFILE_DISABLE=1 tar -cf "$stage/release.tar" -C "$stage/bundle" .
 
-echo "native-deploy: staging $commit on $lisa"
-archive=$(mktemp "$stage.tar.XXXXXX")
-cleanup_archive() { rm -f "$archive"; }
-interrupt_archive() { cleanup_archive; trap - "$1"; kill -s "$1" "$$"; }
-trap cleanup_archive EXIT
-trap 'interrupt_archive HUP' HUP
-trap 'interrupt_archive INT' INT
-trap 'interrupt_archive TERM' TERM
-(cd "$stage" && COPYFILE_DISABLE=1 tar -cf "$archive" .)
-remote_lisa "rm -rf ~/native-releases/$commit && mkdir -p ~/native-releases/$commit && tar -x -C ~/native-releases/$commit" < "$archive"
-cleanup_archive
-trap - EXIT HUP INT TERM
-
-echo "native-deploy: activating $commit on guest $guest_alias"
-remote_lisa "sh -s -- '$commit'" <<'REMOTE'
-set -eu
-commit=$1
-key=/home/josh/.local/share/stats-live-recovery/20261118/live-forward
-known=/home/josh/.local/share/stats-live-recovery/20261118/known_hosts
-guest() {
-  ssh -o BatchMode=yes -o ConnectTimeout=15 -J threadripper -i "$key" -o IdentitiesOnly=yes \
-    -o StrictHostKeyChecking=yes -o HostKeyAlias=stats-native-rehearsal \
-    -o UserKnownHostsFile="$known" -p 49177 root@127.0.0.1 "$@"
-}
-release="/opt/stats-node/releases/$commit"
-cd "$HOME/native-releases/$commit"
-tar -c . | guest "mkdir -p '$release' && tar -x -C '$release'"
-guest "cd '$release' && sha256sum -c MANIFEST.sha256 >/dev/null"
-REMOTE
-NATIVE_GUEST_TIMEOUT=300 sh deploy/native/guest-ssh.sh "exec 9>/run/stats-node.main.deploy.lock; flock -n 9 && /usr/bin/node --input-type=module - '$commit' '$source_commit' 9>&-" < deploy/native/activate.mjs
+"$iac" stats-deploy --artifact "$stage/release.tar" --activator "$root/deploy/native/activate.mjs" --revision "$source_commit"
