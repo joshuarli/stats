@@ -34,8 +34,8 @@ private producer routing, deployment and recovery off Lisa. Keep the Stats
 agent on Lisa and leave its shared edge services serving their other routes.
 IaC owns placement, ingress, DNS and deployment orchestration.
 
-On December 3 the public resolver and Tailscale DNS both returned Lisa's
-address for Stats. Both hosts accepted SSH. The Threadripper guest timed out
+On December 3 Cloudflare reported a DNS-only Stats A record for Lisa with a
+60-second TTL. The public and Tailscale resolvers both returned Lisa's address. Both hosts accepted SSH. The Threadripper guest timed out
 on loopback while Node was in disk sleep at `jbd2_log_wait_commit`; five
 consecutive canonical health requests timed out while Stuff and Discover
 health returned 200. Threadripper's root filesystem reported 99% used.
@@ -53,14 +53,16 @@ convergence.
 Stage Stats-only Caddy and identity on Threadripper's Tailscale address, with a
 supervised loopback connection to the guest. Verify against the canonical
 hostname using a client-local DNS override first. The current IaC deploy
-command exercises a disposable Discover target. Add a Stats production
-operation that invokes the app's verified activation and rollback, then run
-it against the existing guest before claiming delegated production deployment.
+command exercises a disposable Discover target. IaC `b51690c69982` supports a
+runner on the placement host without a jump. The current Stats deploy script
+leaves the candidate selected after a failed health check. Qualify application
+rollback and run the IaC production operation against the existing guest
+before marking deployment exercised.
 
-Check the Discover and agentctl workerd bindings before retiring the Lisa
-producer proxy. Their source points to Lisa's private bridge listener on port
-18467. Move affected producers to the canonical route and verify accepted
-events and markers with existing credentials. Test ingress, ingestion,
+The live Discover production, Discover preview and agentctl workerd configs
+use Lisa's private bridge listener on port 18467. Move those producers and
+verify accepted events and markers with existing credentials before retiring
+the proxy. Test ingress, ingestion,
 history and release rollback with Lisa unreachable from the test paths.
 Check services and boot ordering separately from any coordinated host reboot.
 

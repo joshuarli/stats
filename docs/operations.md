@@ -72,8 +72,9 @@ With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
 privileges. Block-latency collection requires util-linux `setpriv` and tracefs.
 
 `make stats-deploy` and `make worker-deploy` install the Node release in the
-Threadripper guest through Lisa. Failed health restores the previous release.
-Observation storage ships with the Node receiver.
+Threadripper guest through Lisa. Observation storage ships with the Node
+receiver. Save the current release configuration before deployment in case
+you need to restore it.
 `make observe-sourcemap VERSION=...` uploads a source map from a tailnet device
 with no credential.
 
@@ -521,6 +522,11 @@ service probes reach their health URLs. The authoritative deployment command is
 uncommitted tree, builds and checksums a release, stages it on Lisa, transfers
 it through the guest's restricted forward, switches `stats_release` and
 `stats_source_commit`, restarts `stats-node.main` and waits for `/health`.
+A failed restart or readiness check requires manual receiver rollback.
+Verify the previous release's manifest in the guest, restore the saved
+`/etc/conf.d/stats-node.main` configuration and restart `stats-node.main`.
+Check guest-local and canonical health and keep the existing SQLite data.
+
 `make stats-deploy-check` is the read-only form: it prints the guest's release,
 service status and health response without changing them. A restart takes about
 one second to readiness (ten cycles measured 0.66–1.03 s). `make node-deploy`
