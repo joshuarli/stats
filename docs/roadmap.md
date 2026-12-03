@@ -4,6 +4,7 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
+- [Threadripper consolidation](#campaign-threadripper-consolidation) is blocked on a healthy receiver and a verified backup. Lisa still handles ingress.
 - Production runs on Node in the Threadripper guest through Lisa ingress. See [operations](operations.md#production-in-the-threadripper-guest) for the cutover, reset and recovery history. Continue with native recovery and self-improvement.
 - Last accepted repository revision: `7065c9e890c4f24e4eee21a645c6c8a9f2735c08`; integration green at this revision is not established. S0 recorded a green fresh-checkout `make cloudflare-test`.
 - The Engine incident and failed soak are archived in the [load contention record](openorange.md#load-contention-2026-11-25) and [standby soak](../bench/results/2026-11-22-standby-soak/README.md). The owner waived the 24-hour native soak on November 29.
@@ -25,6 +26,43 @@ Preserve exact acknowledged data, authentication, bounded queues and gap semanti
 | S3 | Simplification | `cloudflare/src/metrics/`, release evaluator | Bring forward the measurements needed by S2 | `make cloudflare-test`; verify the investigation scenarios below |
 | S4 | Simplification | `deploy/orange/`, Stuff runtime build | Isolated runtime baseline | `make orange-test`; compare edit-to-ready and closure against baseline |
 | STA-128 | Performance W4 | `bench/observation-overhead*.mjs` | Classify original browser failure, preserve attempt ledger; no new allowance is implied | `node --test bench/observation-overhead-analysis.test.mjs`; full five-pair study requires its original conditions |
+
+## Campaign: Threadripper consolidation
+
+Keep the QEMU guest and its SQLite state. Move HTTPS, tailnet identity,
+private producer routing, deployment and recovery off Lisa. Keep the Stats
+agent on Lisa and leave its shared edge services serving their other routes.
+IaC owns placement, ingress, DNS and deployment orchestration.
+
+On December 3 the public resolver and Tailscale DNS both returned Lisa's
+address for Stats. Both hosts accepted SSH. The Threadripper guest timed out
+on loopback while Node was in disk sleep at `jbd2_log_wait_commit`; five
+consecutive canonical health requests timed out while Stuff and Discover
+health returned 200. Threadripper's root filesystem reported 99% used.
+No current complete SQLite backup was verified. The CLI's logical export
+covers Installation only, so it cannot establish recovery of observations
+and infrastructure metrics.
+
+Resume with repeated guest-loopback and canonical health checks, and verify a
+fresh off-host backup of the installation, observation and metrics stores.
+Check `sh deploy/native/guest-ssh.sh 'wget -T 5 -qO- http://127.0.0.1:8080/health'`
+and the guest's Node wait channel to distinguish a guest stall from ingress
+failure. Keep a known-good baseline and preserve the old ingress through DNS
+convergence.
+
+Stage Stats-only Caddy and identity on Threadripper's Tailscale address, with a
+supervised loopback connection to the guest. Verify against the canonical
+hostname using a client-local DNS override first. The current IaC deploy
+command exercises a disposable Discover target. Add a Stats production
+operation that invokes the app's verified activation and rollback, then run
+it against the existing guest before claiming delegated production deployment.
+
+Check the Discover and agentctl workerd bindings before retiring the Lisa
+producer proxy. Their source points to Lisa's private bridge listener on port
+18467. Move affected producers to the canonical route and verify accepted
+events and markers with existing credentials. Test ingress, ingestion,
+history and release rollback with Lisa unreachable from the test paths.
+Check services and boot ordering separately from any coordinated host reboot.
 
 ## Campaign: Native Stats
 
