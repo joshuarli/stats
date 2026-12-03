@@ -24,12 +24,12 @@ into `.work/llvm-agent-build/target-<arch>`, never `agent/target`.
 
 ## Deployment
 
-`deploy/hosts.json` records each host's SSH transport, musl target, init system
-and elevation. Threadripper and Lisa use normal SSH. Stuff uses
-`~/.config/stuff/primary/ssh_config`. The Stats guest reaches its existing
-verified forward through Lisa and Threadripper with
-[`guest-ssh.sh`](../deploy/native/guest-ssh.sh). Both guest connections log
-in as root.
+[IaC's Stats inventory](https://github.com/joshuarli/iac/blob/master/inventory/services/stats.toml)
+owns host placement and service configuration. For host-agent deployment,
+`deploy/deploy-host.sh` reads SSH transport, init and elevation from `iac`
+via `IAC_ROOT` or `PATH`. It checks that `deploy/hosts.json` lists the same hosts
+as the IaC Stats scope and reads each Rust target from that file.
+
 `deploy/deploy-host.sh` installs the binary and service unit from
 `agent/contrib/`, restarts only when the SHA-256 or unit content changed,
 preserves `/etc/stats/agent.json` and the token, and fails when the config is
@@ -37,8 +37,8 @@ missing.
 
 ```sh
 make worker-check          # build + deploy validation, no upload
-make deploy                # tests, Worker, live smoke, then every host
-make stats-deploy-check    # read-only selected/running image and node version
+make deploy                # preflight, tests, Node release, then host agents
+make stats-deploy-check     # guest release configuration, service status, and health
 make deploy-host-<key>     # one host from deploy/hosts.json, idempotent
 make deploy-hosts          # every host in the manifest
 make rollback-host-<key>   # restore /usr/local/bin/stats.prev on one host
@@ -123,7 +123,7 @@ the policy fields; this page does not copy them. The same binary also runs as
 `node --experimental-strip-types cloudflare/src/cli/statsctl.ts`. For Cloudflare
 projects, run `health` first and resolve unhealthy sources before trusting a verdict.
 That command judges provider collection and tail data, which are unavailable on
-the default OpenOrange deployment. Exit codes: 0 read
+production Node deployment. Exit codes: 0 read
 succeeded or improved, 2 usage, 3 authentication, 4 transport or contract
 failure, 5 pending or insufficient data, 6 unchanged or confounded, 7
 regressed, 8 `observe rollouts` found settled rollouts to look at. `--json` prints one `statsctl/1` document. Resumable verdict state
@@ -354,7 +354,7 @@ Live runs took 0.5 to 2.1 s of wall time.
 
 ## Cloudflare adapter deployment reference
 
-The default Make deployment targets install OpenOrange. The retained Cloudflare
+The default deployment targets install Node. The retained Cloudflare
 build uses `cloudflare/cloudflare.config.ts` and the generated Build Output.
 `make worker-check` validates that output without uploading it.
 
@@ -444,13 +444,22 @@ otherwise. The Worker applies the same rule behind the gateway.
 
 ### Production in the Threadripper guest
 
-Since 2026-11-26 production Stats is the Node server in the
-`stats-recovery-vm` guest, behind the unchanged route: Lisa's Caddy
-(`stats.17166969.xyz`, identity sidecar, `Stats-Gateway-Secret`) →
-`127.0.0.1:18489` → `stats-live-tunnel` → guest `127.0.0.1:8080`.
+Lisa terminates HTTPS for `stats.17166969.xyz` on its Tailscale address.
+Caddy uses the identity sidecar and forwards authenticated traffic with
+`Stats-Gateway-Secret` to `127.0.0.1:18489`. On Lisa, `stats-live-tunnel`
+forwards that port through Threadripper to `127.0.0.1:8080` in
+`stats-recovery-vm`. The guest runs `stats-node.main` and owns the SQLite data.
+Lisa also runs the private producer proxy and stages guest releases.
+
+Production moved to Node on 2026-11-26.
 On 2026-11-26 at 15:53 UTC the OpenOrange units, the stats-infra-collector,
 the Engine container, Docker and all their data were deleted from the guest;
 its root filesystem went from 92% to 7% used. There is no OpenOrange rollback.
+
+Lisa's shared edge and its applications moved to standalone services on
+November 29. Runtime retirement closed November 30 after restart, ingress,
+producer and replica checks. See the [retirement record](https://github.com/joshuarli/stats/blob/e3102e564/campaign-no-oo.md)
+for release identities, guest journal stalls and the confirmed recovery checks.
 
 On 2026-11-27 around 04:21 UTC the host's
 `~/.local/share/stats-live-recovery/20261118/` was removed while QEMU still held
@@ -539,10 +548,8 @@ verifier, so the agent kept its credential. At 09:35 UTC each token named in
 confirmed with a non-JSON batch (415 rather than 401) and each deploy token
 with an empty marker (400 rather than 401), so nothing was written. No
 producer reads the `agentctl-node`, `oo-tunnel` or `stats` tokens.
-`oo-platform` (`/etc/openorange/platform.env`) and `agentctl` on Lisa still
-send to the retired Lisa container at `172.29.80.20:8080`; repointing them
-means changing and restarting the parked apps' shared infrastructure, which
-is left to their owner. Tansu reads its deploy token through
+Lisa's old platform producer retired with OpenOrange. The November 29
+retirement checks confirmed agentctl events reached the scoped Stats receiver. Tansu reads its deploy token through
 `STATS_DEPLOY_TOKEN_FILE`; point it at `~/.config/stats/services/tansu.json`.
 
 ### In a container on threadripper

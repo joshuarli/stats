@@ -123,44 +123,17 @@ runtime; the `stats` Worker and dashboard do not include it.
 `@jridgewell/sourcemap-codec` is a direct dev dependency at the same
 version so tests can build small maps.
 
-## OpenOrange runtime
+## Runtime dependencies
 
-The owner selected self-hosted OpenOrange on 2026-11-13. `make dev` uses
-Orange locally. Production runs on Linux x86_64 on `lisa` behind the tailnet
-gateway. Deployment and recovery commands are in [openorange.md](openorange.md).
-
-`deploy/orange/package.json` and its lockfile isolate open-orange 1.0.2-laputa.1 (the owned build from the Stuff registry) and
-rivetkit 3.1.2-rc.1. `pnpm-workspace.yaml` lists `@rivet-dev/services` in
-`ignoredOptionalDependencies`, so rivetkit's optional dependency on it is not
-installed. OpenOrange starts the services binary only beside a local Engine
-with tail consumers, and the generated descriptors drop every tail consumer.
-The package is UNLICENSED with no available source. The application image
-pins Node 26.14 Debian by digest. The Alpine standby already runs
-`@rivetkit/rivetkit-napi-linux-x64-musl`. Musl qualification of the rest of
-the closure, including the gnu-only `@rivet-dev/agentos-runtime-sidecar`, is
-unproven, so the image stays on Debian.
-The shared Engine and object-store image pins belong to
-`stuff/deploy/openorange/images.lock.json`.
-
-The release-candidate runtime remains pinned. Application state stays in
-`Installation` and per-service `ObservationStore` objects. A versioned logical
-export restores into a fresh namespace independently of Engine directories.
-`make orange-test` verifies restore, resumed import, duplicate/conflict
-handling, persistent history, and caught-error diagnostics across restart.
-OpenOrange's tail shim supplies neither real CPU measurements nor caught-error
-stacks. Stats sends application events with portable diagnostics instead.
-
-The earlier evaluation recorded in Git at `9f1b43c`
-proved 1,444 portable assertions and a reload soak on macOS ARM64. That
-evaluation did not prove independent restore. Its rejection and performance
-adoption gate were superseded by the owner decision and the implemented
-logical recovery path. The historical evidence remains in Git.
+Node and pnpm pins live in `.node-version` and `package.json`. The local
+development backend uses Miniflare. Archived OpenOrange compatibility tools
+use a separate closure in `deploy/orange/`. The
+[OpenOrange deployment record](openorange.md) documents the retired stack.
 
 ## Alchemy for deployment (declined 2026-11-07)
 
 Alchemy was declined for the former Cloudflare deployment. The typed
-`cloudflare.config.ts` remains the build configuration; the OpenOrange
-generator and shared host stack now own deployment. At the time of that
+`cloudflare.config.ts` remains the build configuration; the deployment moved first to OpenOrange and then to Node. At the time of that
 evaluation, `cf` declared the SQLite `Installation` object, bindings, crons,
 and tail consumer. Deployment uploaded `stats-observe` before `stats` and
 used the new version ID for source-map upload.

@@ -1,17 +1,10 @@
 # Deployment tracking
 
-Service markers work on OpenOrange and Node. Project deployment polling below
-belongs to the retained Cloudflare adapter; it is not enabled by the default
-OpenOrange deployment. Imported project deployments remain historical data.
-Use [service operations](operations.md#services-and-deploy-markers) for current
-application deployment markers.
-
-The default native Projects dashboard uses registered services, application
-events and these service markers. Successful OpenOrange activations are
-recorded by the shared host helper after health checks, including healthy
-rollbacks. Marker identity includes the selected node version, so returning to
-an earlier release records a separate deployment. Request status and elapsed
-work are available independently of Cloudflare analytics and billing.
+Production records deployment markers for registered services. Markers include
+the selected Node version, so a rollback records a separate deployment.
+Request status and elapsed work come from application events. Provider deployment
+polling belongs to the Cloudflare adapter. Imported project history remains readable.
+See [service operations](operations.md#services-and-deploy-markers) to send markers.
 
 Project and service list responses carry optional `latestDeployment` summaries.
 They distinguish an available latest item, no retained deployment and unavailable

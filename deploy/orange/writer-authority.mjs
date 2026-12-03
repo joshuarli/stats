@@ -1,4 +1,3 @@
-// Rollout authority_check for the standby Stats writer (see docs/openorange.md).
 //   node deploy/orange/writer-authority.mjs --route-host HOST
 // Prints {"ok": true, "authority": ROUTE} when HOST's recovery route names the
 // standby as the Stats writer; the controller compares ROUTE before preparation

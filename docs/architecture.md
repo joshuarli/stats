@@ -1,16 +1,12 @@
 # Architecture
 
-A Rust agent, static musl on Linux and native on macOS (`agent/src/linux.rs`,
-`agent/src/macos.rs`), samples each host and posts binary STB2 batches over HTTPS
-to the Stats server. Production runs the Worker-shaped application on OpenOrange
-with Rivet actors and durable SQLite state. The Solid dashboard shares its
-tailnet gateway. Deployment and recovery are in [OpenOrange](openorange.md).
-The wire contract is [protocol.md](protocol.md).
+The Rust agent posts STB2 batches over HTTPS. The Solid dashboard and API use
+the Node server and SQLite in production, behind the
+[tailnet gateway](operations.md#production-in-the-threadripper-guest).
+The [wire protocol](protocol.md) defines both frame formats.
 
-The portable core also has a [Node server](#node-server) and retained Cloudflare
-adapters. The latter implement Analytics SQL collection, provider deployment
-polling and tails. OpenOrange omits those bindings and reports them unavailable;
-imported provider history remains readable. Application events arrive directly.
+The portable core also runs with the Cloudflare adapters, which provide
+Analytics SQL collection, deployment polling and tails.
 
 ## Source layout
 
@@ -95,10 +91,8 @@ and keeps `seq` unique.
 
 ## Worker
 
-The same request handler runs on OpenOrange and the reference Cloudflare
-topology. Provider-specific collection and tail behavior below apply only to
-the Cloudflare adapter. Production capabilities are described in
-[OpenOrange](openorange.md#retained-cloudflare-adapter).
+The Cloudflare Worker and Node use the shared HTTP handler. Provider
+collection and tail processing belong to the Cloudflare adapter.
 
 `handleStatsRequest` in `cloudflare/src/core/http.ts` is the whole routing
 table; `cloudflare/src/cloudflare/index.ts` calls it with the gateway identity check as the auth

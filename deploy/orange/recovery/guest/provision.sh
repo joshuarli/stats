@@ -1,5 +1,4 @@
 #!/bin/sh
-# Provisions a Stats standby writer guest from a verified Engine capture (see docs/lisa-operational-recovery.md).
 #   sh provision.sh BUNDLE
 # Runs as root on an Alpine 3.24 cloud guest without network access. BUNDLE holds:
 #   packages, apks/ (a local repository with APKINDEX.tar.gz), native-stats.openrc, sshd-forward.conf

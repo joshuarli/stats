@@ -1,8 +1,8 @@
 # Observability product
 
-Production uses direct application events on OpenOrange. Cloudflare tail
+Production uses direct application events on Node. Cloudflare tail
 ingestion and its platform CPU, version and trace fields below describe the
-retained provider adapter. OpenOrange reports unavailable provider capabilities
+retained provider adapter. Node reports unavailable provider capabilities
 instead of synthesizing those measurements; imported observations remain readable.
 
 `stats-observe` is a small error-tracking and tracing product. It groups

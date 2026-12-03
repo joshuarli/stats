@@ -1,5 +1,4 @@
 #!/bin/sh
-# Provisions the infrastructure metrics collector on the native Stats standby (see docs/openorange.md).
 #   deploy/orange/collector/install.sh            provision the standby guest under the rollout lease
 #   deploy/orange/collector/install.sh --bundle DIR  write collector.tgz and collector-install.sh
 #                                                     to DIR for deploy/orange/recovery/guest

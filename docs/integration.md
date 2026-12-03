@@ -220,7 +220,7 @@ integer `work.http_status`; background event duration stays separate. Durations
 are application-reported elapsed milliseconds, with no CPU or billing claim.
 
 `GET /api/v1/capabilities` declares `projectSource: "services" | "cloudflare"`.
-Node and OpenOrange use the service catalog. The retained Cloudflare adapter
+Production Node uses the service catalog. The retained Cloudflare adapter
 uses its configured project catalog, including stored history when provider
 collection is unavailable. Clients must use this explicit source rather than
 infer it from the collection flags.

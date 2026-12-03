@@ -12,7 +12,7 @@ A request that does not come through the gateway answers 401. Errors are `{"erro
 
 ## Native projects and application events
 
-OpenOrange projects are registered services. Read capabilities first; the default enables applicationEvents and disables analyticsCollection, cloudflareDeployments and tailEvents.
+Native projects are registered services. Read capabilities first; the default enables applicationEvents and disables analyticsCollection, cloudflareDeployments and tailEvents.
 
     GET /api/v1/services
     GET /api/v1/services/:name/deployments
@@ -26,7 +26,7 @@ Application telemetry retains seven days. Its provenance is application; totals 
 
 ## Projects (Cloudflare Workers and R2)
 
-The Cloudflare provider adapter is retained but disabled in the default OpenOrange deployment. Imported project history remains readable. Read GET /api/v1/capabilities before assuming provider collection, tails or live project metrics are available.
+The Cloudflare provider adapter is retained but disabled in the production Node deployment. Imported project history remains readable. Read GET /api/v1/capabilities before assuming provider collection, tails or live project metrics are available.
 
     GET /api/v1/projects
     GET /api/v1/projects/:id/history?range=1h|6h|24h|7d|30d&kind=worker|routes|durable-objects|r2|probes|collector

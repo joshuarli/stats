@@ -1,7 +1,8 @@
 # Lisa operational recovery
 
-Use the [incident retrospective](#lisa-openorange-outage-retrospective) for the evidence,
-the timeline, and the current temporary routes. Use the [roadmap](roadmap.md) for remaining recovery work.
+This record describes recovery of the retired OpenOrange deployment. Use
+[production operations](operations.md#production-in-the-threadripper-guest)
+for the Node writer and [the roadmap](roadmap.md) for open recovery work.
 
 ## Execution record
 

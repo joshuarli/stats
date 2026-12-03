@@ -1,5 +1,4 @@
 #!/bin/sh
-# Captures a consistent copy of the standby Engine depot (see docs/lisa-operational-recovery.md).
 #   capture-engine.sh capture CONTAINER STATE_DIRECTORY OUTPUT_DIRECTORY
 #   capture-engine.sh recover STATE_DIRECTORY
 # Run on the guest under the shared rollout lease (deploy/orange/recovery/capture-standby.sh).

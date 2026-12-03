@@ -47,8 +47,8 @@ Roadmap: [docs/roadmap.md](docs/roadmap.md) holds all current and future work; i
 | Topic | Doc |
 | --- | --- |
 | Agent installation, configuration and dashboard use | [README](README.md) |
-| OpenOrange deployment, backup/restore, cutover record and rollback | [OpenOrange](docs/openorange.md) |
-| Lisa recovery | [Recovery](docs/lisa-operational-recovery.md) |
+| Retired OpenOrange deployment and incidents | [OpenOrange](docs/openorange.md) |
+| Lisa recovery history | [Recovery](docs/lisa-operational-recovery.md) |
 | Runtime hardening and release rollback | [Runtime hardening](docs/runtime-hardening.md) |
 | Host wire format, validation and rate semantics | [Protocol](docs/protocol.md) |
 | Binary ingest and history rationale, measurements and limits | [Ingest](docs/binary-ingest.md), [history](docs/binary-history.md) |
@@ -64,4 +64,4 @@ Roadmap: [docs/roadmap.md](docs/roadmap.md) holds all current and future work; i
 | Tracing and profiling | [Tracing](docs/TRACING.md), [profiling](docs/profiling.md) |
 | Optional block latency | [README: agent config](README.md) |
 | Observability design and costs | [Observe](docs/observe.md), [billing](docs/observe-billing.md) |
-| Open work, including Linux power | [TODO](TODO.md) |
+| Open tickets and design RFCs | [TODO](TODO.md) |

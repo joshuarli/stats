@@ -1,10 +1,8 @@
 # Tracing and profiling
 
-Cloudflare profiling and trace guidance below applies to the retained provider
-adapter. Production runs on OpenOrange, where application diagnostics and
-wall-clock operations arrive directly and platform CPU is unavailable.
-See [local profiling](profiling.md) for offline reproduction and
-[OpenOrange](openorange.md) for production capabilities.
+Production Node receives application diagnostics and wall-clock operations.
+Cloudflare traces and platform CPU apply to the provider adapter. See
+[local profiling](profiling.md) for offline reproduction.
 
 The Cloudflare adapter supports the provider's built-in traces and CPU profiles.
 Stats runs no APM SDK and receives no OpenTelemetry data. The local stack can

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Applies a declared Engine configuration to the standby (see docs/lisa-operational-recovery.md).
 #   engine-config.sh apply CONTAINER CONFIG_PATH NEW_CONFIG STATE_DIRECTORY
 #   engine-config.sh recover STATE_DIRECTORY
 # Run on the guest under the shared rollout lease (deploy/orange/recovery/apply-engine-config.sh).

@@ -29,7 +29,7 @@ Linux before changing them.
 
 ## Where each subsystem is tested
 
-`make test` takes about 3 minutes warm on macOS after `make orange-ready`.
+`make test` runs the local suites.
 Linux CI runs `make test-ci` and the dashboard browser tests without screenshot
 comparisons. The opt-in macOS dashboard workflow runs the same browser tests
 with the macOS-rendered goldens and is required for release publication. CI
@@ -437,7 +437,7 @@ all hosts appear in global order. Run baseline and candidate alternately at
 least five times, with `perf-gate-ready` before and `perf-gate-ready -1` after
 each run; discard runs that overlap load.
 
-## Run the local canary pair
+## Run the legacy OpenOrange canary pair
 
 Build the OpenOrange dependencies and Worker bundles, then run the canary test:
 
@@ -546,7 +546,7 @@ Measurement caveat: an unrelated benchmark was running on the host, with a
 load average between 3.7 and 10.5 on 18 cores. The sides were interleaved, so
 read the absolute times as inflated and the ratios as indicative.
 
-The development-loop test runs OpenOrange with isolated persisted state; local stack tests retain Miniflare for Cloudflare producer coverage.
+The development-loop and Cloudflare producer tests use Miniflare.
 
 `make orange-test` runs the native OpenOrange regression suite against generated descriptors. Runtime artifact qualification (paired exact-bytes canary, promotion profile) runs through `deploy/orange/qualification/promotion.mts` on native Linux; see [deployments](deployments.md). Frontend-only checks remain independent. The local runtime exercises concurrent ingest, restart persistence, cross-worker observation, backup and platform diagnostics. It does not prove production actor idle eviction and wake, alarm delivery, rolling release replacement, or draining in-flight work during shutdown.
 

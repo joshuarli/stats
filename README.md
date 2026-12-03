@@ -1,16 +1,12 @@
 # Stats
 
-A small Linux and macOS host monitor. One binary (static musl on Linux)
-samples CPU, load, memory, pressure, disks, network, and filesystems every 15
-seconds and posts binary batches over outbound HTTPS. OpenOrange on Lisa hosts
-the server, durable SQLite state and a dashboard reachable only on the tailnet.
-The agent runs on ordinary Debian and Alpine hosts without root, systemd,
-containers, or a language runtime.
+Stats monitors Linux and macOS hosts and displays their telemetry in a
+tailnet-only dashboard. The agent samples every 15 seconds by default and
+uploads binary batches over HTTPS. Lisa handles HTTPS and tailnet identity.
+Node.js and SQLite run in `stats-recovery-vm` on Threadripper.
 
-Provisioning hosts: [operations](docs/operations.md#deployment).
-Service telemetry, deployment markers, and the application contract:
-[`docs/integration.md`](docs/integration.md).
-Developer documentation starts at [AGENTS.md](AGENTS.md).
+See [host provisioning](docs/operations.md#deployment) and the
+[application telemetry guide](docs/integration.md).
 
 ## Install the agent
 
@@ -23,8 +19,7 @@ Provision the host to get a `hostId` and token, place them in the
 config and token files the installer prints, then start the service.
 
 To install manually, use the verified release binary for your platform,
-provision the host, then run the following on Linux. Source builds are covered
-in [operations](docs/operations.md).
+provision the host, then run the following on Linux.
 
 ```sh
 useradd --system --no-create-home --shell /usr/sbin/nologin stats
@@ -236,9 +231,8 @@ window and from the cumulative counters on the latest sample. The since-boot
 column covers the disks and interfaces still reporting; devices and interfaces
 can reset their own counters. Native project pages show deployment markers, request events, issues and
 signal charts from application telemetry; service pages add host resource
-comparisons. Production has no Cloudflare collector or tail consumer.
-Cloudflare project histories and cost views remain available through the opt-in
-Cloudflare adapter. Application events continue to arrive directly on OpenOrange.
+comparisons. Applications send events directly to Stats. Cloudflare project histories and
+cost views use the retained provider adapter.
 
 Host controls:
 
@@ -254,5 +248,3 @@ A host is online when a sample arrived in the last 45 seconds. Missing values
 render as `—` or `unavailable`; optional power, pressure and block-latency
 panels depend on the host's capabilities. Linux disk means come from
 `/proc/diskstats`; latency distributions require the optional collector.
-
-For local development and fixture previews, see the [developer guide](AGENTS.md).
