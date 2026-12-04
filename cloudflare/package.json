@@ -55,10 +55,10 @@
   },
   "dependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
-    "@laputa-systems/ui-dashboard": "0.9.1",
+    "@laputa-systems/ui-dashboard": "0.12.0",
     "@solidjs/router": "2.0.0",
-    "@solidjs/web": "2.0.0",
-    "solid-js": "2.0.0",
+    "@solidjs/web": "2.0.4",
+    "solid-js": "2.0.4",
     "uplot": "1.6.32"
   }
 }
