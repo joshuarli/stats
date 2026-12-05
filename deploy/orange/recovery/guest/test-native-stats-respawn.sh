@@ -9,7 +9,12 @@ unit=$(CDPATH= cd -- "$(dirname -- "${1:-$here/native-stats.openrc}")" && pwd)/$
 
 docker run --rm -i -v "$unit:/unit:ro" alpine:3.24 sh -s <<'GUEST'
 set -eu
-apk add --no-cache openrc=0.63.2-r0 >/dev/null
+wget -q -O /etc/apk/keys/stuff-078fd572.rsa.pub https://mirror.17166969.xyz/current/alpine/keys/stuff-078fd572.rsa.pub
+printf '%s  %s\n' 720a05ea4b6dbac75d19bb8fd9540e5083a429f0023aeb2bb08f19f97a1eb8dd /etc/apk/keys/stuff-078fd572.rsa.pub | sha256sum -c -
+apk add --no-cache \
+    --repository=https://mirror.17166969.xyz/current/alpine/v3.24/main \
+    --repository=https://mirror.17166969.xyz/current/alpine/v3.24/community \
+    openrc=0.63.2-r0 >/dev/null
 grep -qx 'respawn_max=5' /etc/rc.conf
 mkdir -p /run/openrc
 touch /run/openrc/softlevel
