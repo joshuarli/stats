@@ -702,6 +702,32 @@ test("fleet metric sort fetches each host history once per tick and once per man
   expect([...calls.values()]).toEqual([3, 3, 3]);
 });
 
+test("service health bars refetch every few minutes, not on every live tick", async ({ page }) => {
+  await installBaseRoutes(page);
+  const names = ["alpha", "bravo", "charlie"];
+  const service = (name: string) => ({ name, hostIds: [HOST_A], healthUrl: "https://example.test/health", unit: `${name}.service`, createdAtMs: NOW - 86_400_000, health: { status: "ok", atMs: NOW - 5_000, ms: 5, httpStatus: 200, reason: null, checks: [] } });
+  const healthCalls: string[] = [];
+  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "services", analyticsCollection: false, cloudflareDeployments: false, tailEvents: false, applicationEvents: true, infraMetrics: true } }));
+  await page.route("**/api/v1/services", route => route.fulfill({ json: { services: names.map(service) } }));
+  await page.route(/\/api\/v1\/services\/[^/]+\/health/u, route => {
+    const name = /services\/([^/]+)\/health/u.exec(route.request().url())?.[1] ?? "";
+    healthCalls.push(name);
+    return route.fulfill({ json: { service: name, fromMs: NOW - 3_600_000, toMs: NOW, stepMs: 300_000, bars: Array.from({ length: 12 }, (_, index) => ({ atMs: NOW - 3_600_000 + index * 300_000, probes: 5, up: 5, meanMs: 12 })) } });
+  });
+
+  await page.goto("/#/services");
+  await expect(page.getByRole("table", { name: "Services" })).toContainText("charlie");
+  await expect.poll(() => healthCalls.length).toBe(3);
+
+  for (let tick = 0; tick < 20; tick += 1) await page.clock.runFor(15_000);
+  await expect.poll(() => healthCalls.length).toBe(6);
+  await page.waitForTimeout(250);
+  expect(healthCalls).toHaveLength(6);
+
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.poll(() => healthCalls.length).toBe(9);
+});
+
 test("fleet scheduler keeps concurrency at most 4, starts the 5th host before slow earlier hosts finish, and requests only visible page hosts", async ({ page }) => {
   await page.clock.install({ time: NOW });
   const twelveHosts = Array.from({ length: 12 }, (_, index) => {

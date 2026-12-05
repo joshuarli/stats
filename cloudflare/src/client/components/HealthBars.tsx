@@ -1,9 +1,9 @@
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { getServiceHealth } from "../api";
 import type { HealthBar, ServiceHealthHistory } from "../../core/installation/service-health-model";
 import { errorMessage, milliseconds } from "../format";
-import { useTelemetry } from "../state";
+import { PROJECT_REFRESH_TICKS, useTelemetry } from "../state";
 import { barState, selectedWindow, uptime } from "../service-metrics";
 import "./health-bars.css";
 
@@ -24,8 +24,9 @@ export function createServiceHealth(service: () => string | null) {
   const { range, view, now, tick, manualTick } = useTelemetry();
   const [history, setHistory] = createSignal<ServiceHealthHistory | null>(null);
   const [error, setError] = createSignal<string | null>(null);
+  const refreshKey = createMemo(() => `${Math.floor(tick() / PROJECT_REFRESH_TICKS)}:${manualTick()}`);
   let loaded: string | null = null;
-  createEffect(() => ({ service: service(), range: range(), view: view(), refresh: `${tick()}:${manualTick()}` }), query => {
+  createEffect(() => ({ service: service(), range: range(), view: view(), refresh: refreshKey() }), query => {
     if (query.service === null) return;
     const selection = `${query.service}:${query.range}:${query.view?.fromMs ?? ""}:${query.view?.toMs ?? ""}`;
     if (loaded !== selection) setHistory(null);
