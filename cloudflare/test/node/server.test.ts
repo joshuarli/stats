@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync, gzipSync } from "node:zlib";
 import { mock, test } from "node:test";
 import { decodeAck } from "../../src/ingest/ack-decode.ts";
 import { INGEST_MEDIA_TYPE, INGEST_PATH } from "../../src/ingest/http.ts";
@@ -264,9 +264,11 @@ await test("observe answers unavailable on Node after auth, and a history frame 
     const brotli = await served.fetch(path, { headers: { ...login(ALLOWED), "Accept-Encoding": "br, gzip" } });
     assert.equal(brotli.headers["content-encoding"], "br");
     assert.deepEqual(new Uint8Array(brotliDecompressSync(brotli.bytes)), identity.bytes);
+    assert.deepEqual(brotli.bytes, new Uint8Array(brotliCompressSync(identity.bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })));
     const gzip = await served.fetch(path, { headers: { ...login(ALLOWED), "Accept-Encoding": "gzip" } });
     assert.equal(gzip.headers["content-encoding"], "gzip");
     assert.deepEqual(new Uint8Array(gunzipSync(gzip.bytes)), identity.bytes);
+    assert.deepEqual(gzip.bytes, new Uint8Array(gzipSync(identity.bytes, { level: 6 })));
   } finally {
     await served.close();
   }

@@ -509,7 +509,11 @@ it plugs into the handler:
   observations in MetricStore. The authenticated `/api/v1/runtime` route
   reads the current snapshot even if sampling cannot persist it.
 - **Encoding.** workerd compresses a body whose `Content-Encoding` the handler
-  sets; the Node writer compresses negotiated history frames with `zlib`.
+  sets; the Node writer compresses the same bodies with `zlib` at workerd's
+  settings, Brotli quality 5 and gzip level 6, so a history frame is the same
+  bytes on the wire from either backend. Node's Brotli default, quality 11,
+  cost 18 to 243 ms of CPU per history frame against 0.2 to 6 ms at quality 5
+  for a frame 13 to 23 percent smaller.
 
 Features that read Cloudflare are off. The project registry is empty, so
 `/api/v1/projects` is `[]`, project history and deployment routes answer
