@@ -39,14 +39,13 @@ export function processOwner(label: string, { signals: handleSignals = true }: {
     const { stream = true, ipc = false, ...spawnOptions } = options;
     const env = { ...(spawnOptions.env ?? process.env) };
     delete env["NODE_TEST_CONTEXT"];
-    const child = spawn(command, args, { ...spawnOptions, env, detached: process.platform !== "win32", stdio: ipc ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, { ...spawnOptions, env, detached: true, stdio: ipc ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"] });
     let tail = "";
     const started = performance.now();
     const kill = (signal: NodeJS.Signals): void => {
       if (child.pid === undefined) return;
       try {
-        if (process.platform === "win32") child.kill(signal);
-        else process.kill(-child.pid, signal);
+        process.kill(-child.pid, signal);
       } catch (error) { if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error; }
     };
     const output = (chunk: Buffer): void => {
