@@ -298,5 +298,6 @@ export async function handleStatsRequest(request: Request, target: StatsTarget):
   if (request.method !== "GET" && request.method !== "HEAD") return error(405, "invalid_request", "method not allowed");
   const decision = await target.authorize(request);
   if (!decision.ok) return denied(decision);
-  return secure(await target.assets(request), path.startsWith("/assets/") ? ASSET_CACHE : "no-store");
+  const asset = await target.assets(request);
+  return secure(asset, path.startsWith("/assets/") && asset.status < 400 ? ASSET_CACHE : "no-store");
 }

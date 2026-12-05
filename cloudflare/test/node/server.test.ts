@@ -219,6 +219,9 @@ await test("an allowed login from loopback provisions a host, reads its data, an
     for (const path of ["/missing.js", "/escape.txt", "/assets/../../x", "/%2e%2e/x"]) {
       assert.equal((await served.fetch(path, { headers: login(ALLOWED) })).status, 404, path);
     }
+    const removed = await served.fetch("/assets/app-122.js", { headers: login(ALLOWED) });
+    assert.equal(removed.status, 404);
+    assert.equal(removed.headers["cache-control"], "no-store");
   } finally {
     await served.close();
   }
