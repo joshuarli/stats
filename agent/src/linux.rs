@@ -8,7 +8,6 @@ use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
-use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const CPU_LIMIT: usize = 262_144;
@@ -263,81 +262,77 @@ pub fn system_info() -> Option<SystemInfo> {
     })
 }
 
-struct Sampler {
+#[derive(Debug, Default)]
+pub struct Sampler {
     boot_id_read: bool,
     buffer: Vec<u8>,
     pressure: [Vec<u8>; 3],
-    power: Option<crate::linux_power::PowerSampler>,
+    power: crate::linux_power::PowerSampler,
 }
 
-static SAMPLER: Mutex<Sampler> = Mutex::new(Sampler { boot_id_read: false, buffer: Vec::new(), pressure: [Vec::new(), Vec::new(), Vec::new()], power: None });
-
-pub fn sample(scope: CollectionScope) -> Option<Sample> {
-    collect(&mut SAMPLER.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), scope)
-}
-
-fn collect(sampler: &mut Sampler, scope: CollectionScope) -> Option<Sample> {
-    let mono_ms = monotonic_ms()?;
-    let at_ms = wall_ms()?;
-    if !sampler.boot_id_read {
-        boot_id()?;
-        sampler.boot_id_read = true;
-    }
-    let seq = sequence_for(mono_ms);
-    let mut sample = Sample::empty(seq, at_ms, mono_ms);
-    let buffer = &mut sampler.buffer;
-
-    match read_bounded(Path::new("/proc/stat"), buffer, CPU_LIMIT).ok().and_then(|()| parse_cpu(buffer)) {
-        Some(cpu) => sample.cpu = Some(cpu),
-        None => sample.mark_unavailable(Unavailable::Cpu),
-    }
-
-    match read_mem(buffer) {
-        Some(mem) => sample.mem = Some(mem),
-        None => sample.mark_unavailable(Unavailable::Mem),
-    }
-
-    match system_facts() {
-        Some(facts) => {
-            sample.load = Some(facts.load);
-            sample.uptime_ms = Some(facts.uptime_ms);
-            sample.cpu_count = facts.cpu_count;
+impl Sampler {
+    pub fn sample(&mut self, scope: CollectionScope) -> Option<Sample> {
+        let mono_ms = monotonic_ms()?;
+        let at_ms = wall_ms()?;
+        if !self.boot_id_read {
+            boot_id()?;
+            self.boot_id_read = true;
         }
-        None => {
-            sample.mark_unavailable(Unavailable::Load);
-            sample.mark_unavailable(Unavailable::Uptime);
+        let seq = sequence_for(mono_ms);
+        let mut sample = Sample::empty(seq, at_ms, mono_ms);
+        let buffer = &mut self.buffer;
+
+        match read_bounded(Path::new("/proc/stat"), buffer, CPU_LIMIT).ok().and_then(|()| parse_cpu(buffer)) {
+            Some(cpu) => sample.cpu = Some(cpu),
+            None => sample.mark_unavailable(Unavailable::Cpu),
         }
-    }
 
-    match read_disks(buffer) {
-        Some(disks) => sample.disks = Some(disks),
-        None => sample.mark_unavailable(Unavailable::Disks),
-    }
+        match read_mem(buffer) {
+            Some(mem) => sample.mem = Some(mem),
+            None => sample.mark_unavailable(Unavailable::Mem),
+        }
 
-    match read_nets(scope.virtual_interfaces, buffer) {
-        Some(nets) => sample.nets = Some(nets),
-        None => sample.mark_unavailable(Unavailable::Nets),
-    }
+        match system_facts() {
+            Some(facts) => {
+                sample.load = Some(facts.load);
+                sample.uptime_ms = Some(facts.uptime_ms);
+                sample.cpu_count = facts.cpu_count;
+            }
+            None => {
+                sample.mark_unavailable(Unavailable::Load);
+                sample.mark_unavailable(Unavailable::Uptime);
+            }
+        }
 
-    match read_psi(&mut sampler.pressure) {
-        Some(psi) => sample.psi = Some(psi),
-        None => sample.mark_unavailable(Unavailable::Psi),
-    }
+        match read_disks(buffer) {
+            Some(disks) => sample.disks = Some(disks),
+            None => sample.mark_unavailable(Unavailable::Disks),
+        }
 
-    match read_filesystems(buffer, scope.virtual_filesystems) {
-        Some(filesystems) => sample.filesystems = Some(filesystems),
-        None => sample.mark_unavailable(Unavailable::Filesystems),
-    }
+        match read_nets(scope.virtual_interfaces, buffer) {
+            Some(nets) => sample.nets = Some(nets),
+            None => sample.mark_unavailable(Unavailable::Nets),
+        }
 
-    sample.power = sampler.power.get_or_insert_with(crate::linux_power::PowerSampler::default).sample(Path::new("/sys/class/powercap"), Path::new("/sys/class/power_supply"));
+        match read_psi(&mut self.pressure) {
+            Some(psi) => sample.psi = Some(psi),
+            None => sample.mark_unavailable(Unavailable::Psi),
+        }
 
-    if !sample.has_metrics() {
-        return None;
+        match read_filesystems(buffer, scope.virtual_filesystems) {
+            Some(filesystems) => sample.filesystems = Some(filesystems),
+            None => sample.mark_unavailable(Unavailable::Filesystems),
+        }
+
+        sample.power = self.power.sample(Path::new("/sys/class/powercap"), Path::new("/sys/class/power_supply"));
+
+        if !sample.has_metrics() {
+            return None;
+        }
+        Some(sample)
     }
-    Some(sample)
 }
 
-#[cfg(target_os = "linux")]
 pub fn boot_identity() -> Option<String> {
     boot_id()
 }

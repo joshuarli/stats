@@ -36,32 +36,20 @@ pub struct CollectionScope {
     pub virtual_filesystems: bool,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub fn sample_once(scope: CollectionScope) -> Option<Sample> {
-    platform::sample(scope)
-}
-
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn sample_once(_scope: CollectionScope) -> Option<Sample> {
-    None
+compile_error!("the stats agent supports Linux and macOS only");
+
+#[doc(inline)]
+pub use platform::Sampler;
+
+pub fn sample_once(scope: CollectionScope) -> Option<Sample> {
+    Sampler::default().sample(scope)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn system_info() -> Option<SystemInfo> {
     platform::system_info()
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn system_info() -> Option<SystemInfo> {
-    None
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn boot_identity() -> Option<String> {
     platform::boot_identity()
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn boot_identity() -> Option<String> {
-    None
 }

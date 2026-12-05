@@ -378,7 +378,16 @@ pub fn system_info() -> Option<SystemInfo> {
     })
 }
 
-pub fn sample(scope: CollectionScope) -> Option<Sample> {
+#[derive(Debug, Default)]
+pub struct Sampler;
+
+impl Sampler {
+    pub fn sample(&mut self, scope: CollectionScope) -> Option<Sample> {
+        sample(scope)
+    }
+}
+
+fn sample(scope: CollectionScope) -> Option<Sample> {
     let mono_ms = monotonic_ms()?;
     let at_ms = wall_ms()?;
     let mut sample = Sample::empty(sequence_for(mono_ms), at_ms, mono_ms);
