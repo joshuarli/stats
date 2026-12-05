@@ -3,7 +3,7 @@ use crate::cgroup;
 use crate::config::{load_token_file, AgentConfig, ConfigError};
 use crate::model::{Block, BootId, Sample, Unavailable};
 use crate::queue::Queue;
-use crate::sample_once;
+use crate::Sampler;
 use crate::transport::{HttpTransport, SendOutcome, TransportError};
 use crate::wire::{EncodeError, EncodedBatch};
 use std::fmt;
@@ -20,6 +20,7 @@ const FAILURE_LOG_INTERVAL: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimeError {
     BootIdentity,
+    Signals(String),
     Transport(TransportError),
 }
 
@@ -27,6 +28,7 @@ impl fmt::Display for RuntimeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BootIdentity => formatter.write_str("could not read a valid boot id"),
+            Self::Signals(cause) => write!(formatter, "could not install signal handlers: {cause}"),
             Self::Transport(error) => write!(formatter, "{error}"),
         }
     }
@@ -241,6 +243,7 @@ impl Stop {
     pub fn request(&self) {
         self.requested.store(true, Ordering::SeqCst);
         // SAFETY: write(2) reads one byte from a live one-byte array; the write end never blocks.
+        // Its result is not needed: the only failure is a full pipe, which already wakes sleepers.
         unsafe { libc::write(self.wake_write.as_raw_fd(), [1_u8].as_ptr().cast(), 1) };
     }
 
@@ -268,14 +271,25 @@ impl Stop {
     }
 }
 
-fn upload_loop(queue: Arc<Mutex<Queue>>, sender: Arc<dyn BatchSender>, boot_id: BootId, interval: Duration, token_file: PathBuf, stop: &'static Stop) -> RunReport {
-    let mut report = RunReport::default();
-    let mut failure_log = FailureLog::default();
-    let mut backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(60), std::process::id() as u64 ^ 0x9e37_79b9);
+struct Uploads {
+    report: RunReport,
+    failure_log: FailureLog,
+    backoff: Backoff,
+}
+
+impl Default for Uploads {
+    fn default() -> Self {
+        Self { report: RunReport::default(), failure_log: FailureLog::default(), backoff: Backoff::new(Duration::from_secs(1), Duration::from_secs(60), std::process::id() as u64 ^ 0x9e37_79b9) }
+    }
+}
+
+fn upload_loop(queue: Arc<Mutex<Queue>>, sender: Arc<dyn BatchSender>, boot_id: BootId, interval: Duration, token_file: PathBuf, stop: &'static Stop) -> Uploads {
+    let mut uploads = Uploads::default();
+    let Uploads { report, failure_log, backoff } = &mut uploads;
     'upload: while stop.sleep(interval) {
-        let mut outcome = flush_once(&queue, sender.as_ref(), &boot_id, &mut backoff);
+        let mut outcome = flush_once(&queue, sender.as_ref(), &boot_id, backoff);
         loop {
-            outcome.record(&mut report, &mut failure_log, &mut backoff);
+            outcome.record(report, failure_log, backoff);
             if let FlushOutcome::Retry { delay, .. } = &outcome {
                 if !stop.sleep(*delay) {
                     break 'upload;
@@ -285,25 +299,30 @@ fn upload_loop(queue: Arc<Mutex<Queue>>, sender: Arc<dyn BatchSender>, boot_id: 
                         eprintln!("stats: token reload failed: {error}");
                     }
                 }
-                outcome = flush_once(&queue, sender.as_ref(), &boot_id, &mut backoff);
+                outcome = flush_once(&queue, sender.as_ref(), &boot_id, backoff);
                 continue;
             }
             let pending = queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).len();
             if pending <= 2 {
                 break;
             }
-            outcome = flush_once(&queue, sender.as_ref(), &boot_id, &mut backoff);
+            outcome = flush_once(&queue, sender.as_ref(), &boot_id, backoff);
         }
         if stop.requested() {
             break;
         }
     }
+    uploads
+}
+
+fn flush_remaining(queue: &Arc<Mutex<Queue>>, sender: &dyn BatchSender, boot_id: &BootId, uploads: Uploads) -> RunReport {
+    let Uploads { mut report, mut failure_log, mut backoff } = uploads;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_empty() {
             break;
         }
-        let outcome = flush_batch(&queue, sender.as_ref(), &boot_id, &mut backoff, true);
+        let outcome = flush_batch(queue, sender, boot_id, &mut backoff, true);
         outcome.record(&mut report, &mut failure_log, &mut backoff);
         if matches!(outcome, FlushOutcome::Retry { .. }) || Instant::now() >= deadline {
             break;
@@ -321,7 +340,7 @@ fn errno_location() -> *mut libc::c_int {
     unsafe { libc::__errno_location() }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn errno_location() -> *mut libc::c_int {
     // SAFETY: returns the calling thread's errno, which lives as long as the thread.
     unsafe { libc::__error() }
@@ -342,15 +361,14 @@ pub fn install_signal_handlers() -> Result<&'static Stop, RuntimeError> {
         // SAFETY: as for the read; the interrupted code must find the errno it left.
         unsafe { *errno = interrupted };
     }
-    let failed = || RuntimeError::Transport(TransportError::Permanent("could not install signal handler".to_owned()));
-    let target: &'static Stop = Box::leak(Box::new(Stop::new().map_err(|_| failed())?));
+    let target: &'static Stop = Box::leak(Box::new(Stop::new().map_err(|error| RuntimeError::Signals(error.to_string()))?));
     SIGNALLED.store(std::ptr::from_ref(target).cast_mut(), Ordering::SeqCst);
     for signal in [libc::SIGTERM, libc::SIGINT] {
         // SAFETY: the handler makes an atomic load, an atomic store and write(2), all
         // async-signal-safe, and restores errno.
         let previous = unsafe { libc::signal(signal, stop as *const () as libc::sighandler_t) };
         if previous == libc::SIG_ERR {
-            return Err(failed());
+            return Err(RuntimeError::Signals(std::io::Error::last_os_error().to_string()));
         }
     }
     Ok(target)
@@ -380,8 +398,8 @@ impl BlockSampling {
     }
 }
 
-fn collect_sample(config: &AgentConfig, sampling: &mut BlockSampling) -> Option<Sample> {
-    let mut sample = sample_once(config.scope())?;
+fn collect_sample(config: &AgentConfig, sampler: &mut Sampler, sampling: &mut BlockSampling) -> Option<Sample> {
+    let mut sample = sampler.sample(config.scope())?;
     if let Some(block) = sampling.read() {
         sample.block = Some(block);
     }
@@ -414,15 +432,16 @@ pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<R
 
     let mut report = RunReport::default();
     let interval = Duration::from_millis(config.sample_interval_ms);
+    let mut sampler = Sampler::default();
     let mut sampling = BlockSampling::new();
-    if let Some(sample) = collect_sample(config, &mut sampling) {
+    if let Some(sample) = collect_sample(config, &mut sampler, &mut sampling) {
         queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(sample);
         report.sampled += 1;
     } else {
         report.sample_failures += 1;
     }
     while stop.sleep(interval) {
-        if let Some(sample) = collect_sample(config, &mut sampling) {
+        if let Some(sample) = collect_sample(config, &mut sampler, &mut sampling) {
             queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(sample);
             report.sampled += 1;
         } else {
@@ -430,7 +449,7 @@ pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<R
         }
     }
     stop.request();
-    let uploaded = uploader.join().unwrap_or_default();
+    let uploaded = flush_remaining(&queue, sender.as_ref(), &boot_id, uploader.join().unwrap_or_default());
     report.accepted = uploaded.accepted;
     report.duplicates = uploaded.duplicates;
     report.rejected_by_server = uploaded.rejected_by_server;
@@ -711,14 +730,25 @@ mod tests {
     }
 
     #[test]
-    fn stop_flushes_pending_samples_before_exiting() {
+    fn the_final_flush_sends_what_was_queued_before_and_after_the_uploader_stopped() {
         let queue = queue(2);
-        let sender = Arc::new(FakeSender::new(vec![Ok(SendOutcome { accepted: 2, duplicates: 0, rejected: 0 })]));
+        let sender = Arc::new(FakeSender::new(vec![Ok(SendOutcome { accepted: 3, duplicates: 0, rejected: 0 })]));
         let stop = stop();
         stop.request();
-        let report = upload_loop(Arc::clone(&queue), sender.clone(), boot(), Duration::from_secs(3_600), PathBuf::from("/nonexistent"), stop);
-        assert_eq!(report.accepted, 2);
-        assert_eq!(sender.batches.lock().unwrap().as_slice(), [2]);
+        let uploads = upload_loop(Arc::clone(&queue), sender.clone(), boot(), Duration::from_secs(3_600), PathBuf::from("/nonexistent"), stop);
+        assert!(sender.batches.lock().unwrap().is_empty());
+        queue.lock().unwrap().push(sample(2));
+        let report = flush_remaining(&queue, sender.as_ref(), &boot(), uploads);
+        assert_eq!(report.accepted, 3);
+        assert_eq!(sender.batches.lock().unwrap().as_slice(), [3]);
         assert!(queue.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn samples_the_final_flush_cannot_send_are_counted_as_dropped() {
+        let queue = queue(2);
+        let sender = FakeSender::new(vec![Err(TransportError::Retryable("offline".into()))]);
+        let report = flush_remaining(&queue, &sender, &boot(), Uploads::default());
+        assert_eq!((report.accepted, report.upload_failures, report.dropped_local), (0, 1, 2));
     }
 }
