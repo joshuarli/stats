@@ -35,46 +35,60 @@ import { HostVolumeWidget } from "./host/Volume";
 
 export function HostPage(): JSX.Element {
   const params = useParams();
-  const { hosts, range } = useTelemetry();
-  const hostId = () => params.hostId ?? "";
-  const host = createMemo(() => hosts().find(candidate => candidate.hostId === hostId()));
   return (
     <Errored fallback={(error, reset) => <ErrorState error={error()} retry={reset} />}>
       <Loading fallback={<HostSkeleton />}>
-        <Show
-          when={host()?.hostId}
-          keyed
-          fallback={
-            <EmptyState
-              icon="host"
-              title="Host not found"
-              detail="The host id is not in this installation, or the directory changed."
-              action={<a class="btn" href={routeWithRange("#/", range())}>Back to hosts</a>}
-            />
-          }
-        >
-          {id => <HostView host={hosts().find(candidate => candidate.hostId === id)!} />}
+        <Show when={params.hostId} keyed>
+          {id => <HostLoader hostId={id} />}
         </Show>
       </Loading>
     </Errored>
   );
 }
 
-function HostView(props: { readonly host: Host }): JSX.Element {
-  const hostId = () => props.host.hostId;
-  const { query, view, range, chooseRange, refreshHosts, hostsError, tick } = useTelemetry();
+function createHostQueries(hostId: string) {
+  const { query } = useTelemetry();
   const [refreshError, setRefreshError] = createSignal<string | null>(null);
-  const [sampleRange, setSampleRange] = createSignal<Range | null>(null);
-  const [psiWindow, setPsiWindow] = createSignal<PsiWindow>("300");
-
-  const system = createMemo(() => loadQuery(signal => getSystem(hostId(), signal)));
+  const system = createMemo(() => loadQuery(signal => getSystem(hostId, signal)));
   const retention = createRefreshRetention();
   const histories = createMemo<HostHistories>(previous =>
     loadQuery(
-      signal => getHostHistories(hostId(), query(), signal),
-      { key: `${hostId()}|${windowParams(query())}`, previous, retention, onError: error => setRefreshError(error === null ? null : errorMessage(error)) }
+      signal => getHostHistories(hostId, query(), signal),
+      { key: `${hostId}|${windowParams(query())}`, previous, retention, onError: error => setRefreshError(error === null ? null : errorMessage(error)) }
     )
   );
+  return { system, histories, refreshError, setRefreshError };
+}
+
+function HostLoader(props: { readonly hostId: string }): JSX.Element {
+  const { hosts, range } = useTelemetry();
+  const hostId = props.hostId;
+  const queries = createHostQueries(hostId);
+  const host = createMemo(() => hosts().find(candidate => candidate.hostId === hostId));
+  return (
+    <Show
+      when={host()?.hostId}
+      keyed
+      fallback={
+        <EmptyState
+          icon="host"
+          title="Host not found"
+          detail="The host id is not in this installation, or the directory changed."
+          action={<a class="btn" href={routeWithRange("#/", range())}>Back to hosts</a>}
+        />
+      }
+    >
+      {id => <HostView host={hosts().find(candidate => candidate.hostId === id)!} queries={queries} />}
+    </Show>
+  );
+}
+
+function HostView(props: { readonly host: Host; readonly queries: ReturnType<typeof createHostQueries> }): JSX.Element {
+  const hostId = () => props.host.hostId;
+  const { view, range, chooseRange, refreshHosts, hostsError, tick } = useTelemetry();
+  const { system, histories, refreshError, setRefreshError } = props.queries;
+  const [sampleRange, setSampleRange] = createSignal<Range | null>(null);
+  const [psiWindow, setPsiWindow] = createSignal<PsiWindow>("300");
   const summary = () => histories().summary;
   const volume = () => histories().volume;
   const uptimeLabel = () => {
