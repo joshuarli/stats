@@ -1120,8 +1120,10 @@ time axis plus named numeric columns whose absent cells are `null`, converted to
 chart arrays only for the columns a view reads. `state.ts` owns the range, zoom
 stack, and live-refresh state; `chart-data.ts` aligns series onto a shared time
 grid, passing through series that already share a gap-free axis. Host and fleet histories refresh every 15 seconds (fleet system metadata loads on mount, when a host enters the visible page, and on manual refresh);
-project data and the project list refresh every five minutes to match the
-collector cron, while the manual Refresh button is immediate. Routes are `/`
+a hidden tab does not refresh, and a tab that becomes visible at least 15 seconds
+after the last refresh refreshes at once while live and unzoomed.
+Project data, the project list and service health bars refresh every five
+minutes to match the collector cron, while the manual Refresh button is immediate. Routes are `/`
 for hosts, `#/projects`, `#/host/:hostId`, `#/project/:projectId`, `#/services`,
 and `#/service/:name`. When `projectSource` is `services`, the primary
 navigation has no Projects entry: `#/projects` and `#/project/:id` redirect to

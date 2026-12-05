@@ -484,6 +484,45 @@ test("live, paused, and zoomed states respect the 15-second poll boundary and do
   expect(historyCalls).toBe(afterZoomCalls);
 });
 
+test("a tab returning to the foreground refreshes at once only when live data is a live interval old", async ({ page }) => {
+  await installBaseRoutes(page);
+  let historyCalls = 0;
+  await page.route("**/api/v1/hosts/*/history*", async route => {
+    historyCalls += 1;
+    await fulfillHistory(route, hostBundle(HOST_A, "1h", 20 + historyCalls));
+  });
+  const setHidden = (hidden: boolean) => page.evaluate(value => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+
+  await page.goto(`/#/host/${HOST_A}`);
+  await expect(page.getByRole("region", { name: "Charts" })).toBeVisible();
+  expect(historyCalls).toBe(1);
+
+  await setHidden(true);
+  await setHidden(false);
+  await page.waitForTimeout(250);
+  expect(historyCalls).toBe(1);
+
+  await setHidden(true);
+  await page.clock.runFor(60_000);
+  await page.waitForTimeout(250);
+  expect(historyCalls).toBe(1);
+  await setHidden(false);
+  await expect.poll(() => historyCalls).toBe(2);
+  await page.waitForTimeout(250);
+  expect(historyCalls).toBe(2);
+
+  await page.getByRole("button", { name: /^Live/u }).click();
+  await expect(page.getByRole("button", { name: /^Live/u })).toHaveAttribute("aria-pressed", "false");
+  await setHidden(true);
+  await page.clock.runFor(60_000);
+  await setHidden(false);
+  await page.waitForTimeout(250);
+  expect(historyCalls).toBe(2);
+});
+
 test("manual refresh during an automatic tick and overlapping 304 revalidation settle cleanly", async ({ page }) => {
   await installBaseRoutes(page);
   const gateRefresh = createGate();

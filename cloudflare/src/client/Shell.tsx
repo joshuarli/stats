@@ -52,6 +52,7 @@ export function Shell(props: ParentProps): JSX.Element {
   const liveQuery = createMemo<HistoryQuery>(() => ({ range: range() }));
   const query = createMemo<HistoryQuery>(() => views.view() ?? liveQuery());
   const location = useLocation();
+  let refreshedAt = Date.now();
   const onHashChange = (event: HashChangeEvent) => {
     const next = rangeInUrl(event.newURL);
     if (next === rangeInUrl(event.oldURL) || next === range()) return;
@@ -64,9 +65,14 @@ export function Shell(props: ParentProps): JSX.Element {
   onSettled(() => {
     const stopNavigation = observeProjectNavigation();
     const clock = window.setInterval(() => setNow(Date.now()), 10_000);
-    const live = window.setInterval(() => {
+    const autoRefresh = () => {
       if (!document.hidden && views.live() && views.view() === null) views.autoRefresh();
-    }, LIVE_INTERVAL_MS);
+    };
+    const live = window.setInterval(autoRefresh, LIVE_INTERVAL_MS);
+    const onVisibilityChange = () => {
+      if (Date.now() - refreshedAt >= LIVE_INTERVAL_MS) autoRefresh();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || document.querySelector("dialog[open]") !== null) return;
       if (event.key === "z") views.zoomOut();
@@ -86,6 +92,7 @@ export function Shell(props: ParentProps): JSX.Element {
       stopNavigation();
       window.clearInterval(clock);
       window.clearInterval(live);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("keydown", onKeyDown);
     };
   });
@@ -107,6 +114,7 @@ export function Shell(props: ParentProps): JSX.Element {
   createUpdateEffect(() => location.pathname, () => {
     views.resetZoom();
   });
+  createUpdateEffect(() => views.tick(), () => { refreshedAt = Date.now(); });
   createUpdateEffect(() => `${range()}:${location.pathname}`, () => writeParam("range", range() === DEFAULT_RANGE ? null : range()));
 
   const refreshHosts = async () => {
