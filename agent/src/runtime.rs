@@ -20,7 +20,7 @@ const FAILURE_LOG_INTERVAL: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimeError {
     BootIdentity,
-    Signals(String),
+    Signals { call: &'static str, os_error: i32 },
     Transport(TransportError),
 }
 
@@ -28,7 +28,7 @@ impl fmt::Display for RuntimeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BootIdentity => formatter.write_str("could not read a valid boot id"),
-            Self::Signals(cause) => write!(formatter, "could not install signal handlers: {cause}"),
+            Self::Signals { call, os_error } => write!(formatter, "could not install signal handlers: {call}: {}", std::io::Error::from_raw_os_error(*os_error)),
             Self::Transport(error) => write!(formatter, "{error}"),
         }
     }
@@ -226,16 +226,15 @@ impl Stop {
         let wake_read = unsafe { OwnedFd::from_raw_fd(ends[0]) };
         // SAFETY: as above.
         let wake_write = unsafe { OwnedFd::from_raw_fd(ends[1]) };
-        for (end, status) in [(&wake_read, 0), (&wake_write, libc::O_NONBLOCK)] {
-            let descriptor = end.as_raw_fd();
+        for end in [&wake_read, &wake_write] {
             // SAFETY: fcntl(2) with F_SETFD takes an open descriptor and an integer.
-            if unsafe { libc::fcntl(descriptor, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+            if unsafe { libc::fcntl(end.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            // SAFETY: fcntl(2) with F_SETFL takes an open descriptor and an integer.
-            if unsafe { libc::fcntl(descriptor, libc::F_SETFL, status) } != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
+        }
+        // SAFETY: fcntl(2) with F_SETFL takes an open descriptor and an integer.
+        if unsafe { libc::fcntl(wake_write.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } != 0 {
+            return Err(std::io::Error::last_os_error());
         }
         Ok(Self { requested: AtomicBool::new(false), wake_read, wake_write })
     }
@@ -264,6 +263,7 @@ impl Stop {
             let timeout = libc::c_int::try_from(remaining.as_micros().div_ceil(1000)).unwrap_or(libc::c_int::MAX);
             let mut wake = libc::pollfd { fd: self.wake_read.as_raw_fd(), events: libc::POLLIN, revents: 0 };
             // SAFETY: poll(2) reads and writes the one pollfd it is given.
+            // A poll that fails for a reason other than a signal would spin, so that wait is slept in bounded slices.
             if unsafe { libc::poll(&raw mut wake, 1, timeout) } < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
                 thread::sleep(remaining.min(Duration::from_millis(250)));
             }
@@ -358,17 +358,17 @@ pub fn install_signal_handlers() -> Result<&'static Stop, RuntimeError> {
         // SAFETY: SIGNALLED only ever holds the Stop leaked below, which is never freed.
         let target = unsafe { &*target };
         target.request();
-        // SAFETY: as for the read; the interrupted code must find the errno it left.
+        // SAFETY: errno_location() points at this thread's errno; the interrupted code must find the value it left.
         unsafe { *errno = interrupted };
     }
-    let target: &'static Stop = Box::leak(Box::new(Stop::new().map_err(|error| RuntimeError::Signals(error.to_string()))?));
+    let target: &'static Stop = Box::leak(Box::new(Stop::new().map_err(|error| RuntimeError::Signals { call: "pipe", os_error: error.raw_os_error().unwrap_or(0) })?));
     SIGNALLED.store(std::ptr::from_ref(target).cast_mut(), Ordering::SeqCst);
     for signal in [libc::SIGTERM, libc::SIGINT] {
         // SAFETY: the handler makes an atomic load, an atomic store and write(2), all
         // async-signal-safe, and restores errno.
         let previous = unsafe { libc::signal(signal, stop as *const () as libc::sighandler_t) };
         if previous == libc::SIG_ERR {
-            return Err(RuntimeError::Signals(std::io::Error::last_os_error().to_string()));
+            return Err(RuntimeError::Signals { call: "signal", os_error: std::io::Error::last_os_error().raw_os_error().unwrap_or(0) });
         }
     }
     Ok(target)
@@ -449,7 +449,7 @@ pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<R
         }
     }
     stop.request();
-    let uploaded = flush_remaining(&queue, sender.as_ref(), &boot_id, uploader.join().unwrap_or_default());
+    let uploaded = flush_remaining(&queue, sender.as_ref(), &boot_id, uploader.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
     report.accepted = uploaded.accepted;
     report.duplicates = uploaded.duplicates;
     report.rejected_by_server = uploaded.rejected_by_server;
