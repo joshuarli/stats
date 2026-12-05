@@ -187,11 +187,14 @@ fn main() {
                     std::process::exit(1);
                 }
             };
-            if let Err(error) = install_signal_handlers() {
-                eprintln!("{error}");
-                std::process::exit(1);
-            }
-            match run(&config, token) {
+            let stop = match install_signal_handlers() {
+                Ok(stop) => stop,
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
+            };
+            match run(&config, token, stop) {
                 Ok(report) => {
                     eprintln!(
                         "telemetry stopped: sampled={} sample_failures={} accepted={} duplicates={} rejected_by_server={} dropped_local={} upload_failures={}",
