@@ -49,8 +49,9 @@ export async function openAssets(directory: string): Promise<AssetReader> {
     const body = await readFile(file);
     const extension = extname(file);
     const headers = new Headers({ "Content-Type": CONTENT_TYPES[extension] ?? "application/octet-stream" });
-    const coding = COMPRESSIBLE.has(extension) ? acceptedCoding(request.headers.get("Accept-Encoding")) : null;
-    if (COMPRESSIBLE.has(extension)) headers.set("Vary", "Accept-Encoding");
+    const negotiated = COMPRESSIBLE.has(extension);
+    const coding = negotiated ? acceptedCoding(request.headers.get("Accept-Encoding")) : null;
+    if (negotiated) headers.set("Vary", "Accept-Encoding");
     if (coding === null) headers.set("Content-Length", String(body.byteLength));
     else headers.set("Content-Encoding", coding);
     return new Response(request.method === "HEAD" ? null : body, { headers });

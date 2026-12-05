@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { RowPoints } from "../../src/aggregate.ts";
 import { RawRowCache } from "../../src/core/installation/raw-rows.ts";
 import type { SqlDatabase, SqlValue } from "../../src/core/sql.ts";
 import { canonicalJson } from "../../src/protocol.ts";
@@ -52,7 +53,7 @@ function open(): Fixture {
   return fixture;
 }
 
-function uncached(fixture: Fixture, hostId: string, fromMs: number, toMs: number, now: number): unknown {
+function uncached(fixture: Fixture, hostId: string, fromMs: number, toMs: number, now: number): readonly RowPoints[] {
   return new RawRowCache().between(fixture.sql, hostId, fromMs, toMs, now);
 }
 

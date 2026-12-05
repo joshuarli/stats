@@ -506,7 +506,8 @@ it plugs into the handler:
   enter the bounded application producer and the local `stats` observation
   store. HTTP header and body completion times are separate. A ten-second
   sampler stores process, event-loop, GC, request, delivery, and SQLite
-  observations in MetricStore. The authenticated `/api/v1/runtime` route
+  observations in MetricStore, which keeps them for one day; the first sample
+  after a start also cuts a longer table to its newest 8640 rows. The authenticated `/api/v1/runtime` route
   reads the current snapshot even if sampling cannot persist it.
 - **Encoding.** workerd compresses a body whose `Content-Encoding` the handler
   sets; the Node writer compresses the same bodies with `zlib` at workerd's
