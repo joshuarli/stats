@@ -92,6 +92,29 @@
       "repository": "joshuarli/kache",
       "tag": "release-a9c5a479f3a27426cf4ade018798a37217727829",
       "version": ""
+    },
+    "node": {
+      "assets": {
+        "aarch64-apple-darwin": {
+          "name": "node-26.14.0-aarch64-apple-darwin.tar.xz",
+          "sha256": "61d96a9cac6394dec1eb9e0e2494231419e1359ebbb1e1ed225b5cfcc06e49df",
+          "size": 24166196
+        },
+        "aarch64-unknown-linux-musl": {
+          "name": "node-26.14.0-aarch64-unknown-linux-musl.tar.xz",
+          "sha256": "808cd0c86b101c4254fb1859a2d1222f1ad5a9b406e80cc49e68a7a5e764731a",
+          "size": 28928008
+        },
+        "x86_64-unknown-linux-musl": {
+          "name": "node-26.14.0-x86_64-unknown-linux-musl.tar.xz",
+          "sha256": "c05f4617182ab56c699da60e8c633d75427ab73fe9f1c2ad7c1b0a06f05c8537",
+          "size": 31031800
+        }
+      },
+      "product": "node",
+      "repository": "laputa-systems/node-build",
+      "tag": "release-0d7ecf8ade21af425f7a2c76b8edf74433f75d33",
+      "version": "26.14.0"
     }
   }
 }

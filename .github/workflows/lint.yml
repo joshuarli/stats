@@ -31,6 +31,10 @@ jobs:
           runtime: node@26.14.0
           install: false
       - run: pnpm install --frozen-lockfile
+      - uses: laputa-systems/buildlib/setup@93bc21bee5531eab4793e7a66649767d8bdd4337 # v0.13.0
+        with:
+          tools: node
+          lock: .github/tools.lock.json
       - name: test inventory
         run: node cloudflare/scripts/run-tests.mjs --list --json
       - name: lint
