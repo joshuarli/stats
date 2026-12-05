@@ -806,9 +806,13 @@ fractions rounded to three decimals.
 
 A preset range ends at the current 15-second raw step. While the Durable
 Object stays alive it keeps each host's raw rows as computed chart points,
-parsing a sample once and afterwards reading only rows past the highest
-`rowid` it has seen, at most 16,000 rows across hosts with the least recently
-read host dropped first. A late sample, which rewrites the next sample's delta,
+parsing a sample once and afterwards reading only that host's rows past the
+highest `rowid` it has seen. A host's rows reach back as far as the longest
+window asked of it since they were loaded and no further, so a host polled at
+one hour keeps one hour; a request reaching further back, or arriving after
+every kept row has aged out of its window, loads the window again. At most
+16,000 rows are kept across hosts, with the least recently read host dropped
+first. A late sample, which rewrites the next sample's delta,
 drops its host's rows; a purge and an alarm that deleted rows drop all of
 them, so the next read parses its window again. On top of that it keeps the
 last four windows it served, keyed by the host's history version, and builds a
