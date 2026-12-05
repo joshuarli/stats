@@ -56,7 +56,7 @@ function secure(response: Response, cacheControl = "no-store"): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-function acceptedCoding(header: string | null): "br" | "gzip" | null {
+export function acceptedCoding(header: string | null): "br" | "gzip" | null {
   if (header === null) return null;
   const weights = new Map<string, number>();
   for (const part of header.split(",")) {

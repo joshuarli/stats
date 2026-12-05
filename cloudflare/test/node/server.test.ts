@@ -227,6 +227,45 @@ await test("an allowed login from loopback provisions a host, reads its data, an
   }
 });
 
+await test("text assets are compressed for a client that accepts it and images are sent as stored", async () => {
+  const served = await serve();
+  try {
+    const source = `export const table = [${Array.from({ length: 400 }, (_, index) => `"row-${index % 7}"`).join(",")}];`;
+    const image = Uint8Array.from({ length: 512 }, (_, index) => (index * 31) % 251);
+    writeFileSync(join(served.assets, "assets", "table-1.js"), source);
+    writeFileSync(join(served.assets, "assets", "mark-1.webp"), image);
+    const plain = await served.fetch("/assets/table-1.js", { headers: login(ALLOWED) });
+    assert.equal(plain.headers["content-encoding"], undefined);
+    assert.equal(plain.headers["content-length"], String(source.length));
+    assert.equal(plain.headers["vary"], "Accept-Encoding");
+    assert.equal(plain.text, source);
+    for (const [accept, coding, decode] of [["br, gzip", "br", brotliDecompressSync], ["gzip", "gzip", gunzipSync]] as const) {
+      const reply = await served.fetch("/assets/table-1.js", { headers: { ...login(ALLOWED), "Accept-Encoding": accept } });
+      assert.equal(reply.status, 200);
+      assert.equal(reply.headers["content-encoding"], coding);
+      assert.equal(reply.headers["vary"], "Accept-Encoding");
+      assert.equal(reply.headers["cache-control"], "private, max-age=31536000, immutable");
+      assert.ok(reply.bytes.byteLength < source.length / 4, `${coding} sent ${reply.bytes.byteLength} of ${source.length} bytes`);
+      assert.equal(new TextDecoder().decode(decode(reply.bytes)), source);
+    }
+    const head = await served.fetch("/assets/table-1.js", { method: "HEAD", headers: { ...login(ALLOWED), "Accept-Encoding": "br" } });
+    assert.equal(head.status, 200);
+    assert.equal(head.headers["content-encoding"], "br");
+    assert.equal(head.headers["content-length"], undefined);
+    assert.equal(head.bytes.byteLength, 0);
+    const stored = await served.fetch("/assets/mark-1.webp", { headers: { ...login(ALLOWED), "Accept-Encoding": "br, gzip" } });
+    assert.equal(stored.headers["content-encoding"], undefined);
+    assert.equal(stored.headers["content-type"], "image/webp");
+    assert.deepEqual(stored.bytes, image);
+    const index = await served.fetch("/", { headers: { ...login(ALLOWED), "Accept-Encoding": "br" } });
+    assert.equal(index.headers["content-encoding"], "br");
+    assert.equal(index.headers["cache-control"], "no-store");
+    assert.equal(new TextDecoder().decode(brotliDecompressSync(index.bytes)), INDEX);
+  } finally {
+    await served.close();
+  }
+});
+
 await test("ingest ignores Tailscale identity: an allowed login without a bearer token is rejected, and a bearer token from a non-loopback peer is accepted", async () => {
   const local = await serve();
   const remote = await serve("203.0.113.7");

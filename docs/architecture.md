@@ -513,7 +513,10 @@ it plugs into the handler:
   settings, Brotli quality 5 and gzip level 6, so a history frame is the same
   bytes on the wire from either backend. Node's Brotli default, quality 11,
   cost 18 to 243 ms of CPU per history frame against 0.2 to 6 ms at quality 5
-  for a frame 13 to 23 percent smaller.
+  for a frame 13 to 23 percent smaller. Caddy does not compress, so
+  `src/node/assets.ts` negotiates the coding for text assets (HTML,
+  JavaScript, CSS, JSON, source maps, Markdown, text and SVG) with the history
+  rule and marks them `Vary: Accept-Encoding`; images are sent as stored.
 
 Features that read Cloudflare are off. The project registry is empty, so
 `/api/v1/projects` is `[]`, project history and deployment routes answer
