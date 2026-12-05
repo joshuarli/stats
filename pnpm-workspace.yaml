@@ -28,4 +28,11 @@ minimumReleaseAgeExclude:
   - wrangler@4.161.0
 patchedDependencies:
   uplot@1.6.32: patches/uplot@1.6.32.patch
+supportedArchitectures:
+  os:
+    - darwin
+    - linux
+  cpu:
+    - x64
+    - arm64
 ...

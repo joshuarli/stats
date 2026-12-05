@@ -30,3 +30,10 @@ minimumReleaseAgeExclude:
   - '@rivetkit/workflow-engine@3.1.2-rc.1'
   - open-orange@1.0.2
   - rivetkit@3.1.2-rc.1
+supportedArchitectures:
+  os:
+    - darwin
+    - linux
+  cpu:
+    - x64
+    - arm64
