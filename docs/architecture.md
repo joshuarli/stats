@@ -506,10 +506,18 @@ it plugs into the handler:
   enter the bounded application producer and the local `stats` observation
   store. HTTP header and body completion times are separate. A ten-second
   sampler stores process, event-loop, GC, request, delivery, and SQLite
-  observations in MetricStore. The authenticated `/api/v1/runtime` route
+  observations in MetricStore, which keeps them for one day; the first sample
+  after a start also cuts a longer table to its newest 8640 rows. The authenticated `/api/v1/runtime` route
   reads the current snapshot even if sampling cannot persist it.
 - **Encoding.** workerd compresses a body whose `Content-Encoding` the handler
-  sets; the Node writer compresses negotiated history frames with `zlib`.
+  sets; the Node writer compresses the same bodies with `zlib` at workerd's
+  settings, Brotli quality 5 and gzip level 6, so a history frame is the same
+  bytes on the wire from either backend. Node's Brotli default, quality 11,
+  cost 18 to 243 ms of CPU per history frame against 0.2 to 6 ms at quality 5
+  for a frame 13 to 23 percent smaller. Caddy does not compress, so
+  `src/node/assets.ts` negotiates the coding for text assets (HTML,
+  JavaScript, CSS, JSON, source maps, Markdown, text and SVG) with the history
+  rule and marks them `Vary: Accept-Encoding`; images are sent as stored.
 
 Features that read Cloudflare are off. The project registry is empty, so
 `/api/v1/projects` is `[]`, project history and deployment routes answer
@@ -799,9 +807,13 @@ fractions rounded to three decimals.
 
 A preset range ends at the current 15-second raw step. While the Durable
 Object stays alive it keeps each host's raw rows as computed chart points,
-parsing a sample once and afterwards reading only rows past the highest
-`rowid` it has seen, at most 16,000 rows across hosts with the least recently
-read host dropped first. A late sample, which rewrites the next sample's delta,
+parsing a sample once and afterwards reading only that host's rows past the
+highest `rowid` it has seen. A host's rows reach back as far as the longest
+window asked of it since they were loaded and no further, so a host polled at
+one hour keeps one hour; a request reaching further back, or arriving after
+every kept row has aged out of its window, loads the window again. At most
+16,000 rows are kept across hosts, with the least recently read host dropped
+first. A late sample, which rewrites the next sample's delta,
 drops its host's rows; a purge and an alarm that deleted rows drop all of
 them, so the next read parses its window again. On top of that it keeps the
 last four windows it served, keyed by the host's history version, and builds a

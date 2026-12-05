@@ -56,7 +56,7 @@ function secure(response: Response, cacheControl = "no-store"): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-function acceptedCoding(header: string | null): "br" | "gzip" | null {
+export function acceptedCoding(header: string | null): "br" | "gzip" | null {
   if (header === null) return null;
   const weights = new Map<string, number>();
   for (const part of header.split(",")) {
@@ -298,5 +298,6 @@ export async function handleStatsRequest(request: Request, target: StatsTarget):
   if (request.method !== "GET" && request.method !== "HEAD") return error(405, "invalid_request", "method not allowed");
   const decision = await target.authorize(request);
   if (!decision.ok) return denied(decision);
-  return secure(await target.assets(request), path.startsWith("/assets/") ? ASSET_CACHE : "no-store");
+  const asset = await target.assets(request);
+  return secure(asset, path.startsWith("/assets/") && asset.status < 400 ? ASSET_CACHE : "no-store");
 }

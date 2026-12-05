@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
-import { createBrotliCompress, createGzip } from "node:zlib";
+import { constants, createBrotliCompress, createGzip, type BrotliOptions } from "node:zlib";
 import { gatewayDecision } from "../core/gateway.ts";
 import type { NodeAuth } from "./config.ts";
 import { handleStatsRequest, type ObserveService, type StatsTarget } from "../core/http.ts";
@@ -61,8 +61,11 @@ function requestFrom(incoming: IncomingMessage): Request {
   return new Request(url, init as RequestInit);
 }
 
+// workerd encodes at Brotli quality 5 and gzip level 6; Node's Brotli default is 11.
+const BROTLI = { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } } satisfies BrotliOptions;
+
 function encoder(coding: string | null): Transform | null {
-  if (coding === "br") return createBrotliCompress();
+  if (coding === "br") return createBrotliCompress(BROTLI);
   if (coding === "gzip") return createGzip();
   return null;
 }

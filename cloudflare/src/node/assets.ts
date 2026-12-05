@@ -1,6 +1,7 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { acceptedCoding } from "../core/http.ts";
 
 export const BUILT_ASSETS = fileURLToPath(new URL("../../.cloudflare/output/v0/workers/default/assets", import.meta.url));
 
@@ -17,6 +18,8 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".ico": "image/x-icon",
   ".woff2": "font/woff2"
 };
+
+const COMPRESSIBLE: ReadonlySet<string> = new Set([".html", ".js", ".css", ".json", ".map", ".md", ".txt", ".svg"]);
 
 export type AssetReader = (request: Request) => Promise<Response>;
 
@@ -44,6 +47,13 @@ export async function openAssets(directory: string): Promise<AssetReader> {
       return notFound();
     }
     const body = await readFile(file);
-    return new Response(request.method === "HEAD" ? null : body, { headers: { "Content-Type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream", "Content-Length": String(body.byteLength) } });
+    const extension = extname(file);
+    const headers = new Headers({ "Content-Type": CONTENT_TYPES[extension] ?? "application/octet-stream" });
+    const negotiated = COMPRESSIBLE.has(extension);
+    const coding = negotiated ? acceptedCoding(request.headers.get("Accept-Encoding")) : null;
+    if (negotiated) headers.set("Vary", "Accept-Encoding");
+    if (coding === null) headers.set("Content-Length", String(body.byteLength));
+    else headers.set("Content-Encoding", coding);
+    return new Response(request.method === "HEAD" ? null : body, { headers });
   };
 }

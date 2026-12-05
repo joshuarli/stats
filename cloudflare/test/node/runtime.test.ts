@@ -54,6 +54,31 @@ await test("runtime samples are stored, expose unavailable data honestly, and re
   }
 });
 
+await test("runtime samples keep one day, and a store opened over a longer table keeps its newest 8640", () => {
+  const directory = scratchDirectory("node-runtime-retention");
+  const path = join(directory, "metrics.sqlite");
+  const day = 86_400_000;
+  const now = 1_793_510_415_000;
+  const seeded = new MetricStore(path);
+  seeded.recordNativeRuntime(now - 2 * day, "{}");
+  const insert = seeded.connection.prepare("INSERT INTO native_runtime_samples VALUES (?, '{}')");
+  for (let index = 1; index <= 9000; index += 1) insert.run(now - index * 5000);
+  seeded.close();
+  const metrics = new MetricStore(path);
+  try {
+    const span = () => metrics.connection.prepare("SELECT COUNT(*) AS rows, MIN(at_ms) AS oldest, MAX(at_ms) AS newest FROM native_runtime_samples").get();
+    metrics.recordNativeRuntime(now, "{}");
+    assert.deepEqual({ ...span() }, { rows: 8640, oldest: now - 8639 * 5000, newest: now });
+    metrics.recordNativeRuntime(now + 10_000, "{}");
+    assert.deepEqual({ ...span() }, { rows: 8641, oldest: now - 8639 * 5000, newest: now + 10_000 });
+    metrics.recordNativeRuntime(now + day, "{}");
+    assert.deepEqual({ ...span() }, { rows: 2, oldest: now + 10_000, newest: now + day });
+  } finally {
+    metrics.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 await test("runtime remains readable when a sample cannot be exported", async () => {
   const runtime = new NodeRuntime(() => { throw new Error("storage unavailable"); });
   const error = mock.method(console, "error", () => {});

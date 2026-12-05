@@ -20,6 +20,7 @@ function payload(s: Scrape): string {
 }
 export class MetricStoreCore {
   readonly db: SqlDatabase;
+  private nativeRuntimeOpened = false;
   constructor(db: SqlDatabase) {
     this.db = db;
     for (const statement of `CREATE TABLE IF NOT EXISTS metric_scrapes (
@@ -45,11 +46,12 @@ export class MetricStoreCore {
   }
   recordNativeRuntime(atMs: number, payload: string): void {
     this.db.transaction(() => {
-      this.db.run("CREATE TABLE IF NOT EXISTS native_runtime_samples (at_ms INTEGER PRIMARY KEY, payload TEXT NOT NULL)");
+      if (!this.nativeRuntimeOpened) this.db.run("CREATE TABLE IF NOT EXISTS native_runtime_samples (at_ms INTEGER PRIMARY KEY, payload TEXT NOT NULL)");
       this.db.run("INSERT OR REPLACE INTO native_runtime_samples VALUES (?, ?)", atMs, payload);
       this.db.run("DELETE FROM native_runtime_samples WHERE at_ms <= ?", atMs - retention);
-      this.db.run("DELETE FROM native_runtime_samples WHERE at_ms IN (SELECT at_ms FROM native_runtime_samples ORDER BY at_ms DESC LIMIT -1 OFFSET 8640)");
+      if (!this.nativeRuntimeOpened) this.db.run("DELETE FROM native_runtime_samples WHERE at_ms IN (SELECT at_ms FROM native_runtime_samples ORDER BY at_ms DESC LIMIT -1 OFFSET 8640)");
     });
+    this.nativeRuntimeOpened = true;
   }
   nativeSeries(family: string, from: number, to: number): { atMs: number; identity: unknown; value: NativeMetricValue }[] {
     if (!Object.hasOwn(nativeCatalog, family)) throw new RangeError("unknown native metric family");
