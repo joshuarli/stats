@@ -77,7 +77,7 @@ jobs:
         run: cd deploy/orange && pnpm install --frozen-lockfile
 
       - id: repomod-kache
-        uses: laputa-systems/buildlib/kache-restore@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
+        uses: laputa-systems/buildlib/kache-restore@2da717c9157b9312f88972fd944c1f1f2a59d6af # v0.10.0
         with:
           target: native
 
@@ -86,7 +86,7 @@ jobs:
           BASELINE_WORKTREE: ${{ github.workspace }}/.work/wt/baseline
         run: make test-ci
 
-      - uses: laputa-systems/buildlib/kache-save@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
+      - uses: laputa-systems/buildlib/kache-save@2da717c9157b9312f88972fd944c1f1f2a59d6af # v0.10.0
         with:
           key: ${{ steps.repomod-kache.outputs.key }}
           cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
