@@ -669,6 +669,39 @@ test("fleet requests /system only on mount and manual refresh, and filtering or 
   await expect.poll(() => systemCalls).toBe(6);
 });
 
+test("fleet metric sort fetches each host history once per tick and once per manual refresh", async ({ page }) => {
+  await installBaseRoutes(page);
+  const calls = new Map<string, number>();
+  await page.route("**/api/v1/hosts/*/history*", async route => {
+    const id = /\/hosts\/([^/]+)\/history/u.exec(route.request().url())?.[1] ?? HOST_A;
+    calls.set(id, (calls.get(id) ?? 0) + 1);
+    await fulfillHistory(route, fleetBundle(id, "1h", id === HOST_A ? 40 : id === HOST_B ? 20 : 60));
+  });
+  const table = page.getByRole("table", { name: "Fleet hosts" });
+  const total = () => [...calls.values()].reduce((sum, count) => sum + count, 0);
+  const settle = async () => {
+    await expect(table).toHaveAttribute("aria-busy", "false");
+    await page.waitForTimeout(250);
+  };
+
+  await page.goto("/#/");
+  await expect(table).toContainText("charlie-node");
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await settle();
+  await expect(table.locator("tbody tr").first()).toContainText("bravo-node");
+  expect(total()).toBe(3);
+
+  await page.clock.runFor(15_000);
+  await expect.poll(total).toBeGreaterThanOrEqual(6);
+  await settle();
+  expect([...calls.values()]).toEqual([2, 2, 2]);
+
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.poll(total).toBeGreaterThanOrEqual(9);
+  await settle();
+  expect([...calls.values()]).toEqual([3, 3, 3]);
+});
+
 test("fleet scheduler keeps concurrency at most 4, starts the 5th host before slow earlier hosts finish, and requests only visible page hosts", async ({ page }) => {
   await page.clock.install({ time: NOW });
   const twelveHosts = Array.from({ length: 12 }, (_, index) => {

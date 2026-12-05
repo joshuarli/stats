@@ -93,7 +93,8 @@ export function FleetPage(): JSX.Element {
   const [rowsEpoch, setRowsEpoch] = createSignal(0);
   const rowCache: FleetRowCache = {
     systems: new Map(),
-    histories: new Map()
+    histories: new Map(),
+    requests: new Map()
   };
 
   const matching = createMemo(() => {
@@ -163,6 +164,7 @@ export function FleetPage(): JSX.Element {
   const doRefresh = async (includeSystem: boolean) => {
     setRowsError(null);
     rowCache.histories.clear();
+    rowCache.requests.clear();
     if (includeSystem) rowCache.systems.clear();
     setRowsEpoch(value => value + 1);
     const [listed, refreshed] = await Promise.allSettled([refreshHosts(), refresh(rows)]);
