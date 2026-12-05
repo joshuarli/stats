@@ -579,7 +579,10 @@ export function TimeChart(props: TimeChartProps): JSX.Element {
     const element = host;
     if (element === undefined) return;
     build();
-    const observer = new ResizeObserver(() => plot?.setSize({ width: element.clientWidth, height: element.clientHeight }));
+    const observer = new ResizeObserver(() => {
+      const { clientWidth: width, clientHeight: height } = element;
+      if (plot !== undefined && (plot.width !== width || plot.height !== height)) plot.setSize({ width, height });
+    });
     observer.observe(element);
     return () => {
       observer.disconnect();
