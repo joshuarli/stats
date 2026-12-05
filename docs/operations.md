@@ -499,6 +499,11 @@ directory while QEMU holds its disk or a backing file. Run
 unit's `recovery_dir`, a QEMU process's cwd/command line, or an open file
 still points into that directory.
 
+On 2026-12-05 the recovery directory was missing again. QEMU still held the
+unlinked disk and seed ISO open, so they were preserved through a graceful
+shutdown and recovered to `/var/lib/stats-recovery-vm`. The guest restarted
+with its original SQLite data and release; no backup rollback was needed.
+
 The guest has 2 GiB and a virtio balloon with free page reporting
 ([unit](../deploy/native/stats-recovery-vm.openrc)); its cgroup
 reserves `memory.min 1G`. Until 2026-11-26 it had 4 GiB and a 5 GiB
