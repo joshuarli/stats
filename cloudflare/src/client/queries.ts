@@ -148,7 +148,16 @@ function loadFleetHistory(host: Host, query: HistoryQuery, queryKey: string, sig
     };
     shared.waiting += 1;
     signal.addEventListener("abort", onAbort, { once: true });
-    shared.promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    shared.promise.then(
+      loaded => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(loaded);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
   });
 }
 
