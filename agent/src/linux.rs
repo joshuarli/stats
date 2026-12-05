@@ -74,10 +74,9 @@ fn parse_counter(text: &[u8]) -> Option<u64> {
     text.parse::<u64>().ok()
 }
 
-fn read_counter(path: &str) -> Option<u64> {
-    let mut buffer = Vec::with_capacity(COUNTER_LIMIT);
-    read_bounded(Path::new(path), &mut buffer, COUNTER_LIMIT).ok()?;
-    parse_counter(&buffer)
+fn read_counter(path: &str, buffer: &mut Vec<u8>) -> Option<u64> {
+    read_bounded(Path::new(path), buffer, COUNTER_LIMIT).ok()?;
+    parse_counter(buffer)
 }
 
 fn monotonic_ms() -> Option<u64> {
@@ -138,20 +137,28 @@ fn physical_interface(name: &str) -> bool {
     Path::new("/sys/class/net").join(name).join("device").exists()
 }
 
-fn sort_interface_names(names: &mut [String], physical: impl Fn(&str) -> bool) {
-    names.sort_by(|left, right| physical(right).cmp(&physical(left)).then_with(|| left.cmp(right)));
+fn sampled_interfaces(names: Vec<String>, include_virtual: bool, physical: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut ranked: Vec<(bool, String)> = names
+        .into_iter()
+        .filter(|name| valid_ifname(name))
+        .map(|name| (physical(&name), name))
+        .filter(|(physical, _)| include_virtual || *physical)
+        .collect();
+    ranked.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+    ranked.into_iter().map(|(_, name)| name).collect()
 }
 
-fn read_nets(include_virtual: bool) -> Option<Vec<Net>> {
-    let mut names: Vec<String> = read_names("/sys/class/net")
-        .ok()?
-        .into_iter()
-        .filter(|name| valid_ifname(name) && (include_virtual || physical_interface(name)))
-        .collect();
-    sort_interface_names(&mut names, physical_interface);
+fn read_nets(include_virtual: bool, buffer: &mut Vec<u8>) -> Option<Vec<Net>> {
+    let names = sampled_interfaces(read_names("/sys/class/net").ok()?, include_virtual, physical_interface);
     let mut nets = Vec::new();
     for name in names {
-        let counter = |field: &str| read_counter(&format!("/sys/class/net/{name}/statistics/{field}"));
+        let mut path = format!("/sys/class/net/{name}/statistics/");
+        let directory = path.len();
+        let mut counter = |field: &str| {
+            path.truncate(directory);
+            path.push_str(field);
+            read_counter(&path, buffer)
+        };
         let Some(rx_bytes) = counter("rx_bytes") else { continue };
         let Some(rx_packets) = counter("rx_packets") else { continue };
         let Some(rx_drops) = counter("rx_dropped") else { continue };
@@ -200,17 +207,15 @@ fn read_filesystems(buffer: &mut Vec<u8>, include_virtual: bool) -> Option<Vec<F
     if filesystems.is_empty() { None } else { Some(filesystems) }
 }
 
-fn read_psi() -> Option<Psi> {
-    let mut cpu = Vec::with_capacity(PRESSURE_LIMIT);
-    let mut memory = Vec::with_capacity(PRESSURE_LIMIT);
-    let mut io = Vec::with_capacity(PRESSURE_LIMIT);
-    let cpu_ok = read_bounded(Path::new("/proc/pressure/cpu"), &mut cpu, PRESSURE_LIMIT).is_ok();
-    let memory_ok = read_bounded(Path::new("/proc/pressure/memory"), &mut memory, PRESSURE_LIMIT).is_ok();
-    let io_ok = read_bounded(Path::new("/proc/pressure/io"), &mut io, PRESSURE_LIMIT).is_ok();
+fn read_psi(buffers: &mut [Vec<u8>; 3]) -> Option<Psi> {
+    let [cpu, memory, io] = buffers;
+    let cpu_ok = read_bounded(Path::new("/proc/pressure/cpu"), cpu, PRESSURE_LIMIT).is_ok();
+    let memory_ok = read_bounded(Path::new("/proc/pressure/memory"), memory, PRESSURE_LIMIT).is_ok();
+    let io_ok = read_bounded(Path::new("/proc/pressure/io"), io, PRESSURE_LIMIT).is_ok();
     if !cpu_ok && !memory_ok && !io_ok {
         return None;
     }
-    parse_psi(if cpu_ok { &cpu } else { b"" }, if memory_ok { &memory } else { b"" }, if io_ok { &io } else { b"" })
+    parse_psi(if cpu_ok { cpu } else { b"" }, if memory_ok { memory } else { b"" }, if io_ok { io } else { b"" })
 }
 
 fn read_swap_activity(buffer: &mut Vec<u8>) -> Option<SwapActivity> {
@@ -241,9 +246,9 @@ pub fn system_info() -> Option<SystemInfo> {
     }
     let mut buffer = Vec::with_capacity(CPUINFO_LIMIT);
     read_bounded(Path::new("/proc/cpuinfo"), &mut buffer, CPUINFO_LIMIT).ok()?;
-    let max_mhz = read_counter("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq").and_then(|khz| u32::try_from(khz / 1000).ok()).filter(|mhz| *mhz > 0);
-    let cpu = parse_cpuinfo(&buffer, max_mhz)?;
     let mut release = Vec::with_capacity(OS_RELEASE_LIMIT);
+    let max_mhz = read_counter("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", &mut release).and_then(|khz| u32::try_from(khz / 1000).ok()).filter(|mhz| *mhz > 0);
+    let cpu = parse_cpuinfo(&buffer, max_mhz)?;
     let os = ["/etc/os-release", "/usr/lib/os-release"]
         .iter()
         .find_map(|path| read_bounded(Path::new(path), &mut release, OS_RELEASE_LIMIT).ok().and_then(|()| parse_os_release(&release)));
@@ -257,80 +262,103 @@ pub fn system_info() -> Option<SystemInfo> {
     })
 }
 
-pub fn sample(scope: CollectionScope) -> Option<Sample> {
-    let mono_ms = monotonic_ms()?;
-    let at_ms = wall_ms()?;
-    let _boot = boot_id()?;
-    let seq = sequence_for(mono_ms);
-    let mut sample = Sample::empty(seq, at_ms, mono_ms);
-    let mut buffer = Vec::with_capacity(MEMINFO_LIMIT);
-
-    match read_bounded(Path::new("/proc/stat"), &mut buffer, CPU_LIMIT).ok().and_then(|()| parse_cpu(&buffer)) {
-        Some(cpu) => sample.cpu = Some(cpu),
-        None => sample.mark_unavailable(Unavailable::Cpu),
-    }
-
-    match read_mem(&mut buffer) {
-        Some(mem) => sample.mem = Some(mem),
-        None => sample.mark_unavailable(Unavailable::Mem),
-    }
-
-    match system_facts() {
-        Some(facts) => {
-            sample.load = Some(facts.load);
-            sample.uptime_ms = Some(facts.uptime_ms);
-            sample.cpu_count = facts.cpu_count;
-        }
-        None => {
-            sample.mark_unavailable(Unavailable::Load);
-            sample.mark_unavailable(Unavailable::Uptime);
-        }
-    }
-
-    match read_disks(&mut buffer) {
-        Some(disks) => sample.disks = Some(disks),
-        None => sample.mark_unavailable(Unavailable::Disks),
-    }
-
-    match read_nets(scope.virtual_interfaces) {
-        Some(nets) => sample.nets = Some(nets),
-        None => sample.mark_unavailable(Unavailable::Nets),
-    }
-
-    match read_psi() {
-        Some(psi) => sample.psi = Some(psi),
-        None => sample.mark_unavailable(Unavailable::Psi),
-    }
-
-    match read_filesystems(&mut buffer, scope.virtual_filesystems) {
-        Some(filesystems) => sample.filesystems = Some(filesystems),
-        None => sample.mark_unavailable(Unavailable::Filesystems),
-    }
-
-    static POWER: std::sync::Mutex<Option<crate::linux_power::PowerSampler>> = std::sync::Mutex::new(None);
-    if let Ok(mut sampler) = POWER.lock() {
-        sample.power = sampler.get_or_insert_with(crate::linux_power::PowerSampler::default).sample(Path::new("/sys/class/powercap"), Path::new("/sys/class/power_supply"));
-    }
-
-    if !sample.has_metrics() {
-        return None;
-    }
-    Some(sample)
+#[derive(Debug, Default)]
+pub struct Sampler {
+    boot_id_read: bool,
+    buffer: Vec<u8>,
+    pressure: [Vec<u8>; 3],
+    power: crate::linux_power::PowerSampler,
 }
 
-#[cfg(target_os = "linux")]
+impl Sampler {
+    pub fn sample(&mut self, scope: CollectionScope) -> Option<Sample> {
+        let mono_ms = monotonic_ms()?;
+        let at_ms = wall_ms()?;
+        if !self.boot_id_read {
+            boot_id()?;
+            self.boot_id_read = true;
+        }
+        let seq = sequence_for(mono_ms);
+        let mut sample = Sample::empty(seq, at_ms, mono_ms);
+        let buffer = &mut self.buffer;
+
+        match read_bounded(Path::new("/proc/stat"), buffer, CPU_LIMIT).ok().and_then(|()| parse_cpu(buffer)) {
+            Some(cpu) => sample.cpu = Some(cpu),
+            None => sample.mark_unavailable(Unavailable::Cpu),
+        }
+
+        match read_mem(buffer) {
+            Some(mem) => sample.mem = Some(mem),
+            None => sample.mark_unavailable(Unavailable::Mem),
+        }
+
+        match system_facts() {
+            Some(facts) => {
+                sample.load = Some(facts.load);
+                sample.uptime_ms = Some(facts.uptime_ms);
+                sample.cpu_count = facts.cpu_count;
+            }
+            None => {
+                sample.mark_unavailable(Unavailable::Load);
+                sample.mark_unavailable(Unavailable::Uptime);
+            }
+        }
+
+        match read_disks(buffer) {
+            Some(disks) => sample.disks = Some(disks),
+            None => sample.mark_unavailable(Unavailable::Disks),
+        }
+
+        match read_nets(scope.virtual_interfaces, buffer) {
+            Some(nets) => sample.nets = Some(nets),
+            None => sample.mark_unavailable(Unavailable::Nets),
+        }
+
+        match read_psi(&mut self.pressure) {
+            Some(psi) => sample.psi = Some(psi),
+            None => sample.mark_unavailable(Unavailable::Psi),
+        }
+
+        match read_filesystems(buffer, scope.virtual_filesystems) {
+            Some(filesystems) => sample.filesystems = Some(filesystems),
+            None => sample.mark_unavailable(Unavailable::Filesystems),
+        }
+
+        sample.power = self.power.sample(Path::new("/sys/class/powercap"), Path::new("/sys/class/power_supply"));
+
+        if !sample.has_metrics() {
+            return None;
+        }
+        Some(sample)
+    }
+}
+
 pub fn boot_identity() -> Option<String> {
     boot_id()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::sort_interface_names;
+    use super::sampled_interfaces;
+    use std::cell::Cell;
 
     #[test]
     fn physical_interfaces_come_before_virtual_ones_in_name_order() {
-        let mut names = ["veth9", "eth1", "br0", "eth0"].map(str::to_owned).to_vec();
-        sort_interface_names(&mut names, |name| name.starts_with("eth"));
-        assert_eq!(names, ["eth0", "eth1", "br0", "veth9"]);
+        let names = ["veth9", "eth1", "lo", "br0", "eth0"].map(str::to_owned).to_vec();
+        let physical = |name: &str| name.starts_with("eth");
+        assert_eq!(sampled_interfaces(names.clone(), true, physical), ["eth0", "eth1", "br0", "veth9"]);
+        assert_eq!(sampled_interfaces(names, false, physical), ["eth0", "eth1"]);
+    }
+
+    #[test]
+    fn each_interface_is_classified_once() {
+        let names: Vec<String> = (0..64).rev().map(|index| format!("veth{index}")).collect();
+        let asked = Cell::new(0);
+        let ordered = sampled_interfaces(names, true, |name| {
+            asked.set(asked.get() + 1);
+            name.ends_with('7')
+        });
+        assert_eq!(ordered.len(), 64);
+        assert_eq!(asked.get(), 64);
     }
 }

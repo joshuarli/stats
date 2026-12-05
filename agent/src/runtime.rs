@@ -3,23 +3,24 @@ use crate::cgroup;
 use crate::config::{load_token_file, AgentConfig, ConfigError};
 use crate::model::{Block, BootId, Sample, Unavailable};
 use crate::queue::Queue;
-use crate::sample_once;
+use crate::Sampler;
 use crate::transport::{HttpTransport, SendOutcome, TransportError};
 use crate::wire::{EncodeError, EncodedBatch};
 use std::fmt;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub static STOP: AtomicBool = AtomicBool::new(false);
 const CREDENTIAL_RETRY: Duration = Duration::from_secs(60);
 const FAILURE_LOG_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimeError {
     BootIdentity,
+    Signals { call: &'static str, os_error: i32 },
     Transport(TransportError),
 }
 
@@ -27,6 +28,7 @@ impl fmt::Display for RuntimeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BootIdentity => formatter.write_str("could not read a valid boot id"),
+            Self::Signals { call, os_error } => write!(formatter, "could not install signal handlers: {call}: {}", std::io::Error::from_raw_os_error(*os_error)),
             Self::Transport(error) => write!(formatter, "{error}"),
         }
     }
@@ -206,30 +208,90 @@ fn reload_token(sender: &dyn BatchSender, token_file: &Path) -> Result<(), Confi
     Ok(())
 }
 
-fn sleep_interruptible(duration: Duration, stop: &AtomicBool) -> bool {
-    let deadline = Instant::now() + duration;
-    loop {
-        if stop.load(Ordering::SeqCst) {
-            return false;
+#[derive(Debug)]
+pub struct Stop {
+    requested: AtomicBool,
+    wake_read: OwnedFd,
+    wake_write: OwnedFd,
+}
+
+impl Stop {
+    pub fn new() -> std::io::Result<Self> {
+        let mut ends: [libc::c_int; 2] = [0; 2];
+        // SAFETY: pipe(2) writes two descriptors into the array it is given.
+        if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
+            return Err(std::io::Error::last_os_error());
         }
-        let now = Instant::now();
-        if now >= deadline {
-            return true;
+        // SAFETY: pipe(2) succeeded, so each descriptor is open and owned by nothing else.
+        let wake_read = unsafe { OwnedFd::from_raw_fd(ends[0]) };
+        // SAFETY: as above.
+        let wake_write = unsafe { OwnedFd::from_raw_fd(ends[1]) };
+        for end in [&wake_read, &wake_write] {
+            // SAFETY: fcntl(2) with F_SETFD takes an open descriptor and an integer.
+            if unsafe { libc::fcntl(end.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
         }
-        thread::sleep((deadline - now).min(Duration::from_millis(250)));
+        // SAFETY: fcntl(2) with F_SETFL takes an open descriptor and an integer.
+        if unsafe { libc::fcntl(wake_write.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self { requested: AtomicBool::new(false), wake_read, wake_write })
+    }
+
+    pub fn request(&self) {
+        self.requested.store(true, Ordering::SeqCst);
+        // SAFETY: write(2) reads one byte from a live one-byte array; the write end never blocks.
+        // Its result is not needed: the only failure is a full pipe, which already wakes sleepers.
+        unsafe { libc::write(self.wake_write.as_raw_fd(), [1_u8].as_ptr().cast(), 1) };
+    }
+
+    pub fn requested(&self) -> bool {
+        self.requested.load(Ordering::SeqCst)
+    }
+
+    fn sleep(&self, duration: Duration) -> bool {
+        let deadline = Instant::now() + duration;
+        loop {
+            if self.requested() {
+                return false;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return true;
+            }
+            let timeout = libc::c_int::try_from(remaining.as_micros().div_ceil(1000)).unwrap_or(libc::c_int::MAX);
+            let mut wake = libc::pollfd { fd: self.wake_read.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            // SAFETY: poll(2) reads and writes the one pollfd it is given.
+            // A poll that fails for a reason other than a signal would spin, so that wait is slept in bounded slices.
+            if unsafe { libc::poll(&raw mut wake, 1, timeout) } < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                thread::sleep(remaining.min(Duration::from_millis(250)));
+            }
+        }
     }
 }
 
-fn upload_loop(queue: Arc<Mutex<Queue>>, sender: Arc<dyn BatchSender>, boot_id: BootId, interval: Duration, token_file: PathBuf, stop: &'static AtomicBool) -> RunReport {
-    let mut report = RunReport::default();
-    let mut failure_log = FailureLog::default();
-    let mut backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(60), std::process::id() as u64 ^ 0x9e37_79b9);
-    'upload: while sleep_interruptible(interval, stop) {
-        let mut outcome = flush_once(&queue, sender.as_ref(), &boot_id, &mut backoff);
+struct Uploads {
+    report: RunReport,
+    failure_log: FailureLog,
+    backoff: Backoff,
+}
+
+impl Default for Uploads {
+    fn default() -> Self {
+        Self { report: RunReport::default(), failure_log: FailureLog::default(), backoff: Backoff::new(Duration::from_secs(1), Duration::from_secs(60), std::process::id() as u64 ^ 0x9e37_79b9) }
+    }
+}
+
+fn upload_loop(queue: Arc<Mutex<Queue>>, sender: Arc<dyn BatchSender>, boot_id: BootId, interval: Duration, token_file: PathBuf, stop: &'static Stop) -> Uploads {
+    let mut uploads = Uploads::default();
+    let Uploads { report, failure_log, backoff } = &mut uploads;
+    'upload: while stop.sleep(interval) {
+        let mut outcome = flush_once(&queue, sender.as_ref(), &boot_id, backoff);
         loop {
-            outcome.record(&mut report, &mut failure_log, &mut backoff);
+            outcome.record(report, failure_log, backoff);
             if let FlushOutcome::Retry { delay, .. } = &outcome {
-                if !sleep_interruptible(*delay, stop) {
+                if !stop.sleep(*delay) {
                     break 'upload;
                 }
                 if outcome.is_credential_failure() {
@@ -237,25 +299,30 @@ fn upload_loop(queue: Arc<Mutex<Queue>>, sender: Arc<dyn BatchSender>, boot_id: 
                         eprintln!("stats: token reload failed: {error}");
                     }
                 }
-                outcome = flush_once(&queue, sender.as_ref(), &boot_id, &mut backoff);
+                outcome = flush_once(&queue, sender.as_ref(), &boot_id, backoff);
                 continue;
             }
             let pending = queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).len();
             if pending <= 2 {
                 break;
             }
-            outcome = flush_once(&queue, sender.as_ref(), &boot_id, &mut backoff);
+            outcome = flush_once(&queue, sender.as_ref(), &boot_id, backoff);
         }
-        if stop.load(Ordering::SeqCst) {
+        if stop.requested() {
             break;
         }
     }
+    uploads
+}
+
+fn flush_remaining(queue: &Arc<Mutex<Queue>>, sender: &dyn BatchSender, boot_id: &BootId, uploads: Uploads) -> RunReport {
+    let Uploads { mut report, mut failure_log, mut backoff } = uploads;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_empty() {
             break;
         }
-        let outcome = flush_batch(&queue, sender.as_ref(), &boot_id, &mut backoff, true);
+        let outcome = flush_batch(queue, sender, boot_id, &mut backoff, true);
         outcome.record(&mut report, &mut failure_log, &mut backoff);
         if matches!(outcome, FlushOutcome::Retry { .. }) || Instant::now() >= deadline {
             break;
@@ -265,17 +332,46 @@ fn upload_loop(queue: Arc<Mutex<Queue>>, sender: Arc<dyn BatchSender>, boot_id: 
     report
 }
 
-pub fn install_signal_handlers() -> Result<(), RuntimeError> {
+static SIGNALLED: AtomicPtr<Stop> = AtomicPtr::new(std::ptr::null_mut());
+
+#[cfg(target_os = "linux")]
+fn errno_location() -> *mut libc::c_int {
+    // SAFETY: returns the calling thread's errno, which lives as long as the thread.
+    unsafe { libc::__errno_location() }
+}
+
+#[cfg(target_os = "macos")]
+fn errno_location() -> *mut libc::c_int {
+    // SAFETY: returns the calling thread's errno, which lives as long as the thread.
+    unsafe { libc::__error() }
+}
+
+pub fn install_signal_handlers() -> Result<&'static Stop, RuntimeError> {
     extern "C" fn stop(_: libc::c_int) {
-        STOP.store(true, Ordering::SeqCst);
+        let target = SIGNALLED.load(Ordering::SeqCst);
+        if target.is_null() {
+            return;
+        }
+        let errno = errno_location();
+        // SAFETY: errno_location() points at this thread's errno.
+        let interrupted = unsafe { *errno };
+        // SAFETY: SIGNALLED only ever holds the Stop leaked below, which is never freed.
+        let target = unsafe { &*target };
+        target.request();
+        // SAFETY: errno_location() points at this thread's errno; the interrupted code must find the value it left.
+        unsafe { *errno = interrupted };
     }
+    let target: &'static Stop = Box::leak(Box::new(Stop::new().map_err(|error| RuntimeError::Signals { call: "pipe", os_error: error.raw_os_error().unwrap_or(0) })?));
+    SIGNALLED.store(std::ptr::from_ref(target).cast_mut(), Ordering::SeqCst);
     for signal in [libc::SIGTERM, libc::SIGINT] {
+        // SAFETY: the handler makes an atomic load, an atomic store and write(2), all
+        // async-signal-safe, and restores errno.
         let previous = unsafe { libc::signal(signal, stop as *const () as libc::sighandler_t) };
         if previous == libc::SIG_ERR {
-            return Err(RuntimeError::Transport(TransportError::Permanent("could not install signal handler".to_owned())));
+            return Err(RuntimeError::Signals { call: "signal", os_error: std::io::Error::last_os_error().raw_os_error().unwrap_or(0) });
         }
     }
-    Ok(())
+    Ok(target)
 }
 
 struct BlockSampling {
@@ -302,8 +398,8 @@ impl BlockSampling {
     }
 }
 
-fn collect_sample(config: &AgentConfig, sampling: &mut BlockSampling) -> Option<Sample> {
-    let mut sample = sample_once(config.scope())?;
+fn collect_sample(config: &AgentConfig, sampler: &mut Sampler, sampling: &mut BlockSampling) -> Option<Sample> {
+    let mut sample = sampler.sample(config.scope())?;
     if let Some(block) = sampling.read() {
         sample.block = Some(block);
     }
@@ -316,7 +412,7 @@ fn collect_sample(config: &AgentConfig, sampling: &mut BlockSampling) -> Option<
     Some(sample)
 }
 
-pub fn run(config: &AgentConfig, token: String) -> Result<RunReport, RuntimeError> {
+pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<RunReport, RuntimeError> {
     let boot_id: BootId = crate::boot_identity().and_then(|text| text.parse().ok()).ok_or(RuntimeError::BootIdentity)?;
     let mut transport = HttpTransport::new(&config.endpoint, &config.host_id, &token, Duration::from_millis(config.request_timeout_ms))?;
     match crate::system_info().ok_or_else(|| "system information is unavailable".to_owned()).and_then(|info| transport.announce(info)) {
@@ -325,8 +421,6 @@ pub fn run(config: &AgentConfig, token: String) -> Result<RunReport, RuntimeErro
     }
     let sender: Arc<dyn BatchSender> = Arc::new(transport);
     let queue = Arc::new(Mutex::new(Queue::new(config.max_queue_samples)));
-    let stop = &STOP;
-    stop.store(false, Ordering::SeqCst);
 
     let uploader = {
         let queue = Arc::clone(&queue);
@@ -338,23 +432,24 @@ pub fn run(config: &AgentConfig, token: String) -> Result<RunReport, RuntimeErro
 
     let mut report = RunReport::default();
     let interval = Duration::from_millis(config.sample_interval_ms);
+    let mut sampler = Sampler::default();
     let mut sampling = BlockSampling::new();
-    if let Some(sample) = collect_sample(config, &mut sampling) {
+    if let Some(sample) = collect_sample(config, &mut sampler, &mut sampling) {
         queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(sample);
         report.sampled += 1;
     } else {
         report.sample_failures += 1;
     }
-    while sleep_interruptible(interval, stop) {
-        if let Some(sample) = collect_sample(config, &mut sampling) {
+    while stop.sleep(interval) {
+        if let Some(sample) = collect_sample(config, &mut sampler, &mut sampling) {
             queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(sample);
             report.sampled += 1;
         } else {
             report.sample_failures += 1;
         }
     }
-    stop.store(true, Ordering::SeqCst);
-    let uploaded = uploader.join().unwrap_or_default();
+    stop.request();
+    let uploaded = flush_remaining(&queue, sender.as_ref(), &boot_id, uploader.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
     report.accepted = uploaded.accepted;
     report.duplicates = uploaded.duplicates;
     report.rejected_by_server = uploaded.rejected_by_server;
@@ -576,31 +671,84 @@ mod tests {
         assert!(log.record(&error, start + Duration::from_secs(62)).is_some());
     }
 
-    #[test]
-    fn stop_flag_is_visible_to_sleepers() {
-        let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
-        let pair = Arc::new(Barrier::new(2));
-        let setter = stop;
-        let arrival = Arc::clone(&pair);
-        let handle = thread::spawn(move || {
-            arrival.wait();
-            setter.store(true, Ordering::SeqCst);
-        });
-        pair.wait();
-        let started = Instant::now();
-        assert!(!sleep_interruptible(Duration::from_secs(10), stop));
-        assert!(started.elapsed() < Duration::from_secs(5));
-        handle.join().unwrap();
+    fn stop() -> &'static Stop {
+        Box::leak(Box::new(Stop::new().unwrap()))
     }
 
     #[test]
-    fn stop_flushes_pending_samples_before_exiting() {
+    fn a_stop_request_wakes_every_sleeper() {
+        let stop = stop();
+        let pair = Arc::new(Barrier::new(3));
+        let sleepers: Vec<_> = (0..2)
+            .map(|_| {
+                let arrival = Arc::clone(&pair);
+                thread::spawn(move || {
+                    arrival.wait();
+                    let started = Instant::now();
+                    (stop.sleep(Duration::from_secs(60)), started.elapsed())
+                })
+            })
+            .collect();
+        pair.wait();
+        thread::sleep(Duration::from_millis(50));
+        stop.request();
+        for sleeper in sleepers {
+            let (completed, elapsed) = sleeper.join().unwrap();
+            assert!(!completed);
+            assert!(elapsed < Duration::from_secs(30), "woke after {elapsed:?}");
+        }
+        assert!(!stop.sleep(Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn an_undisturbed_sleep_lasts_its_whole_duration() {
+        let stop = stop();
+        let started = Instant::now();
+        assert!(stop.sleep(Duration::from_micros(20_500)));
+        assert!(started.elapsed() >= Duration::from_micros(20_500));
+        assert!(!stop.requested());
+    }
+
+    #[test]
+    fn a_handled_signal_stops_sleepers_and_leaves_errno_alone() {
+        let stop = install_signal_handlers().unwrap();
+        let sleeper = thread::spawn(move || stop.sleep(Duration::from_secs(60)));
+        thread::sleep(Duration::from_millis(50));
+        // SAFETY: errno_location() points at this thread's errno.
+        unsafe { *errno_location() = libc::ENOENT };
+        // SAFETY: raise(3) runs the handler installed above on this thread.
+        let raised = unsafe { libc::raise(libc::SIGTERM) };
+        // SAFETY: errno_location() points at this thread's errno.
+        let errno = unsafe { *errno_location() };
+        for signal in [libc::SIGTERM, libc::SIGINT] {
+            // SAFETY: restores the default disposition for the rest of the test process.
+            unsafe { libc::signal(signal, libc::SIG_DFL) };
+        }
+        assert_eq!((raised, errno), (0, libc::ENOENT));
+        assert!(stop.requested());
+        assert!(!sleeper.join().unwrap());
+    }
+
+    #[test]
+    fn the_final_flush_sends_what_was_queued_before_and_after_the_uploader_stopped() {
         let queue = queue(2);
-        let sender = Arc::new(FakeSender::new(vec![Ok(SendOutcome { accepted: 2, duplicates: 0, rejected: 0 })]));
-        let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(true)));
-        let report = upload_loop(Arc::clone(&queue), sender.clone(), boot(), Duration::from_secs(3_600), PathBuf::from("/nonexistent"), stop);
-        assert_eq!(report.accepted, 2);
-        assert_eq!(sender.batches.lock().unwrap().as_slice(), [2]);
+        let sender = Arc::new(FakeSender::new(vec![Ok(SendOutcome { accepted: 3, duplicates: 0, rejected: 0 })]));
+        let stop = stop();
+        stop.request();
+        let uploads = upload_loop(Arc::clone(&queue), sender.clone(), boot(), Duration::from_secs(3_600), PathBuf::from("/nonexistent"), stop);
+        assert!(sender.batches.lock().unwrap().is_empty());
+        queue.lock().unwrap().push(sample(2));
+        let report = flush_remaining(&queue, sender.as_ref(), &boot(), uploads);
+        assert_eq!(report.accepted, 3);
+        assert_eq!(sender.batches.lock().unwrap().as_slice(), [3]);
         assert!(queue.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn samples_the_final_flush_cannot_send_are_counted_as_dropped() {
+        let queue = queue(2);
+        let sender = FakeSender::new(vec![Err(TransportError::Retryable("offline".into()))]);
+        let report = flush_remaining(&queue, &sender, &boot(), Uploads::default());
+        assert_eq!((report.accepted, report.upload_failures, report.dropped_local), (0, 1, 2));
     }
 }

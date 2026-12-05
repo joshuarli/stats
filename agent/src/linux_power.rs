@@ -56,7 +56,7 @@ fn batteries(root: &Path) -> Option<(Vec<String>, u64)> {
     (!names.is_empty()).then_some((names, milliwatts))
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct PowerSampler {
     packages: Option<Vec<(String, u64, u64)>>,
     cpu_nj: u64,

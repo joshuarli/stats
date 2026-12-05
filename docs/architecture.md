@@ -42,7 +42,8 @@ shape is a dependency of the tests as well as of the deploy.
 
 `agent/src/main.rs` parses the command line, `config.rs` loads and validates
 the config and token, `linux.rs` samples, `runtime.rs` runs the sampling and
-upload threads, `queue.rs` holds unsent samples, `wire.rs` encodes STB2
+upload threads (each sleeps in `poll(2)` on a pipe the signal handler writes,
+so the agent wakes only to sample, upload or stop), `queue.rs` holds unsent samples, `wire.rs` encodes STB2
 request frames and decodes STA2 acknowledgments, and `transport.rs` posts with
 `h12tiny-client-sync` and Rustls (Graviola) against the system trust roots.
 Samples hold native integers (`model.rs`): counters as `u64`, load averages

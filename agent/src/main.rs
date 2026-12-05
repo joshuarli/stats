@@ -1,6 +1,6 @@
 use stats::config::{load, load_token};
 use stats::runtime::{install_signal_handlers, run};
-use stats::{sample_once, CollectionScope, VERSION};
+use stats::{sample_once, CollectionScope, Sampler, VERSION};
 use deser::Serialize;
 use deser_json::{Indent, SerializerConfig};
 use std::path::Path;
@@ -94,9 +94,10 @@ fn bench(iterations: u32, interval_ms: u64) -> i32 {
     let started = Instant::now();
     let mut collection = Vec::with_capacity(iterations as usize);
     let mut samples = 0_u64;
+    let mut sampler = Sampler::default();
     for index in 0..iterations {
         let begin = Instant::now();
-        if sample_once(CollectionScope::default()).is_none() {
+        if sampler.sample(CollectionScope::default()).is_none() {
             eprintln!("no usable host sample on this platform");
             return 1;
         }
@@ -187,11 +188,14 @@ fn main() {
                     std::process::exit(1);
                 }
             };
-            if let Err(error) = install_signal_handlers() {
-                eprintln!("{error}");
-                std::process::exit(1);
-            }
-            match run(&config, token) {
+            let stop = match install_signal_handlers() {
+                Ok(stop) => stop,
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
+            };
+            match run(&config, token, stop) {
                 Ok(report) => {
                     eprintln!(
                         "telemetry stopped: sampled={} sample_failures={} accepted={} duplicates={} rejected_by_server={} dropped_local={} upload_failures={}",
