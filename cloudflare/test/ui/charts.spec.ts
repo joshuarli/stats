@@ -339,6 +339,39 @@ test("project charts shade unsettled provisional buckets and mark them in the to
   await expect(page.locator("#requests .chart-tip")).toContainText("still arriving");
 });
 
+test("a host page draws each chart once on mount and redraws only when the plot size changes", async ({ page }) => {
+  await page.addInitScript(() => {
+    const win = window as Window & { __draws?: number };
+    win.__draws = 0;
+    const prototype = CanvasRenderingContext2D.prototype;
+    const clearRect: unknown = Reflect.get(prototype, "clearRect");
+    if (typeof clearRect !== "function") throw new Error("missing clearRect");
+    prototype.clearRect = function (this: CanvasRenderingContext2D, ...args: Parameters<CanvasRenderingContext2D["clearRect"]>) {
+      win.__draws = (win.__draws ?? 0) + 1;
+      Reflect.apply(clearRect, this, args);
+    };
+  });
+  await installChartRoutes(page);
+  await page.route("**/api/v1/hosts/*/history*", async route => {
+    await fulfillHistory(route, buildHostBundle(HOST_A, "1h", 20, true));
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/#/host/${HOST_A}`);
+  await expect(page.getByRole("region", { name: "Charts" })).toBeVisible();
+  await expect(page.locator("#cpu .chart-plot .uplot")).toHaveCount(2);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+  const draws = () => page.evaluate(() => (window as Window & { __draws?: number }).__draws ?? 0);
+  const plots = await page.locator(".chart-plot .uplot").count();
+  expect(plots).toBeGreaterThan(1);
+  const mounted = await draws();
+  expect(mounted).toBe(plots);
+
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await expect.poll(draws).toBeGreaterThan(mounted);
+});
+
 test("ten host mount/destroy cycles stay within memory, node, listener, observer, and sync bounds", async ({ context, page }) => {
   await page.addInitScript(() => {
     const win = window as Window & { __roActive?: Set<ResizeObserver> };

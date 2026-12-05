@@ -77,9 +77,17 @@ export interface FleetRow extends FleetMetrics {
   readonly system: HostSystem | null;
 }
 
+interface FleetHistoryRequest {
+  readonly queryKey: string;
+  readonly controller: AbortController;
+  readonly promise: Promise<FleetHistories>;
+  waiting: number;
+}
+
 export interface FleetRowCache {
   readonly systems: Map<string, HostSystem | null>;
   readonly histories: Map<string, { readonly queryKey: string; readonly history: FleetHistories }>;
+  readonly requests: Map<string, FleetHistoryRequest>;
 }
 
 async function mapLimit<T, R>(values: readonly T[], limit: number, run: (value: T, index: number) => Promise<R>): Promise<R[]> {
@@ -102,9 +110,54 @@ async function mapLimit<T, R>(values: readonly T[], limit: number, run: (value: 
 function loadFleetHistory(host: Host, query: HistoryQuery, queryKey: string, signal: AbortSignal, cache?: FleetRowCache): Promise<FleetHistories> {
   const known = cache?.histories.get(host.hostId);
   if (known !== undefined && known.queryKey === queryKey) return Promise.resolve(known.history);
-  return getFleetHistories(host.hostId, query, signal).then(loaded => {
-    if (!signal.aborted) cache?.histories.set(host.hostId, { queryKey, history: loaded });
-    return loaded;
+  if (cache === undefined) return getFleetHistories(host.hostId, query, signal);
+  if (signal.aborted) return Promise.reject(signal.reason);
+  let request = cache.requests.get(host.hostId);
+  if (request === undefined || request.queryKey !== queryKey) {
+    const controller = new AbortController();
+    const started: FleetHistoryRequest = {
+      queryKey,
+      controller,
+      waiting: 0,
+      promise: getFleetHistories(host.hostId, query, controller.signal).then(
+        loaded => {
+          if (cache.requests.get(host.hostId) === started) cache.requests.delete(host.hostId);
+          if (!controller.signal.aborted) cache.histories.set(host.hostId, { queryKey, history: loaded });
+          return loaded;
+        },
+        (error: unknown) => {
+          if (cache.requests.get(host.hostId) === started) cache.requests.delete(host.hostId);
+          throw error;
+        }
+      )
+    };
+    cache.requests.set(host.hostId, started);
+    request = started;
+  }
+  const shared = request;
+  return new Promise<FleetHistories>((resolve, reject) => {
+    const leave = () => {
+      shared.waiting -= 1;
+      if (shared.waiting > 0) return;
+      if (cache.requests.get(host.hostId) === shared) cache.requests.delete(host.hostId);
+      shared.controller.abort();
+    };
+    const onAbort = () => {
+      leave();
+      reject(signal.reason);
+    };
+    shared.waiting += 1;
+    signal.addEventListener("abort", onAbort, { once: true });
+    shared.promise.then(
+      loaded => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(loaded);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
   });
 }
 

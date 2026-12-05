@@ -484,6 +484,45 @@ test("live, paused, and zoomed states respect the 15-second poll boundary and do
   expect(historyCalls).toBe(afterZoomCalls);
 });
 
+test("a tab returning to the foreground refreshes at once only when live data is a live interval old", async ({ page }) => {
+  await installBaseRoutes(page);
+  let historyCalls = 0;
+  await page.route("**/api/v1/hosts/*/history*", async route => {
+    historyCalls += 1;
+    await fulfillHistory(route, hostBundle(HOST_A, "1h", 20 + historyCalls));
+  });
+  const setHidden = (hidden: boolean) => page.evaluate(value => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+
+  await page.goto(`/#/host/${HOST_A}`);
+  await expect(page.getByRole("region", { name: "Charts" })).toBeVisible();
+  expect(historyCalls).toBe(1);
+
+  await setHidden(true);
+  await setHidden(false);
+  await page.waitForTimeout(250);
+  expect(historyCalls).toBe(1);
+
+  await setHidden(true);
+  await page.clock.runFor(60_000);
+  await page.waitForTimeout(250);
+  expect(historyCalls).toBe(1);
+  await setHidden(false);
+  await expect.poll(() => historyCalls).toBe(2);
+  await page.waitForTimeout(250);
+  expect(historyCalls).toBe(2);
+
+  await page.getByRole("button", { name: /^Live/u }).click();
+  await expect(page.getByRole("button", { name: /^Live/u })).toHaveAttribute("aria-pressed", "false");
+  await setHidden(true);
+  await page.clock.runFor(60_000);
+  await setHidden(false);
+  await page.waitForTimeout(250);
+  expect(historyCalls).toBe(2);
+});
+
 test("manual refresh during an automatic tick and overlapping 304 revalidation settle cleanly", async ({ page }) => {
   await installBaseRoutes(page);
   const gateRefresh = createGate();
@@ -667,6 +706,119 @@ test("fleet requests /system only on mount and manual refresh, and filtering or 
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect.poll(() => historyCalls).toBe(9);
   await expect.poll(() => systemCalls).toBe(6);
+});
+
+test("fleet metric sort fetches each host history once per tick and once per manual refresh", async ({ page }) => {
+  await installBaseRoutes(page);
+  const calls = new Map<string, number>();
+  await page.route("**/api/v1/hosts/*/history*", async route => {
+    const id = /\/hosts\/([^/]+)\/history/u.exec(route.request().url())?.[1] ?? HOST_A;
+    calls.set(id, (calls.get(id) ?? 0) + 1);
+    await fulfillHistory(route, fleetBundle(id, "1h", id === HOST_A ? 40 : id === HOST_B ? 20 : 60));
+  });
+  const table = page.getByRole("table", { name: "Fleet hosts" });
+  const total = () => [...calls.values()].reduce((sum, count) => sum + count, 0);
+  const settle = async () => {
+    await expect(table).toHaveAttribute("aria-busy", "false");
+    await page.waitForTimeout(250);
+  };
+
+  await page.goto("/#/");
+  await expect(table).toContainText("charlie-node");
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await settle();
+  await expect(table.locator("tbody tr").first()).toContainText("bravo-node");
+  expect(total()).toBe(3);
+
+  await page.clock.runFor(15_000);
+  await expect.poll(total).toBeGreaterThanOrEqual(6);
+  await settle();
+  expect([...calls.values()]).toEqual([2, 2, 2]);
+
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.poll(total).toBeGreaterThanOrEqual(9);
+  await settle();
+  expect([...calls.values()]).toEqual([3, 3, 3]);
+});
+
+test("service health bars refetch every few minutes, not on every live tick", async ({ page }) => {
+  await installBaseRoutes(page);
+  const names = ["alpha", "bravo", "charlie"];
+  const service = (name: string) => ({ name, hostIds: [HOST_A], healthUrl: "https://example.test/health", unit: `${name}.service`, createdAtMs: NOW - 86_400_000, health: { status: "ok", atMs: NOW - 5_000, ms: 5, httpStatus: 200, reason: null, checks: [] } });
+  const healthCalls: string[] = [];
+  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "services", analyticsCollection: false, cloudflareDeployments: false, tailEvents: false, applicationEvents: true, infraMetrics: true } }));
+  await page.route("**/api/v1/services", route => route.fulfill({ json: { services: names.map(service) } }));
+  await page.route(/\/api\/v1\/services\/[^/]+\/health/u, route => {
+    const name = /services\/([^/]+)\/health/u.exec(route.request().url())?.[1] ?? "";
+    healthCalls.push(name);
+    return route.fulfill({ json: { service: name, fromMs: NOW - 3_600_000, toMs: NOW, stepMs: 300_000, bars: Array.from({ length: 12 }, (_, index) => ({ atMs: NOW - 3_600_000 + index * 300_000, probes: 5, up: 5, meanMs: 12 })) } });
+  });
+
+  await page.goto("/#/services");
+  await expect(page.getByRole("table", { name: "Services" })).toContainText("charlie");
+  await expect.poll(() => healthCalls.length).toBe(3);
+
+  for (let tick = 0; tick < 20; tick += 1) await page.clock.runFor(15_000);
+  await expect.poll(() => healthCalls.length).toBe(6);
+  await page.waitForTimeout(250);
+  expect(healthCalls).toHaveLength(6);
+
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.poll(() => healthCalls.length).toBe(9);
+});
+
+test("a direct host page load requests its history and system while the host list is still pending", async ({ page }) => {
+  await installBaseRoutes(page);
+  const gate = createGate();
+  const requests: string[] = [];
+  await page.route("**/api/v1/hosts", async route => {
+    requests.push("hosts");
+    await gate.wait;
+    await route.fulfill({ json: { hosts: THREE_HOSTS } });
+  });
+  await page.route("**/api/v1/hosts/*/history*", async route => {
+    requests.push("history");
+    await fulfillHistory(route, hostBundle(HOST_A, "1h", 20));
+  });
+  page.on("request", request => { if (request.url().includes("/system")) requests.push("system"); });
+
+  await page.goto(`/#/host/${HOST_A}`);
+  await expect.poll(() => requests.filter(name => name !== "hosts").sort()).toEqual(["history", "system"]);
+  await expect(page.getByRole("region", { name: "Charts" })).toHaveCount(0);
+  gate.release();
+  await expect(page.getByRole("heading", { name: "alpha-node", level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Charts" })).toBeVisible();
+  expect(requests.filter(name => name === "history")).toHaveLength(1);
+  expect(requests.filter(name => name === "system")).toHaveLength(1);
+});
+
+test("a host page whose id is missing from the host list reports Host not found without an error", async ({ page }) => {
+  await installBaseRoutes(page);
+  let historyCalls = 0;
+  await page.route("**/api/v1/hosts/*/history*", route => {
+    historyCalls += 1;
+    return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "host not found" } } });
+  });
+  await page.route("**/api/v1/hosts/*/system", route => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "host not found" } } }));
+  await page.goto("/#/host/h_dddddddddddddddddddddddddddddddd");
+  await expect(page.getByText("Host not found")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to hosts" })).toBeVisible();
+  await expect(page.locator(".notice-warn")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(historyCalls).toBeLessThanOrEqual(1);
+});
+
+test("a host page with a syntactically invalid id requests no host data", async ({ page }) => {
+  await installBaseRoutes(page);
+  const hostData: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (/\/api\/v1\/hosts\/[^/]+\/(history|system)/u.test(path)) hostData.push(path);
+  });
+  await page.goto("/#/host/not-a-host");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.waitForTimeout(250);
+  expect(hostData).toEqual([]);
 });
 
 test("fleet scheduler keeps concurrency at most 4, starts the 5th host before slow earlier hosts finish, and requests only visible page hosts", async ({ page }) => {
