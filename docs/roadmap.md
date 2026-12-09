@@ -6,7 +6,7 @@ This is the single plan for this repository: all current and future work, and th
 
 - [Threadripper consolidation](#campaign-threadripper-consolidation) moved canonical ingress, the receiver deployment path and producer ingress to Threadripper. The shared Lisa edge remains in service.
 - Last accepted repository revision: `7065c9e890c4f24e4eee21a645c6c8a9f2735c08`; integration green at this revision is not established. S0 recorded a green fresh-checkout `make cloudflare-test`.
-- Cloudflare compatibility candidate qualification is blocked before contract tests: the Stuff npm registry lacks the `beta` dist-tag for `@cloudflare/vite-plugin` ([failed candidate run](https://github.com/joshuarli/stats/actions/runs/48144100309)). The gate remains open until the tag is available and the candidate passes.
+- The Stuff npm registry lacks the `beta` dist-tag for `@cloudflare/vite-plugin` ([failed candidate run](https://github.com/joshuarli/stats/actions/runs/48144100309)). The isolated Cloudflare compatibility job falls back to upstream npm, records the source and pins the exact version. Qualification still requires a passing candidate run.
 - The Engine incident and failed soak are archived in the [load contention record](openorange.md#load-contention-2026-11-25) and [standby soak](../bench/results/2026-11-22-standby-soak/README.md). The owner waived the 24-hour native soak on November 29.
 - Performance P6–P9 remain unqualified. The fresh fixture preparation and first overhead study are consumed; STUF-90's tenth Engine shutdown is historical evidence.
 - INF-11 Engine promotion is cancelled by the retirement campaign. Observer alert delivery is deferred (STA-130).
