@@ -61,18 +61,20 @@ await test("help workflow carries every recipe with the documented spellings", a
   assert.doesNotMatch(stdout, /coming soon|not yet|TODO/i);
 });
 
-await test("the help path imports no UI module", async () => {
+await test("the help path imports no UI module and resolves at most 109 modules", async () => {
   const script = `
+    import { writeFileSync } from "node:fs";
     import { registerHooks } from "node:module";
-    const urls = [];
-    registerHooks({ resolve(specifier, context, next) { const result = next(specifier, context); urls.push(result.url); return result; } });
-    await import("./src/cli/run.ts");
-    console.log(JSON.stringify(urls));
+    const urls = new Set();
+    registerHooks({ resolve(specifier, context, next) { const result = next(specifier, context); urls.add(result.url); return result; } });
+    process.argv = [process.execPath, "./src/cli/statsctl.ts", "--help"];
+    await import("./src/cli/statsctl.ts");
+    writeFileSync(3, JSON.stringify([...urls]));
   `;
   const output = await new Promise<string>((resolve, reject) => {
-    const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", script], { cwd: CLOUDFLARE_DIR, stdio: ["ignore", "pipe", "inherit"] });
+    const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", script], { cwd: CLOUDFLARE_DIR, stdio: ["ignore", "ignore", "inherit", "pipe"] });
     let text = "";
-    child.stdout.on("data", (chunk: Buffer) => { text += chunk.toString("utf8"); });
+    child.stdio[3]?.on("data", (chunk: Buffer) => { text += chunk.toString("utf8"); });
     child.once("error", reject);
     child.once("close", code => code === 0 ? resolve(text) : reject(new Error(`exit ${code}`)));
   });
@@ -80,18 +82,5 @@ await test("the help path imports no UI module", async () => {
   assert.ok(urls.some(url => url.endsWith("/src/cli/run.ts")));
   const ui = urls.filter(url => /\.tsx$|solid|uplot|\/src\/client\/(components|pages)\//u.test(url));
   assert.deepEqual(ui, []);
-});
-
-await test("statsctl --help starts in at most 300 ms (median of 5)", async t => {
-  const walls: number[] = [];
-  for (let index = 0; index < 5; index += 1) {
-    const started = performance.now();
-    const run = await runCli(["--help"]);
-    walls.push(performance.now() - started);
-    assert.equal(run.code, 0);
-  }
-  walls.sort((a, b) => a - b);
-  const median = walls[2] ?? Infinity;
-  t.diagnostic(`median ${median.toFixed(0)} ms of ${walls.map(wall => wall.toFixed(0)).join(", ")}`);
-  assert.ok(median <= 300, `median ${median} ms`);
+  assert.ok(urls.length <= 109, `help resolved ${urls.length} modules`);
 });

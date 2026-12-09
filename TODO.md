@@ -102,12 +102,3 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** dead-code-archaeology
 - **Effort:** S
 
-### STA-151 · P4 · The statsctl help startup test fails under host load
-
-- **Area:** Tests
-- **Where:** cloudflare/test/cli/help.test.ts (`statsctl --help starts in at most 300 ms (median of 5)`)
-- **Problem:** On 2026-12-05 with a load average of 64 on 18 cores the test measured a median of 808 ms inside `make cloudflare-test` and 360 ms run alone (335, 350, 360, 407, 484), on a branch that does not touch the CLI. A wall-clock bound in the unit suite fails the release gate on a busy developer host for a reason unrelated to the change.
-- **Recommendation:** Bound what the test protects with a counter that load cannot move, such as the modules the help path imports (the neighbouring test already asserts it imports no UI module) or user CPU time of the child, and leave wall-clock startup to the perf gate. Acceptance: the test passes with the host deliberately loaded and still fails when the help path imports the dashboard client.
-- **Fix with:** test-audit
-- **Effort:** S
-
