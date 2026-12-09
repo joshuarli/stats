@@ -6,6 +6,7 @@ This is the single plan for this repository: all current and future work, and th
 
 - [Threadripper consolidation](#campaign-threadripper-consolidation) moved canonical ingress, the receiver deployment path and producer ingress to Threadripper. The shared Lisa edge remains in service.
 - Last accepted repository revision: `7065c9e890c4f24e4eee21a645c6c8a9f2735c08`; integration green at this revision is not established. S0 recorded a green fresh-checkout `make cloudflare-test`.
+- Cloudflare compatibility candidate qualification is blocked before contract tests: the Stuff npm registry lacks the `beta` dist-tag for `@cloudflare/vite-plugin` ([failed candidate run](https://github.com/joshuarli/stats/actions/runs/48144100309)). The gate remains open until the tag is available and the candidate passes.
 - The Engine incident and failed soak are archived in the [load contention record](openorange.md#load-contention-2026-11-25) and [standby soak](../bench/results/2026-11-22-standby-soak/README.md). The owner waived the 24-hour native soak on November 29.
 - Performance P6–P9 remain unqualified. The fresh fixture preparation and first overhead study are consumed; STUF-90's tenth Engine shutdown is historical evidence.
 - INF-11 Engine promotion is cancelled by the retirement campaign. Observer alert delivery is deferred (STA-130).
@@ -104,7 +105,15 @@ consumed attempt budgets and STA-128 remain evidence.
 | NS1 | Node parity: gateway auth adapter, operation sink, HTTP capture and browser journeys, runtime/SQLite observations, SQLite WAL/FULL policy, bounded shutdown, loaded identity | `pnpm --dir cloudflare run typecheck lint test:node test:observe test:node-e2e test:metrics` | n/a | Done (merge `0d9d04b3`) |
 | NS2 | Guest packaging and isolated candidate | Candidate `stats-node.candidate` on `127.0.0.1:8180`: health, gateway 401 without secret, registration restore rehearsal | Old unit untouched | Done |
 | NS3 | Cutover | 04:56:54–04:57:18 UTC; synthetic ingest all seven steps pass; lisa, threadripper and sentry resumed; ten restarts 0.66–1.03 s to ready with exact readback; `statsctl` targets `node` at the canonical origin (`5b26fc4e`) | None since 2026-11-26 15:53 UTC: the OpenOrange units, Engine container and data were deleted | Done |
-| NS4 | Run one controlled improvement and remove OpenOrange/Rivet from the guest | One recorded hypothesis and attributable result. The owner waived the 24-hour native soak. | None: OpenOrange/Rivet removed at 15:53 UTC on 2026-11-26 by owner decision before the 24 h window ended | Open (removal done) |
+| NS4 | Run one controlled improvement and remove OpenOrange/Rivet from the guest | Native series reader accepted on release attribution, correctness and rollback. Paired CPU results were inconclusive, not a speedup. The owner waived the 24-hour native soak. | None for OpenOrange/Rivet: removed at 15:53 UTC on 2026-11-26 by owner decision before the 24 h window ended | Accepted |
+
+The [candidate rehearsal](https://github.com/joshuarli/stats/commit/902bcdfc085543a4c2d61c0bb02e9ccb726dc2f6)
+verified exact release and process identity, gateway authentication and host
+registration after rolling back to `2d848e680d70`. The
+[deployed reader and paired request receipt](https://github.com/joshuarli/stats/commit/c89653eff527a35af2e3337a540290dab2d3ecb3)
+records attributed samples from `6b59676ee407`. Startup and request CPU
+differences on arm64 macOS were within the observed spread. The dashboard view
+and a comparison using the stored series remain open in STA-145.
 
 Before the cutover the OpenOrange deployment answered `/health` but returned
 503 for `/api/v1/hosts`, `/api/v1/admin/objects` and the service list, and
