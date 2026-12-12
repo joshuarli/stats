@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { migrateCandidateConfig } from "../../scripts/candidate-config.ts";
+import { migrateCandidateSource } from "../../scripts/candidate-config.ts";
 
-await test("the Analytics SQL binding takes its candidate name once", () => {
-  const source = 'env: { ANALYTICS_SQL: bindings.analytics(), OTHER: bindings.text("x") }';
-  const migrated = migrateCandidateConfig(source);
-  assert.equal(migrated, 'env: { ANALYTICS_SQL: bindings.analyticsSql(), OTHER: bindings.text("x") }');
-  assert.equal(migrateCandidateConfig(migrated), migrated);
+await test("candidate sources take the renamed binding and Build Output version once", () => {
+  const source = 'bindings.analytics(); a(".cloudflare/output/v0/workers/default"); b("output", "v0", "workers"); c(join(o, "v0/workers/default"))';
+  const migrated = migrateCandidateSource(source);
+  assert.equal(migrated, 'bindings.analyticsSql(); a(".cloudflare/output/v1/workers/default"); b("output", "v1", "workers"); c(join(o, "v1/workers/default"))');
+  assert.equal(migrateCandidateSource(migrated), migrated);
 });

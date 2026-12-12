@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { migrateCandidateConfig } from "./candidate-config.ts";
+import { migrateCandidateSource } from "./candidate-config.ts";
 import { resolveViteCandidate, type PackageMetadata } from "./candidate-registry.ts";
 import { processOwner } from "./processes.ts";
 
@@ -36,8 +36,11 @@ try {
   await owner.run("install", "pnpm", ["install", "--frozen-lockfile"], { cwd: candidate, env: process.env });
   if (registry !== configuredRegistry) appendFileSync(join(candidate, ".npmrc"), `\n@laputa-systems:registry=${configuredRegistry}\n`);
   await owner.run("candidate", "pnpm", ["--dir", "cloudflare", "add", "--save-dev", "--save-exact", `--registry=${registry}`, `@cloudflare/vite-plugin@${vite.version}`, `@cloudflare/vitest-plugin@${vitest.version}`, `cf@${cf.version}`, `miniflare@${mf.version}`], { cwd: candidate, env: process.env });
-  const configPath = join(candidate, "cloudflare/cloudflare.config.ts");
-  writeFileSync(configPath, migrateCandidateConfig(readFileSync(configPath, "utf8")));
+  for (const path of execFileSync("git", ["ls-files", "-z", "--", "Makefile", "cloudflare"], { cwd: candidate, encoding: "utf8" }).split("\0").filter(path => /(?:^Makefile|\.(?:ts|tsx|mjs))$/u.test(path))) {
+    const source = readFileSync(join(candidate, path), "utf8");
+    const migrated = migrateCandidateSource(source);
+    if (migrated !== source) writeFileSync(join(candidate, path), migrated);
+  }
   await owner.run("doctor", process.execPath, ["cloudflare/scripts/dev-doctor.ts", "--check"], { cwd: candidate, env: process.env });
   await owner.run("config", process.execPath, ["cloudflare/scripts/check-config.mjs"], { cwd: candidate, env: process.env });
   const inventory = await owner.run("inventory", process.execPath, ["cloudflare/scripts/run-tests.mjs", "--list", "--json"], { cwd: candidate, env: process.env });
@@ -47,7 +50,7 @@ try {
   report["contracts"] = "passed: resolved graph, configured dates, config validation, generated types, STB2/STA2 conformance, Worker/Node parity, auth, outbound guard, real tails, producer and R2 profile";
 } catch (error) { report["failure"] = String(error); process.exitCode ||= 1; }
 finally {
-  if (created) writeFileSync(join(results, "proposed.diff"), execFileSync("git", ["diff", "--", "cloudflare/package.json", "cloudflare/cloudflare.config.ts", "pnpm-lock.yaml", "pnpm-workspace.yaml"], { cwd: candidate }));
+  if (created) writeFileSync(join(results, "proposed.diff"), execFileSync("git", ["diff"], { cwd: candidate }));
   writeFileSync(join(results, "report.json"), JSON.stringify({ ...report, logs: owner.directory }, null, 2));
   await owner.close();
   rmSync(candidate, { recursive: true, force: true });
