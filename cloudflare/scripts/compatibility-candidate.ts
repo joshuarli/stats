@@ -22,8 +22,8 @@ try {
   const configuredRegistry = execFileSync("pnpm", ["config", "get", "registry"], { cwd: repo, encoding: "utf8" }).trim();
   const { metadata: vite, registry } = resolveViteCandidate(configuredRegistry, metadata);
   report["vite"] = { version: vite.version, registry };
-  const vitest = metadata("@cloudflare/vitest-plugin", "latest", configuredRegistry);
-  const cf = metadata("cf", "latest", configuredRegistry);
+  const vitest = metadata("@cloudflare/vitest-plugin", "latest", registry);
+  const cf = metadata("cf", "latest", registry);
   const miniflare = vite.dependencies?.["miniflare"];
   if (miniflare === undefined || !/^\d+\.\d+\.\d+(?:-[\w.]+)?$/u.test(miniflare)) throw new Error("Vite plugin does not select an exact Miniflare release; review the candidate group manually");
   const mf = metadata("miniflare", miniflare, registry);
