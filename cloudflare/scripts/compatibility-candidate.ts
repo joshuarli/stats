@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { resolveViteBeta, type PackageMetadata } from "./candidate-registry.ts";
+import { resolveViteCandidate, type PackageMetadata } from "./candidate-registry.ts";
 import { processOwner } from "./processes.ts";
 
 const repo = resolve(import.meta.dirname, "../..");
@@ -20,12 +20,12 @@ let created = false;
 const report: Record<string, unknown> = { at: new Date().toISOString(), sourceAndMerge: [upstream("workers-sdk", 16684), upstream("workerd", 8176)], releaseContainment: "A merged PR is not proof of inclusion in a release; inspect the linked release before claiming adoption.", contracts: "not run" };
 try {
   const configuredRegistry = execFileSync("pnpm", ["config", "get", "registry"], { cwd: repo, encoding: "utf8" }).trim();
-  const { metadata: vite, registry } = resolveViteBeta(configuredRegistry, metadata);
-  report["viteBeta"] = { version: vite.version, registry };
+  const { metadata: vite, registry } = resolveViteCandidate(configuredRegistry, metadata);
+  report["vite"] = { version: vite.version, registry };
   const vitest = metadata("@cloudflare/vitest-plugin", "latest", configuredRegistry);
   const cf = metadata("cf", "latest", configuredRegistry);
   const miniflare = vite.dependencies?.["miniflare"];
-  if (miniflare === undefined || !/^\d+\.\d+\.\d+(?:-[\w.]+)?$/u.test(miniflare)) throw new Error("Vite beta does not select an exact Miniflare release; review the candidate group manually");
+  if (miniflare === undefined || !/^\d+\.\d+\.\d+(?:-[\w.]+)?$/u.test(miniflare)) throw new Error("Vite plugin does not select an exact Miniflare release; review the candidate group manually");
   const mf = metadata("miniflare", miniflare, registry);
   report["sdkCandidates"] = { "@cloudflare/vite-plugin": vite.version, "@cloudflare/vitest-plugin": vitest.version, cf: cf.version, miniflare: mf.version, selectedWorkerd: mf.dependencies?.["workerd"] };
   report["newestWorkerd"] = metadata("workerd", "latest", registry).version;
