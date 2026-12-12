@@ -68,9 +68,12 @@ function binding(value: unknown, path: string): Binding {
       only(entry, ["type", "worker", "exportName"], path);
       return { type, worker: text(entry["worker"], `${path}.worker`), exportName: text(entry["exportName"], `${path}.exportName`) };
     case "assets":
-    case "analytics":
       only(entry, ["type"], path);
       return { type };
+    case "analytics":
+    case "analytics-sql":
+      only(entry, ["type"], path);
+      return { type: "analytics" };
     case "worker":
       only(entry, ["type", "worker"], path);
       return { type, worker: text(entry["worker"], `${path}.worker`) };
