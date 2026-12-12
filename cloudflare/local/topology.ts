@@ -250,8 +250,7 @@ function statsWorker(stats: BuiltWorker, observe: BuiltWorker, options: StackOpt
         assets = {
           directory: join(stats.output, "assets"),
           binding: key,
-          routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
-          assetConfig: { has_user_worker: true }
+          routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true }
         };
         break;
       case "analytics":

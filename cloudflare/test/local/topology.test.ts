@@ -42,8 +42,7 @@ await test("the topology runs both built Workers with their SQLite Durable Objec
   assert.deepEqual(stats?.assets, {
     directory: join(STATS_OUTPUT, "assets"),
     binding: "ASSETS",
-    routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
-    assetConfig: { has_user_worker: true }
+    routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true }
   });
   assert.equal(stats?.bindings?.["ENVIRONMENT"], "test");
   assert.equal(stats?.compatibilityDate, STATS.compatibilityDate);

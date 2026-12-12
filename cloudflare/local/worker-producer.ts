@@ -82,7 +82,7 @@ export function workerProducerOptions(producer: WorkerProducer, outbound: Outbou
         r2Buckets[key] = value.name;
         break;
       case "assets":
-        assets = { directory: join(built.output, "assets"), binding: key, routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true }, assetConfig: { has_user_worker: true } };
+        assets = { directory: join(built.output, "assets"), binding: key, routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true } };
         break;
       case "durable-object":
         break;
