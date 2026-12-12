@@ -36,7 +36,7 @@
     "test:local": "node scripts/run-tests.mjs --suite local",
     "bench:workerd": "vitest run --config vitest.bench.config.mjs --disableConsoleIntercept",
     "typecheck:observe": "tsrs -p observe.tsconfig.json --noEmit --fast",
-    "test:compat": "node scripts/run-tests.mjs --file test/ingest/conformance.test.ts --file test/node/parity.test.ts --file test/local/topology.test.ts --file test/local/outbound.test.ts --file test/observe-e2e/tail.test.ts --file test/profile/profile.node.ts --file test/access.test.ts --file test/ingest.test.ts"
+    "test:compat": "node scripts/run-tests.mjs --file test/ingest/conformance.test.ts --file test/node/parity.test.ts --file test/local/topology.test.ts --file test/local/outbound.test.ts --file test/observe-e2e/tail.test.ts --file test/profile/profile.node.ts --file test/gateway.test.ts --file test/ingest.test.ts"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-beta.v.16",
