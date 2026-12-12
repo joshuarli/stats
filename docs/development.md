@@ -153,7 +153,7 @@ Run `node cloudflare/scripts/compatibility-candidate.ts` after committing the
 implementation. This command needs network access for published package and
 GitHub metadata. It does not run as part of `make dev`.
 
-The command selects the Vite **v2 beta** channel and the supported companion
+The command selects the Vite plugin `latest` channel (v2) and the supported companion
 packages in an isolated local clone. It checks the resolved graph, dates,
 configuration, generated types and the shared `test:compat` smoke route.
 It retains the version/lock/policy diff, inventory, report and logs under

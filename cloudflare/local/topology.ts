@@ -68,9 +68,12 @@ function binding(value: unknown, path: string): Binding {
       only(entry, ["type", "worker", "exportName"], path);
       return { type, worker: text(entry["worker"], `${path}.worker`), exportName: text(entry["exportName"], `${path}.exportName`) };
     case "assets":
-    case "analytics":
       only(entry, ["type"], path);
       return { type };
+    case "analytics":
+    case "analytics-sql":
+      only(entry, ["type"], path);
+      return { type: "analytics" };
     case "worker":
       only(entry, ["type", "worker"], path);
       return { type, worker: text(entry["worker"], `${path}.worker`) };
@@ -247,8 +250,7 @@ function statsWorker(stats: BuiltWorker, observe: BuiltWorker, options: StackOpt
         assets = {
           directory: join(stats.output, "assets"),
           binding: key,
-          routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
-          assetConfig: { has_user_worker: true }
+          routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true }
         };
         break;
       case "analytics":

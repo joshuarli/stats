@@ -97,7 +97,7 @@ No new dependency is introduced.
 `node cloudflare/scripts/dev-doctor.ts --check` reports actual paths, runtime
 versions, configured dates and the supported date reported by the Vite plugin's
 workerd helper. It rejects a split graph or unsupported configured date.
-The v2 beta channel is selected explicitly. The stable v1 tag is a separate line.
+The candidate check selects the Vite plugin `latest` tag, which is the v2 line since its stable release. The v1 line is the `latest-1` tag.
 The package-manager release-age floor and build-script policy remain in force.
 pnpm records exact-version release-age exceptions for the four approved beta
 packages and their coupled `runtime-types` 0.1.27 and Wrangler 4.161.0 releases.
