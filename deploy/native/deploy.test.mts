@@ -8,7 +8,7 @@ import { test } from "node:test";
 
 const root = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/u, "");
 
-test("native deploy check delegates to IaC without building or activating a release", t => {
+test("native deploy check reads the receiver status from IaC without building a release", t => {
   const directory = mkdtempSync(join(tmpdir(), "native-deploy-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const bin = join(directory, "bin");
@@ -21,7 +21,7 @@ test("native deploy check delegates to IaC without building or activating a rele
     env: { ...process.env, IAC_ROOT: directory, CALLS: calls },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(readFileSync(calls, "utf8"), "stats-deploy\n--check\n");
+  assert.equal(readFileSync(calls, "utf8"), "status\nstats\n");
 });
 
 test("the IaC guest transport receives the command and stdin unchanged", t => {

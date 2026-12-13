@@ -9,7 +9,7 @@ fi
 [ -n "$iac" ] && [ -x "$iac" ] || { echo 'Set IAC_ROOT to an IaC checkout with bin/iac, or put iac on PATH.' >&2; exit 1; }
 
 case "$#:$*" in
-  1:--check) exec "$iac" stats-deploy --check ;;
+  1:--check) exec "$iac" status stats ;;
   0:) ;;
   *) echo 'usage: deploy/native/deploy.sh [--check]' >&2; exit 2 ;;
 esac
@@ -22,6 +22,7 @@ source_commit=$(git rev-parse HEAD)
 
 pnpm --dir cloudflare build
 (cd cloudflare && node scripts/bundle-node.mjs)
+mkdir -p "$root/.work/tmp"
 stage=$(mktemp -d "$root/.work/tmp/native-release.XXXXXX")
 cleanup() { rm -rf "$stage"; }
 interrupt() { cleanup; trap - "$1"; kill -s "$1" "$$"; }
@@ -30,11 +31,13 @@ trap 'interrupt HUP' HUP
 trap 'interrupt INT' INT
 trap 'interrupt TERM' TERM
 trap 'interrupt QUIT' QUIT
-mkdir -p "$stage/bundle/cloudflare/src/node" "$stage/bundle/cloudflare/.cloudflare/output/v0/workers/default"
-cp .work/tmp/node-bundle/main.mjs "$stage/bundle/cloudflare/src/node/"
-cp -R cloudflare/.cloudflare/output/v0/workers/default/assets "$stage/bundle/cloudflare/.cloudflare/output/v0/workers/default/"
-(cd "$stage/bundle" && find . -type f ! -name MANIFEST.sha256 -exec sha256sum {} +) > "$stage/bundle/MANIFEST.sha256"
-test -s "$stage/bundle/MANIFEST.sha256"
-COPYFILE_DISABLE=1 tar -cf "$stage/release.tar" -C "$stage/bundle" .
+tree=$stage/tree
+mkdir -p "$tree/cloudflare/src/node" "$tree/cloudflare/.cloudflare/output/v0/workers/default"
+cp .work/tmp/node-bundle/main.mjs "$tree/cloudflare/src/node/"
+chmod 0755 "$tree/cloudflare/src/node/main.mjs"
+cp -R cloudflare/.cloudflare/output/v0/workers/default/assets "$tree/cloudflare/.cloudflare/output/v0/workers/default/"
+printf '%s\n' "$source_commit" > "$tree/REVISION"
+chmod -R a+rX,go-w "$tree"
 
-"$iac" stats-deploy --artifact "$stage/release.tar" --activator "$root/deploy/native/activate.mjs" --revision "$source_commit"
+"$iac" package stats --tree "$tree" --out "$stage/artifact" --revision "$source_commit" --executable cloudflare/src/node/main.mjs
+"$iac" deploy stats --artifact "$stage/artifact" --yes
