@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync }
 import { resolve } from 'node:path';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, writeFileSync } from 'node:fs';
 import { EvidenceExhausted, Outbox, appendRotating, contentCheck, healthCheck, httpCheck, parseContentTargets, parseTargets, stateOutsideCandidate, tcpCheck } from './observer.mjs';
@@ -57,19 +57,6 @@ test('named checks parse strictly and report reachability', async () => {
   } finally { await new Promise(done => server.close(done)); }
   assert.deepEqual(await tcpCheck({ host: '127.0.0.1', port }), { ok: false });
   assert.deepEqual(await httpCheck(`http://127.0.0.1:${port}/ok`), { ok: false });
-});
-
-test('the installer passes optional named checks through and rejects other extras', () => {
-  const dir = mkdtempSync(resolve('.work/tmp/observer-'));
-  try {
-    const fixed = [process.execPath, '/opt/o/observer.mjs', '/var/lib/o', '/vm', '/opt/o/statsctl', 'lisa', 'https://stats.test/health', '60'];
-    const run = (output: string, extra: string[]) => spawnSync('sh', ['deploy/observer/install.sh', 'openrc', 'deploy/observer/openrc.template', output, ...fixed, ...extra], { encoding: 'utf8' });
-    const ok = run(resolve(dir, 'ok'), ['--http', 'forge=https://forge.test/health', '--tcp', 'forge-ssh=10.0.0.1:12222']);
-    assert.equal(ok.status, 0, ok.stderr);
-    const rendered = readFileSync(resolve(dir, 'ok'), 'utf8');
-    assert.match(rendered, /'\\''--http'\\'' '\\''forge=https:\/\/forge\.test\/health'\\'' '\\''--tcp'\\'' '\\''forge-ssh=10\.0\.0\.1:12222'\\''/);
-    assert.notEqual(run(resolve(dir, 'bad'), ['--health', 'x']).status, 0);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('content checks verify full bodies, digests and truncation by path', async () => {

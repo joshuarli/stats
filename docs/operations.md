@@ -26,22 +26,23 @@ into `.work/llvm-agent-build/target-<arch>`, never `agent/target`.
 
 [IaC's Stats inventory](https://github.com/joshuarli/iac/blob/master/inventory/services/stats.toml)
 owns host placement and service configuration. For host-agent deployment,
-`deploy/deploy-host.sh` reads SSH transport, init and elevation from `iac`
-via `IAC_ROOT` or `PATH`. It checks that `deploy/hosts.json` lists the same hosts
-as the IaC Stats scope and reads each Rust target from that file.
-
-`deploy/deploy-host.sh` installs the binary and service unit from
-`agent/contrib/`, restarts only when the SHA-256 or unit content changed,
-preserves `/etc/stats/agent.json` and the token, and fails when the config is
-missing.
+`deploy/deploy-host.sh <key>` refuses an uncommitted tracked tree, reads the
+Rust target for `<key>` from `deploy/hosts.json`, stages `agent/dist/stats-<version>-<target>`
+as `stats` with a `REVISION` file holding HEAD, and runs `iac package` and
+`iac deploy` for `stats:agent-<key>` (`iac` from `IAC_ROOT` or `PATH`). IaC installs
+`/opt/stats-agent/releases/<release>`, switches `/opt/stats-agent/current`, owns
+`/etc/init.d/stats`, restarts the service and checks that the running executable
+is the new release. It preserves `/etc/stats/agent.json` and the token.
 
 ```sh
 make worker-check          # build + deploy validation, no upload
 make deploy                # preflight, tests, Node release, then host agents
 make stats-deploy-check     # guest release configuration, service status, and health
-make deploy-host-<key>     # one host from deploy/hosts.json, idempotent
+make deploy-host-<key>     # one host from deploy/hosts.json through iac (stats:agent-<key>)
 make deploy-hosts          # every host in the manifest
-make rollback-host-<key>   # restore /usr/local/bin/stats.prev on one host
+make rollback-host-<key>   # iac rollback stats:agent-<key> --yes
+make observer-deploy       # the observer release through iac (stats:observer)
+make recovery-deploy       # the recovery VM watchdog release through iac (stats:recovery)
 make smoke-deployed        # read-only live check
 make smoke-local           # the same check against the built Workers in local workerd
 make agent-e2e             # the real agent binary against the built Worker in local workerd
@@ -79,9 +80,18 @@ selection and verifies that health reports the expected release after restart.
 `make observe-sourcemap VERSION=...` uploads a source map from a tailnet device
 with no credential.
 
-A host deploy installs through `stats.new` and `mv`, keeps the previous binary
-as `/usr/local/bin/stats.prev`, and after restart polls `/api/v1/hosts` for a
-new `lastReceivedAtMs` on that host. The poll needs a tailnet device and no credential.
+A host deploy keeps three releases under `/opt/stats-agent/releases/`; the
+previous one is the rollback target. `iac status stats:agent-<key>` shows the live
+release, its health and recent activations. `make add-host` still installs
+`/usr/local/bin/stats` for hosts that are not in `deploy/hosts.json`.
+
+The observer and the recovery VM watchdog deploy the same way:
+`deploy/observer/deploy.sh` runs `make build-statsctl` and stages `observer.mjs`,
+`statsctl.mjs`, a `statsctl` wrapper around the host's Node, `stuff-content.json`
+and `REVISION` for `stats:observer`. `deploy/native/recovery-deploy.sh` stages
+`stats-recovery-vm-watchdog` for `stats:recovery`. IaC holds the observer's
+arguments in its unit and writes `/etc/init.d/stats-recovery-vm` and
+`/etc/init.d/stats-recovery-vm-watchdog`. [Delegation](delegation.md) lists the environments.
 
 ## Ingest protocol upgrades
 
@@ -94,7 +104,7 @@ history for every host. A pause longer than the in-memory queue loses samples.
 Roll back the receiver and affected agents together across a protocol break.
 See [Node recovery](#production-in-the-threadripper-guest) for receiver rollback
 and state recovery.
-`make rollback-host-<key>` restores the previous host binary and restarts it.
+`make rollback-host-<key>` reactivates the previous retained host release.
 
 ## Measuring a deployment with statsctl
 
@@ -505,7 +515,7 @@ shutdown and recovered to `/var/lib/stats-recovery-vm`. The guest restarted
 with its original SQLite data and release; no backup rollback was needed.
 
 The guest has 2 GiB and a virtio balloon with free page reporting
-([unit](../deploy/native/stats-recovery-vm.openrc)); its cgroup
+(the `stats:recovery` unit in IaC); its cgroup
 reserves `memory.min 1G`. Until 2026-11-26 it had 4 GiB and a 5 GiB
 reservation, and QEMU kept every page the guest had touched, so the host
 showed about 4.1 GiB resident while Stats used under 300 MiB (mostly page
@@ -527,8 +537,8 @@ can collect CPU, memory and I/O counters after each restart.
 The server runs with `STATS_AUTH=gateway` and the guest's ordinary network, so
 service probes reach their health URLs. The authoritative deployment command is
 `make stats-deploy` ([source](../deploy/native/deploy.sh)): it refuses an
-uncommitted tree, builds a release tree and hands it to `iac package stats`
-and `iac deploy stats` (see [delegation](delegation.md)). IaC reaches the
+uncommitted tree, builds a release tree and hands it to `iac package stats:production`
+and `iac deploy stats:production` (see [delegation](delegation.md)). IaC reaches the
 guest through Threadripper's guest SSH route, installs and verifies the
 release, switches `/opt/stats-node/current`, restarts `stats-node.main` and
 requires `/health` to report `stats-node-<release>` with status `ok` or
@@ -537,7 +547,7 @@ configuration; an interrupted deploy is settled by the next `iac deploy` or
 `iac rollback`. Keep the existing SQLite data and verify guest-local and
 canonical health.
 
-`make stats-deploy-check` is the read-only form: `iac status stats` prints the
+`make stats-deploy-check` is the read-only form: `iac status stats:production` prints the
 live release, its health, the rollback target and recent activations. A restart takes about
 one second to readiness (ten cycles measured 0.66–1.03 s). `make node-deploy`
 is retired and fails loudly; the old host Docker installation is gone. The

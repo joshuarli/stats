@@ -9,7 +9,7 @@ fi
 [ -n "$iac" ] && [ -x "$iac" ] || { echo 'Set IAC_ROOT to an IaC checkout with bin/iac, or put iac on PATH.' >&2; exit 1; }
 
 case "$#:$*" in
-  1:--check) exec "$iac" status stats ;;
+  1:--check) exec "$iac" status stats:production ;;
   0:) ;;
   *) echo 'usage: deploy/native/deploy.sh [--check]' >&2; exit 2 ;;
 esac
@@ -39,5 +39,5 @@ cp -R cloudflare/.cloudflare/output/v0/workers/default/assets "$tree/cloudflare/
 printf '%s\n' "$source_commit" > "$tree/REVISION"
 chmod -R a+rX,go-w "$tree"
 
-"$iac" package stats --tree "$tree" --out "$stage/artifact" --revision "$source_commit" --executable cloudflare/src/node/main.mjs
-"$iac" deploy stats --artifact "$stage/artifact" --yes
+"$iac" package stats:production --tree "$tree" --out "$stage/artifact" --revision "$source_commit" --executable cloudflare/src/node/main.mjs
+"$iac" deploy stats:production --artifact "$stage/artifact" --yes

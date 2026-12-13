@@ -3,23 +3,21 @@ import assert from "node:assert/strict";
 import { LOG_CALL, untilExists, withWorkspace, type Outcome, type Script } from "./harness.ts";
 
 const BLOCKING = `${LOG_CALL}touch "$STUB_BLOCKED"\nsleep 1\n`;
-
-const DEPLOY_HOST_SSH = `${LOG_CALL}for cmd; do :; done
-case "$cmd" in
-  *"test -f /etc/stats/agent.json"*) ;;
-  *"rc-service stats status"*) exit 1 ;;
-  *"cat /etc/stats/agent.json"*) echo '{"hostId":"h1"}' ;;
-  "mktemp /tmp/stats.XXXXXX") echo /tmp/stats.t1 ;;
-  "cat > '/tmp/stats.t1'") touch "$STUB_BLOCKED"; cat >/dev/null; sleep 1 ;;
-esac
-`;
+const MAKE = `${LOG_CALL}mkdir -p dist\nprintf 'bundle\\n' > dist/statsctl.mjs\n`;
+const IAC_SCRIPTS: readonly Script[] = ["deploy-host.sh", "observer/deploy.sh", "native/recovery-deploy.sh"];
 
 async function interrupt(script: Script, args: readonly string[], signal: NodeJS.Signals): Promise<Outcome> {
   return withWorkspace(async workspace => {
-    workspace.install("ssh", script === "deploy-host.sh" ? DEPLOY_HOST_SSH : BLOCKING);
-    workspace.install("curl", script === "deploy-host.sh" ? `${LOG_CALL}echo '{"hosts":[{"hostId":"h1","lastReceivedAtMs":1}]}'\n` : BLOCKING);
+    const iac = IAC_SCRIPTS.includes(script);
+    if (iac) {
+      workspace.installIac(BLOCKING);
+      workspace.install("make", MAKE);
+      await workspace.commit();
+    }
+    workspace.install("ssh", BLOCKING);
+    workspace.install("curl", BLOCKING);
     workspace.install("cf", "echo token\n");
-    return workspace.run(script, args, {}, async (blocked, kill) => {
+    return workspace.run(script, args, iac ? { IAC_ROOT: workspace.iacRoot } : {}, async (blocked, kill) => {
       await untilExists(blocked);
       kill(signal);
     });
@@ -29,25 +27,20 @@ async function interrupt(script: Script, args: readonly string[], signal: NodeJS
 const SCRIPTS = [
   { script: "deployed-smoke.sh", args: [] },
   { script: "add-host.sh", args: ["lab", "root@lab"] },
-  { script: "deploy-host.sh", args: ["threadripper"] }
+  { script: "deploy-host.sh", args: ["threadripper"] },
+  { script: "observer/deploy.sh", args: [] },
+  { script: "native/recovery-deploy.sh", args: [] }
 ] as const;
 
 await describe("signals", { concurrency: true }, () => {
   for (const { script, args } of SCRIPTS) {
     for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"] as const) {
       void test(`${script} removes its scratch state on ${signal}, then dies by ${signal} so a calling shell or make loop stops too`, async () => {
-        const outcome = await interrupt(script, args, signal);
-        assert.deepEqual([outcome.code, outcome.signal], [null, signal]);
+        const outcome = await interrupt(script, args, signal);        assert.deepEqual([outcome.code, outcome.signal], [null, signal]);
         assert.deepEqual(outcome.leftovers, []);
-        if (script !== "deploy-host.sh") assert.equal(outcome.log.length, 1);
+        if (IAC_SCRIPTS.includes(script)) assert.deepEqual(outcome.log.map(line => line.split(" ").slice(0, 2).join(" ")), [...(script === "observer/deploy.sh" ? ["make --no-print-directory"] : []), "iac package"]);
+        else assert.equal(outcome.log.length, 1);
       });
     }
   }
-
-  void test("deploy-host.sh removes the remote temp file once and runs nothing after the signal", async () => {
-    const outcome = await interrupt("deploy-host.sh", ["threadripper"], "SIGTERM");
-    assert.equal(outcome.signal, "SIGTERM");
-    assert.equal(outcome.log.filter(line => line.includes("rm -f '/tmp/stats.t1'")).length, 1);
-    assert.match(outcome.log.at(-1) ?? "", /rm -f '\/tmp\/stats\.t1'/u);
-  });
 });

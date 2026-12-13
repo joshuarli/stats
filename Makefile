@@ -164,6 +164,13 @@ deploy-host-%: agent-test agent-build
 rollback-host-%:
 	deploy/deploy-host.sh '$*' --rollback
 
+.PHONY: observer-deploy recovery-deploy
+observer-deploy:
+	deploy/observer/deploy.sh
+
+recovery-deploy:
+	deploy/native/recovery-deploy.sh
+
 deploy-threadripper: deploy-host-threadripper
 
 ingest-bench: work-ready node-ready

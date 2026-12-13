@@ -21,7 +21,7 @@ test("native deploy check reads the receiver status from IaC without building a 
     env: { ...process.env, IAC_ROOT: directory, CALLS: calls },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(readFileSync(calls, "utf8"), "status\nstats\n");
+  assert.equal(readFileSync(calls, "utf8"), "status\nstats:production\n");
 });
 
 test("the IaC guest transport receives the command and stdin unchanged", t => {

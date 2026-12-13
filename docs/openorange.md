@@ -174,7 +174,7 @@ missing until the collector was started at 23:15. The qemu threads were reniced 
 `-10` at 03:01; that does not survive a VM restart. Follow-up is STA-135.
 
 Since 03:45 the VM's OpenRC cgroup reserves its resources against host load,
-set live and persisted in `deploy/native/stats-recovery-vm.openrc`
+set live and persisted in the `stats:recovery` unit in IaC
 through `rc_cgroup_settings`: `cpu.weight 10000` (loose root-cgroup build
 threads each weigh as much as a default cgroup, so at weight 100 the VM's four
 vCPUs shared one build thread's share), `memory.min 5G` with
@@ -230,8 +230,7 @@ stayed 502. Its supervisor kept retrying without limit, as STA-138 requires.
 The documented 03:01 renice was lost at the 03:57 VM restart, so the running
 VM and all 28 of its threads were reniced to `-10` live. The persistent part
 now lives in `start_post()` in
-`deploy/native/stats-recovery-vm.openrc` and in the live
-`/etc/init.d/stats-recovery-vm`: each start re-nices every qemu thread, so a
+the IaC-owned `/etc/init.d/stats-recovery-vm`: each start re-nices every qemu thread, so a
 watchdog restart restores the priority that the 03:46 drill validated. No
 process was stopped to apply it.
 
@@ -331,8 +330,9 @@ checks this policy under the guest's OpenRC version and needs Docker.
   so samples from most of the window are lost and read as gaps. STA-130
   tracks guest supervision and independent alerting.
 - **Crash watchdog.** `deploy/native/stats-recovery-vm-watchdog`
-  (installed as `/usr/local/libexec/stats-recovery-vm-watchdog` with the
-  OpenRC unit `stats-recovery-vm-watchdog.openrc`, default runlevel) checks
+  (deployed by `make recovery-deploy` as
+  `/opt/stats-recovery/current/stats-recovery-vm-watchdog`, run by the IaC-owned
+  OpenRC unit `stats-recovery-vm-watchdog`, default runlevel) checks
   `stats-recovery-vm` every 30 s. Only an OpenRC `crashed` state triggers it:
   it copies `console.log` to `console.log.crash-EPOCH` (newest five kept),
   restarts the VM, and gives up after three restarts within an hour, logging
@@ -701,27 +701,16 @@ the observer. Layout:
 | Path | Contents |
 | --- | --- |
 | `/opt/stats-observer/node-v26.13.1-linux-x64-musl/` | Node from unofficial-builds; `.tar.xz` SHA-256 `1b8a8a393c7fa5b2f66eaf0314aaa23c2f3cd3a3be14d5c7bac011bf9de236ea` |
-| `/opt/stats-observer/tools/` | `observer.mjs`, the bundled `statsctl-0.1.0.mjs` and its `statsctl` wrapper |
-| `/etc/stats-observer/stuff-content.json` | content targets, root:stats-observer 0640 |
+| `/opt/stats-observer/current/` | the active release: `observer.mjs`, `statsctl.mjs`, its `statsctl` wrapper and `stuff-content.json` |
 | `/var/lib/stats-observer/` | `evidence.jsonl`, `content.jsonl` and their rotations, `alerts.jsonl` |
 | `/var/log/stats-observer/observer.log` | stdout and stderr |
 
 The candidate directory is the VM's recovery directory from
 `/etc/conf.d/stats-recovery-vm`. The `stats-observer` user cannot traverse it,
-so the containment check compares paths lexically. Install or update with
-the target's Node, then `rc-service stats-observer restart`:
-
-```sh
-sh deploy/observer/install.sh openrc deploy/observer/openrc.template stats-observer.initd \
-  /opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node /opt/stats-observer/tools/observer.mjs \
-  /var/lib/stats-observer /home/josh/.local/share/stats-live-recovery/20261118 \
-  /opt/stats-observer/tools/statsctl lisa,threadripper https://stats.17166969.xyz/health \
-  60 \
-  --http niceforge=https://niceforge.17166969.xyz/api/forge/v1/health,crates=https://crates.17166969.xyz/current/registry/config.json,npm=https://npm.17166969.xyz/current/,pypi=https://pypi.17166969.xyz/current/simple/,mirror=https://mirror.17166969.xyz/current/SHA256SUMS \
-  --tcp niceforge-ssh=100.98.145.91:12222 \
-  --content-file /etc/stats-observer/stuff-content.json --content-interval-s 15
-doas install -m 755 stats-observer.initd /etc/init.d/stats-observer
-```
+so the containment check compares paths lexically. `make observer-deploy`
+builds `statsctl` and runs `iac package` and `iac deploy` for `stats:observer`;
+the unit with its arguments lives in IaC's workload record, which sets
+`--candidate-dir /var/lib/stats-recovery-vm`.
 
 The workstation's launchd observer is retired; its evidence through 2026-11-21 01:08 UTC stays in
 `~/.local/state/stats-observer/`.

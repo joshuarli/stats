@@ -11,6 +11,11 @@ if [ -z "$name" ] || [ -z "$ssh_target" ]; then
   exit 2
 fi
 
+if jaq -e --arg name "$name" '.hosts | has($name)' "$repo/deploy/hosts.json" >/dev/null; then
+  echo "$name: this host is deployed by iac; run make deploy-host-$name" >&2
+  exit 1
+fi
+
 base=${STATS_URL:-https://stats.17166969.xyz}
 label=xyz.17166969.stats
 plist_source="$repo/agent/contrib/launchd/$label.plist"
