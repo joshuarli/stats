@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { EvidenceExhausted, Outbox, appendRotating, contentCheck, healthCheck, httpCheck, parseContentTargets, parseTargets, stateOutsideCandidate, tcpCheck } from './observer.mjs';
 
 test('outbox persists, deduplicates after restart and resolves without delivery', () => {
@@ -225,4 +225,14 @@ test('a main failure exits even while the content loop is active', async () => {
     await new Promise(done => server.close(done));
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('main runs when the observer is started through a release symlink', async () => {
+  const dir = mkdtempSync(resolve('.work/tmp/observer-'));
+  try {
+    symlinkSync(resolve('deploy/observer'), resolve(dir, 'current'));
+    const child = spawn(process.execPath, [resolve(dir, 'current/observer.mjs')], { stdio: 'ignore' });
+    const code = await new Promise<number | null>(done => child.once('exit', done));
+    assert.equal(code, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

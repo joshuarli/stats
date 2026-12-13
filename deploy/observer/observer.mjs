@@ -261,4 +261,4 @@ export async function main(args) {
     await delay(Number(interval) * 1000);
   }
 }
-if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exit(1); });
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename)) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exit(1); });
