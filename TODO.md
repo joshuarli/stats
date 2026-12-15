@@ -3,20 +3,20 @@ Next: 152
 
 Production measurements quoted below are dated evidence, not a fresh account audit. Work in other repositories and owner acceptance remain open unless explicitly verified.
 
-### STA-128 · P2 · Measure observation overhead after the tenfold fixture is usable
+### STA-128 · P2 · Qualify observation overhead on the prepared tenfold fixture
 
 - **Area:** Performance
-- **Where:** docs/roadmap.md#campaign-performance W4; bench/results/2026-11-15-scale-prep-review/README.md; Stuff STUF-87
-- **Problem:** STUF-87 is repaired in merged Stuff PR39. The single fresh preparation verifies all 203,950 events. The first full overhead study aborts in its disabled round after two incomplete browser journeys; a bounded full-length diagnostic does not reproduce them. Distinct per-variant documents fix independently demonstrated delivery-counter contamination. Profiled diagnostics preserve exact outcomes and zero delivery failures, but establish no overhead bound. Native canonical insertion batching passes five component pairs with full readback and reduces median whole-container CPU 38.8 percent; this is not P7 acceptance. Nine Engine-only recovery cycles pass before the tenth TERM exits 1; STUF-90 tracks the unproven lease-fence trigger. Preserve the failed depot and original attempt budgets. Current evidence and next conditions are in docs/roadmap.md#campaign-performance.
-- **Recommendation:** The fresh tenfold fixture is prepared and its single preparation allowance is consumed; reuse it. Preserve failed state and the original campaign thresholds. Run five interleaved enabled/disabled rounds with representative ingestion and ten real dashboard clients, separating Stats CPU from Engine CPU. Require less than 3 percent CPU and 5 percent latency overhead, preserve failed outcomes, verify collector failure leaves application results unchanged, and report inconclusive when same-variant spread exceeds either threshold.
+- **Where:** docs/roadmap.md#campaign-performance (W4/P7); bench/results/2026-11-17-observation-overhead/README.md; bench/results/2026-11-17-term-fence-diagnosis/README.md
+- **Problem:** The tenfold fixture has 203,950 verified events. The first full overhead study aborted in the disabled round after two incomplete browser journeys. The failures followed the two slowest retained uncached reads, and the old probe omitted the failure phase. Bounded diagnostics did not reproduce the failures. Delivery-counter isolation and the 38.8 percent CPU reduction in the canonical insertion batching experiment have component evidence only. P7 remains unqualified. The separate P9 recovery cohort stopped when its tenth Engine TERM exited 1. The original lease-fence trigger remains unproven.
+- **Recommendation:** Classify the original browser failure using the retained evidence. Preserve the frozen corpus, failed depot and consumed allowances for preparation and W4. For any authorized follow-up comparison, reuse the prepared fixture and run five interleaved enabled/disabled pairs with representative ingestion and ten real dashboard clients. Measure Stats and Engine CPU separately. Require less than 3 percent CPU and 5 percent latency overhead and events queryable within 5 seconds at p95. Verify exact outputs and collector-failure parity, retain failed outcomes, and report inconclusive when same-variant spread exceeds either overhead threshold.
 - **Fix with:** make-it-fast
 - **Effort:** M
 
 ### STA-147 · P2 · Self-observation stores three events per dashboard request for seven days with no row cap
 
 - **Area:** Needs owner · Observability storage
-- **Where:** cloudflare/src/node/application.ts (`capture`, `recordInvocation`, `recordOperation`, `bodyCompletion`); cloudflare/src/observe/core/store.ts (`ingestExternal`); cloudflare/src/observe/core/limits.ts (`RETENTION_MS`)
-- **Problem:** Each non-excluded request to the Node backend records about three external events (`http.<method>.<route>`, `installation.request`, `http.response.body`) plus an operation event for history, each about 460 B of JSON repeating a `delivery` block. Measured on 2026-12-05 over 1,000 dashboard-shaped requests: 3,004 events and 4.84 MB by `dbstat`, about 1.6 KB per event with its covering index. External events are kept seven days and, unlike invocations and occurrences, have no row cap. By arithmetic, not a live measurement: one always-open fleet tab at about 9 requests per 15 s is about 14 MB an hour, 330 MB a day and 2.3 GB at the seven-day steady state.
+- **Where:** cloudflare/src/node/application.ts (`capture`, `recordInvocation`, `recordOperation`, `bodyCompletion`); cloudflare/src/observe/core/store.ts (`ingestExternal`, `cleanup`); cloudflare/src/observe/core/limits.ts (`RETENTION_MS`)
+- **Problem:** The Node request capture emits `http.<method>.<route>`, with `installation.request` when the installation is invoked or reports operations, `http.response.body` for a tracked response body, and events for recorded operations such as `host.history`. On 2026-12-05, 1,000 dashboard-shaped requests produced 3,004 external events and occupied 4.84 MB by `dbstat`, about 1.6 KB per event including index storage. External events expire after seven days and have no row cap. At the measured bytes per request and an assumed nine requests per 15 seconds, one always-open fleet tab would use about 10.5 MB per hour, 251 MB per day and 1.76 GB over seven days.
 - **Recommendation:** Owner decision, because it changes what the stats application page shows: stop recording `installation.request` and `http.response.body` for polled GET reads or sample them, keep raw self events for less than seven days since the rollup tables carry the summaries, and add a row cap for external events beside the existing caps. Acceptance: `test/node/self-observation.test.ts` pins the events one polled read records, a test shows the cap evicting oldest first, and the database size after 1,000 polled requests is measured again.
 - **Fix with:** architect
 - **Effort:** M
@@ -25,7 +25,7 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 
 - **Area:** Operations
 - **Where:** deploy/observer/observer.mjs; docs/openorange.md#independent-observer
-- **Problem:** The observer on Threadripper's host records alert transitions with `delivery: unconfigured`, so a sustained health, host or ingest failure reaches nobody. The VM crash watchdog (`673975b`) restarts the standby guest. The owner accepted that a Threadripper outage stops both the writer and the observer, and deferred alert delivery on 2026-11-21.
+- **Problem:** The observer on Threadripper's host records alert transitions with `delivery: unconfigured`, so a sustained health, host or ingest failure sends no alert. The VM crash watchdog can restart the production writer guest. The owner accepted that a Threadripper outage stops both the writer and the observer, and deferred alert delivery on 2026-11-21.
 - **Recommendation:** When the owner names a destination, deliver each outbox transition durably with retry, keeping the token out of argv. A hosted dead-man check would also cover a Threadripper outage.
 - **Fix with:** error-model
 - **Effort:** S
@@ -33,9 +33,9 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 ### STA-137 · P3 · Typecheck the canary and qualification harness
 
 - **Area:** qualification harness
-- **Where:** deploy/orange/canary/*.mts, deploy/orange/qualification/promotion.mts, deploy/orange/tsconfig.json
-- **Problem:** deploy/orange/tsconfig.json includes neither the canary modules nor promotion.mts, so type errors there go unnoticed. A probe including qualification/promotion.mts and canary/*.mts reports 8 errors in those files (evidence.mts: engineName on the narrowed session, a spawn overload, an unknown digest; fault-proxy.mts and workload.mts: Uint8Array<ArrayBufferLike> where ArrayBuffer is required; promotion.mts: a spawn overload and a never-typed collector child) and 4 in cloudflare/src/history-frame.ts, whose extensionless relative imports fail under the deploy tsconfig's NodeNext resolution. The misnamed gateway-secret header in recover() was fixed on 2026-11-22; it was the one live defect found.
-- **Recommendation:** Choose how deploy/orange typechecks imported cloudflare sources (their own bundler-resolution project reference, or explicit extensions), then add the canary and qualification modules to the deploy/orange typecheck and repair the 8 harness errors without changing harness behaviour.
+- **Where:** deploy/orange/tsconfig.json (`include`); deploy/orange/canary/*.mts; deploy/orange/qualification/promotion.mts; docs/testing.md (runtime artifact qualification)
+- **Problem:** The OpenOrange harness remains in use for local runtime qualification. Its NodeNext tsconfig includes `qualification/manifest.mts` and `qualification/identity.mts` but omits the canary modules and `promotion.mts`. The November 22 probe reported eight harness diagnostics involving session narrowing, spawn overloads, a digest type, typed arrays and collector-child typing. It also reported four module-resolution diagnostics in imported history-frame code. The recovery header defect from that probe was fixed in `e8e4d4c`.
+- **Recommendation:** Re-run the expanded typecheck to refresh the diagnostics. Resolve any conflicts between the deploy harness and the imported Cloudflare modules, include the canary and promotion modules in the checked project, and fix the resulting errors while preserving harness behavior.
 - **Fix with:** typing-audit
 - **Effort:** M
 
@@ -51,27 +51,27 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 ### STA-143 · P3 · Report combined Stuff service resource usage
 
 - **Area:** Operations · Hosts
-- **Where:** Stuff guest service cgroups and agent/src/config.rs
-- **Problem:** Both guests report per-unit resource samples. Stuff has separate series for two readers and one publisher, with no combined service series.
+- **Where:** agent/src/config.rs (`ServiceConfig`, `resolve_services`); [Stuff guest unit inventory](https://github.com/laputa-systems/stuff/blob/9e4cfa3d377c0a1db0e7506b04057f91b42f8ad2/docs/evidence/native-host-observation-20261205.md)
+- **Problem:** The Stuff guest runs `stuff-native.reader-a`, `stuff-native.reader-b` and `stuff-native.publisher` as separate OpenRC units. Stats records a separate resource series for each. The agent maps each configured service to one cgroup, so it cannot report those three units as a single series.
 - **Recommendation:** Use a shared parent cgroup or support multiple units per service.
 - **Fix with:** none
 - **Effort:** M
 
-### STA-146 · P3 · The 24h history and the services endpoint parse every one-minute rollup on each read
+### STA-146 · P3 · Host history rebuilds and service reads repeatedly parse rollup payloads
 
 - **Area:** Performance · History
-- **Where:** cloudflare/src/core/installation/installation.ts (`historyBuilder` `rows.map(JSON.parse)`; `GET /hosts/:id/services`)
-- **Problem:** A 24h window is the only range built from one-minute rollups, and each rebuild parses up to 1,440 payloads of about 1.9 KB although a rollup is immutable once its minute has passed and no late sample rebuilds it. Measured on 2026-12-05 (busy host, CPU time): 28.2 ms per 24h rebuild over 200 runs, 52 percent of it in the parse and 8 percent in GC; a live poll rebuilds every 15 s per host. `GET /hosts/:id/services` has no ETag and no cache and parses the same rollups whole to read their services: 3.75 ms for 6h, 13.9 ms for 24h, 29.4 ms for 2d (median of 7).
-- **Recommendation:** For the services endpoint, read only the services object in SQL (`json_extract`) so the rest of each payload is never parsed. For history, keep computed points for closed minutes the way `RawRowCache` keeps raw rows, dropped when `rebuildMinute` rewrites a minute, on purge and on alarm deletion. Acceptance: a parity test shows a warm read equal to a cold one through a late sample that rewrites a closed minute; a paired CPU measurement shows the 24h rebuild and the services endpoint at least 2x cheaper; `make cloudflare-test`.
+- **Where:** cloudflare/src/core/installation/installation.ts (`historyBuilder`, out-of-order ingest, `GET /hosts/:id/services`); cloudflare/src/core/installation/service-resources.ts (`resourceWindow`)
+- **Problem:** A 24h history rebuild within minute retention parses the full one-minute payloads. Late ingest can rebuild a closed minute and the minute that holds the following sample. `GET /hosts/:id/services` also parses whole payloads to read their `services` fields and has no ETag. It chooses minute or hour rollups from the requested window. On 2026-12-05, a 24h history rebuild took 28.2 ms of CPU over 200 runs (52 percent parsing, 8 percent GC). Median service reads over seven runs took 3.75 ms for 6h, 13.9 ms for 24h and 29.4 ms for 2d.
+- **Recommendation:** Project only the `services` object for service reads. For history, reuse computed points for closed minutes and invalidate affected entries on minute rebuild, purge and alarm deletion. Acceptance includes warm/cold parity through late ingest, at least a 2x reduction in paired CPU measurements for the 24h history rebuild and service reads, and a passing `make cloudflare-test`.
 - **Fix with:** make-it-fast
 - **Effort:** M
 
 ### STA-148 · P3 · Fleet and Host initial bundles carry the OS marks and the service and observe decoders
 
 - **Area:** Performance · Frontend
-- **Where:** cloudflare/src/client/os-marks.ts; cloudflare/src/client/api.ts; cloudflare/scripts/bench-bundle.mjs; docs/frontend-efficiency.md
-- **Problem:** On 2026-12-05 the production build put `os-marks.ts` (about 14 KB Brotli, about 17 percent of the Fleet route's JavaScript) and the service and observe response decoders in the initial graph of the Fleet and Host routes, which render neither until a mark is shown or a service page opens. The Node backend now compresses these assets (Fleet 307 KB raw is 94 KB Brotli, Host 434 KB is 136 KB), so this is what remains of the first-load transfer.
-- **Recommendation:** Split the marks so a route loads only the marks its hosts use, or inline the few common ones and lazy-load the rest; move the service and observe decoders behind the routes that call them. Hold the result to the existing 5 percent floor in docs/frontend-efficiency.md. Acceptance: `bench-bundle.mjs --compare` shows the Fleet and Host initial Brotli bytes at least 5 percent lower and `make dashboard-test` passes with unchanged goldens.
+- **Where:** cloudflare/src/client/components/OsLogo.tsx; cloudflare/src/client/pages/FleetPage.tsx and HostPage.tsx; cloudflare/src/client/api.ts; cloudflare/scripts/bench-bundle.mjs; docs/frontend-efficiency.md
+- **Problem:** The 2026-12-05 build put the full `os-marks.ts` table (about 14 KB Brotli) and service and observe response decoders in the initial Fleet and Host graphs. Both routes render OS marks for hosts with OS data, and Host has an inline Services panel that uses service resource decoding. The shared modules bring the full mark set and feature-specific decoders into those graphs. The measured initial JavaScript was 94 KB Brotli for Fleet and 136 KB for Host.
+- **Recommendation:** Load the marks each route uses and move feature-specific decoders to the code that reads their responses, including Host's Services panel. Acceptance requires `bench-bundle.mjs --compare` to show at least 5 percent fewer initial Brotli bytes on both routes and `make dashboard-test` to pass with unchanged goldens.
 - **Fix with:** make-it-fast
 - **Effort:** M
 
@@ -87,8 +87,8 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 ### STA-145 · P4 · Compare and display native runtime series
 
 - **Area:** Metrics · Storage
-- **Where:** cloudflare/src/metrics/store-core.ts:54 (`nativeSeries`), cloudflare/src/metrics/catalog.ts (`nativeCatalog`)
-- **Problem:** The authenticated native metrics API and statsctl native series read stored families with exact release and process identity. The dashboard and a controlled two-release comparison still lack those series.
+- **Where:** cloudflare/src/metrics/store-core.ts (`nativeSeries`); cloudflare/src/cli/commands/native-series.ts; docs/roadmap.md#campaign-native-stats (NS4)
+- **Problem:** The authenticated API and `statsctl native series` read stored families with exact release and process identity. NS4 accepted the deployed reader's attribution, correctness and rollback. Its paired startup and request CPU results were within the observed spread. The dashboard view and a controlled two-release comparison using the stored series remain open.
 - **Recommendation:** Add the compact dashboard view, run one controlled improvement comparison with exact process identity, then decide whether to keep the families.
 - **Fix with:** dead-code-archaeology
 - **Effort:** S
@@ -96,9 +96,9 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 ### STA-150 · P4 · Infrastructure metrics ingest scans the scrape table on every write
 
 - **Area:** Performance · Metrics
-- **Where:** cloudflare/src/metrics/store-core.ts (`ingest`)
-- **Problem:** Read on 2026-12-05 and not measured: each metrics ingest runs a `SELECT DISTINCT` over `metric_scrapes`, a `count(*)`, and a delete whose subquery orders by `expires_at` with no index, against a table capped at 20,000 WITHOUT ROWID rows that carry payloads. The only collector that writes it is the retired OpenOrange one, so the path is probably idle in production.
-- **Recommendation:** Confirm whether any collector still writes `metric_scrapes`. If none does, delete the path under `delete`; if one does, measure a write at the cap and give the expiry delete an index or a watermark. Acceptance: either the path is gone with its tests, or a paired measurement shows the write no longer scans.
+- **Where:** cloudflare/src/metrics/store-core.ts (`ingest`); deploy/orange/qualification/promotion.mts; docs/operations.md (production cutover)
+- **Problem:** Metrics ingest runs `SELECT DISTINCT`, `count(*)` and an expiry delete ordered by unindexed `expires_at` against `metric_scrapes`, which retains up to 20,000 payload rows. The production guest collector was removed on 2026-11-26. The qualification harness still posts infrastructure batches and reads the results for its release evidence. The cost at the row cap is unmeasured.
+- **Recommendation:** Check for other deployed writers and measure qualifying writes at the row cap before changing the schema. If the scans are material, remove them from the ingest path and demonstrate the improvement with a paired measurement. Retiring the path requires resolving the qualification consumer as well as any deployed writers.
 - **Fix with:** dead-code-archaeology
 - **Effort:** S
 
