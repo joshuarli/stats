@@ -1,0 +1,25 @@
+name: owner-file native Linux witness
+on:
+  push:
+    branches: [qualification/stats-owner-file-20261216]
+permissions:
+  contents: read
+jobs:
+  config:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: aa6a3256b809c8cf06501b2e796e70041c06ba0d
+          persist-credentials: false
+      - name: Verify locked config tests on native Linux
+        working-directory: agent
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "aa6a3256b809c8cf06501b2e796e70041c06ba0d"
+          test "$(uname -s):$(uname -m)" = Linux:aarch64
+          rustc --version --verbose
+          timeout 300 cargo test --locked --lib config::tests
+          git diff --exit-code -- Cargo.lock
