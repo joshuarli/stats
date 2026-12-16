@@ -136,13 +136,19 @@ fn valid_endpoint(value: &str) -> bool {
 
 fn owner_file(path: &Path, limit: usize) -> Result<Vec<u8>, ConfigError> {
     use std::io::Read;
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-    let file = match fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
-        Ok(file) => file,
-        Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
+    use rustix::fs::{Mode, OFlags, open};
+    use rustix::io::Errno;
+    use rustix::process::geteuid;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let file = match open(path, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()) {
+        Ok(fd) => fs::File::from(fd),
+        Err(Errno::LOOP) => {
             return Err(ConfigError::new(format!("{}: symbolic links are not accepted", path.display())));
         }
-        Err(error) => return Err(ConfigError::new(format!("{}: {error}", path.display()))),
+        Err(error) => {
+            let error = std::io::Error::from(error);
+            return Err(ConfigError::new(format!("{}: {error}", path.display())));
+        }
     };
     let metadata = file.metadata().map_err(|error| ConfigError::new(format!("{}: {error}", path.display())))?;
     if !metadata.is_file() {
@@ -151,7 +157,7 @@ fn owner_file(path: &Path, limit: usize) -> Result<Vec<u8>, ConfigError> {
     if metadata.len() > limit as u64 {
         return Err(ConfigError::new(format!("{}: exceeds {limit} bytes", path.display())));
     }
-    if metadata.uid() != unsafe { libc::geteuid() } {
+    if metadata.uid() != geteuid().as_raw() {
         return Err(ConfigError::new(format!("{}: not owned by the running user", path.display())));
     }
     let mode = metadata.permissions().mode() & 0o777;
@@ -277,6 +283,16 @@ mod tests {
         write(&config_path, &valid_config(&link), 0o600);
         let config = load(&config_path).unwrap();
         assert!(load_token(&config).unwrap_err().to_string().contains("symbolic links"));
+    }
+
+    #[test]
+    fn owner_file_accepts_the_exact_limit_and_rejects_larger_files() {
+        let root = scratch("config");
+        let path = root.join("bounded");
+        write(&path, "1234", 0o600);
+        assert_eq!(owner_file(&path, 4).unwrap(), b"1234");
+        let error = owner_file(&path, 3).unwrap_err().to_string();
+        assert_eq!(error, format!("{}: exceeds 3 bytes", path.display()));
     }
 
     #[test]
