@@ -21,5 +21,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "aa6a3256b809c8cf06501b2e796e70041c06ba0d"
           test "$(uname -s):$(uname -m)" = Linux:aarch64
           rustc --version --verbose
+          cargo --version
           timeout 300 cargo test --locked --lib config::tests
           git diff --exit-code -- Cargo.lock
