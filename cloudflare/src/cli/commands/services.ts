@@ -256,7 +256,7 @@ export const deployMarkCommand = defineCommand<DeployMarkPayload>({
     "at-ms": { type: "string", placeholder: "MS", description: "activation time, epoch milliseconds (default: the server receive time; part of the repeat-comparison for the 409 rule)" },
     "token-file": { type: "string", placeholder: "FILE", required: true, description: "service creation response JSON {name, hostIds, deployToken, ingestToken}, mode 0600; never passed in argv" }
   },
-  examples: ["statsctl deploy mark --service stats-node --version 9df651c1a2b3 --message 'make node-deploy' --token-file .work/credentials/stats-node-deploy.json --origin http://threadripper.tailcf741.ts.net:18790"],
+  examples: ["statsctl deploy mark --service stats-node --version 9df651c1a2b3 --message release --token-file .work/credentials/stats-node-deploy.json --origin http://threadripper.tailcf741.ts.net:18790"],
   limitations: [
     "Markers older than 30 days are dropped by the server."
   ],

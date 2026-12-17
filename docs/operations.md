@@ -549,9 +549,8 @@ canonical health.
 
 `make stats-deploy-check` is the read-only form: `iac status stats:production` prints the
 live release, its health, the rollback target and recent activations. A restart takes about
-one second to readiness (ten cycles measured 0.66–1.03 s). `make node-deploy`
-is retired and fails loudly; the old host Docker installation is gone. The
-Cloudflare compatibility lane is `make cloudflare-check`.
+one second to readiness (ten cycles measured 0.66–1.03 s). The Cloudflare
+compatibility lane is `make cloudflare-check`.
 
 The cutover started a fresh installation: the OpenOrange installation answered
 503 on its admin and host routes, so no logical export was possible. Host IDs,
@@ -578,69 +577,14 @@ Lisa's old platform producer retired with OpenOrange. The November 29
 retirement checks confirmed agentctl events reached the scoped Stats receiver. Tansu reads its deploy token through
 `STATS_DEPLOY_TOKEN_FILE`; point it at `~/.config/stats/services/tansu.json`.
 
-### In a container on threadripper
-
-This deployment was retired on 2026-11-28. The owner moved the host to ctrs;
-the `stats-node` container, its `tailscale serve` entries on 18790/18791 and
-the `stats-node-agent` that reported to them were removed. Docker was stopped,
-taken out of the default runlevel and its `/var/lib/docker` tree deleted,
-reclaiming 172.6 GB (root filesystem 89% to 80% used). ctrs and its
-`/var/lib/ctrs` state were untouched. Public Stats never used this container:
-it runs in the guest. This section remains as the historical packaging record.
+### The Node origin
 
 The Vite SSR build bundles its runtime dependencies. The packaging regression
 stages only that bundle and its assets, then denies workspace reads.
 
-```sh
-make node-deploy
-```
-
-`deploy/node/deploy.sh` refuses a tree with uncommitted tracked changes,
-because the image is tagged with the commit. It builds the dashboard and Node
-bundle here, copies `main.mjs`, the built assets, and `deploy/node/Dockerfile` to
-`~/stats-node-build/<commit>` on the host, and builds `stats-node:<commit>`
-there from the digest-pinned Node Alpine image in the Dockerfile. The Node Vite
-config bundles runtime packages into `main.mjs`, leaving Node built-ins external.
-An isolated candidate must pass `/health` before the running container is stopped.
-The script then replaces the `stats-node` container, which runs as `node`
-with `--network none` and listens on `unix:/run/stats/stats.sock`. The
-container keeps the database in `~/.local/share/stats-node`, mounts the
-`0700` directory `~/.local/share/stats-node-run` at `/run/stats`, and is
-started with `--restart unless-stopped`. The deploy waits for `/health` over
-the socket with `docker exec` and prints the tag, with the full output in
-`.work/tmp/node-deploy.log`.
-
-The container has no network at all, which also prevents outbound service-health
-probes from reaching network URLs. Docker's bridge network would present
-every request as coming from its gateway, and host networking would put a
-listener on the host. The Node auth adapter trusts only a loopback peer or the
-socket, so the socket in a `0700` directory is the one entrance, reachable by
-the owning user and root and by no other process on the host. Expose it to the
-tailnet with `tailscale serve` running as root:
-
-```sh
-doas tailscale serve --bg --http=18790 unix:/home/josh/.local/share/stats-node-run/stats.sock
-```
-
-This replaces the earlier `http://127.0.0.1:18791` target. The deploy stops
-if the host has under 50 GB free. The Node instance is a separate installation:
-it starts empty, shares no data with the Cloudflare one, and has no import or
-agent cutover. `tailscale serve` attaches the caller's identity to every
-tailnet request, so `deploy/deployed-smoke.sh` reports its no-credentials check
-as a failure against the tailnet origin; the rejection paths are covered by
-`make node-e2e`.
-
-The container runs with `--cgroup-parent=/stats.slice/stats-node.slice`, so the
-unit `stats-node.slice` names a cgroup that persists across deploys and counts
-the container's CPU, memory, and I/O. A host agent reports that unit as a
-service (README, `services`). The agent accepts only an `https://` endpoint or
-loopback `http://`, so a remote agent reports to this instance through a
-`tailscale serve --https` entry on the same socket.
-
-To roll back, run `docker run` for an earlier `stats-node:<commit>` image
-with the same flags. To remove the deployment, run `docker rm -f
-stats-node` and `tailscale serve --http=18790 off`; the data directory
-stays.
+`tailscale serve` attaches the caller's identity to every tailnet request, so
+`deploy/deployed-smoke.sh` reports its no-credentials check as a failure against
+the tailnet origin; the rejection paths are covered by `make node-e2e`.
 
 Provision a host through the tailnet origin as on the Worker, with
 `POST /api/v1/admin/hosts` and `{"name": "<label>"}`; the token is shown once.
@@ -716,12 +660,9 @@ pnpm --dir cloudflare -s statsctl service deployments --service stats-node --ori
 ```
 
 Replace `COMMIT` with the version, such as `git rev-parse --short=12 HEAD`.
-`make node-deploy` runs the first command itself after the health wait when
-`.work/credentials/stats-node-deploy.json` exists, against `STATS_NODE_ORIGIN`
-(default `http://threadripper.tailcf741.ts.net:18790`), with the marker id
-`d-<commit>-<UTC deploy time>`. Each deploy of a commit therefore gets its own
-marker, and a later rollback to an already-marked commit still shows on the
-timeline. With the `v-<version>` default, that repeat would be a no-op.
+Give each deploy its own `--marker-id`, such as `d-<commit>-<UTC deploy time>`, so a
+later rollback to an already-marked commit still shows on the timeline. With the
+`v-<version>` default, that repeat would be a no-op.
 
 A new marker answers 201. Sending the same marker again answers 200 with the
 stored one, so a retry is safe; `deploy mark` exits 0 for both. Pass

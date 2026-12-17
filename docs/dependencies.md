@@ -44,10 +44,8 @@ also imports `@jridgewell/trace-mapping` at runtime. Source runs need the
 workspace dependencies installed. The Vite SSR build bundles runtime packages,
 including this resolver, while leaving Node built-ins external. The packaging
 regression test stages only the bundle and assets and denies workspace reads.
-The digest-pinned image also passed a dependency-free startup check for STA-116.
-The image version and digest live in
-`deploy/node/Dockerfile`. A new dependency needs a written reason, including
-build-time and image-size effects.
+A new dependency needs a written reason, including build-time and bundle-size
+effects.
 
 ## Build tools
 
