@@ -3,7 +3,11 @@ import { rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { mock, test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { MetricStore } from "../../src/metrics/store.ts";
+import { MetricStoreCore } from "../../src/metrics/store-core.ts";
+import type { SqlDatabase, SqlValue } from "../../src/core/sql.ts";
+import { nodeSqlScopes } from "../../src/node/sql.ts";
 import { openNodeInstallation } from "../../src/node/installation.ts";
 import { NodeRuntime } from "../../src/node/runtime.ts";
 import { createStatsServer } from "../../src/node/server.ts";
@@ -76,6 +80,51 @@ await test("runtime samples keep one day, and a store opened over a longer table
   } finally {
     metrics.close();
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+await test("expired runtime samples are deleted once an hour, and readers still see the newest day", () => {
+  const hour = 3_600_000;
+  const day = 24 * hour;
+  const start = 1_793_510_400_000;
+  const db = new DatabaseSync(":memory:");
+  const deletes: number[] = [];
+  const inner = nodeSqlScopes(db).open();
+  const counting: SqlDatabase = {
+    rows: <T>(query: string, ...params: SqlValue[]) => inner.rows<T>(query, ...params),
+    each: <T>(query: string, params: readonly SqlValue[], visit: (row: T) => void) => { inner.each<T>(query, params, visit); },
+    run: (query, ...params) => { if (query.startsWith("DELETE FROM native_runtime_samples WHERE at_ms <=")) deletes.push(Number(params[0]) + day); inner.run(query, ...params); },
+    transaction: fn => inner.transaction(fn),
+    rowsWritten: () => inner.rowsWritten(),
+    total: () => inner.total(),
+    databaseBytes: () => inner.databaseBytes()
+  };
+  const store = new MetricStoreCore(counting);
+  const record = (index: number): number => {
+    const at = start + index * 10_000;
+    store.recordNativeRuntime(at, JSON.stringify({ identity: null, families: { rss_bytes: index } }));
+    return at;
+  };
+  try {
+    const ticks = 26 * 360 + 180;
+    let last = start;
+    for (let index = 0; index <= ticks; index += 1) last = record(index);
+    // The first sample after opening, then one delete per hour of samples.
+    assert.deepEqual(deletes, Array.from({ length: 27 }, (_, hours) => start + hours * hour));
+    const rows = Number((db.prepare("SELECT COUNT(*) AS n FROM native_runtime_samples").get() as { n: number }).n);
+    const oldest = Number((db.prepare("SELECT MIN(at_ms) AS at FROM native_runtime_samples").get() as { at: number }).at);
+    assert.ok(last - oldest <= day + hour && rows <= 8640 + 360, `${rows} rows spanning ${last - oldest} ms`);
+    // Rows past a day can linger for an hour; a window of a day or more still returns the newest 8640, oldest first.
+    for (const window of [day, 7 * day, 30 * day]) {
+      const points = store.nativeSeries("rss_bytes", Math.max(0, last - window), last);
+      assert.equal(points.length, 8640);
+      assert.equal(points.at(-1)!.atMs, last);
+      assert.equal(points[0]!.atMs, last - 8639 * 10_000);
+      assert.ok(points.every((point, index) => index === 0 || point.atMs > points[index - 1]!.atMs));
+    }
+    assert.deepEqual(store.nativeSeries("rss_bytes", last - 60_000, last).map(point => point.value), [ticks - 6, ticks - 5, ticks - 4, ticks - 3, ticks - 2, ticks - 1, ticks]);
+  } finally {
+    db.close();
   }
 });
 
