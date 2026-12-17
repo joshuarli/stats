@@ -6,6 +6,8 @@ This is the single plan for this repository: all current and future work, and th
 
 **Owner decision, 2026-12-16: pause P6–P9 and speculative performance research indefinitely.** Preserve all drafts and evidence; ordinary production reliability, compatibility, security and necessary maintenance remain in scope. The candidate qualification is separate. Resume performance work only on explicit owner direction identifying a measured operational bottleneck.
 
+- **Fewer and faster (owner-authorized 2026-12-17):** a bounded [simplification investigation](#campaign-fewer-and-faster) across all areas, distinct from the paused performance work. FF-0 baseline is next.
+
 - [Threadripper consolidation](#campaign-threadripper-consolidation) moved canonical ingress, the receiver deployment path and producer ingress to Threadripper. The shared Lisa edge remains in service.
 - Last accepted repository revision: `7065c9e890c4f24e4eee21a645c6c8a9f2735c08`; integration green at this revision is not established. S0 recorded a green fresh-checkout `make cloudflare-test`.
 - The Cloudflare compatibility candidate passed on branch `ci/candidate-qualification` at `d27da4791ac7cf613bbc572d97cb6d033232e083` ([run 48975112244](https://github.com/joshuarli/stats/actions/runs/48975112244)): `@cloudflare/vite-plugin` 2.0.3, `@cloudflare/vitest-plugin` 1.11.3, `cf` 1.1.0, Miniflare 5.20261208.1 and workerd 1.20261208.1, all resolved from upstream npm. The earlier failures had separate causes: upstream npm dropped the `beta` dist-tag when v2 went stable, and the Stuff npm registry serves no dist-tags for `@cloudflare/vite-plugin` and stale `latest` tags for the Vitest plugin (1.10.3) and `cf` (1.0.0-rc.7). The job now selects `latest` and takes the whole group from the registry that resolved the Vite plugin. The candidate needs three migrations that the isolated clone applies and `proposed.diff` records: `bindings.analytics` to `bindings.analyticsSql`, Build Output `v0` to `v1`, and the `analytics-sql` binding type (the local topology now accepts both). The pinned toolchain is unchanged; adopting the candidate group is a separate decision.
@@ -28,6 +30,41 @@ Preserve exact acknowledged data, authentication, bounded queues and gap semanti
 | S3 | Simplification | `cloudflare/src/metrics/`, release evaluator | Bring forward the measurements needed by S2 | `make cloudflare-test`; verify the investigation scenarios below |
 | S4 | Simplification | `deploy/orange/`, Stuff runtime build | Isolated runtime baseline | `make orange-test`; compare edit-to-ready and closure against baseline |
 | STA-128 | Performance W4 | `bench/observation-overhead*.mjs` | Classify original browser failure, preserve attempt ledger; no new allowance is implied | `node --test bench/observation-overhead-analysis.test.mjs`; full five-pair study requires its original conditions |
+| FF | Fewer and faster | Per candidate | FF-0 baseline | Per slice in the campaign below |
+
+## Campaign: Fewer and faster
+
+### Goal and state
+
+Owner-authorized 2026-12-17: a bounded simplification investigation. Reduce the work Stats performs and the machinery it keeps, without changing what it observes or guarantees. Queued; FF-0 is next.
+
+Areas: architecture, ingestion, storage, dashboard, agents, observability and development. Reuse the runtime metrics in `cloudflare/src/node/runtime.ts`, the [frontend efficiency record](frontend-efficiency.md) and this roadmap's simplification evidence.
+
+### Preserve
+
+Sampling fidelity, acknowledged telemetry, history, gap semantics, authentication and recovery. The [invariants](../AGENTS.md#invariants) and existing gates stay binding.
+
+### Method
+
+- Measure architectural complexity (components, execution paths, independently kept state, dependencies, lines) and computational cost (operations, subprocesses, round trips, parses, bytes, CPU, memory, wall time) separately. Do not combine them into one score.
+- For each area, follow a real operation end to end and count the work it performs before timing it. Reuse existing metrics and records (`runtime.ts` metrics, frontend efficiency measurements, bench results); do not build new measurement machinery to start.
+- Rank deletion candidates by measured benefit and regression risk. Land the high-confidence reductions first, one attributable commit each, with the narrowest check that proves the preserved contract and the before/after measurement in the commit body. Report capability cuts separately; they need owner authorization.
+- Eliminate before accelerating: remove an unnecessary operation, state, dependency or path before optimizing what remains.
+- File XSH deficiencies met on the way in laputa-systems/xsh rather than working around them silently.
+- Stop when the remaining candidates do not pay for their risk. Record the ranked table and its conclusions here; the evidence lives in the commits.
+- This does not reopen the paused speculative performance work.
+
+### Slices
+
+| ID | Slice | Acceptance |
+| --- | --- | --- |
+| FF-0 | Baseline every area: operations per ingest frame, rows and bytes written, queries per dashboard view, agent CPU and bytes per sample, process and dependency counts, development-loop time. Establish a self-observation cost budget: what Stats spends observing itself, measured from `runtime.ts` metrics. | The ranked candidate table below, with both measures per candidate |
+| FF-1 | High-confidence reductions, in ranked order | Per candidate: the affected suite (`make cloudflare-test`, `make agent-test`, `make dashboard-test` or `make fixtures`) passes and the measurement shows the reduction |
+| FF-2 | Self-observation stays within its budget | A check or recorded measurement that fails when self-observation exceeds the budget |
+
+### Ranked candidates
+
+Not yet measured.
 
 ## Campaign: Threadripper consolidation
 
