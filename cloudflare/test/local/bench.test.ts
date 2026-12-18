@@ -4,7 +4,7 @@ import { runBench } from "../../bench/local.ts";
 import { plantBeside, plantStatsOutput } from "./support.ts";
 
 const SMALL = { warmupBatches: 4, batches: 20 };
-const INGEST_HOST_READ = "const current = this.host(sql, parsed.hostId);";
+const INGEST_HOST_READ = "const authorized = this.authorize(sql, parsed.hostId, hash);";
 
 function counts(results: readonly Record<string, unknown>[]): unknown[] {
   return results.map(({ revision: _revision, dirty: _dirty, ...rest }) => rest);
