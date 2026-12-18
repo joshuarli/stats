@@ -90,7 +90,7 @@ export function stateOutsideCandidate(state, candidate) {
   if (statePath === candidatePath || statePath.startsWith(candidatePath + sep)) throw new Error('state directory must be outside candidate stack');
   return statePath;
 }
-const RESERVED = new Set(['hosts', 'health']);
+const RESERVED = new Set(['hosts', 'health', 'smolrunners']);
 export function parseTargets(value, kind) {
   if (value === undefined) return [];
   const names = new Set();
@@ -113,12 +113,11 @@ export function parseTargets(value, kind) {
 export async function httpCheck(url) {
   try { const response = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: 'manual' }); return { ok: response.ok }; } catch { return { ok: false }; }
 }
-export async function healthCheck(url) {
-  try {
+async function fetchDocument(url, limit, allowUnavailable = false) {
     const response = await fetch(url, { signal: AbortSignal.timeout(2000), redirect: 'manual' });
-    if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json' || response.body === null) {
+    if ((response.status !== 200 && !(allowUnavailable && response.status === 503)) || response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json' || response.body === null) {
       await response.body?.cancel();
-      return { ok: false };
+      return null;
     }
     const reader = response.body.getReader();
     const chunks = [];
@@ -127,10 +126,40 @@ export async function healthCheck(url) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > 4096) { await reader.cancel(); return { ok: false }; }
+      if (size > limit) { await reader.cancel(); return null; }
       chunks.push(value);
     }
-    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return { status: response.status, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
+}
+
+export async function runnerCheck(url) {
+  try {
+    const report = await fetchDocument(url, 65536, true);
+    const { policy, scheduler, github_session: github, vm_execution: vm, ok } = report.body;
+    const lanes = new Set(policy.lanes.map(lane => lane.name));
+    const count = n => Number.isSafeInteger(n) && n >= 0;
+    const age = Date.now() - scheduler.sampled_at_ms;
+    if (!lanes.size || lanes.size !== policy.lanes.length || lanes.size !== Object.keys(github.lanes).length
+        || lanes.size !== Object.keys(scheduler.assigned).length || !Array.isArray(scheduler.active)
+        || !count(scheduler.max_concurrency) || !scheduler.max_concurrency || !count(scheduler.unconfirmed_removals)
+        || !count(scheduler.sampled_at_ms) || age < 0 || age > 30000) return { ok: false, reason: 'scheduler' };
+    const disconnected = [];
+    for (const name of lanes) {
+      if (typeof name !== 'string' || !name || !Object.hasOwn(github.lanes, name) || !count(scheduler.assigned[name])) return { ok: false, reason: 'lanes' };
+      if (github.lanes[name]?.connected !== true) disconnected.push(name);
+    }
+    const pending = scheduler.unconfirmed_removals;
+    const verified = vm.verified === true;
+    return {
+      ok: report.status === 200 && ok === true && github.connected === true && verified && !disconnected.length && pending === 0,
+      verified, disconnected, pending, active: scheduler.active.length, capacity: scheduler.max_concurrency,
+    };
+  } catch { return { ok: false, reason: 'controller' }; }
+}
+
+export async function healthCheck(url) {
+  try {
+    const { body: value } = await fetchDocument(url, 4096);
     const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
     const status = x => x === 'ok' || x === 'degraded' || x === 'down';
     const checks = object(value.checks) && Object.entries(value.checks).every(([name, check]) => name.length > 0 && object(check) && status(check.status) && (check.ms === undefined || (Number.isSafeInteger(check.ms) && check.ms >= 0)) && (check.detail === undefined || (typeof check.detail === 'string' && check.detail.length <= 256)));
@@ -256,6 +285,7 @@ export async function main(args) {
     const fs = statfsSync(statePath);
     outbox.transition('evidence-space', fs.bavail * fs.bsize < RESERVE_BYTES * 2);
     const checks = [['hosts', () => hostsCheck(statsctl, hosts)], ['health', () => healthCheck(health)],
+      ...(config.smolrunners ? [['smolrunners', () => runnerCheck(config.smolrunners)]] : []),
       ...httpTargets.map(([name, url]) => [name, () => httpCheck(url)]), ...tcpTargets.map(([name, address]) => [name, () => tcpCheck(address)])];
     for (const [condition, check] of checks) {
       const result = await check();

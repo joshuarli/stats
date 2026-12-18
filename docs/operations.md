@@ -85,6 +85,15 @@ previous one is the rollback target. `iac status stats:agent-<key>` shows the li
 release, its health and recent activations. `make add-host` still installs
 `/usr/local/bin/stats` for hosts that are not in `deploy/hosts.json`.
 
+The independent observer accepts `--smolrunners http://127.0.0.1:8787/operationalz`
+on the controller host. Its local evidence records the active and maximum VM
+counts, failed sessions, VM verification and outstanding runner removals.
+The `smolrunners` alert opens on lost or malformed responses, scheduler
+snapshots older than 30 seconds, inconsistent lanes or degraded service.
+Occupied capacity alone is healthy. Use the separate worker TCP check to
+distinguish listener loss from a failed VM canary. Neither check establishes
+GitHub queue delivery. Alert transitions remain local until STA-130.
+
 The observer and the recovery VM watchdog deploy the same way:
 `deploy/observer/deploy.sh` runs `make build-statsctl` and stages `observer.mjs`,
 `statsctl.mjs`, a `statsctl` wrapper around the host's Node, `stuff-content.json`

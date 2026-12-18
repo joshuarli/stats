@@ -10,7 +10,7 @@ import { readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import childProcess from 'node:child_process';
-import { EvidenceExhausted, Outbox, appendRotating, contentCheck, healthCheck, hostsCheck, httpCheck, parseContentTargets, parseTargets, stateOutsideCandidate, tcpCheck } from './observer.mjs';
+import { EvidenceExhausted, Outbox, appendRotating, contentCheck, healthCheck, hostsCheck, httpCheck, parseContentTargets, parseTargets, runnerCheck, stateOutsideCandidate, tcpCheck } from './observer.mjs';
 
 // The observer loads `statsctl.mjs` from the directory of its `--statsctl` path; by default this one reports no hosts and exits 0.
 // A loaded module stays cached, so each distinct behavior needs its own directory.
@@ -320,4 +320,30 @@ test('the hosts check fails closed on a hang, an oversize output, an unreadable 
     assert.deepEqual(await hostsCheck(throwing, 'a'), { ok: false });
     assert.deepEqual(await hostsCheck(resolve(dir, 'missing', 'statsctl'), 'a'), { ok: false });
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runner observation distinguishes occupied capacity, stale evidence, lost sessions and pending cleanup', async () => {
+  const scheduler = { assigned: { pilot: 1 }, active: [{ id: 7 }], max_concurrency: 1, sampled_at_ms: Date.now(), unconfirmed_removals: 0 };
+  const report = { ok: true, scheduler, policy: { lanes: [{ name: 'pilot' }] }, github_session: { connected: true, lanes: { pilot: { connected: true } } }, vm_execution: { verified: true } };
+  const server = createServer((_, response) => {
+    response.writeHead(report.ok ? 200 : 503, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(report));
+  });
+  await new Promise<void>(ready => server.listen(0, '127.0.0.1', ready));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/operationalz`;
+  try {
+    assert.deepEqual(await runnerCheck(url), { ok: true, verified: true, disconnected: [], pending: 0, active: 1, capacity: 1 });
+    scheduler.unconfirmed_removals = 1;
+    assert.equal((await runnerCheck(url)).ok, false);
+    scheduler.unconfirmed_removals = 0;
+    report.github_session.lanes.pilot.connected = false;
+    report.ok = false;
+    report.vm_execution.verified = false;
+    assert.deepEqual(await runnerCheck(url), { ok: false, verified: false, disconnected: ['pilot'], pending: 0, active: 1, capacity: 1 });
+    scheduler.sampled_at_ms -= 31000;
+    assert.deepEqual(await runnerCheck(url), { ok: false, reason: 'scheduler' });
+  } finally {
+    await new Promise<void>(done => server.close(() => done()));
+  }
+  assert.deepEqual(await runnerCheck(url), { ok: false, reason: 'controller' });
 });
