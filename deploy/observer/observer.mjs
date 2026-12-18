@@ -1,3 +1,4 @@
+import { actionsReader, queueObserver, healthServer } from './runners.mjs';
 import { createHash } from 'node:crypto';
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { Agent as HttpAgent, request as httpRequest } from 'node:http';
@@ -132,7 +133,7 @@ async function fetchDocument(url, limit, allowUnavailable = false) {
     return { status: response.status, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
 }
 
-export async function runnerCheck(url) {
+export async function runnerCheck(url, observe) {
   try {
     const report = await fetchDocument(url, 65536, true);
     const { policy, scheduler, github_session: github, vm_execution: vm, ok } = report.body;
@@ -150,11 +151,35 @@ export async function runnerCheck(url) {
     }
     const pending = scheduler.unconfirmed_removals;
     const verified = vm.verified === true;
-    return {
+    const status = {
       ok: report.status === 200 && ok === true && github.connected === true && verified && !disconnected.length && pending === 0,
       verified, disconnected, pending, active: scheduler.active.length, capacity: scheduler.max_concurrency,
     };
+    if (observe) {
+      const demand = observe(policy, { ...status, assigned: scheduler.assigned });
+      return { ...status, ...demand, ok: status.ok && demand.queued !== null && demand.stalled.length === 0 };
+    }
+    return status;
   } catch { return { ok: false, reason: 'controller' }; }
+}
+
+async function watchRunners(url, apps, port, statePath, outbox, rotatedLimit) {
+  const observe = queueObserver(actionsReader(JSON.parse(readFileSync(apps, 'utf8'))));
+  let latest;
+  if (port) healthServer(() => latest).listen(Number(port), '127.0.0.1');
+  for (;;) {
+    const result = await runnerCheck(url, observe);
+    if (result.reason) Object.assign(result, observe(null, result));
+    latest = { at: performance.now(), result };
+    outbox.transition('smolrunners', !result.ok);
+    try {
+      appendRotating(resolve(statePath, 'evidence.jsonl'), { at: new Date().toISOString(), condition: 'smolrunners', ...result }, { rotatedLimit });
+    } catch (error) {
+      if (!(error instanceof EvidenceExhausted)) throw error;
+      outbox.transition('evidence-space', true);
+    }
+    await delay(10000);
+  }
 }
 
 export async function healthCheck(url) {
@@ -280,12 +305,17 @@ export async function main(args) {
   const statePath = stateOutsideCandidate(state, candidate);
   const outbox = new Outbox(statePath);
   if (contentTargets.length > 0) contentLoop(statePath, contentTargets, contentInterval * 1000, outbox, rotatedLimit).catch(error => { console.error(`content loop failed: ${error.message}`); process.exit(1); });
+  if (config['runner-apps']) {
+    if (!config.smolrunners) throw new Error('--runner-apps requires --smolrunners');
+    watchRunners(config.smolrunners, config['runner-apps'], config['runner-health-port'], statePath, outbox, rotatedLimit)
+      .catch(() => { console.error('runner observation failed'); process.exit(1); });
+  }
   let exhausted = false;
   for (;;) {
     const fs = statfsSync(statePath);
     outbox.transition('evidence-space', fs.bavail * fs.bsize < RESERVE_BYTES * 2);
     const checks = [['hosts', () => hostsCheck(statsctl, hosts)], ['health', () => healthCheck(health)],
-      ...(config.smolrunners ? [['smolrunners', () => runnerCheck(config.smolrunners)]] : []),
+      ...(config.smolrunners && !config['runner-apps'] ? [['smolrunners', () => runnerCheck(config.smolrunners)]] : []),
       ...httpTargets.map(([name, url]) => [name, () => httpCheck(url)]), ...tcpTargets.map(([name, address]) => [name, () => tcpCheck(address)])];
     for (const [condition, check] of checks) {
       const result = await check();

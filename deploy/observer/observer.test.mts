@@ -1,3 +1,5 @@
+import { actionsReader, healthServer, queuedJobs, queueObserver } from './runners.mjs';
+import { generateKeyPairSync } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
@@ -346,4 +348,102 @@ test('runner observation distinguishes occupied capacity, stale evidence, lost s
     await new Promise<void>(done => server.close(() => done()));
   }
   assert.deepEqual(await runnerCheck(url), { ok: false, reason: 'controller' });
+});
+
+const pilotLane = { name: 'pilot', trusted_repositories: ['owner/pilot'], trusted_workflows: ['build.yml'], trusted_refs: ['refs/heads/main'], trusted_events: ['push'] };
+const pilotPolicy = { labels: ['mac'], lanes: [pilotLane] };
+const free = { active: 0, capacity: 1, verified: true, disconnected: [], assigned: { pilot: 0 } };
+const settle = () => new Promise<void>(done => setImmediate(done));
+async function runs(repo: string, path: string) {
+  if (repo !== 'owner/pilot') throw new Error('unavailable');
+  if (path.includes('/jobs')) {
+    assert.equal(path, 'runs/8/jobs?per_page=100');
+    const job = { id: 21, status: 'queued', labels: ['mac'], created_at: '2026-12-18T12:00:00Z' };
+    return { total_count: 3, jobs: [job, { ...job, id: 22, labels: ['linux'] }, { ...job, id: 23, status: 'in_progress' }] };
+  }
+  assert.match(path, /branch=main/);
+  const run = { id: 8, path: 'build.yml', event: 'push', head_branch: 'main' };
+  const list = path.includes('in_progress') ? [run, { ...run, id: 9, head_branch: 'fork' }, { ...run, id: 10, event: 'pull_request' }] : [];
+  return { total_count: list.length, workflow_runs: list };
+}
+
+test('a malformed grant never reaches a repository and can be renewed', async t => {
+  const dir = mkdtempSync(resolve('.work/tmp/observer-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const key = resolve(dir, 'app.pem');
+  writeFileSync(key, generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  const read = actionsReader({ owner: { client: 'test', installation: 1, key, repositories: ['owner/project'] } });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    calls++;
+    if (calls === 3) {
+      assert.equal(url, 'https://api.github.com/repos/owner/project/actions/runs');
+      return Response.json({ total_count: 0 });
+    }
+    assert.equal(url, 'https://api.github.com/app/installations/1/access_tokens');
+    return Response.json({ token: calls === 1 ? 42 : 'test', permissions: { actions: 'read' }, expires_at: new Date(Date.now() + 3600000).toISOString() });
+  });
+  await assert.rejects(read('owner/project', 'runs', t.signal), /invalid Actions grant/);
+  assert.deepEqual(await read('owner/project', 'runs', t.signal), { total_count: 0 });
+});
+
+test('an incomplete scan never implies an empty queue', async () => {
+  await assert.rejects(queuedJobs(async () => ({ total_count: 101, workflow_runs: [] }), pilotLane, ['mac']), /incomplete/);
+  assert.deepEqual(await queuedJobs(runs, pilotLane, ['mac']), [{ lane: 'pilot', id: 21, created: '2026-12-18T12:00:00Z' }]);
+});
+
+test('occupied time resets the stall clock and unknown lanes cannot conceal delivery gaps', async () => {
+  const observe = queueObserver(runs);
+  const policy = { ...pilotPolicy, lanes: [pilotLane, { ...pilotLane, name: 'other', trusted_repositories: ['owner/other'] }] };
+  assert.equal(observe(policy, free, 0).queued, null);
+  await settle();
+  assert.deepEqual(observe(policy, free, 1).queued_by_lane, { pilot: 1, other: null });
+  observe(policy, free, 40000);
+  await settle();
+  assert.equal(observe(policy, { ...free, active: 1 }, 55000).oldest?.reason, 'capacity occupied');
+  assert.equal(observe(policy, free, 60001).stalled.length, 0);
+  observe(policy, free, 80000);
+  await settle();
+  const sample = observe(policy, free, 120001);
+  assert.equal(sample.queued, null);
+  assert.equal(sample.stalled[0].reason, 'demand unseen');
+  assert.equal(observe(policy, { ...free, assigned: { pilot: 1 } }, 120002).stalled[0].reason, 'admission pending');
+  assert.equal(observe(null, free, 120003).oldest?.reason, 'unavailable');
+  await settle();
+  assert.equal(observe(null, free, 220000).queued_by_lane.pilot, null);
+});
+
+test('retired scans cannot replace a changed lane and GitHub remains independent during controller loss', async () => {
+  const observe = queueObserver(runs);
+  observe(pilotPolicy, free, 0);
+  const changed = { ...pilotPolicy, labels: ['other'] };
+  observe(changed, free, 1);
+  await settle();
+  assert.equal(observe(changed, free, 2).queued, 0);
+  observe(pilotPolicy, free, 3);
+  await settle();
+  assert.equal(observe(null, free, 4).queued, 1);
+  observe(null, free, 61000);
+  await settle();
+  assert.equal(observe(null, free, 90000).queued, 1);
+  assert.equal(observe(null, free, 116000).queued, null);
+  await settle();
+  assert.equal(observe(null, free, 116001).queued, 1);
+});
+
+test('only the redacted runner health response is served and stale samples are down', async () => {
+  const sample = { at: performance.now(), result: { ok: false, verified: true, pending: 1, queued: 1, oldest: { id: 12345 }, stalled: [] } };
+  const server = healthServer(() => sample);
+  await new Promise<void>(ready => server.listen(0, '127.0.0.1', ready));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    assert.equal((await fetch(url + '/other')).status, 404);
+    const response = await fetch(url + '/health');
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { service: 'smolrunners-macos', status: 'degraded', checks: { registrations: { status: 'degraded', detail: '1 unconfirmed removals' } } });
+    sample.at -= 31000;
+    assert.equal((await fetch(url + '/health')).status, 503);
+  } finally {
+    await new Promise<void>(done => server.close(() => done()));
+  }
 });

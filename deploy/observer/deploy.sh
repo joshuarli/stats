@@ -31,7 +31,7 @@ trap 'interrupt TERM' TERM
 
 tree=$stage/tree
 mkdir -p "$tree"
-cp deploy/observer/observer.mjs "$tree/observer.mjs"
+cp deploy/observer/observer.mjs deploy/observer/runners.mjs "$tree/"
 cp deploy/observer/stuff-content.json "$tree/stuff-content.json"
 cp dist/statsctl.mjs "$tree/statsctl.mjs"
 cat > "$tree/statsctl" <<'WRAPPER'
@@ -39,7 +39,7 @@ cat > "$tree/statsctl" <<'WRAPPER'
 exec /opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node "$(dirname "$0")/statsctl.mjs" "$@"
 WRAPPER
 chmod 0755 "$tree/statsctl"
-chmod 0644 "$tree/observer.mjs" "$tree/stuff-content.json" "$tree/statsctl.mjs"
+chmod 0644 "$tree/observer.mjs" "$tree/runners.mjs" "$tree/stuff-content.json" "$tree/statsctl.mjs"
 printf '%s\n' "$source_commit" > "$tree/REVISION"
 
 "$iac" package stats:observer --tree "$tree" --out "$stage/artifact" --revision "$source_commit" --executable statsctl

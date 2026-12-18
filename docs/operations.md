@@ -91,11 +91,22 @@ counts, failed sessions, VM verification and outstanding runner removals.
 The `smolrunners` alert opens on lost or malformed responses, scheduler
 snapshots older than 30 seconds, inconsistent lanes or degraded service.
 Occupied capacity alone is healthy. Use the separate worker TCP check to
-distinguish listener loss from a failed VM canary. Neither check establishes
-GitHub queue delivery. Alert transitions remain local until STA-130.
+distinguish listener loss from a failed VM canary. Alert transitions remain local until STA-130.
+
+For independent GitHub demand checks, add `--runner-apps PATH`. The private
+JSON file maps each owner to `client` (GitHub App client ID), `installation`
+(installation ID), `key` (private key path) and `repositories` (full names).
+Use dedicated Actions-read installations. The observer samples the controller
+every ten seconds and keeps scanning its last known lanes during an outage.
+A restart needs a valid controller sample to learn the lanes again.
+Scans run every 40 seconds. An incomplete, failed or 55-second-old scan
+makes that lane and the total unknown. A queued job with spare capacity
+for a minute opens an alert. Optional `--runner-health-port PORT` exposes
+only redacted health at loopback `/health`. Keep the port distinct from
+the existing observer until cutover.
 
 The observer and the recovery VM watchdog deploy the same way:
-`deploy/observer/deploy.sh` runs `make build-statsctl` and stages `observer.mjs`,
+`deploy/observer/deploy.sh` runs `make build-statsctl` and stages `observer.mjs`, `runners.mjs`,
 `statsctl.mjs`, a `statsctl` wrapper around the host's Node, `stuff-content.json`
 and `REVISION` for `stats:observer`. The observer imports `statsctl.mjs` from the directory of its `--statsctl` path to run `check hosts` in-process. `deploy/native/recovery-deploy.sh` stages
 `stats-recovery-vm-watchdog` for `stats:recovery`. IaC holds the observer's
