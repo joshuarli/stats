@@ -19,7 +19,7 @@ dev-doctor: node-ready
 bench-dev: work-ready node-ready
 	TMPDIR='$(CURDIR)/.work/tmp' node cloudflare/bench/dev-loop.ts $(BENCH_ARGS)
 
-.PHONY: test-ci dev orange-dev orange-ready orange-pilot orange-test native-test work-ready node-ready fixtures fixtures-write ingest-bench smoke-local dev-local reset-local integration-local integration-producer bench-local profile-local profile-test observe-bundle agent-e2e node-e2e agent-test agent-build agent-build-macos add-host add-host-check cloudflare-test cloudflare-check dashboard-test dashboard-bench lint worker-check worker-bundle observe-deploy observe-sourcemap worker-deploy stats-deploy stats-deploy-check native-deploy native-deploy-check worker-test deploy deploy-hosts push-hosts deploy-threadripper smoke-deployed release release-artifacts build-statsctl publish-producer publish-producer-crate test check preview
+.PHONY: test-ci dev orange-dev orange-ready orange-pilot orange-test native-test work-ready node-ready fixtures fixtures-write ingest-bench smoke-local reset-local integration-local integration-producer bench-local profile-local profile-test observe-bundle agent-e2e node-e2e agent-test agent-build agent-build-macos add-host add-host-check cloudflare-test dashboard-test dashboard-bench lint worker-check worker-bundle observe-sourcemap stats-deploy stats-deploy-check worker-test deploy deploy-hosts push-hosts smoke-deployed release release-artifacts build-statsctl publish-producer publish-producer-crate test check preview
 work-ready:
 	@set -eu; \
 	exclude="$$(git rev-parse --git-path info/exclude)"; \
@@ -112,24 +112,16 @@ worker-check: node-ready
 	cd cloudflare && pnpm build && cf -q deploy --prebuilt --dry-run --mode production
 	cd cloudflare && pnpm run build:observe && cd observe-worker && cf -q deploy --prebuilt --dry-run --mode production
 
-.PHONY: cloudflare-check
-cloudflare-check: worker-check
-
 worker-bundle: node-ready
 	cd cloudflare && pnpm build
 
 observe-bundle: node-ready
 	cd cloudflare && pnpm run build:observe
 
-observe-deploy:
-	@echo 'Cloudflare deployment is retired: this tree authenticates through the tailnet gateway; see docs/openorange.md' >&2; exit 1
-
-.PHONY: stats-deploy-check native-deploy-check
-stats-deploy-check native-deploy-check: work-ready node-ready
+stats-deploy-check: work-ready node-ready
 	$(NATIVE_DEPLOY) --check
 
-.PHONY: stats-deploy native-deploy worker-deploy
-stats-deploy native-deploy worker-deploy: work-ready node-ready
+stats-deploy: work-ready node-ready
 	$(NATIVE_DEPLOY)
 
 observe-sourcemap: node-ready
@@ -146,7 +138,7 @@ deploy: work-ready node-ready
 	@scripts/step.sh 'worker tests' $(MAKE) --no-print-directory worker-test
 	@scripts/step.sh 'agent tests' $(MAKE) --no-print-directory agent-test
 	@scripts/step.sh 'agent build' $(MAKE) --no-print-directory agent-build
-	@$(MAKE) --no-print-directory worker-deploy
+	@$(MAKE) --no-print-directory stats-deploy
 	@$(MAKE) --no-print-directory push-hosts
 
 deploy-hosts: agent-test agent-build
@@ -171,8 +163,6 @@ observer-deploy:
 recovery-deploy:
 	deploy/native/recovery-deploy.sh
 
-deploy-threadripper: deploy-host-threadripper
-
 ingest-bench: work-ready node-ready
 	TMPDIR='$(CURDIR)/.work/tmp' bench/ingest.sh
 
@@ -184,8 +174,6 @@ smoke-deployed:
 
 smoke-local: work-ready node-ready worker-bundle observe-bundle
 	cd cloudflare && TMPDIR='$(CURDIR)/.work/tmp' node scripts/local-stack.mjs run -- ../deploy/deployed-smoke.sh
-
-dev-local: dev
 
 reset-local: work-ready node-ready
 	cd cloudflare && TMPDIR='$(CURDIR)/.work/tmp' node scripts/dev.ts --reset

@@ -36,7 +36,7 @@ Preserve exact acknowledged data, authentication, bounded queues and gap semanti
 
 ### Goal and state
 
-Owner-authorized 2026-12-17: a bounded simplification investigation. Reduce the work Stats performs and the machinery it keeps, without changing what it observes or guarantees. FF-0 (baseline and ranked candidates) is done; FF-1 has landed the top-ranked high-confidence candidates (1 to 3 in [Ranked candidates](#ranked-candidates)), one commit each, with results in [FF-1 results](#ff-1-results). Candidate 4 and later are open.
+Owner-authorized 2026-12-17: a bounded simplification investigation. Reduce the work Stats performs and the machinery it keeps, without changing what it observes or guarantees. FF-0 (baseline and ranked candidates) is done; FF-1 has landed candidates 1 to 4 and 7 in [Ranked candidates](#ranked-candidates), one commit each, with results in [FF-1 results](#ff-1-results). FF-2 is enforced for the per-unit caps by `cloudflare/test/node/self-observation-budget.test.ts` ([FF-2 results](#ff-2-results)); the day ceilings stay text. Candidates 5, 6, 8, 9 and 10 are open.
 
 Areas: architecture, ingestion, storage, dashboard, agents, observability and development. Reuse the runtime metrics in `cloudflare/src/node/runtime.ts`, the [frontend efficiency record](frontend-efficiency.md) and this roadmap's simplification evidence.
 
@@ -99,8 +99,8 @@ Proposed budget, enforced by FF-2 as a deterministic count check over fixtures. 
 | Unit | Cap | Today |
 | --- | --- | --- |
 | Host ingest frame | 0 self-observation events, rows or executions | 0 (`excluded()`, `src/node/application.ts:32`) |
-| 10 s runtime tick | at most 1 transaction, 2 rows changed, 5 executions, 2,000 B payload | 1 transaction, 1 to 2 rows, 8.14 executions, 1,650 B |
-| API read | at most 3 events, 5 rows written, 1 observe transaction | 3 to 4 events, 5 to 6 rows |
+| 10 s runtime tick | at most 1 transaction, 2 rows changed, 3 executions (FF-2 tightened it from 5 to the measured steady state), 2,000 B payload | 1 transaction, 1 row, 3 executions, 1,653 B (at FF-2; FF-0 measured 8.14 executions, 1,650 B) |
+| API read (`/api/v1/hosts`) | at most 3 events, 5 rows written, 1 observe transaction | 3 events, 5 rows, 1 observe transaction (at FF-2; FF-0 measured 3 to 4 events, 5 to 6 rows) |
 | Observer cycle | 0 spawned processes | 1 |
 | Production-equivalent day | at most 30,000 rows, 20 MB logical, 120,000 executions | about 27,500 rows, 19.2 MB, 111,000 executions |
 
@@ -127,17 +127,31 @@ Candidates 1, 2 and 7 together take the production-equivalent day from about 614
 
 #### FF-1 results
 
-Measured on 2026-12-17 at the commits named, by `node --experimental-strip-types cloudflare/bench/sql-executions.ts` (deterministic: in-memory database, fixed clock, 200 fixture frames; its `digest` is a sha256 over every operation summary) and the FF-0 harness. The bench is the check FF-2 reuses for the ingest unit.
+Measured on 2026-12-17 (candidates 4 and 7 and FF-2 on 2026-12-18) at the commits named, by `node --experimental-strip-types cloudflare/bench/sql-executions.ts` (deterministic: in-memory database, fixed clock, 200 fixture frames; its `digest` is a sha256 over every operation summary) and the FF-0 harness. The bench is the check FF-2 reuses for the ingest unit.
 
 | Candidate | Commit | Measured result | Equivalence and checks |
 | --- | --- | --- | --- |
 | 1. Stop reading `total_changes()` around every statement | `822a091` | ingest frame 58.17 to 22.06 executions (bench: 58 to 22, 0 meter reads, 18 prepares unchanged); 10 s tick 8.14 to 4.13 before candidate 2; `/api/v1/hosts` read 26 to 12; 24 h host history 35 to 15; `/api/v1/runtime` 3 to 1 | `sql_rows_written` identical: ingest frames write 5 or 6 rows and the three `cleanup.retention` alarms 447, 111 and 4 rows before and after; the sha256 over all 223 operation summaries is unchanged. `test/node/sql-meter.test.ts` compares three interleaved scopes with an independent meter, with no triggers, triggers at open and triggers created through the adapter; it fails when trigger detection or schema invalidation is removed |
 | 2. Delete expired runtime samples hourly | `7e97c29` | tick 4.13 to 3.135 executions (3 steady: `BEGIN`, insert, `COMMIT`), 1 prepare, 1 row; 8,616 of 8,640 daily deletes gone | one delete on the first sample after open, then one per hour of sample time. The table can hold 9,000 rows, so `nativeSeries` now reads `ORDER BY at_ms DESC LIMIT 8640` and reverses: with the old ascending read, the 7d and 30d windows would have dropped the newest hour. Windows and the cap are unchanged; `test/node/runtime.test.ts` covers 26.5 hours of samples and fails against the old writer and the ascending reader |
 | 3. Delete the retired Docker deploy path | `40fda3a` | 207 lines, 3 files, 1 Make target and one documented procedure removed; no runtime work | `rg -nF deploy/node/deploy.sh` is empty outside this roadmap; `make -n stats-deploy` and `make -n deploy` are identical to the base; `stats-node.openrc` and `restore-registrations.mjs` stay. `docs/dev-loop/inventory.json` is a dated record and keeps listing the deleted test |
+| 4. Collapse alias and stub Make targets | `b1b4dae` | 7 Make targets and their `.PHONY` names gone (`worker-deploy`, `native-deploy`, `native-deploy-check`, `cloudflare-check`, `dev-local`, `deploy-threadripper`, `observe-deploy`); the Makefile is 12 lines shorter; no runtime work | `make deploy` now calls `stats-deploy`, the recipe `worker-deploy` ran. `make -n deploy`, `make -n check` and `make -n stats-deploy` resolve and each removed name fails with "No rule to make target". `rg` for the seven names finds only this roadmap, dated records and unrelated `worker-deploy.log` file names. `make lint` passes |
+| 7. Read the host once and take one transaction per ingest frame | `ca2928e` | ingest frame 22 to 19 executions (statements 18 to 17, transaction control 4 to 2, prepares 18 to 17); reads of the host row per frame 2 to 1. Measured saving is 3, not the 4 estimated: the second host read, `BEGIN` and `COMMIT` (derived: 25,900 executions a day, so the production-equivalent day above is about 207,500, not 199,000) | `sql_rows_written` identical (5 or 6 per frame; `cleanup.retention` 447, 111, 4). The sha256 over all 223 operation summaries with the statement counts left out is `6708df31...d350` before and after; with them it changes because each frame runs one statement fewer. Nothing yields between the authorizing read and the transaction, so the in-transaction re-read always saw the same row. Unknown host, wrong token and revoked host still answer 401 before the rate-limit check, and 429 still comes before any write, neither takes a transaction. `test/node/ingest-admission.test.ts` pins one transaction for an admitted frame and none for 401 and 429, with no rows written by either; it fails against the previous code (2 transactions). `test/ingest`, `test/node` (except the two workerd files), `test/deployments` and `test/binary` pass: 408 of 410 |
 
-Residual and limits. Statements on a table with triggers (every `observe_*` event insert, about 3 per API read) still read the meter around the statement, because a trigger changes rows beyond the statement's own count. The adapter takes its trigger set from the schema when it opens and again after any trigger or `ALTER` it runs, so a trigger created through another handle after open is not seen; production creates them through the adapter or before open. The workerd-backed files (`test/node/parity.test.ts`, `http-parity.test.ts`, `test/observe/budget.test.ts`) and the `test/cli` files that need a built artifact could not run on this musl host and are left to CI; the disposable glibc container could not be used because the worktree's `node_modules` carries musl bindings and a glibc install needs network.
+Residual and limits. Statements on a table with triggers (every `observe_*` event insert, about 3 per API read) still read the meter around the statement, because a trigger changes rows beyond the statement's own count. The adapter takes its trigger set from the schema when it opens and again after any trigger or `ALTER` it runs, so a trigger created through another handle after open is not seen; production creates them through the adapter or before open. The workerd-backed files (`test/node/parity.test.ts`, `http-parity.test.ts`, `test/observe/budget.test.ts`, and for candidate 7 the Worker's `test/ingest.test.ts`) and the `test/cli` files that need a built artifact could not run on this musl host and are left to CI; the disposable glibc container could not be used because the worktree's `node_modules` carries musl bindings and a glibc install needs network.
 
-Prerequisite finding, not a reduction: `statsctl native series` must read production at 24 h before FF-2 can check the budget there.
+Prerequisite finding, not a reduction: `statsctl native series` must read production at 24 h before the budget can be checked there; FF-2 below checks it over fixtures only.
+
+#### FF-2 results
+
+`cloudflare/test/node/self-observation-budget.test.ts` (`1387ff4`) opens a Node installation behind the HTTP server and fails when a unit of work exceeds its cap. It counts events, statements and transactions, never time, so a run is exact and repeats; the SQLite counter is `cloudflare/bench/sql-count.ts`, shared with `bench/sql-executions.ts`, whose output is byte-identical to before the factoring. Counts are attributed to each database file, so observation stores (`*.observe/`) are told from the metrics store and the installation database.
+
+| Unit | Cap enforced | Measured |
+| --- | --- | --- |
+| Host ingest frame | 0 events, 0 rows, 0 executions in any observation store | 0, 0, 0 |
+| 10 s runtime tick | 1 transaction, 2 rows, 3 executions, 2,000 B | 1, 1, 3, 1,653 B |
+| `GET /api/v1/hosts` | 3 events, 5 rows, 1 observe transaction | 3, 5, 1 (9 observation executions, not capped) |
+
+The tick cap is 3 executions, tighter than the proposed 5, because 5 would admit two regressions. Rows are the statements' own changed rows, the unit the budget was derived in; rows that triggers change on the observe tables are not in it (`total_changes()` for the same read is 14). The test fails when a cap is broken: observing ingest again fails `ingest frame 0`; reading `total_changes()` around every statement again fails `tick executions 5`. Not enforced: the observer cycle (0 spawned processes, candidate 5) and the production-equivalent day ceilings, which have no deterministic fixture and stay text.
 
 #### Capability cuts (owner authorization required; not reductions)
 
@@ -149,7 +163,7 @@ Prerequisite finding, not a reduction: `statsctl native series` must read produc
 
 #### Conclusions
 
-FF-0 is done. The ingest path is cheap (about 1.8 ms and 5 rows per frame) and is not observed. The waste is the adapter's bookkeeping (62% of ingest SQLite executions are the row-count meter) and the observation of the observer's own polling (69% of events, plus a process per cycle). FF-1 starts with candidates 1, 2 and 3 (high confidence), then 4, then 5 to 7 once their checks exist. Candidates 8, 9 and 10 need a glibc host, a production-shaped agent host or an owner decision before they can be ranked on measurement. No XSH deficiency was met.
+FF-0 is done. The ingest path is cheap (about 1.8 ms and 5 rows per frame) and is not observed. The waste is the adapter's bookkeeping (62% of ingest SQLite executions are the row-count meter) and the observation of the observer's own polling (69% of events, plus a process per cycle). FF-1 landed candidates 1 to 4 and 7 (the day goes from about 614,000 to about 207,500 SQLite executions, derived) and FF-2 checks the per-unit caps; candidates 5 and 6 remain once their checks exist. Candidates 8, 9 and 10 need a glibc host, a production-shaped agent host or an owner decision before they can be ranked on measurement. No XSH deficiency was met.
 
 ## Campaign: Threadripper consolidation
 

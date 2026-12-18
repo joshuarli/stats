@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { InstallationCore } from "../src/core/installation/installation.ts";
 import { encodeFrame, type SourceBatch } from "../src/ingest/encode.ts";
+import { installSqlCounter } from "./sql-count.ts";
 import { nodeSqlScopes } from "../src/node/sql.ts";
 import type { OperationSummary } from "../src/observe/producer/channel.ts";
 import { arrivalMs, sampleAt } from "../local/samples.ts";
@@ -19,22 +20,7 @@ const WARMUP = 20;
 const FRAMES = Number(process.env["BENCH_FRAMES"] ?? "200");
 const DAY_MS = 86_400_000;
 
-let executions = { statements: 0, meter: 0, control: 0 };
-let prepares = 0;
-const countStatement = (sql: string): void => { if (/total_changes/u.test(sql)) executions.meter += 1; else executions.statements += 1; };
-const prototype = DatabaseSync.prototype as unknown as Record<"prepare" | "exec", unknown>;
-const prepare = Reflect.get(prototype, "prepare") as (this: DatabaseSync, sql: string) => Record<string, unknown>;
-prototype.prepare = function (this: DatabaseSync, sql: string) {
-  prepares += 1;
-  const statement = prepare.call(this, sql);
-  for (const method of ["get", "all", "run", "iterate"] as const) {
-    const original = (statement[method] as (...params: unknown[]) => unknown).bind(statement);
-    statement[method] = (...params: unknown[]) => { countStatement(sql); return original(...params); };
-  }
-  return statement;
-};
-const exec = Reflect.get(prototype, "exec") as (this: DatabaseSync, sql: string) => unknown;
-prototype.exec = function (this: DatabaseSync, sql: string) { executions.control += 1; return exec.call(this, sql); };
+const sql = installSqlCounter();
 
 let nowMs = arrivalMs(1);
 const clock = { now: () => nowMs };
@@ -58,11 +44,11 @@ async function ingest(batch: number): Promise<void> {
 
 for (let batch = 0; batch < WARMUP; batch += 1) await ingest(batch);
 const measuredFrom = summaries.length;
-executions = { statements: 0, meter: 0, control: 0 };
-prepares = 0;
+sql.reset();
 for (let batch = WARMUP; batch < WARMUP + FRAMES; batch += 1) await ingest(batch);
 const perFrame = (count: number): number => Number((count / FRAMES).toFixed(2));
-const frames = { frames: FRAMES, prepares: perFrame(prepares), executions: perFrame(executions.statements + executions.meter + executions.control), statements: perFrame(executions.statements), totalChangesReads: perFrame(executions.meter), transactionControl: perFrame(executions.control) };
+const counted = sql.counts();
+const frames = { frames: FRAMES, prepares: perFrame(counted.prepares), executions: perFrame(counted.statements + counted.meter + counted.control), statements: perFrame(counted.statements), totalChangesReads: perFrame(counted.meter), transactionControl: perFrame(counted.control) };
 const ingested = summaries.slice(measuredFrom);
 
 const retention: OperationSummary[] = [];

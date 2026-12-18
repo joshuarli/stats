@@ -565,25 +565,13 @@ export class InstallationCore {
     const authorized = this.authorize(sql, parsed.hostId, hash);
     if ("code" in authorized) return this.reject(authorized.code, "host credential rejected", authorized.status, parsed.hostId);
 
+    // The host row read above decides the credential and the rate limit before any write. Nothing yields between that read and the
+    // transaction below, so the row is still current inside it: one read and one transaction per frame.
     const now = this.now();
     const window = Math.floor(now / WINDOW_MS) * WINDOW_MS;
-    let limited = false;
-    let rejectedCredential = false;
-    let count = 0;
-    sql.transaction(() => {
-      const current = this.host(sql, parsed.hostId);
-      if (current === undefined || current.revoked_at_ms !== null || !constantTimeEqual(current.token_hash, hash)) {
-        rejectedCredential = true;
-        return;
-      }
-      if (current.window_start_ms === window && current.window_count >= MAX_REQUESTS_PER_WINDOW) {
-        limited = true;
-        return;
-      }
-      count = current.window_start_ms === window ? current.window_count + 1 : 1;
-    });
-    if (rejectedCredential) return this.reject("unauthorized", "host credential rejected", 401, parsed.hostId);
-    if (limited) return this.reject("rate_limited", "host request rate exceeded", 429, parsed.hostId, { "Retry-After": "60" });
+    const current = authorized.host;
+    if (current.window_start_ms === window && current.window_count >= MAX_REQUESTS_PER_WINDOW) return this.reject("rate_limited", "host request rate exceeded", 429, parsed.hostId, { "Retry-After": "60" });
+    const count = current.window_start_ms === window ? current.window_count + 1 : 1;
 
     received = parsed.samples.length;
     const rejected: { seq: string; code: SampleRejection }[] = [];

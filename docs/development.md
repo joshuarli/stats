@@ -24,8 +24,7 @@ make dev
 
 Open the printed URL. The server binds a free loopback port. To request a fixed
 port, run `make dev DEV_ARGS='--port 8789'`. A conflict fails instead of reusing
-another server. `make dev-local` is an alias.
-
+another server.
 Frontend edits hot-update through Vite. Worker and observe edits automatically
 build and replace the backend. A compilation error leaves the previous backend
 serving. Fix the error to recover automatically. A backend activation failure
