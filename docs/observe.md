@@ -170,7 +170,7 @@ production:
 - **Source maps.** Caught-error stacks point into the bundle, so frames resolve
   when they are read. A map is stored per version and bundle file and is
   immutable: the same content again is a no-op, different content is a conflict.
-  `make worker-deploy` parses the version id from `cf deploy` and registers the
+  A Cloudflare deploy parses the version id from `cf deploy` and registers the
   map from the same build with `pnpm observe sourcemap`, a same-origin PUT
   through the tailnet gateway capped at 1.5 MiB. `make observe-sourcemap
   VERSION=...` repeats it. Errors that arrived before their map resolve once it

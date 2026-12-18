@@ -47,7 +47,7 @@ make smoke-deployed        # read-only live check
 make smoke-local           # the same check against the built Workers in local workerd
 make agent-e2e             # the real agent binary against the built Worker in local workerd
 make integration-local     # the offline local stack: collection, statsctl, and the dashboard
-make dev-local             # a persistent local stack on http://127.0.0.1:8789; make reset-local clears it
+make dev                   # a persistent local stack; make reset-local clears it
 ```
 
 `cloudflare/scripts/api.mjs <path>` reads the live API as JSON. From a tailnet
@@ -72,7 +72,7 @@ config, or service unit that changed. A Linux host also needs an entry in
 With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
 privileges. Block-latency collection requires util-linux `setpriv` and tracefs.
 
-`make stats-deploy` and `make worker-deploy` build a Node release and invoke
+`make stats-deploy` builds a Node release and invokes
 `iac stats-deploy` to install it in the Threadripper guest.
 Observation storage ships with the Node
 receiver. The activator checks the current release before changing the
@@ -169,8 +169,8 @@ need a tailnet device.
 Run `statsctl check hosts --hosts lisa,threadripper --max-age 2m --json` after deployment begins. Save the output as `.work/check-hosts.json` for the verification safety check. Every expected host must report a receipt after deployment begins.
 
 Deploy order matters for measurement. `stats` publishes one `operation` message
-per instrumented invocation, and `stats-observe` must already accept it:
-`make observe-deploy` goes first. Never roll `stats-observe` back below the
+per instrumented invocation, and `stats-observe` must already accept it,
+so it deploys first. Never roll `stats-observe` back below the
 version that accepts `operation` while `stats` still emits it. The older tail
 rejects those invocations as `rejected-invalid`, and the operation tables stop
 filling.
@@ -267,9 +267,8 @@ re-diagnosed, not kept.
 - **Polling.** `verify --wait` sleeps until the comparison window's ready time,
   then polls at most every 15 minutes with `If-None-Match`. A poll makes at most 7
   requests and a full verify at most 60.
-- **Deploying.** `make stats-deploy` redeploys only `stats`, for a change that
-  touches no observe code. `make worker-deploy` always redeploys `stats-observe`
-  first. Confirm a deployment id
+- **Deploying.** `make stats-deploy` deploys the Node release; the Cloudflare
+  path that redeployed `stats-observe` first is retired. Confirm a deployment id
   from `cf workers deployments list --worker NAME` or `statsctl deployments --project stats`,
   never from a log line alone, and inspect the active deployment before you retry
   or roll back a command that failed after the upload.
@@ -550,7 +549,7 @@ canonical health.
 `make stats-deploy-check` is the read-only form: `iac status stats:production` prints the
 live release, its health, the rollback target and recent activations. A restart takes about
 one second to readiness (ten cycles measured 0.66–1.03 s). The Cloudflare
-compatibility lane is `make cloudflare-check`.
+compatibility lane is `make worker-check`.
 
 The cutover started a fresh installation: the OpenOrange installation answered
 503 on its admin and host routes, so no logical export was possible. Host IDs,
