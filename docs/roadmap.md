@@ -36,7 +36,7 @@ Preserve exact acknowledged data, authentication, bounded queues and gap semanti
 
 ### Goal and state
 
-Owner-authorized 2026-12-17: a bounded simplification investigation. Reduce the work Stats performs and the machinery it keeps, without changing what it observes or guarantees. FF-0 (baseline and ranked candidates) is done; FF-1 has landed candidates 1 to 5 and 7 in [Ranked candidates](#ranked-candidates), one commit each, with results in [FF-1 results](#ff-1-results). FF-2 is enforced for the per-unit caps by `cloudflare/test/node/self-observation-budget.test.ts` ([FF-2 results](#ff-2-results)); the day ceilings stay text. Candidates 6, 8, 9 and 10 are open.
+Owner-authorized 2026-12-17: a bounded simplification investigation. Reduce the work Stats performs and the machinery it keeps, without changing what it observes or guarantees. FF-0 (baseline and ranked candidates) is done; FF-1 has landed candidates 1 to 5 and 7 in [Ranked candidates](#ranked-candidates), one commit each, with results in [FF-1 results](#ff-1-results). FF-2 is enforced for the per-unit caps by `cloudflare/test/node/self-observation-budget.test.ts` ([FF-2 results](#ff-2-results)); the day ceilings stay text. Candidate 6 is closed without landing (see [Conclusions](#conclusions)); candidates 8, 9 and 10 are open.
 
 Areas: architecture, ingestion, storage, dashboard, agents, observability and development. Reuse the runtime metrics in `cloudflare/src/node/runtime.ts`, the [frontend efficiency record](frontend-efficiency.md) and this roadmap's simplification evidence.
 
@@ -164,7 +164,7 @@ The tick cap is 3 executions, tighter than the proposed 5, because 5 would admit
 
 #### Conclusions
 
-FF-0 is done. The ingest path is cheap (about 1.8 ms and 5 rows per frame) and is not observed. The waste is the adapter's bookkeeping (62% of ingest SQLite executions are the row-count meter) and the observation of the observer's own polling (69% of events, plus a process per cycle). FF-1 landed candidates 1 to 5 and 7 (the day goes from about 614,000 to about 207,500 SQLite executions, derived, and the observer host loses a process per cycle) and FF-2 checks the per-unit caps; candidate 6 remains once its check exists. Candidates 8, 9 and 10 need a glibc host, a production-shaped agent host or an owner decision before they can be ranked on measurement. No XSH deficiency was met.
+FF-0 is done. The ingest path is cheap (about 1.8 ms and 5 rows per frame) and is not observed. The waste is the adapter's bookkeeping (62% of ingest SQLite executions are the row-count meter) and the observation of the observer's own polling (69% of events, plus a process per cycle). FF-1 landed candidates 1 to 5 and 7 (the day goes from about 614,000 to about 207,500 SQLite executions, derived, and the observer host loses a process per cycle) and FF-2 checks the per-unit caps. Candidate 6 is closed without landing: it is acceleration that adds a per-connection statement cache for about 5.5 of 1,107 CPU-s/day (0.5%, derived), which does not pay for its re-entry and lifetime risk; reopen it only if ingest CPU becomes a measured bottleneck. Candidates 8, 9 and 10 need a glibc host, a production-shaped agent host or an owner decision before they can be ranked on measurement. No XSH deficiency was met.
 
 ## Campaign: Threadripper consolidation
 
