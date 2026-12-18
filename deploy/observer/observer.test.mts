@@ -7,7 +7,18 @@ import type { AddressInfo } from 'node:net';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { EvidenceExhausted, Outbox, appendRotating, contentCheck, healthCheck, httpCheck, parseContentTargets, parseTargets, stateOutsideCandidate, tcpCheck } from './observer.mjs';
+import { syncBuiltinESMExports } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import childProcess from 'node:child_process';
+import { EvidenceExhausted, Outbox, appendRotating, contentCheck, healthCheck, hostsCheck, httpCheck, parseContentTargets, parseTargets, stateOutsideCandidate, tcpCheck } from './observer.mjs';
+
+// The observer loads `statsctl.mjs` from the directory of its `--statsctl` path; by default this one reports no hosts and exits 0.
+// A loaded module stays cached, so each distinct behavior needs its own directory.
+function writeFakeStatsctl(dir: string, main = "io.stdout('{\"payload\":{\"hosts\":[]}}\\n'); return 0;") {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(resolve(dir, 'statsctl.mjs'), `export async function main(argv, { env, signal, io }) { ${main} }\n`);
+  return resolve(dir, 'statsctl');
+}
 
 test('outbox persists, deduplicates after restart and resolves without delivery', () => {
   const dir = mkdtempSync(resolve('.work/tmp/observer-'));
@@ -144,8 +155,7 @@ test('main continues alert transitions when evidence reaches its reserve', async
   const preload = resolve(dir, 'preload.mjs');
   writeFileSync(preload, "import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module'; fs.statfsSync = () => ({ bavail: 0, bsize: 4096 }); syncBuiltinESMExports();\n");
   const ctl = resolve(dir, 'statsctl');
-  writeFileSync(ctl, '#!/bin/sh\nprintf \'{"payload":{"hosts":[]}}\\n\'\n');
-  chmodSync(ctl, 0o700);
+  writeFakeStatsctl(dir);
   const server = createServer((_request, response) => { response.writeHead(503); response.end(); });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   const { port } = server.address() as AddressInfo;
@@ -176,8 +186,7 @@ test('content scheduling slows large bodies and respects target intervals', asyn
   const state = resolve(dir, 'state'), candidate = resolve(dir, 'candidate');
   mkdirSync(state); mkdirSync(candidate);
   const ctl = resolve(dir, 'statsctl');
-  writeFileSync(ctl, '#!/bin/sh\nprintf \'{"payload":{"hosts":[]}}\\n\'\n');
-  chmodSync(ctl, 0o700);
+  writeFakeStatsctl(dir);
   const counts = new Map<string, number>();
   const server = createServer((request, response) => {
     const path = request.url!;
@@ -234,5 +243,81 @@ test('main runs when the observer is started through a release symlink', async (
     const child = spawn(process.execPath, [resolve(dir, 'current/observer.mjs')], { stdio: 'ignore' });
     const code = await new Promise<number | null>(done => child.once('exit', done));
     assert.equal(code, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the hosts check runs in-process with the evidence the statsctl CLI gives, spawning nothing', async () => {
+  const dir = mkdtempSync(resolve('.work/tmp/observer-'));
+  const now = Date.now();
+  const scenarios: [string, string, object][] = [
+    ['fresh', 'a,b', { hosts: [{ name: 'a', revoked: false, lastReceivedAtMs: now - 5000 }, { name: 'b', revoked: false, lastReceivedAtMs: now - 7000 }] }],
+    ['stale', 'a,b,c', { hosts: [{ name: 'a', revoked: false, lastReceivedAtMs: now - 5000 }, { name: 'b', revoked: false, lastReceivedAtMs: now - 3_600_000 }] }],
+    ['revoked', 'a,b', { hosts: [{ name: 'a', revoked: true, lastReceivedAtMs: now - 5000 }, { name: 'b', revoked: false, lastReceivedAtMs: null }] }],
+    ['malformed', 'a', { hosts: [{ name: 1 }] }]
+  ];
+  let body = '';
+  const server = createServer((_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(body); });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as AddressInfo;
+  const previous = process.env['STATS_URL'];
+  process.env['STATS_URL'] = `http://127.0.0.1:${port}`;
+  writeFileSync(resolve(dir, 'statsctl.mjs'), `export { main } from ${JSON.stringify(pathToFileURL(resolve('cloudflare/src/cli/statsctl.ts')).href)};\n`);
+  const statsctl = resolve(dir, 'statsctl');
+  const cli = (hosts: string) => new Promise<{ code: number | null; envelope: any }>(done => {
+    const child = spawn(process.execPath, ['--experimental-strip-types', 'cloudflare/src/cli/statsctl.ts', 'check', 'hosts', '--hosts', hosts, '--json'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    child.stdout.on('data', chunk => { out += chunk; });
+    child.on('close', code => done({ code, envelope: JSON.parse(out) }));
+  });
+  try {
+    const expected = new Map<string, { code: number | null; envelope: any }>();
+    for (const [name, hosts, value] of scenarios) { body = JSON.stringify(value); expected.set(name, await cli(hosts)); }
+    const spawned: string[] = [];
+    const real = new Map<string, unknown>();
+    for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'] as const) {
+      real.set(name, childProcess[name]);
+      (childProcess as any)[name] = () => { spawned.push(name); throw new Error(`${name} called`); };
+    }
+    syncBuiltinESMExports();
+    try {
+      for (const [name, hosts, value] of scenarios) {
+        body = JSON.stringify(value);
+        const oracle = expected.get(name)!;
+        const result = await hostsCheck(statsctl, hosts);
+        assert.equal(result.ok, oracle.code === 0 && Array.isArray(oracle.envelope.payload?.hosts), name);
+        assert.deepEqual({ ...result.result, generatedAtMs: 0 }, { ...oracle.envelope, generatedAtMs: 0 }, name);
+      }
+    } finally {
+      for (const [name, fn] of real) (childProcess as any)[name] = fn;
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(spawned, []);
+    assert.equal(expected.get('fresh')!.code, 0);
+    assert.equal(expected.get('stale')!.code, 7);
+  } finally {
+    if (previous === undefined) delete process.env['STATS_URL']; else process.env['STATS_URL'] = previous;
+    server.closeAllConnections();
+    await new Promise(done => server.close(done));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the hosts check fails closed on a hang, an oversize output, an unreadable output and a missing bundle', async () => {
+  const dir = mkdtempSync(resolve('.work/tmp/observer-'));
+  try {
+    const hang = writeFakeStatsctl(resolve(dir, 'hang'), "signal.addEventListener('abort', () => { globalThis.__aborted = true; }); return new Promise(() => {});");
+    const started = Date.now();
+    assert.deepEqual(await hostsCheck(hang, 'a', 100), { ok: false });
+    assert.ok(Date.now() - started < 2000);
+    assert.equal((globalThis as any).__aborted, true);
+    const oversize = writeFakeStatsctl(resolve(dir, 'oversize'), "io.stdout('{\"payload\":{\"hosts\":[],\"pad\":\"' + 'x'.repeat(70000) + '\"}}'); return 0;");
+    assert.deepEqual(await hostsCheck(oversize, 'a'), { ok: false, result: undefined });
+    const garbage = writeFakeStatsctl(resolve(dir, 'garbage'), "io.stdout('not json'); return 0;");
+    assert.deepEqual(await hostsCheck(garbage, 'a'), { ok: false, result: undefined });
+    const failing = writeFakeStatsctl(resolve(dir, 'failing'), "io.stdout('{\"payload\":{\"hosts\":[]}}'); return 7;");
+    assert.equal((await hostsCheck(failing, 'a')).ok, false);
+    const throwing = writeFakeStatsctl(resolve(dir, 'throwing'), "throw new Error('boom');");
+    assert.deepEqual(await hostsCheck(throwing, 'a'), { ok: false });
+    assert.deepEqual(await hostsCheck(resolve(dir, 'missing', 'statsctl'), 'a'), { ok: false });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -1,10 +1,10 @@
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { Agent as HttpAgent, request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
 import { appendFileSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, statfsSync, unlinkSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export class Outbox {
@@ -59,15 +59,26 @@ export function appendDurable(path, record) {
   const directory = openSync(dirname(path), 'r');
   try { fsyncSync(directory); } finally { closeSync(directory); }
 }
-function command(file, args) {
-  return new Promise(resolveResult => {
-    const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'ignore'] });
-    let output = '';
-    child.stdout.on('data', chunk => { if (output.length < 65536) output += chunk; });
-    const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
-    child.on('error', () => { clearTimeout(timer); resolveResult({ ok: false }); });
-    child.on('close', code => { clearTimeout(timer); let value; try { value = JSON.parse(output); } catch {} const payload = value?.payload; const valid = Array.isArray(payload?.hosts); resolveResult({ ok: code === 0 && valid, result: value }); });
-  });
+const HOSTS_TIMEOUT_MS = 60000;
+const HOSTS_OUTPUT_BYTES = 65536;
+// Runs `statsctl check hosts` in this process through the statsctl bundle shipped beside the `statsctl` wrapper.
+// Same verdict as the child it replaces: ok needs exit 0 and a hosts payload; a hang, an oversize output or a missing bundle is not ok.
+export async function hostsCheck(statsctl, hosts, timeoutMs = HOSTS_TIMEOUT_MS) {
+  const controller = new AbortController();
+  let timer;
+  const expired = new Promise(done => { timer = setTimeout(() => { controller.abort(); done({ ok: false }); }, timeoutMs); });
+  const run = (async () => {
+    const { main } = await import(pathToFileURL(resolve(dirname(statsctl), 'statsctl.mjs')).href);
+    let output = '', oversize = false;
+    const stdout = text => { if (output.length + text.length <= HOSTS_OUTPUT_BYTES) output += text; else oversize = true; };
+    const code = await main(['check', 'hosts', '--hosts', hosts, '--json'], { env: process.env, signal: controller.signal, io: { stdout, stderr: () => {}, isTty: false } });
+    let value;
+    if (!oversize) try { value = JSON.parse(output); } catch {}
+    const payload = value?.payload;
+    const valid = Array.isArray(payload?.hosts);
+    return { ok: code === 0 && valid, result: value };
+  })().catch(() => ({ ok: false }));
+  try { return await Promise.race([run, expired]); } finally { clearTimeout(timer); }
 }
 export function stateOutsideCandidate(state, candidate) {
   const statePath = realpathSync(state);
@@ -244,7 +255,7 @@ export async function main(args) {
   for (;;) {
     const fs = statfsSync(statePath);
     outbox.transition('evidence-space', fs.bavail * fs.bsize < RESERVE_BYTES * 2);
-    const checks = [['hosts', () => command(statsctl, ['check', 'hosts', '--hosts', hosts, '--json'])], ['health', () => healthCheck(health)],
+    const checks = [['hosts', () => hostsCheck(statsctl, hosts)], ['health', () => healthCheck(health)],
       ...httpTargets.map(([name, url]) => [name, () => httpCheck(url)]), ...tcpTargets.map(([name, address]) => [name, () => tcpCheck(address)])];
     for (const [condition, check] of checks) {
       const result = await check();
