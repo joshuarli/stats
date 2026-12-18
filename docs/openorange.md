@@ -701,7 +701,7 @@ the observer. Layout:
 | Path | Contents |
 | --- | --- |
 | `/opt/stats-observer/node-v26.13.1-linux-x64-musl/` | Node from unofficial-builds; `.tar.xz` SHA-256 `1b8a8a393c7fa5b2f66eaf0314aaa23c2f3cd3a3be14d5c7bac011bf9de236ea` |
-| `/opt/stats-observer/current/` | the active release: `observer.mjs`, `statsctl.mjs`, its `statsctl` wrapper and `stuff-content.json` |
+| `/opt/stats-observer/current/` | the active release: `observer.mjs`, `statsctl.mjs`, its `statsctl` wrapper and `stuff-content.json`. Each round the observer runs `check hosts` in its own process by importing `statsctl.mjs` from the directory of its `--statsctl` path (no child process; a 60 s abort bounds it); the wrapper is kept for operators |
 | `/var/lib/stats-observer/` | `evidence.jsonl`, `content.jsonl` and their rotations, `alerts.jsonl` |
 | `/var/log/stats-observer/observer.log` | stdout and stderr |
 

@@ -88,7 +88,7 @@ release, its health and recent activations. `make add-host` still installs
 The observer and the recovery VM watchdog deploy the same way:
 `deploy/observer/deploy.sh` runs `make build-statsctl` and stages `observer.mjs`,
 `statsctl.mjs`, a `statsctl` wrapper around the host's Node, `stuff-content.json`
-and `REVISION` for `stats:observer`. `deploy/native/recovery-deploy.sh` stages
+and `REVISION` for `stats:observer`. The observer imports `statsctl.mjs` from the directory of its `--statsctl` path to run `check hosts` in-process. `deploy/native/recovery-deploy.sh` stages
 `stats-recovery-vm-watchdog` for `stats:recovery`. IaC holds the observer's
 arguments in its unit and writes `/etc/init.d/stats-recovery-vm` and
 `/etc/init.d/stats-recovery-vm-watchdog`. [Delegation](delegation.md) lists the environments.
