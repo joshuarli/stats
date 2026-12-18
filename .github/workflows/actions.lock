@@ -16,6 +16,7 @@ workflows:
         - 'pnpm/setup@v3.2.0'
     '.github/workflows/lint.yml':
         - 'actions/checkout@v7.0.1'
+        - 'laputa-systems/buildlib@v0.15.0'
         - 'pnpm/setup@v3.2.0'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
