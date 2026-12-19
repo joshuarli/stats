@@ -6,7 +6,7 @@ import { decodeFrame } from "../../ingest/frame.ts";
 import { validateSample, normalizeSystem } from "../../ingest/sample.ts";
 import { ACK_MEDIA_TYPE, encodeAck } from "../../ingest/ack.ts";
 import type { SampleRejection } from "../../observe/producer/channel.ts";
-import type { ExternalEventRecord } from "../../observe/ingest/model.ts";
+import type { ExternalRead } from "../../observe/ingest/model.ts";
 import { mediaProblem } from "../../ingest/http.ts";
 import { computeDelta, parseDelta } from "../../delta.ts";
 import { sinceBootVolume, type HostVolume } from "../../host-volume.ts";
@@ -33,7 +33,7 @@ import { migrate, retentionDelayMs, UPSERT_ROLLUP } from "./schema.ts";
 import { authenticateDeployToken, authenticateIngestToken, createService, deleteService, listServices, listServicesWithDeployments, MARKERS_LISTED, MAX_MARKER_BODY_BYTES, MAX_SERVICE_BODY_BYTES, purgeServiceDeployments, readService, readServiceDeployments, recordMarker, rotateServiceDeployToken, rotateServiceIngestToken, serviceProbeOwner, updateService } from "./services.ts";
 import { hostServiceResources, resourceWindow } from "./service-resources.ts";
 import { healthWindow, serviceHealthHistory } from "./service-health.ts";
-import { compareServiceDeployment, SERVICE_PROBE_NAME, type MinuteRollup } from "../../deployments/service-compare.ts";
+import { applicationTruncation, compareServiceDeployment, SERVICE_PROBE_NAME, type MinuteRollup } from "../../deployments/service-compare.ts";
 import type { ProbeFetch } from "../../projects/probes.ts";
 import { probeService } from "../../projects/service-probes.ts";
 
@@ -53,7 +53,7 @@ export interface InstallationPorts {
   readonly scheduler: Scheduler;
   readonly operations: OperationSink;
   readonly probesServices: boolean;
-  readonly readApplicationEvents?: (service: string, fromMs: number, toMs: number) => Promise<{ readonly events: readonly ExternalEventRecord[]; readonly truncated: boolean }>;
+  readonly readApplicationEvents?: (service: string, fromMs: number, toMs: number) => Promise<ExternalRead>;
 }
 
 export interface InstallationConfig {
@@ -840,14 +840,12 @@ export class InstallationCore {
     const marker = history.markers.find(item => item.deploymentId === deployment?.id);
     if (deployment === undefined || marker === undefined) return failure("not_found", "deployment not found", 404);
     const bounds = comparisonBounds(deployment.atMs, window);
-    let applicationEvents: readonly ExternalEventRecord[] = [];
-    let applicationTruncated = false;
+    const applicationFromMs = Math.max(0, bounds.before.fromMs - DEPLOYMENT_BUCKET_MS);
+    let application: ExternalRead = { events: [], removedThroughMs: null };
     let applicationProblem: string | null = this.ports.readApplicationEvents === undefined ? "this target has no application telemetry reader" : null;
     if (this.ports.readApplicationEvents !== undefined) {
       try {
-        const read = await this.ports.readApplicationEvents(name, Math.max(0, bounds.before.fromMs - DEPLOYMENT_BUCKET_MS), Math.min(now, bounds.after.toMs + DEPLOYMENT_BUCKET_MS));
-        applicationEvents = read.events;
-        applicationTruncated = read.truncated;
+        application = await this.ports.readApplicationEvents(name, applicationFromMs, Math.min(now, bounds.after.toMs + DEPLOYMENT_BUCKET_MS));
       } catch {
         applicationProblem = "the observe store did not answer";
       }
@@ -859,7 +857,7 @@ export class InstallationCore {
       "SELECT metric, bucket_ms, value FROM project_samples WHERE project = ? AND bucket_ms >= ? AND bucket_ms < ? AND metric IN (?, ?)",
       serviceProbeOwner(name), bounds.before.fromMs, bounds.after.toMs, `probe.${SERVICE_PROBE_NAME}.up`, `probe.${SERVICE_PROBE_NAME}.ms`
     );
-    return json(compareServiceDeployment({ service: name, deployment, deployments: history.deployments, hostIds: marker.hostIds, hostRollups, probeRows, probeSource: service.healthUrl === null ? "no-health-url" : this.ports.probesServices ? "probed" : "not-probed", window, now, truncated: history.deployments.length >= MARKERS_LISTED, applicationEvents, applicationTruncated, applicationProblem }));
+    return json(compareServiceDeployment({ service: name, deployment, deployments: history.deployments, hostIds: marker.hostIds, hostRollups, probeRows, probeSource: service.healthUrl === null ? "no-health-url" : this.ports.probesServices ? "probed" : "not-probed", window, now, truncated: history.deployments.length >= MARKERS_LISTED, applicationEvents: application.events, applicationTruncation: applicationTruncation(application, applicationFromMs), applicationProblem }));
   }
 
   async collectServiceProbes(fetch: ProbeFetch, signal?: AbortSignal): Promise<void> {

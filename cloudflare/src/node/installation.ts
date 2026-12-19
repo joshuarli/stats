@@ -65,10 +65,7 @@ export function openNodeInstallation(options: NodeInstallationOptions): NodeInst
     core = new InstallationCore(
       {
         sql, clock, monotonic: options.monotonic ?? (() => performance.now()), scheduler, operations: application?.operations ?? { invocation: () => {}, operation: () => {} }, probesServices: true,
-        readApplicationEvents: async (service, fromMs, toMs) => {
-          const events = await observe!.forService(service).external(service, { fromMs, toMs, limit: APPLICATION_EVENT_READ_LIMIT });
-          return { events, truncated: events.length >= APPLICATION_EVENT_READ_LIMIT };
-        }
+        readApplicationEvents: async (service, fromMs, toMs) => observe!.forService(service).external(service, { fromMs, toMs, limit: APPLICATION_EVENT_READ_LIMIT })
       },
       { projects: () => options.projects, deploymentsEnabled: () => false }
     );

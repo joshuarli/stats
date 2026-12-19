@@ -27,7 +27,7 @@ await test("Node records request operations with linked trace context without ob
     await response.arrayBuffer();
     await new Promise<void>(resolve => setImmediate(resolve));
     await installation.application!.flush();
-    const events = (await installation.observe.forService("stats").external("stats", {})).map(row => row.event);
+    const events = (await installation.observe.forService("stats").external("stats", {})).events.map(row => row.event);
     const invocation = events.find(event => event.operation === "installation.request");
     const operation = events.find(event => event.operation === "host.history");
     assert.ok(invocation?.trace);
@@ -42,32 +42,32 @@ await test("Node records request operations with linked trace context without ob
       return new Response("ok");
     });
     await installation.application!.flush();
-    const extraOperation = (await installation.observe.forService("stats").external("stats", {})).map(row => row.event).find(event => event.operation === "deployments.poll");
+    const extraOperation = (await installation.observe.forService("stats").external("stats", {})).events.map(row => row.event).find(event => event.operation === "deployments.poll");
     assert.ok(extraOperation);
     assert.deepEqual(extraOperation.work, { sql_rows_written: 0, sql_statements: 0 });
     const invalidTrace = await fetch(`${origin}/api/v1/hosts/${created.value.hostId}/history?range=24h&kind=summary`, { headers: { ...headers, traceparent: `00-${"0".repeat(32)}-${"b".repeat(16)}-01` } });
     await invalidTrace.arrayBuffer();
     await installation.application!.flush();
-    const traces = (await installation.observe.forService("stats").external("stats", {})).map(row => row.event).filter(event => event.operation === "host.history").map(event => event.trace!.traceId);
+    const traces = (await installation.observe.forService("stats").external("stats", {})).events.map(row => row.event).filter(event => event.operation === "host.history").map(event => event.trace!.traceId);
     assert.ok(traces.some(trace => /^[a-f0-9]{32}$/u.test(trace) && trace !== "0".repeat(32) && trace !== "a".repeat(32)));
     await assert.rejects(installation.application!.capture(new Request("https://stats/api/v1/hosts"), async () => {
       installation.application!.operations.invocation();
       throw new Error("private failure detail");
     }), /private failure detail/u);
     await installation.application!.flush();
-    const failures = (await installation.observe.forService("stats").external("stats", {})).map(row => row.event).filter(event => event.operation === "installation.request" && event.outcome === "error");
+    const failures = (await installation.observe.forService("stats").external("stats", {})).events.map(row => row.event).filter(event => event.operation === "installation.request" && event.outcome === "error");
     assert.ok(failures.length > 0);
     assert.doesNotMatch(JSON.stringify(failures), /private failure detail/u);
     const service = await installation.core.fetch(new Request("https://installation/admin/services", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: OBSERVE_SERVICE, hostIds: [created.value.hostId], healthUrl: "https://service.example/health" }) }));
     assert.equal(service.status, 201);
     const credentials = await service.json() as { ingestToken: string };
     await installation.application!.flush();
-    const count = (await installation.observe.forService("stats").external("stats", {})).length;
+    const count = (await installation.observe.forService("stats").external("stats", {})).events.length;
     const batch = rebasedBatch(Date.now()).text;
     const replies = await Promise.all(Array.from({ length: 40 }, () => fetch(`${origin}/ingest/observe/v1/${OBSERVE_SERVICE}/batches`, { method: "POST", headers: { authorization: `Bearer ${credentials.ingestToken}`, "content-type": "application/json" }, body: batch })));
     assert.ok(replies.every(reply => reply.status === 200 || reply.status === 202));
     await installation.application!.flush();
-    assert.equal((await installation.observe.forService("stats").external("stats", {})).length, count);
+    assert.equal((await installation.observe.forService("stats").external("stats", {})).events.length, count);
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
@@ -84,7 +84,7 @@ await test("Node stores one event for a successful polled read and still records
   const fresh = async (): Promise<string[]> => {
     await new Promise<void>(resolve => setImmediate(resolve));
     await application.flush();
-    const events = (await installation.observe.forService("stats").external("stats", {})).map(row => row.event).filter(event => !seen.has(event.eventId));
+    const events = (await installation.observe.forService("stats").external("stats", {})).events.map(row => row.event).filter(event => !seen.has(event.eventId));
     for (const event of events) seen.add(event.eventId);
     return events.map(event => `${event.operation}:${event.outcome}`).sort();
   };
@@ -145,14 +145,14 @@ await test("Node captures response completion separately and accepts bounded sam
   try {
     const response = await fetch(`${origin}/`, { headers });
     await installation.application!.flush();
-    let events = (await installation.observe.forService("stats").external("stats", {})).map(row => row.event);
+    let events = (await installation.observe.forService("stats").external("stats", {})).events.map(row => row.event);
     assert.ok(events.some(event => event.operation === "http.get.dashboard"));
     assert.ok(!events.some(event => event.operation === "http.response.body"));
     finishBody!();
     assert.equal(await response.text(), "firstlast");
     await new Promise<void>(resolve => setImmediate(resolve));
     await installation.application!.flush();
-    events = (await installation.observe.forService("stats").external("stats", {})).map(row => row.event);
+    events = (await installation.observe.forService("stats").external("stats", {})).events.map(row => row.event);
     assert.ok(events.some(event => event.operation === "http.response.body" && event.outcome === "ok"));
     const journey = { schemaVersion: 1, source: "navigation", range: "1h", cache: false, outcome: "ok", startedAtMs: Date.now(), durationMs: 5, asset: "app", dropped: 0, trace: { traceId: "a".repeat(32), spanId: "b".repeat(16) }, work: { fetch_us: 100 } };
     const post = (body: string, extra: Record<string, string> = {}) => fetch(`${origin}/api/v1/ui-journeys`, { method: "POST", headers: { ...headers, "content-type": "application/json", ...extra }, body });
@@ -161,12 +161,12 @@ await test("Node captures response completion separately and accepts bounded sam
     assert.equal((await post(JSON.stringify({ ...journey, extra: "secret" }))).status, 400);
     assert.equal((await post("x".repeat(4097))).status, 413);
     await installation.application!.flush();
-    assert.ok((await installation.observe.forService("stats").external("stats", {})).some(row => row.event.operation === "ui.navigation.1h.read"));
+    assert.ok((await installation.observe.forService("stats").external("stats", {})).events.some(row => row.event.operation === "ui.navigation.1h.read"));
     const interrupted = await fetch(`${origin}/`, { headers });
     await interrupted.body!.cancel();
     await cancelled;
     await installation.application!.flush();
-    assert.ok((await installation.observe.forService("stats").external("stats", {})).some(row => row.event.operation === "http.response.body" && row.event.outcome === "cancelled"));
+    assert.ok((await installation.observe.forService("stats").external("stats", {})).events.some(row => row.event.operation === "http.response.body" && row.event.outcome === "cancelled"));
   } finally {
     finishBody?.();
     server.closeAllConnections();

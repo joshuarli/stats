@@ -1,6 +1,6 @@
 import { combineRollups, rollupPoints, serviceLevels, type NetPoint, type DiskPoint, type RollupPayload, type Series, type SummaryPoint } from "../aggregate.ts";
 import { MINUTE_MS } from "../limits.ts";
-import type { ExternalEventRecord } from "../observe/ingest/model.ts";
+import type { ExternalEventRecord, ExternalRead } from "../observe/ingest/model.ts";
 import { bucketRows, DEPLOYMENT_BUCKET_MS, gateDeployment, judge, presentMean, PROBE_MIN_PRESENT_SHARE, type Buckets, type ComparisonWindow, type DeploymentComparison, type MetricComparison, type MetricReasonCode, type MetricRow, type WindowBounds } from "./compare.ts";
 import type { Deployment } from "./model.ts";
 
@@ -87,6 +87,19 @@ export interface SourceStatus {
 }
 
 export type ApplicationSuppressionCode = Extract<MetricReasonCode, "application-truncated" | "application-unavailable">;
+
+export type ApplicationTruncation = "read-limit" | "removed-events";
+
+/** Why a read from `fromMs` may lack events that were accepted, or null when it holds all of them. */
+export function applicationTruncation(read: ExternalRead, fromMs: number): ApplicationTruncation | null {
+  if (read.removedThroughMs !== null && fromMs <= read.removedThroughMs) return "removed-events";
+  return read.events.length >= APPLICATION_EVENT_READ_LIMIT ? "read-limit" : null;
+}
+
+const TRUNCATION_DETAIL: Readonly<Record<ApplicationTruncation, string>> = {
+  "read-limit": `Application telemetry for these windows exceeded the ${APPLICATION_EVENT_READ_LIMIT}-event read limit; partial events are withheld.`,
+  "removed-events": "Application telemetry for these windows reaches back to events already removed by age or by the service's cap; partial events are withheld."
+};
 
 export interface ApplicationSuppression {
   readonly code: ApplicationSuppressionCode;
@@ -210,7 +223,7 @@ export interface ServiceComparisonInput {
   readonly now: number;
   readonly truncated: boolean;
   readonly applicationEvents?: readonly ExternalEventRecord[];
-  readonly applicationTruncated?: boolean;
+  readonly applicationTruncation?: ApplicationTruncation | null;
   readonly applicationProblem?: string | null;
 }
 
@@ -433,8 +446,7 @@ function sourceStatuses(input: ServiceComparisonInput, raw: readonly SideValues[
 
 function applicationSuppression(input: ServiceComparisonInput): ApplicationSuppression | null {
   if (input.applicationProblem !== null && input.applicationProblem !== undefined) return { code: "application-unavailable", detail: `Application telemetry unavailable: ${input.applicationProblem}` };
-  if (input.applicationTruncated === true) return { code: "application-truncated", detail: `Application telemetry for these windows exceeded the ${APPLICATION_EVENT_READ_LIMIT}-event read limit; partial events are withheld.` };
-  return null;
+  return input.applicationTruncation == null ? null : { code: "application-truncated", detail: TRUNCATION_DETAIL[input.applicationTruncation] };
 }
 
 const EMPTY_WORK_SIDE: WorkSide = { successes: 0, failures: 0, failureRate: null, meanDurationMs: null, throughputPerMinute: null, work: [], buckets: [] };

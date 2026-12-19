@@ -333,6 +333,68 @@ await test("the Node server probes services on the one-minute boundary with the 
   }
 });
 
+await test("a comparison that reaches removed application events is truncated without a verdict, and a window after the removal floor is compared", async () => {
+  const directory = scratchDirectory("evicted-comparison");
+  const start = NOW_MS - 12 * HOUR;
+  let now = start;
+  const open = () => openNodeInstallation({ path: `${directory}/stats.sqlite`, projects: "[]", clock: { now: () => now } });
+  let installation = open();
+  try {
+    const host = await installation.core.createHost("evicted");
+    assert.ok(host.ok);
+    const created = await installation.core.fetch(new Request("https://installation/admin/services", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ name: "busy", hostIds: [host.value.hostId], healthUrl: "https://busy.example.com/health" }) }));
+    assert.equal(created.status, 201);
+    const { deployToken } = await created.json() as { deployToken: string };
+    const markAt = async (markerId: string, atMs: number): Promise<string> => {
+      now = atMs;
+      const response = await installation.core.fetch(new Request("https://installation/services/busy/deployments", { method: "POST", headers: { ...JSON_HEADERS, Authorization: `Bearer ${deployToken}` }, body: JSON.stringify({ markerId, version: markerId, hostIds: [host.value.hostId] }) }));
+      assert.equal(response.status, 201);
+      return (await response.json() as { deployment: { id: string } }).deployment.id;
+    };
+    const store = installation.observe.forService("busy");
+    const report = async (bounds: { fromMs: number; toMs: number }): Promise<void> => {
+      for (let atMs = bounds.fromMs + 1000; atMs < bounds.toMs; atMs += 60_000) {
+        now = atMs;
+        const failed = (atMs - bounds.fromMs) % 600_000 === 1000;
+        const result = await store.ingestExternal("busy", [{ schemaVersion: 1, eventId: `e-${atMs}`, atMs, operation: "save", outcome: failed ? "error" : "ok", durationMs: 10, work: {}, release: "r1", service: "busy" }]);
+        assert.ok(result.ok);
+      }
+    };
+    await markAt("v1", start);
+    const evictedAtMs = start + 2 * HOUR, keptAtMs = start + 8 * HOUR;
+    const evicted = comparisonBounds(evictedAtMs, "1h"), kept = comparisonBounds(keptAtMs, "1h");
+    await report(evicted.before);
+    const evictedId = await markAt("v2", evictedAtMs);
+    await report(evicted.after);
+    await report(kept.before);
+    const keptId = await markAt("v3", keptAtMs);
+    await report(kept.after);
+    now = NOW_MS;
+    const compare = async (id: string): Promise<ServiceComparison> => {
+      const response = await installation.core.fetch(new Request(`https://installation/services/busy/deployments/${id}/comparison?window=1h`));
+      assert.equal(response.status, 200);
+      return await response.json() as ServiceComparison;
+    };
+    assert.equal(metric(await compare(evictedId), "application.save.failure").verdict, "unchanged");
+
+    await installation.shutdown();
+    const observed = new DatabaseSync(`${directory}/stats.sqlite.observe/busy.sqlite`);
+    try { observed.prepare("DELETE FROM observe_external_events WHERE event_at < ? AND json_extract(payload, '$.outcome') = 'ok'").run(evicted.before.toMs); }
+    finally { observed.close(); }
+    installation = open();
+    const truncated = await compare(evictedId);
+    assert.equal(truncated.applicationSuppression?.code, "application-truncated");
+    assert.deepEqual(truncated.metrics.filter(entry => entry.metric.startsWith("application.")), []);
+    assert.deepEqual(truncated.work, []);
+    const whole = await compare(keptId);
+    assert.equal(whole.applicationSuppression, null);
+    assert.equal(metric(whole, "application.save.failure").verdict, "unchanged");
+  } finally {
+    await installation.shutdown();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 await test("shutdown cancels and joins an active service probe before closing its database", async () => {
   const start = Math.floor(NOW_MS / DEPLOYMENT_BUCKET_MS) * DEPLOYMENT_BUCKET_MS + 60_000;
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: start });

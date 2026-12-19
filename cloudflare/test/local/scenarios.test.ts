@@ -81,7 +81,11 @@ await test("scenario D: a marker is recorded once and repeated delivery is a no-
     assert.equal(replay.status, 200);
     const history = await stack.fetch(`/api/v1/services/${SERVICE}/deployments`);
     assert.equal(history.status, 200);
-    assert.equal((await history.json() as { readonly deployments: readonly unknown[] }).deployments.length, 1);
+    const { deployments } = await history.json() as { readonly deployments: readonly { readonly id: string }[] };
+    assert.equal(deployments.length, 1);
+    const comparison = await stack.fetch(`/api/v1/services/${SERVICE}/deployments/${deployments[0]!.id}/comparison?window=1h`);
+    assert.equal(comparison.status, 200);
+    assert.equal((await comparison.json() as { readonly applicationSuppression: unknown }).applicationSuppression, null);
   });
 });
 
@@ -133,7 +137,7 @@ await test("scenario G: one golden batch reads back normalized on workerd and No
     const ingested = await installation.observe.forService(SERVICE).ingestExternal(SERVICE, decoded.batch.events);
     assert.equal(ingested.ok, true);
     const nodeRecords = await installation.observe.forService(SERVICE).external(SERVICE, { fromMs: now - 300_000, toMs: now });
-    assert.deepEqual(nodeRecords.map(record => record.event), cloudflareEvents);
+    assert.deepEqual(nodeRecords.events.map(record => record.event), cloudflareEvents);
     assert.deepEqual(cloudflareEvents, payload.events);
   } finally {
     installation.close();

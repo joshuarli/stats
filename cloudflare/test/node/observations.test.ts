@@ -39,8 +39,8 @@ await test("service stores isolate derived state and artifacts, preserve resolut
     assert.deepEqual(await alpha.artifact(artifact), { result: "accepted" });
     assert.deepEqual(await beta.artifact({ ...artifact, map: artifact.map.replace('"names":[]', '"names":["other"]') }), { result: "accepted" });
     assert.deepEqual(await alpha.artifact(artifact), { result: "duplicate" });
-    assert.equal((await alpha.external("alpha", {})).length, 1);
-    assert.equal((await beta.external("beta", {})).length, 1);
+    assert.equal((await alpha.external("alpha", {})).events.length, 1);
+    assert.equal((await beta.external("beta", {})).events.length, 1);
     assert.throws(() => registry.forService("../alpha"), RangeError);
     registry.close();
     registry = new NodeObservations(legacy, path, clock);
@@ -83,7 +83,7 @@ await test("an interrupted legacy import rolls back and resumes without duplicat
     partial.exec("DROP TRIGGER interrupt_migration");
     partial.close();
     const registry = new NodeObservations(legacy, path, { now: () => T });
-    assert.equal((await registry.forService("alpha").external("alpha", {})).length, 1);
+    assert.equal((await registry.forService("alpha").external("alpha", {})).events.length, 1);
     assert.throws(() => registry.forService("alpha").external("beta", {}), RangeError);
     registry.close();
   } finally {

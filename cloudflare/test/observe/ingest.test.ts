@@ -7,7 +7,7 @@ import { createObserveService } from "../../src/observe/core/service.ts";
 import { cleanup, ingestExternal as storeExternal, readExternalEvents } from "../../src/observe/core/store.ts";
 import { receiveEvents } from "../../src/observe/ingest/failures.ts";
 import { decodeBatch, encodeBatch } from "../../src/observe/ingest/codec.ts";
-import { MAX_BATCH_BYTES, MAX_BATCHES_PER_WINDOW, MAX_EVENTS, PROVENANCE, type ExternalEvent, type ExternalIngest } from "../../src/observe/ingest/model.ts";
+import { MAX_BATCH_BYTES, MAX_BATCHES_PER_WINDOW, MAX_EVENTS, PROVENANCE, externalRead, type ExternalEvent, type ExternalIngest } from "../../src/observe/ingest/model.ts";
 import { handleApi } from "../../src/observe/http/api.ts";
 import { decodeIssues, decodeOccurrences } from "../../src/observe/client/decode.ts";
 import { database } from "./support.ts";
@@ -51,7 +51,7 @@ await test("a full external batch bounds SQLite crossings and rolls back every i
   try {
     assert.deepEqual(storeExternal(measured, manifest.service, await receiveEvents(manifest.service, batch), manifest.nowMs), { ok: true, accepted: 64, duplicate: 0 });
     assert.ok(statements <= 10, `one batch used ${statements} SQLite calls`);
-    const records = readExternalEvents(db, manifest.service, manifest.nowMs);
+    const records = readExternalEvents(db, manifest.service, manifest.nowMs).events;
     assert.deepEqual(records.map(row => row.event).sort((a, b) => a.eventId.localeCompare(b.eventId)), [...batch].sort((a, b) => a.eventId.localeCompare(b.eventId)));
     assert.deepEqual(storeExternal(db, manifest.service, await receiveEvents(manifest.service, batch), manifest.nowMs), { ok: true, accepted: 0, duplicate: 64 });
     const changed = batch.map((event, index) => index === 63 ? { ...event, durationMs: event.durationMs + 1 } : { ...event, eventId: `new-${index}` });
@@ -62,7 +62,7 @@ await test("a full external batch bounds SQLite crossings and rolls back every i
     const failed = await receiveEvents(manifest.service, batch.map(event => ({ ...event, eventId: `failure-${event.eventId}` })));
     assert.throws(() => storeExternal(db, manifest.service, failed, manifest.nowMs), /injected write failure/u);
     assert.equal(count(db), 64);
-    assert.deepEqual(readExternalEvents(db, manifest.service, manifest.nowMs), records);
+    assert.deepEqual(readExternalEvents(db, manifest.service, manifest.nowMs).events, records);
   } finally { db.db.close(); }
 });
 
@@ -129,7 +129,8 @@ await test("a replayed batch stores nothing twice and a conflicting event id sto
   assert.equal(count(db), 2);
   assert.deepEqual(await ingestExternal(db, manifest.service, events, manifest.nowMs + 1_000), { ok: true, accepted: 0, duplicate: 2 });
   assert.equal(count(db), 2);
-  const records = readExternalEvents(db, manifest.service, manifest.nowMs + 1_000);
+  const { events: records, removedThroughMs } = readExternalEvents(db, manifest.service, manifest.nowMs + 1_000);
+  assert.equal(removedThroughMs, null);
   assert.equal(records.length, 2);
   assert.deepEqual(records.map(record => record.event), events);
   assert.ok(records.every(record => record.provenance === PROVENANCE));
@@ -146,9 +147,24 @@ await test("cleanup expires external events and allows their ids to be stored ag
   const later = manifest.nowMs + RETENTION_MS + 1_000;
   cleanup(db, later);
   assert.equal(count(db), 0);
-  assert.deepEqual(readExternalEvents(db, manifest.service, later), []);
+  assert.deepEqual(readExternalEvents(db, manifest.service, later), { events: [], removedThroughMs: events[0]!.atMs });
   assert.deepEqual(await ingestExternal(db, manifest.service, [{ ...events[0]!, atMs: later }], later), { ok: true, accepted: 1, duplicate: 0 });
   assert.equal(count(db), 1);
+});
+
+await test("the external read carries the removal floor over HTTP, and a body without it is refused", async () => {
+  const db = database();
+  assert.ok((await ingestExternal(db, manifest.service, [events[0]!], manifest.nowMs)).ok);
+  const later = manifest.nowMs + RETENTION_MS + 1_000;
+  cleanup(db, later);
+  assert.ok((await ingestExternal(db, manifest.service, [{ ...events[1]!, atMs: later }], later)).ok);
+  const service = createObserveService(db, { now: () => later, databaseBytes: () => 0 });
+  const response = await handleApi(new Request("https://observe.test/external"), "/external", service, manifest.service, later);
+  const read = externalRead(await response.json());
+  assert.deepEqual(read.events.map(record => record.event.eventId), [events[1]!.eventId]);
+  assert.equal(read.removedThroughMs, events[0]!.atMs);
+  assert.throws(() => externalRead({ events: [] }), /no removal floor/u);
+  assert.throws(() => externalRead({ removedThroughMs: null }), /no events array/u);
 });
 
 await test("cleanup keeps a shared event id in a service whose row is not expired", async () => {
@@ -159,8 +175,10 @@ await test("cleanup keeps a shared event id in a service whose row is not expire
   assert.ok((await ingestExternal(db, "service-a", [expired], manifest.nowMs)).ok);
   assert.ok((await ingestExternal(db, "service-b", [fresh], manifest.nowMs + RETENTION_MS)).ok);
   cleanup(db, manifest.nowMs + RETENTION_MS + 1_000);
-  assert.deepEqual(readExternalEvents(db, "service-a", manifest.nowMs + RETENTION_MS + 1_000), []);
-  assert.equal(readExternalEvents(db, "service-b", manifest.nowMs + RETENTION_MS + 1_000).length, 1);
+  assert.deepEqual(readExternalEvents(db, "service-a", manifest.nowMs + RETENTION_MS + 1_000), { events: [], removedThroughMs: manifest.nowMs });
+  const kept = readExternalEvents(db, "service-b", manifest.nowMs + RETENTION_MS + 1_000);
+  assert.equal(kept.events.length, 1);
+  assert.equal(kept.removedThroughMs, null);
 });
 
 await test("the ingest route caps the body before parse, deduplicates, and authenticates nothing itself", async () => {
@@ -383,7 +401,7 @@ await test("producer delivery evidence round-trips, survives storage, and never 
   try {
     const service = createObserveService(db, { now: () => manifest.nowMs, databaseBytes: () => 0 });
     assert.deepEqual(await service.ingestExternal(manifest.service, decoded.batch.events), { ok: true, accepted: 2, duplicate: 0 });
-    assert.deepEqual((await service.external(manifest.service, {})).map(record => record.event.delivery?.sequence), [1, 2]);
+    assert.deepEqual((await service.external(manifest.service, {})).events.map(record => record.event.delivery?.sequence), [1, 2]);
     assert.deepEqual(await service.ingestExternal(manifest.service, events), { ok: true, accepted: 0, duplicate: 2 });
     const invalid = JSON.parse(text) as { events: { delivery: { sequence: number } }[] };
     invalid.events[0]!.delivery.sequence = 3;

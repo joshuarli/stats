@@ -8,7 +8,7 @@ import { KEEP_ALL, type Sampling } from "./sampling.ts";
 import { OPERATION_IDS, type OperationId, type OperationSummary } from "../producer/channel.ts";
 import { cleanupProfile, PROFILE_STATEMENTS, recordProfile } from "./profile.ts";
 import { encodeEvent } from "../ingest/codec.ts";
-import { MAX_BATCHES_PER_WINDOW, PROVENANCE, RATE_LIMIT_WINDOW_MS, type ApplicationFailure, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type ExternalIngest, type ReceivedEvent } from "../ingest/model.ts";
+import { MAX_BATCHES_PER_WINDOW, PROVENANCE, RATE_LIMIT_WINDOW_MS, type ApplicationFailure, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type ExternalRead, type ExternalIngest, type ReceivedEvent } from "../ingest/model.ts";
 import type { SqlStatements, SqlValue } from "../../core/sql.ts";
 
 export type IssueState = "open" | "resolved";
@@ -680,10 +680,10 @@ export function ingestExternal(db: SqlStatements, service: string, received: rea
   });
 }
 
-export function readExternalEvents(db: SqlStatements, service: string, nowMs: number, filter: ExternalFilter = {}): readonly ExternalEventRecord[] {
+export function readExternalEvents(db: SqlStatements, service: string, nowMs: number, filter: ExternalFilter = {}): ExternalRead {
   const { fromMs, toMs } = eventWindow(nowMs, filter.fromMs, filter.toMs);
   const limit = Math.min(Math.max(filter.limit ?? 1000, 1), 5000);
-  return db.rows<{ event_id: string; service: string; received_at: number; payload: string }>(
+  const events: readonly ExternalEventRecord[] = db.rows<{ event_id: string; service: string; received_at: number; payload: string }>(
     "SELECT event_id, service, received_at, payload FROM observe_external_events WHERE service = ? AND event_at >= ? AND event_at <= ? ORDER BY event_at, event_id LIMIT ?",
     service, fromMs, toMs, limit
   ).map(row => ({
@@ -693,6 +693,7 @@ export function readExternalEvents(db: SqlStatements, service: string, nowMs: nu
     provenance: PROVENANCE,
     event: JSON.parse(row.payload) as ExternalEvent
   }));
+  return { events, removedThroughMs: db.rows<{ removed_through: number }>(REMOVED_THROUGH, service)[0]?.removed_through || null };
 }
 
 export interface ExternalOperationTotals {

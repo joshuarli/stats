@@ -10,7 +10,7 @@ import { InstallationCore, type AdminResult, type HostSummary, type LatestSample
 import { deploymentsEnabled } from "./deployments/collector.ts";
 import type { DeploymentPoll } from "../deployments/model.ts";
 import { APPLICATION_EVENT_READ_LIMIT } from "../deployments/service-compare.ts";
-import type { ExternalEventRecord } from "../observe/ingest/model.ts";
+import { externalRead } from "../observe/ingest/model.ts";
 import type { OperationRun } from "../operations.ts";
 import type { CollectorRun } from "../projects/store.ts";
 import type { SystemInfo } from "../protocol.ts";
@@ -52,9 +52,7 @@ export class Installation extends DurableObject<Env> {
             url.searchParams.set("limit", String(APPLICATION_EVENT_READ_LIMIT));
             const response = await observe.fetch(new Request(url));
             if (!response.ok) throw new Error(`observe external read failed (${response.status})`);
-            const body = await response.json() as { readonly events?: unknown };
-            if (!Array.isArray(body.events)) throw new Error("observe external read returned no events array");
-            return { events: body.events as readonly ExternalEventRecord[], truncated: body.events.length >= APPLICATION_EVENT_READ_LIMIT };
+            return externalRead(await response.json());
           }
         })
       },

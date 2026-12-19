@@ -13,7 +13,7 @@ import {
 } from "./store.ts";
 import { profileWindow, type ProfileWindow } from "./profile.ts";
 import { receiveEvents } from "../ingest/failures.ts";
-import type { ExternalEvent, ExternalEventRecord, ExternalFilter, ExternalIngest } from "../ingest/model.ts";
+import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalRead } from "../ingest/model.ts";
 import type { SqlStatements } from "../../core/sql.ts";
 import { readApplicationSummaryTimed, readApplicationTelemetry, summarizeExternalOperations, type ApplicationSummaryRead, type ApplicationTelemetry } from "../application/telemetry.ts";
 
@@ -37,7 +37,7 @@ export interface ObserveService {
   profile(filter: { readonly fromMs?: number; readonly toMs?: number }): Promise<ProfileWindow>;
   artifact(artifact: Artifact): Promise<ArtifactOutcome>;
   ingestExternal(service: string, events: readonly ExternalEvent[]): Promise<ExternalIngest>;
-  external(service: string, filter: ExternalFilter): Promise<readonly ExternalEventRecord[]>;
+  external(service: string, filter: ExternalFilter): Promise<ExternalRead>;
   externalOperations(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ExternalOperationsWindow>;
   applicationTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationTelemetry>;
   platformTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<PlatformTelemetry>;

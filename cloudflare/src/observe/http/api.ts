@@ -300,7 +300,7 @@ export async function handleApi(request: Request, path: string, store: ObserveSe
         if (!/^\d{1,4}$/u.test(limit) || value < 1 || value > 5000) throw new BadRequest("invalid limit");
         filter.limit = value;
       }
-      return json({ events: await store.external(service, filter) });
+      return json(await store.external(service, filter));
     }
     const trace = /^\/traces\/([^/]+)$/u.exec(path);
     if (trace !== null) {
