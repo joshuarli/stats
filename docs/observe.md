@@ -130,13 +130,16 @@ production:
   also capped per service by `EXTERNAL_EVENT_CAP` in `core/limits.ts`: 50,000
   rows or 96 MiB of payload, whichever comes first. The bytes are stored
   payload, not database pages, because one database can hold several services
-  and other tables. Cleanup evicts the oldest successes, then the oldest
-  failures, 250 rows a pass, and never a row received in the last 15 minutes.
-  It repeats until the service is under the cap, then runs every 15 minutes
-  while a service is above half of it and hourly otherwise. Between passes a
-  service can therefore exceed the cap by what the rate limit admits: 15,360
-  events a minute. Evictions appear in store health as `evicted` with the
-  reason `external_events`.
+  and other tables. Cleanup evicts failures beyond half the row cap first,
+  then the oldest successes, then the remaining oldest failures, 250 rows a
+  pass, and never a row received in the last 15 minutes. The share bounds
+  failed rows only: summing failure bytes would need an unbounded scan, and the
+  row bound already stops an outage from displacing every success when the byte
+  cap binds. It repeats until the service is under the cap, then runs every 15
+  minutes while a service is above half of it and hourly otherwise. Between
+  passes a service can therefore exceed the cap by what the rate limit admits:
+  15,360 events a minute. Evictions appear in store health as `evicted` with
+  the reason `external_events`.
 - **Removal floor.** `observe_external_retention` holds one row per service: its
   raw rows and payload bytes, and `removed_through`, the newest event time whose
   raw row was removed by age or by the cap. Triggers keep it exact. An unknown

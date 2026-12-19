@@ -1,6 +1,6 @@
 import { initializeMaintenance, MAINTENANCE_TABLE } from "../../core/export/maintenance.ts";
 import type { SqlStatements } from "../../core/sql.ts";
-import { CLEANUP_BATCH, EXTERNAL_EVENT_CAP, MAX_FUTURE_SKEW_MS, RETENTION_MS } from "../core/limits.ts";
+import { CLEANUP_BATCH, EXTERNAL_EVENT_CAP, EXTERNAL_EVENT_FAILURE_SHARE, MAX_FUTURE_SKEW_MS, RETENTION_MS } from "../core/limits.ts";
 import { APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, createApplicationProjection, createApplicationRollups, DROP_OLD_EVENT_SECOND, hasTable, MINUTE_MS, PROJECT_NEW_EVENT, ROLL_UP_NEW_EVENT, UNPROJECT_OLD_EVENT } from "./schema.ts";
 
 const RETENTION_TABLE = "observe_external_retention";
@@ -48,30 +48,75 @@ export interface BoundedRemoval {
 
 export function evictExternalEvents(db: SqlStatements, nowMs: number): BoundedRemoval {
   const limit = EXTERNAL_EVENT_CAP.evictionsPerPass;
+  const failureRows = Math.floor(EXTERNAL_EVENT_CAP.rows * EXTERNAL_EVENT_FAILURE_SHARE);
   const receivedBy = nowMs - EXTERNAL_EVENT_CAP.protectedMs;
+  const eventBy = receivedBy + MAX_FUTURE_SKEW_MS;
   let removed = 0;
+
+  const oldest = (service: string, outcome: string, max: number) => db.rows<{ event_id: string; bytes: number }>(
+    `SELECT p.event_id, ${bytesOf("e.payload")} AS bytes FROM ${APPLICATION_SUMMARY_TABLE} p CROSS JOIN observe_external_events e ON e.service = p.service AND e.event_id = p.event_id
+     WHERE p.service = ? AND p.event_at <= ? AND ${outcome} AND e.received_at <= ? ORDER BY p.event_at, p.event_id LIMIT ?`,
+    service, eventBy, receivedBy, max
+  );
+
+  const evict = (service: string, candidates: readonly { event_id: string; bytes: number }[], excess: { rows: number; bytes: number }): number => {
+    const evicted: string[] = [];
+    for (const { event_id, bytes } of candidates) {
+      if (excess.rows <= 0 && excess.bytes <= 0) break;
+      evicted.push(event_id);
+      excess.rows -= 1;
+      excess.bytes -= bytes;
+    }
+    if (evicted.length === 0) return 0;
+    db.run("DELETE FROM observe_external_events WHERE service = ? AND event_id IN (SELECT value FROM json_each(?))", service, JSON.stringify(evicted));
+    return evicted.length;
+  };
+
+  // Bounded indexed probe: count at most `max` failures older than the newest
+  // failure share, seeking the projection primary key in reverse. It never
+  // counts all failures and returns min(failures - failureRows, max). The share
+  // bounds failed rows only: a byte share would need an unbounded sum of failed
+  // payload sizes, while the row bound already stops an outage from displacing
+  // every success when the byte cap binds.
+  const failureExcess = (service: string, max: number): number => db.rows<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${APPLICATION_SUMMARY_TABLE} WHERE service = ? AND outcome IS NOT 'ok' ORDER BY event_at DESC, event_id DESC LIMIT ? OFFSET ?)`,
+    service, max, failureRows
+  )[0]?.n ?? 0;
+
   for (const { service, events, payload_bytes } of db.rows<{ service: string; events: number; payload_bytes: number }>(
     `SELECT service, events, payload_bytes FROM ${RETENTION_TABLE} WHERE events > ? OR payload_bytes > ? ORDER BY service`, EXTERNAL_EVENT_CAP.rows, EXTERNAL_EVENT_CAP.payloadBytes
   )) {
-    let excessRows = events - EXTERNAL_EVENT_CAP.rows, excessBytes = payload_bytes - EXTERNAL_EVENT_CAP.payloadBytes;
-    for (const outcome of ["p.outcome IS 'ok'", "p.outcome IS NOT 'ok'"]) {
-      const oldest = db.rows<{ event_id: string; bytes: number }>(
-        `SELECT p.event_id, ${bytesOf("e.payload")} AS bytes FROM ${APPLICATION_SUMMARY_TABLE} p CROSS JOIN observe_external_events e ON e.service = p.service AND e.event_id = p.event_id
-         WHERE p.service = ? AND p.event_at <= ? AND ${outcome} AND e.received_at <= ? ORDER BY p.event_at, p.event_id LIMIT ?`,
-        service, receivedBy + MAX_FUTURE_SKEW_MS, receivedBy, limit - removed
-      );
-      const evicted: string[] = [];
-      for (const { event_id, bytes } of oldest) {
-        if (excessRows <= 0 && excessBytes <= 0) break;
-        evicted.push(event_id);
-        excessRows -= 1;
-        excessBytes -= bytes;
-      }
-      db.run("DELETE FROM observe_external_events WHERE service = ? AND event_id IN (SELECT value FROM json_each(?))", service, JSON.stringify(evicted));
-      removed += evicted.length;
-      if (excessRows <= 0 && excessBytes <= 0) break;
-      if (removed === limit) return { removed, more: true };
+    const excess = { rows: events - EXTERNAL_EVENT_CAP.rows, bytes: payload_bytes - EXTERNAL_EVENT_CAP.payloadBytes };
+    const over = () => excess.rows > 0 || excess.bytes > 0;
+
+    // (1) Oldest failures beyond the failure share of the row cap.
+    while (over() && removed < limit) {
+      const excessFailures = failureExcess(service, limit - removed);
+      if (excessFailures === 0) break;
+      const count = evict(service, oldest(service, "p.outcome IS NOT 'ok'", excessFailures), excess);
+      removed += count;
+      if (count === 0) break;
     }
+    if (!over()) continue;
+    if (removed === limit) return { removed, more: true };
+
+    // (2) Oldest successes.
+    while (over() && removed < limit) {
+      const count = evict(service, oldest(service, "p.outcome IS 'ok'", limit - removed), excess);
+      removed += count;
+      if (count === 0) break;
+    }
+    if (!over()) continue;
+    if (removed === limit) return { removed, more: true };
+
+    // (3) Oldest failures beyond any share when successes are protected or gone.
+    while (over() && removed < limit) {
+      const count = evict(service, oldest(service, "p.outcome IS NOT 'ok'", limit - removed), excess);
+      removed += count;
+      if (count === 0) break;
+    }
+    if (!over()) continue;
+    if (removed === limit) return { removed, more: true };
   }
   return { removed, more: false };
 }
