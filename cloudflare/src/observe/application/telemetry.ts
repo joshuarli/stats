@@ -1,7 +1,6 @@
 import type { SqlStatements } from "../../core/sql.ts";
-import { aggregateMeasures, measureColumns, scalarMeasures } from "./measures.ts";
 import { REMOVED_THROUGH } from "./retention.ts";
-import { APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, MINUTE_MS, SECOND_MS } from "./schema.ts";
+import { aggregateMeasures, APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, measureColumns, MINUTE_MS, scalarMeasures, SECOND_MS } from "./schema.ts";
 import { RETENTION_MS } from "../core/limits.ts";
 import { eventWindow, OPEN_ISSUES, type ExternalOperationsWindow, type ExternalOperationTotals } from "../core/store.ts";
 import { PROVENANCE, type ExternalEvent, type ExternalEventRecord, type ExternalFilter } from "../ingest/model.ts";

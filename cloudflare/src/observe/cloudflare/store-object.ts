@@ -9,7 +9,8 @@ import { CLEANUP_INTERVAL_MS } from "../core/limits.ts";
 import { POLICIES } from "../core/policies.ts";
 import { CloudflareSql } from "../../cloudflare/sql.ts";
 import { handleMaintenance } from "../../core/export/http.ts";
-import { initializeMaintenance, maintenanceState } from "../../core/export/snapshot.ts";
+import { initializeMaintenance } from "../../core/export/maintenance.ts";
+import { maintenanceState } from "../../core/export/snapshot.ts";
 import { APPLICATION_SNAPSHOT_POLICY } from "../application/schema.ts";
 import type { ApplicationSummaryRead, ApplicationTelemetry } from "../application/telemetry.ts";
 

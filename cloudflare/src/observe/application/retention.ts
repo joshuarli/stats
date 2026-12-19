@@ -1,11 +1,11 @@
-import { initializeMaintenance } from "../../core/export/snapshot.ts";
+import { initializeMaintenance, MAINTENANCE_TABLE } from "../../core/export/maintenance.ts";
 import type { SqlStatements } from "../../core/sql.ts";
 import { CLEANUP_BATCH, EXTERNAL_EVENT_CAP, MAX_FUTURE_SKEW_MS, RETENTION_MS } from "../core/limits.ts";
 import { APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, createApplicationProjection, createApplicationRollups, DROP_OLD_EVENT_SECOND, hasTable, MINUTE_MS, PROJECT_NEW_EVENT, ROLL_UP_NEW_EVENT, UNPROJECT_OLD_EVENT } from "./schema.ts";
 
 const RETENTION_TABLE = "observe_external_retention";
 const REPLACED_TRIGGERS = ["observe_projection_insert", "observe_projection_delete", "observe_projection_update", "observe_rollup_insert", "observe_rollup_delete"];
-const NOT_IMPORTING = "NOT EXISTS (SELECT 1 FROM stats_maintenance WHERE state = 'importing')";
+const NOT_IMPORTING = `NOT EXISTS (SELECT 1 FROM ${MAINTENANCE_TABLE} WHERE state = 'importing')`;
 const bytesOf = (payload: string) => `LENGTH(CAST(${payload} AS BLOB))`;
 
 /** The newest event time whose raw row is gone, so raw rows are complete only after it. Takes the service as its one parameter. */

@@ -1,5 +1,6 @@
 import { handleMaintenance, maintenanceDenial } from "../export/http.ts";
-import { initializeMaintenance, maintenanceState } from "../export/snapshot.ts";
+import { initializeMaintenance } from "../export/maintenance.ts";
+import { maintenanceState } from "../export/snapshot.ts";
 import { bearerToken, constantTimeEqual, generateHostId, generateToken, tokenHash } from "../../auth.ts";
 import { canonicalJson, type Sample, type SystemInfo } from "../../protocol.ts";
 import { decodeFrame } from "../../ingest/frame.ts";
