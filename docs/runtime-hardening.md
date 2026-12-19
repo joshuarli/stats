@@ -223,6 +223,9 @@ compact-projection query. The rollback reader excludes both derived tables
 from logical snapshots. Do not drop derived tables, triggers or the old payload
 index during rollback. Earlier readers do not exclude rollups from snapshots
 and are unsuitable rollback targets after rollup creation.
+These steps cover the images named here. They do not cover a store opened by a
+release that caps raw events, whose rollups are not derived and whose payload
+index is gone; see [back up and restore](openorange.md#back-up-and-restore).
 The protected pre-projection logical backup contains 16 tables and 228,029 rows,
 including 52,393 canonical events. Read and write comparisons, exact native
 restore checks and the unresolved private Engine reopening failure are recorded

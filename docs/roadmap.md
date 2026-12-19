@@ -6,7 +6,7 @@ This is the single plan for this repository: all current and future work, and th
 
 **Owner decision, 2026-12-16: pause P6–P9 and speculative performance research indefinitely.** Preserve all drafts and evidence; ordinary production reliability, compatibility, security and necessary maintenance remain in scope. The candidate qualification is separate. Resume performance work only on explicit owner direction identifying a measured operational bottleneck.
 
-- **Stats Signal (owner-requested 2026-12-19):** [production evidence and telemetry quality](#campaign-stats-signal). SIG-0 is [recorded](#sig-0-results-2026-12-19) and the [SIG-1 contract](#sig-1-contract-proposal) is proposed, not implemented. Slice 1B and the STA-152 fix are integrated, not deployed. Next: slice 1A. Do not read `stuff` application events with `statsctl` before 1A; that read stalls production (STA-153). New signal types are gated by demonstrated need. This does not reopen P6–P9, authorize an external alert destination, or change the accepted production revision.
+- **Stats Signal (owner-requested 2026-12-19):** [production evidence and telemetry quality](#campaign-stats-signal). SIG-0 is [recorded](#sig-0-results-2026-12-19) and the [SIG-1 contract](#sig-1-contract-proposal) is implemented for slices 1A and 1B; 1C and 1D are proposed. None of it, nor the STA-152 fix, is deployed. Next: the [1A deployment preconditions](#sig-1a-results-2026-12-19). Do not read `stuff` application events with `statsctl` until 1A is deployed; that read stalls production. New signal types are gated by demonstrated need. This does not reopen P6–P9, authorize an external alert destination, or change the accepted production revision.
 
 - **Fewer and faster (owner-authorized 2026-12-17):** a bounded [simplification investigation](#campaign-fewer-and-faster) across all areas, distinct from the paused performance work. FF-0 baseline is recorded; FF-1 starts with the top-ranked high-confidence candidates.
 
@@ -70,7 +70,7 @@ evidence. Do not import proprietary operational material.
 | SIG-7 | Investigate selective runtime CPU profiling only for a demonstrated bottleneck that traces and existing local profiling cannot explain. | Separate owner decision on any new profiler/runtime dependency; isolated overhead, bounded capture and a useful resolved diagnosis before wider adoption. Otherwise close as unnecessary. |
 | SIG-8 | Dogfood on Stats and then willing fleet service owners (e.g. Stuff, Tansu, Niceforge and usr). | At least two real cross-service or release-regression investigations with measured coverage, cost, a tested fix and post-deploy verification; publish remaining gaps rather than claim fleet-wide completion. |
 
-SIG-0 first; SIG-1 is the first implementation priority and shares STA-147 with
+SIG-0 first; SIG-1 is the first implementation priority and is coordinated with
 FF rather than opening parallel edits. SIG-2/3 can proceed after the signal
 contract is stable; SIG-4 may land independent correctness fixes earlier.
 SIG-5/6 follow measured gaps; SIG-7 is conditional. SIG-8 is a closeout, not
@@ -85,9 +85,9 @@ Read-only, from 20:23 to 20:29 UTC, with `statsctl` at `90e513e`; seven-day wind
 
 | Rank | Finding | Measured | Ticket |
 | --- | --- | --- | --- |
-| 1 | One read can stall all of Stats | Both `stuff` reads timed out after three 15 s attempts (exit 4). The route aggregates raw payloads synchronously on the only event loop. The cause is read from the code and the timing; it was not profiled | STA-153 |
+| 1 | One read can stall all of Stats | Both `stuff` reads timed out after three 15 s attempts (exit 4). The route aggregates raw payloads synchronously on the only event loop. The cause is read from the code and the timing; it was not profiled | Slice 1A (was STA-153) |
 | 2 | Release comparison is weak where it works and absent elsewhere | 8 of 15 services have no marker, Stats included. `verify` withholds every application metric above 5,000 raw events. The three readable services with both events and a marker report delivery completeness as unproven. All three showed mean duration up about fivefold after that morning's host move (23 to 123 ms, 24 to 131 ms, 19 to 116 ms); a service verdict has no minimum event count | STA-154, SIG-1C |
-| 3 | Raw events are unbounded and mostly Stats watching itself | Stats stored 42,763 events in 7 days (6,625 in the last 24 h; FF-0 read 6,160). 30,036 (70%) are three per `/api/v1/hosts` poll; about 10,080 (24%, derived) are zero-duration probe rounds | STA-147 |
+| 3 | Raw events are unbounded and mostly Stats watching itself | Stats stored 42,763 events in 7 days (6,625 in the last 24 h; FF-0 read 6,160). 30,036 (70%) are three per `/api/v1/hosts` poll; about 10,080 (24%, derived) are zero-duration probe rounds | Slices 1A and 1B (was STA-147) |
 | 4 | Native runtime series never decode | `body_too_large` at 24h and 7d, `invalid native series` at 1h and 6h. The route sends `from` and `to`; the CLI requires `fromMs` and `toMs` | STA-152 |
 | 5 | Health and activity do not separate broken from idle | Health: 1 ok, 1 degraded, 6 down (5 of them HTTP 200 with a rejected body, 1 HTTP 503), 7 without a URL. 10 of 15 services sent no events in 7 days, which does not say whether they were idle or not reporting | STA-154, SIG-1C |
 
@@ -139,8 +139,7 @@ $S verify --service NAME --deployment latest --policy POLICY --json  # applicati
   Root decisions propagate to children; an independently reported error is not
   proof of a complete trace. Do not promise outcome-aware head sampling.
 - Define per-service raw-event count/byte/age limits and explicit eviction
-  policy, prioritizing useful diagnostics. Resolve STA-147's uncapped native
-  external events here. Keep rollups sufficient for release comparisons and
+  policy, prioritizing useful diagnostics. Cap native external events here. Keep rollups sufficient for release comparisons and
   trend reads; retain exact existing history and deduplication guarantees for
   their documented lifetime. A cap that changes the retention or replay
   contract requires a reviewed migration, including tombstones or explicit
@@ -155,7 +154,7 @@ $S verify --service NAME --deployment latest --policy POLICY --json  # applicati
 
 #### SIG-1 contract (proposal)
 
-Proposed 2026-12-19 from the SIG-0 evidence; not implemented.
+Proposed 2026-12-19 from the SIG-0 evidence. Slices 1A and 1B are implemented, not deployed; see the [1A results](#sig-1a-results-2026-12-19). 1C and 1D are not started.
 
 **Do less first.** Two changes need no wire change. Dropping child events for successful polled reads and empty probe rounds removes about 30,100 of Stats' 42,763 weekly events (70%), and dropping the covering index takes the rest from about 73 MB to 12 MB (derived). That is enough for Stats' own storage, and at one poll a minute an aggregate row (1,091 B) costs as much as the event it would replace. It is not enough for the campaign: a poll falls from three events to one (67%, against a 95% goal), `verify` still stops at 5,000 events, and sampling further without producer counts would corrupt its denominators. So land 1A and 1B first, then read `stuff`. `agentctl` already passes the 5,000-event limit in a 24h comparison (5,672 events a day); at 1h and 6h no readable service does. If `stuff` is no busier, ask the owner whether 24h comparisons and the 95% goal still justify 1C and 1D before building them.
 
@@ -181,7 +180,7 @@ Histogram `log4/1` covers integer milliseconds: exact below 8, then four equal b
 
 **Verify.** The server computes the comparison, so it changes with the receiver. A side whose producers all send frames takes successes, failures, duration sums and work totals from frames, with no 5,000-event limit. It is complete only when every lifetime's frames are contiguous and cover the window without overflow. A side with neither frames nor `sampledOut` uses today's path. A side with `sampledOut` but missing frames is `insufficient-data`. Frames count before sampling, so changing a rate cannot move a metric. Comparing a legacy side with a frame side needs both complete. Frames count an operation when it is recorded and events may carry a start time, so the replay test uses operations shorter than a bucket.
 
-**Retention and cap (STA-147).** Raw events keep the seven-day age limit and gain a per-service cap of 50,000 rows or 96 MiB of used pages, whichever comes first. Eviction takes the oldest successes, then the oldest failures, and never a row received in the last 15 minutes. The rate limit bounds that excess at 230,400 rows. Each eviction raises a stored floor. An unknown event ID at or below the floor is rejected with the existing `expired_event`, so a replay can never count twice and no tombstones are needed. Rollups stop shrinking when raw rows go and expire by their own age; they then hold counts the raw rows no longer do, so they leave the snapshot's derived tables and enter backups. Frames keep seven days, about 11 MB per producer at three series a minute.
+**Retention and cap.** Raw events keep the seven-day age limit and gain a per-service cap of 50,000 rows or 96 MiB of stored payload, whichever comes first. Eviction takes the oldest successes, then the oldest failures, and never a row received in the last 15 minutes. Cleanup runs every 15 minutes while a service is above half the cap and hourly otherwise, so the excess is bounded by what the rate limit (15,360 events a minute) admits between passes, not by 230,400 rows as first proposed. Each eviction raises a stored floor. An unknown event ID at or below the floor is rejected with the existing `expired_event`, so a replay can never count twice and no tombstones are needed. Rollups stop shrinking when raw rows go and expire by their own age; they then hold counts the raw rows no longer do, so they leave the snapshot's derived tables and enter backups. Second rollups still go with their raw rows. Frames keep seven days, about 11 MB per producer at three series a minute.
 
 **Rollout.** Receiver first, then producers; no negotiation. Version 0.2 producers keep working unchanged. Version 0.3 sends frames only when configured, and an older receiver rejects that batch whole, so turn frames off before rolling the receiver back.
 
@@ -192,7 +191,23 @@ Histogram `log4/1` covers integer milliseconds: exact below 8, then four equal b
 | 1C | Frame decoder, storage, comparison and `observe application` output; shared golden fixture committed first | `cloudflare/src/observe/ingest/`, `cloudflare/src/observe/core/{store,service}.ts`, `cloudflare/src/observe/{http/api,client/decode}.ts`, `cloudflare/src/observe/cloudflare/store-object.ts`, `cloudflare/src/deployments/service-compare.ts`, `cloudflare/src/{node,cloudflare}/installation.ts`, `cloudflare/src/node/observations.ts`, `cloudflare/src/cli/commands/observe.ts`, `fixtures/observe-ingest/` | `make fixtures && node cloudflare/scripts/run-tests.mjs --file test/observe/ingest.test.ts --file test/node/service-comparison.test.ts --file test/cli/verify-service.test.ts`, including one known population replayed through both paths | After 1A (shares `store.ts`) |
 | 1D | Counters, sampling and frames in both producers, version 0.3.0; then enable them for Stats' polls | `packages/producer/`, `packages/stats-producer/`, `cloudflare/test/producer/producer.test.ts`, then `cloudflare/src/node/application.ts` | `cd cloudflare && node --experimental-strip-types --test test/producer/producer.test.ts && cd .. && cargo test --locked -p stats-producer` | Starts at 1C's fixture commit; enabling waits for 1B and the deployed 1C |
 
-**Owner decisions.** The cap values, because a busy service then keeps less than seven days of raw events. And the visibility budget: frame counts appear up to about 65 s after the work, while events keep their 5 s target.
+**Owner decisions.** Whether 50,000 rows and 96 MiB are the right cap values (`EXTERNAL_EVENT_CAP`, unconfirmed), because a busy service then keeps less than seven days of raw events. And the visibility budget: frame counts appear up to about 65 s after the work, while events keep their 5 s target.
+
+#### SIG-1A results (2026-12-19)
+
+Shipped to the repository, not deployed:
+
+- Raw events are capped per service. Each removal, by age or by the cap, raises `removed_through`; an unknown event ID at or below it is `expired_event`.
+- Minute rollups outlive raw rows, expire by their own age and are in snapshots. The operations and summary reads use rollups and open no raw row. A window that starts among removed events widens to whole minutes and reports the bounds it covers.
+- The covering index is gone: 1,902 to 1,219 bytes an event on a 200,000-row store spread over 6.9 days, and the 7d operations read there fell from about 190 ms to 60 to 72 ms.
+- `/external` returns `removedThroughMs` beside its events, read in the same synchronous call, and a comparison whose read starts at or before it is `application-truncated`.
+
+**Preconditions for deploying 1A:**
+
+1. Time the migration on a copy of the production store. It is one transaction at startup, before the server listens. On the 200,000-row store it took 47 to 165 ms with a warm page cache, about 1.8 s cold, and 9.4 s in the worst cold run. It grows with the store, and the size of `stuff`'s store is unknown.
+2. Take a logical backup with the running release before the first start. Snapshots from the previous release do not import into this schema, so that backup restores only into the previous release.
+
+A rollback to the previous release opens the migrated store, but it enforces neither the cap nor the floor, so a replay of a removed event is counted again.
 
 ### Agent workflows and healthy telemetry (SIG-3/4)
 
@@ -328,7 +343,7 @@ Proposed budget, enforced by FF-2 as a deterministic count check over fixtures. 
 | --- | --- | --- |
 | Host ingest frame | 0 self-observation events, rows or executions | 0 (`excluded()`, `src/node/application.ts:32`) |
 | 10 s runtime tick | at most 1 transaction, 2 rows changed, 3 executions (FF-2 tightened it from 5 to the measured steady state), 2,000 B payload | 1 transaction, 1 row, 3 executions, 1,653 B (at FF-2; FF-0 measured 8.14 executions, 1,650 B) |
-| API read (`/api/v1/hosts`) | at most 1 event, 3 rows written, 1 observe transaction; a failed or cancelled read 2 events (SIG-1B tightened it from 3 events and 5 rows) | 1 event, 3 rows, 1 observe transaction (at SIG-1B; FF-2 measured 3 events, 5 rows) |
+| API read (`/api/v1/hosts`) | at most 1 event, 3 rows written, 1 observe transaction; a failed or cancelled read 2 events (SIG-1B tightened it from 3 events and 5 rows) | 1 event, 3 rows, 1 observe transaction (at SIG-1B; FF-2 measured 3 events, 5 rows). The row counts are each statement's own changes and exclude rows made by triggers: 4 for each stored event since SIG-1A (projection, two rollups, retention), 3 before |
 | Observer cycle | 0 spawned processes | 1 |
 | Production-equivalent day | at most 30,000 rows, 20 MB logical, 120,000 executions | about 27,500 rows, 19.2 MB, 111,000 executions |
 

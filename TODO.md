@@ -12,15 +12,6 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### STA-147 · P2 · `verify` reads capped raw events as if they were complete
-
-- **Area:** Observability storage · Deployments
-- **Where:** cloudflare/src/node/installation.ts (`readApplicationEvents`); cloudflare/src/cloudflare/installation.ts; cloudflare/src/observe/application/retention.ts (`REMOVED_THROUGH`); cloudflare/src/observe/core/limits.ts (`EXTERNAL_EVENT_CAP`)
-- **Problem:** A service above 50,000 events or 96 MiB loses its oldest successes before its failures. `readApplicationEvents` reports `truncated` only at 5,000 events, so a comparison window that reaches into evicted events can hold fewer, mostly failures, and `verify` would report a false failure share. The owner has not confirmed the two cap values, under which a busy service keeps less than seven days of raw events.
-- **Recommendation:** Before deploying the cap, report a window that starts at or before the service's `removed_through` as truncated. Acceptance: a comparison over an evicted window returns `application-truncated`. Ask the owner to confirm the cap values.
-- **Fix with:** root-cause
-- **Effort:** S
-
 ### STA-154 · P2 · Registered services lack the identity and health that diagnosis needs
 
 - **Area:** Operations · Service registry

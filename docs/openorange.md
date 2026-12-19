@@ -476,17 +476,18 @@ that the rollout recomputes on the guest.
 The application export is the recovery contract; it does not depend on the
 Engine's directories.
 
-The observation store maintains `observe_application_projection` and
-`observe_application_rollups` as rebuildable read state. Logical exports omit
-both tables and retain the 16-table canonical schema fingerprint. A fresh import
-clears derived rows before canonical mutation triggers rebuild them; resuming an
-import retains work from acknowledged pages.
+A logical export of an observation store holds 18 tables. It omits only
+`observe_application_projection`, which a fresh import clears and the insert
+trigger rebuilds; resuming an import retains work from acknowledged pages. It
+includes `observe_application_rollups` and `observe_external_retention`, because
+minute rollups outlive the raw events that made them, and an import does not
+recount them.
 
-Before creating rollups, deploy the snapshot-policy reader that excludes both
-derived tables. That compatible reader is `stats:03d3d4f1fcb8` (node version 23).
-It retains the compact projection query. Keep both derived tables and their
-triggers during rollback. Earlier projection-only readers do not exclude the
-rollup table and are unsuitable rollback targets after its creation.
+An export from a release before those two tables joined it has a 16-table
+fingerprint and imports only into such a release. Take one before the first start
+of a newer release: it is the way back to the earlier state. The earlier release
+also opens a migrated store, but it enforces neither the cap nor the removal
+floor, so a replay of a removed event is counted again.
 
 ```sh
 pnpm --dir cloudflare -s statsctl backup fence --state fenced

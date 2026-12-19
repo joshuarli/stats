@@ -343,11 +343,14 @@ Reads:
 - `GET /api/v1/services/:name/deployments` returns the marker history and
   `{ deploymentId, markerId, hostIds }` for each marker.
 - `GET /api/observe/:service/external?from=<ms>&to=<ms>&limit=<n>` returns
-  `{ events: [{ eventId, service, receivedAtMs, provenance, event }] }`, ordered
-  by event time and then event id, bounded to the 7-day retention. It is behind
-  Access or the tailnet identity, never a service token. `limit` is 1 to 5000
-  (default 1000), so a busy service's day does not fit in one read. Events that
-  the per-service cap removed are absent, and nothing in this response says so.
+  `{ events: [{ eventId, service, receivedAtMs, provenance, event }],
+  removedThroughMs }`, ordered by event time and then event id. It returns only
+  retained events: those removed by the 7-day age limit or the per-service cap
+  are absent. `removedThroughMs` is the newest event time removed, or `null`
+  when none was; a window is complete only if it starts after it and holds fewer
+  events than `limit`. The route is behind Access or the tailnet identity, never
+  a service token. `limit` is 1 to 5000 (default 1000), so a busy service's day
+  does not fit in one read.
 - `GET /api/observe/:service/external/operations?from=<ms>&to=<ms>` totals the
   same events by operation in the store, over the half-open `[from, to)`
   clamped to retention, with no event cap and including events whose raw rows
