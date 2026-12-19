@@ -3,15 +3,6 @@ Next: 155
 
 Production measurements quoted below are dated evidence, not a fresh account audit. Work in other repositories and owner acceptance remain open unless explicitly verified.
 
-### STA-153 · P1 · Reading one busy service's application events stalls all of Stats
-
-- **Area:** Observability · Reliability
-- **Where:** cloudflare/src/observe/core/store.ts (`summarizeExternalOperations`); cloudflare/src/cli/http.ts (`MAX_RETRIES`)
-- **Problem:** `GET /api/observe/:service/external/operations` aggregates raw JSON payloads in one synchronous SQLite call on the only event loop. On 2026-12-19 at 20:23:52 UTC, `statsctl observe application --service stuff` at 24h and 7d timed out, each after three 15 s attempts, and unrelated reads took 15 to 46 s until 20:24:54. The CLI retries a timeout while the server may still be running the abandoned query, which lengthens the stall. The event count and database size behind it are unmeasured.
-- **Recommendation:** Answer the route from the minute rollups (SIG-1A in the [roadmap](docs/roadmap.md#sig-1-contract-proposal)) and stop retrying timed-out reads. Until then do not run this command against `stuff`. Acceptance: a test shows the route reads no row of `observe_external_events`, and `test/cli/http.test.ts` shows one attempt after a timeout.
-- **Fix with:** make-it-fast
-- **Effort:** S
-
 ### STA-128 · P2 · Qualify observation overhead on the prepared tenfold fixture
 
 - **Area:** Performance
@@ -21,14 +12,14 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### STA-147 · P2 · External events have no row or byte cap, and one polled read stores three of them
+### STA-147 · P2 · `verify` reads capped raw events as if they were complete
 
-- **Area:** Observability storage
-- **Where:** cloudflare/src/node/application.ts (`recordInvocation`, `bodyCompletion`); cloudflare/src/observe/core/store.ts (`ingestExternal`, `cleanup`); cloudflare/src/observe/application/schema.ts; cloudflare/src/observe/core/limits.ts
-- **Problem:** Every successful polled read stores `http.<method>.<route>`, `installation.request` and `http.response.body`, and every health-probe round stores an `installation.request` with duration 0. In the seven days to 2026-12-19 Stats stored 42,763 events about itself; 30,036 (70%) came from 10,012 `/api/v1/hosts` polls and about 10,080 (24%) from probe rounds. Events expire after seven days and have no other bound: the rate limit admits 15,360 a minute per service. A stored event costs about 1.7 KB, a third of it a covering index that holds a second copy of the payload.
-- **Recommendation:** Land slices SIG-1A (caps, rollups that outlive evicted rows, no covering index) and SIG-1B (no child events for successful polled reads) of the [SIG-1 contract](docs/roadmap.md#sig-1-contract-proposal). The owner confirms the cap values, because a capped service keeps less than seven days of raw events.
-- **Fix with:** architect
-- **Effort:** M
+- **Area:** Observability storage · Deployments
+- **Where:** cloudflare/src/node/installation.ts (`readApplicationEvents`); cloudflare/src/cloudflare/installation.ts; cloudflare/src/observe/application/retention.ts (`REMOVED_THROUGH`); cloudflare/src/observe/core/limits.ts (`EXTERNAL_EVENT_CAP`)
+- **Problem:** A service above 50,000 events or 96 MiB loses its oldest successes before its failures. `readApplicationEvents` reports `truncated` only at 5,000 events, so a comparison window that reaches into evicted events can hold fewer, mostly failures, and `verify` would report a false failure share. The owner has not confirmed the two cap values, under which a busy service keeps less than seven days of raw events.
+- **Recommendation:** Before deploying the cap, report a window that starts at or before the service's `removed_through` as truncated. Acceptance: a comparison over an evicted window returns `application-truncated`. Ask the owner to confirm the cap values.
+- **Fix with:** root-cause
+- **Effort:** S
 
 ### STA-152 · P2 · `statsctl native series` cannot read production
 
