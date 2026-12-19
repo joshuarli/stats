@@ -54,6 +54,7 @@ export async function withWorkspace<T>(use: (workspace: Workspace) => Promise<T>
     mkdirSync(join(tree, "deploy", "observer"), { recursive: true });
     mkdirSync(join(tree, "deploy", "native"), { recursive: true });
     copyFileSync(join(repo, "deploy", "observer", "observer.mjs"), join(tree, "deploy", "observer", "observer.mjs"));
+    copyFileSync(join(repo, "deploy", "observer", "runners.mjs"), join(tree, "deploy", "observer", "runners.mjs"));
     copyFileSync(join(repo, "deploy", "observer", "stuff-content.json"), join(tree, "deploy", "observer", "stuff-content.json"));
     writeFileSync(join(tree, "deploy", "native", "stats-recovery-vm-watchdog"), WATCHDOG);
     mkdirSync(join(tree, "fixtures", "v2", "frames"), { recursive: true });
