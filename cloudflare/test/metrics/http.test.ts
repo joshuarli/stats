@@ -42,7 +42,7 @@ void test("metric writes and reads enforce authorization, media type, limits and
     assert.equal((await handleStatsRequest(new Request("https://stats/api/observe/stats-infra/metrics/native?family=unknown&from=1&to=2", { headers: { "x-reader": "yes" } }), target)).status, 400);
     const nativeRead = await handleStatsRequest(new Request(nativePath, { headers: { "x-reader": "yes" } }), target);
     assert.equal(nativeRead.status, 200);
-    assert.deepEqual(await nativeRead.json(), { family: "rss_bytes", from: 1, to: 2, points: [] });
+    assert.deepEqual(await nativeRead.json(), { family: "rss_bytes", fromMs: 1, toMs: 2, identities: [], points: [] });
   } finally {
     store.close();
   }
