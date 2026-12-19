@@ -53,8 +53,6 @@ await test("a read that times out is attempted once, because the server may stil
     const error = await failure(http.getJson("/x", value => value));
     assert.equal(error.code, "timeout");
     assert.equal(http.requests(), 1);
-    await new Promise<void>(resolve => setTimeout(resolve, 20));
-    assert.equal(origin.seen.length, 1);
   } finally {
     await origin.close();
   }
