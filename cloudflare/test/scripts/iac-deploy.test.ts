@@ -133,8 +133,9 @@ await test("deploy-host.sh does not deploy when packaging fails and still remove
 await test("observer/deploy.sh builds statsctl, stages the release tree and deploys stats:observer", async () => {
   await deploy("observer/deploy.sh", [], {}, (outcome, head, workspace) => {
     assertDeployed(outcome, "stats:observer", "statsctl", head, ["make --no-print-directory build-statsctl"]);
-    assert.deepEqual(readdirSync(packaged(workspace)).sort(), ["REVISION", "observer.mjs", "statsctl", "statsctl.mjs", "stuff-content.json"]);
+    assert.deepEqual(readdirSync(packaged(workspace)).sort(), ["REVISION", "observer.mjs", "runners.mjs", "statsctl", "statsctl.mjs", "stuff-content.json"]);
     assert.equal(readFileSync(packaged(workspace, "observer.mjs"), "utf8"), readFileSync(join(repo, "deploy", "observer", "observer.mjs"), "utf8"));
+    assert.equal(readFileSync(packaged(workspace, "runners.mjs"), "utf8"), readFileSync(join(repo, "deploy", "observer", "runners.mjs"), "utf8"));
     assert.equal(readFileSync(packaged(workspace, "stuff-content.json"), "utf8"), readFileSync(join(repo, "deploy", "observer", "stuff-content.json"), "utf8"));
     assert.equal(readFileSync(packaged(workspace, "statsctl.mjs"), "utf8"), "bundle\n");
     assert.equal(readFileSync(packaged(workspace, "REVISION"), "utf8"), `${head}\n`);
