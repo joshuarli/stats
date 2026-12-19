@@ -21,15 +21,6 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** root-cause
 - **Effort:** S
 
-### STA-152 · P2 · `statsctl native series` cannot read production
-
-- **Area:** CLI · Metrics
-- **Where:** cloudflare/src/metrics/http.ts (`/native`); cloudflare/src/cli/commands/native-series.ts (`decode`); cloudflare/src/cli/http.ts (`JSON_BODY_LIMIT`)
-- **Problem:** The route answers `{ family, from, to, points }` and the decoder requires `fromMs` and `toMs`, so every response under the size limit fails with `invalid native series`. Larger windows exceed the 1 MiB body limit first, because each sample repeats its release identity. Database sizes, event-loop delay, telemetry drops and the running release are therefore unreadable from the CLI.
-- **Recommendation:** Return `fromMs` and `toMs`, and send each distinct identity once. Acceptance: a test passes the real route's response through the CLI decoder, and a 24h window of 8,640 samples fits the limit.
-- **Fix with:** root-cause
-- **Effort:** S
-
 ### STA-154 · P2 · Registered services lack the identity and health that diagnosis needs
 
 - **Area:** Operations · Service registry

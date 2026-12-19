@@ -223,7 +223,9 @@ go to stderr. Decoders reject incompatible schemas rather than guessing.
 
 Read requests use gateway identity. Mutations that need host or service tokens
 read protected credential files. Never put tokens in argv, snapshots or reports.
-`cloudflare/src/cli/http.ts` owns request limits and read retries, and
+`cloudflare/src/cli/http.ts` owns request limits and read retries: a dropped
+connection or a 502, 503 or 504 is retried twice, and a read that times out is
+attempted once because the server may still be running it.
 `cloudflare/src/cli/snapshot-store.ts` owns snapshot integrity and retention.
 
 ### Cost reports

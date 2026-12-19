@@ -1,6 +1,23 @@
 import { decodeBatch } from "./codec.ts";
 import type { MetricStoreCore } from "./store-core.ts";
 
+/** Each distinct release identity appears once in `identities`; a point names its identity by index. */
+function nativeSeriesBody(family: string, fromMs: number, toMs: number, samples: ReturnType<MetricStoreCore["nativeSeries"]>) {
+  const identities: unknown[] = [];
+  const indexes = new Map<string, number>();
+  const points = samples.map(sample => {
+    const key = JSON.stringify(sample.identity);
+    let identity = indexes.get(key);
+    if (identity === undefined) {
+      identity = identities.length;
+      identities.push(sample.identity);
+      indexes.set(key, identity);
+    }
+    return { atMs: sample.atMs, identity, value: sample.value };
+  });
+  return { family, fromMs, toMs, identities, points };
+}
+
 export async function handleMetricRequest(request: Request, store: MetricStoreCore): Promise<Response> {
   const url = new URL(request.url);
   if (request.method === "GET" && url.pathname === "/health") {
@@ -41,7 +58,7 @@ export async function handleMetricRequest(request: Request, store: MetricStoreCo
       return Response.json({ error: { code: "invalid_request", message: "invalid native series window" } }, { status: 400 });
     }
     try {
-      return Response.json({ family, from, to, points: store.nativeSeries(family, from, to) });
+      return Response.json(nativeSeriesBody(family, from, to, store.nativeSeries(family, from, to)));
     } catch (error) {
       if (error instanceof RangeError) return Response.json({ error: { code: "unknown_family", message: "unknown native metric family" } }, { status: 400 });
       throw error;

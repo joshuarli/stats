@@ -2,6 +2,7 @@ import { INFRA_SERVICE } from "../../../../packages/infra-collector/src/contract
 import { nativeCatalog } from "../../metrics/catalog.ts";
 import { RANGE_MS, RANGES, type RangeKey } from "../../limits.ts";
 import { transportError, usageError } from "../exit.ts";
+import { HISTORY_BODY_LIMIT } from "../http.ts";
 import { defineCommand } from "../registry.ts";
 import { table, timeText } from "../text.ts";
 
@@ -15,7 +16,9 @@ export interface NativeSeriesPayload {
 function decode(value: unknown): NativeSeriesPayload {
   if (value === null || typeof value !== "object") throw new Error("expected a native series object");
   const record = value as Record<string, unknown>;
-  if (typeof record["family"] !== "string" || !Number.isSafeInteger(record["fromMs"]) || !Number.isSafeInteger(record["toMs"]) || !Array.isArray(record["points"])) throw new Error("invalid native series");
+  const listed = record["identities"];
+  if (typeof record["family"] !== "string" || !Number.isSafeInteger(record["fromMs"]) || !Number.isSafeInteger(record["toMs"]) || !Array.isArray(listed) || !Array.isArray(record["points"])) throw new Error("invalid native series");
+  const identities: readonly unknown[] = listed;
   return {
     family: record["family"],
     fromMs: record["fromMs"] as number,
@@ -23,8 +26,9 @@ function decode(value: unknown): NativeSeriesPayload {
     points: record["points"].map((point: unknown) => {
       if (point === null || typeof point !== "object") throw new Error("invalid native sample");
       const row = point as Record<string, unknown>;
-      if (!Number.isSafeInteger(row["atMs"]) || !Object.hasOwn(row, "value") || !Object.hasOwn(row, "identity")) throw new Error("invalid native sample");
-      return { atMs: row["atMs"] as number, identity: row["identity"], value: row["value"] };
+      const identity = row["identity"];
+      if (!Number.isSafeInteger(row["atMs"]) || !Object.hasOwn(row, "value") || !Number.isSafeInteger(identity) || (identity as number) < 0 || (identity as number) >= identities.length) throw new Error("invalid native sample");
+      return { atMs: row["atMs"] as number, identity: identities[identity as number], value: row["value"] };
     })
   };
 }
@@ -67,7 +71,7 @@ export const nativeSeriesCommand = defineCommand<NativeSeriesPayload>({
     const toMs = context.now();
     const fromMs = toMs - RANGE_MS[selected];
     const path = `/api/observe/${INFRA_SERVICE}/metrics/native?family=${encodeURIComponent(family)}&from=${fromMs}&to=${toMs}`;
-    const fetched = await context.http.getJson(path, decode);
+    const fetched = await context.http.getJson(path, decode, { bodyLimit: HISTORY_BODY_LIMIT });
     if (fetched.kind !== "ok") throw transportError("contract", "the native series route answered not-modified to an unconditional request");
     return { payload: fetched.value };
   },

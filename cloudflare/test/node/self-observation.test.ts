@@ -76,6 +76,55 @@ await test("Node records request operations with linked trace context without ob
   }
 });
 
+await test("Node stores one event for a successful polled read and still records failures, cancellations and other operations", async () => {
+  const directory = scratchDirectory("node-self-observation-polls");
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123" });
+  const application = installation.application!;
+  const seen = new Set<string>();
+  const fresh = async (): Promise<string[]> => {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await application.flush();
+    const events = (await installation.observe.forService("stats").external("stats", {})).map(row => row.event).filter(event => !seen.has(event.eventId));
+    for (const event of events) seen.add(event.eventId);
+    return events.map(event => `${event.operation}:${event.outcome}`).sort();
+  };
+  const poll = async (run: () => Promise<Response>): Promise<Response> => application.capture(new Request("https://stats/api/v1/hosts"), run);
+  const read = async (): Promise<Response> => poll(async () => { application.operations.invocation(); return new Response("[]"); });
+  try {
+    await fresh();
+    const quiet = await read();
+    application.bodyCompletion(quiet)!(false);
+    assert.deepEqual(await fresh(), ["http.get.hosts:ok"]);
+
+    application.operations.invocation();
+    assert.deepEqual(await fresh(), []);
+
+    const interrupted = await read();
+    application.bodyCompletion(interrupted)!(true);
+    assert.deepEqual(await fresh(), ["http.get.hosts:ok", "http.response.body:cancelled"]);
+
+    await assert.rejects(poll(async () => { application.operations.invocation(); throw new Error("polled failure"); }), /polled failure/u);
+    assert.deepEqual(await fresh(), ["http.get.hosts:error", "installation.request:error"]);
+
+    const rejected = await poll(async () => { application.operations.invocation(); return new Response("unavailable", { status: 503 }); });
+    application.bodyCompletion(rejected)!(false);
+    assert.deepEqual(await fresh(), ["http.get.hosts:error", "http.response.body:ok", "installation.request:error"]);
+
+    const operation = await poll(async () => {
+      application.operations.operation({ operation: "deployments.poll", rows: { read: 0, written: 0, statements: 0 } } as import("../../src/observe/producer/channel.ts").OperationSummary);
+      return new Response("[]");
+    });
+    application.bodyCompletion(operation)!(false);
+    assert.deepEqual(await fresh(), ["deployments.poll:ok", "http.get.hosts:ok", "http.response.body:ok", "installation.request:ok"]);
+
+    application.operations.operation({ operation: "deployments.poll", rows: { read: 0, written: 0, statements: 0 } } as import("../../src/observe/producer/channel.ts").OperationSummary);
+    assert.deepEqual(await fresh(), ["deployments.poll:ok", "installation.request:ok"]);
+  } finally {
+    await installation.shutdown();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 await test("Node captures response completion separately and accepts bounded same-origin browser journeys", async () => {
   const directory = scratchDirectory("node-http-observation");
   const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123" });
