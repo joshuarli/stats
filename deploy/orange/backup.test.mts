@@ -123,7 +123,7 @@ await test("a fenced backup restores into a fresh OpenOrange namespace with iden
     assert.deepEqual((await json<{ services: { name: string }[] }>(await fetch(`${restored}/api/v1/services`))).services.map(entry => entry.name), sourceServices.services.map(entry => entry.name));
     assert.deepEqual(await json<unknown>(await fetch(`${restored}${summaryPath}`)), sourceSummary);
     const observationManifest = JSON.parse(readFileSync(join(backup, "observe-backup-svc", "manifest.json"), "utf8")) as { tables: { name: string }[] };
-    assert.equal(observationManifest.tables.length, 16);
+    assert.equal(observationManifest.tables.length, 18);
     assert.equal(observationManifest.tables.some(table => table.name === "observe_application_projection"), false);
     const replayedEvents = await json<{ accepted: number; duplicate: number }>(await ingestEvents(restored));
     assert.deepEqual([replayedEvents.accepted, replayedEvents.duplicate], [0, 2]);
