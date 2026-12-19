@@ -6,7 +6,7 @@ This is the single plan for this repository: all current and future work, and th
 
 **Owner decision, 2026-12-16: pause P6–P9 and speculative performance research indefinitely.** Preserve all drafts and evidence; ordinary production reliability, compatibility, security and necessary maintenance remain in scope. The candidate qualification is separate. Resume performance work only on explicit owner direction identifying a measured operational bottleneck.
 
-- **Stats Signal (owner-requested 2026-12-19):** [production evidence and telemetry quality](#campaign-stats-signal). Start with SIG-0; prioritize SIG-1 alongside FF, then qualify trace context and agent workflows. New signal types are gated by demonstrated need. This does not reopen P6–P9, authorize an external alert destination, or change the accepted production revision.
+- **Stats Signal (owner-requested 2026-12-19):** [production evidence and telemetry quality](#campaign-stats-signal). SIG-0 is [recorded](#sig-0-results-2026-12-19) and the [SIG-1 contract](#sig-1-contract-proposal) is proposed, not implemented. Next: slices 1A and 1B in parallel, with the STA-152 fix. Do not read `stuff` application events with `statsctl` before 1A; that read stalls production (STA-153). New signal types are gated by demonstrated need. This does not reopen P6–P9, authorize an external alert destination, or change the accepted production revision.
 
 - **Fewer and faster (owner-authorized 2026-12-17):** a bounded [simplification investigation](#campaign-fewer-and-faster) across all areas, distinct from the paused performance work. FF-0 baseline is recorded; FF-1 starts with the top-ranked high-confidence candidates.
 
@@ -33,7 +33,7 @@ Preserve exact acknowledged data, authentication, bounded queues and gap semanti
 | S4 | Simplification | `deploy/orange/`, Stuff runtime build | Isolated runtime baseline | `make orange-test`; compare edit-to-ready and closure against baseline |
 | STA-128 | Performance W4 | `bench/observation-overhead*.mjs` | Classify original browser failure, preserve attempt ledger; no new allowance is implied | `node --test bench/observation-overhead-analysis.test.mjs`; full five-pair study requires its original conditions |
 | FF | Fewer and faster | Per candidate | FF-0 baseline (done) | Per slice in the campaign below |
-| SIG | Stats Signal | `packages/producer/`, `packages/stats-producer/`, `cloudflare/src/observe/`, `cloudflare/src/node/`, CLI and docs | SIG-0 read-only baseline; coordinate with FF; per-slice gates below | Existing affected suites, fixtures and release-policy verification; production evidence per slice |
+| SIG | Stats Signal | `packages/producer/`, `packages/stats-producer/`, `cloudflare/src/observe/`, `cloudflare/src/node/`, CLI and docs | SIG-0 (done); owner confirms the SIG-1 cap values; coordinate with FF; per-slice gates below | Existing affected suites, fixtures and release-policy verification; production evidence per slice |
 
 ## Campaign: Stats Signal
 
@@ -77,6 +77,48 @@ SIG-5/6 follow measured gaps; SIG-7 is conditional. SIG-8 is a closeout, not
 authority to change or deploy another repository. Maintain per-slice evidence
 and status here; implementation belongs in the owning repository.
 
+### SIG-0 results (2026-12-19)
+
+Read-only, from 20:23 to 20:29 UTC, with `statsctl` at `90e513e`; seven-day windows start at 2026-12-12 20:24. The host had rebooted at about 20:16, so the one-hour figures include a restart. Production's own release is not readable (see the gaps); the host runs observer `3852cf2` and agent `be81856`.
+
+**This audit stalled production for about a minute.** The two `observe application --service stuff` reads (24h and 7d) began at 20:23:52, and other reads took 15 to 46 s until 20:24:54. Host receipts resumed at once and later reads took under 0.5 s. Do not repeat those two reads before SIG-1A.
+
+| Rank | Finding | Measured | Ticket |
+| --- | --- | --- | --- |
+| 1 | One read can stall all of Stats | Both `stuff` reads timed out after three 15 s attempts (exit 4). The route aggregates raw payloads synchronously on the only event loop. The cause is read from the code and the timing; it was not profiled | STA-153 |
+| 2 | Release comparison is weak where it works and absent elsewhere | 8 of 15 services have no marker, Stats included. `verify` withholds every application metric above 5,000 raw events. The three readable services with both events and a marker report delivery completeness as unproven. All three showed mean duration up about fivefold after that morning's host move (23 to 123 ms, 24 to 131 ms, 19 to 116 ms); a service verdict has no minimum event count | STA-154, SIG-1C |
+| 3 | Raw events are unbounded and mostly Stats watching itself | Stats stored 42,763 events in 7 days (6,625 in the last 24 h; FF-0 read 6,160). 30,036 (70%) are three per `/api/v1/hosts` poll; about 10,080 (24%, derived) are zero-duration probe rounds | STA-147 |
+| 4 | Native runtime series never decode | `body_too_large` at 24h and 7d, `invalid native series` at 1h and 6h. The route sends `from` and `to`; the CLI requires `fromMs` and `toMs` | STA-152 |
+| 5 | Health and activity do not separate broken from idle | Health: 1 ok, 1 degraded, 6 down (5 of them HTTP 200 with a rejected body, 1 HTTP 503), 7 without a URL. 10 of 15 services sent no events in 7 days, which does not say whether they were idle or not reporting | STA-154, SIG-1C |
+
+Events by service, 7 days: Stats 42,763 (16 failed, all cancelled bodies), `agentctl` 40,484 (166 failed), `discover-preview` 21,674 (0), `discover` 20,956 (0), `stuff` unread, the other ten none. All 36 events of one long-lived session operation are failures and the longest sits at the 24 h duration cap, so streams distort failure share and latency. Retention cleanup ran 1,002 times; its longest run took 195.9 s of wall time, cause unknown. Stats used 0.0160 cores over 24 h (peak 0.0565) and 0.0109 over 7 days; memory read 492 MB after the restart against a 1.77 GB seven-day figure. Only 2 of 15 services report a cgroup. Three of four hosts report; the fourth was last received at 20:12:17.
+
+Storage, measured on a local store built by the production schema (synthetic poll events, 30,000 rows): 1,712 B per event, of which the covering index is 34%; 976 B after dropping that index and vacuuming. At that rate the Stats week above is about 73 MB (derived). Over 200,000 events the raw operations read took 196 ms warm and the same totals from minute rollups 0.6 ms. Deleting 1,000 expired rows took 58 to 69 ms at 20 events a second and 15 to 18 ms without the rollup delete trigger. Times are indicative: the host's load average was 16 to 20.
+
+Reproduce from the repository root with `S="pnpm --dir cloudflare -s statsctl"`:
+
+```sh
+$S services --json
+$S services usage --window 24h --json                                # also 1h, 7d
+$S service deployments --service NAME --json
+$S service check --service NAME --json
+$S observe application --service NAME --window 7d --json             # never stuff before SIG-1A
+$S native series --family rss_bytes --window 1h --json               # exit 4
+$S check hosts --hosts HOSTS --max-age 2m --json
+$S verify --service NAME --deployment latest --policy POLICY --json  # application.duration, 1h
+```
+
+**Gaps.** None of these is zero or healthy:
+
+- `stuff` event counts, operations, failures and store size: the read times out.
+- Production release, database sizes, WAL, event-loop delay and telemetry drops: native series does not decode.
+- Error codes, their cardinality and issue state: `observe issues`, `observe operations` and `health` exit 2 (`unsupported_on_target`) on Node.
+- Duplicate events and spans, per-producer drops and per-event release: no `statsctl` read exposes them. `verify` gives only a completeness word.
+- Producer package versions: not on the wire.
+- Expected operations and job schedules: not declared anywhere, so a missed job cannot be told from an idle one.
+- Alert state: the observer's state directory is not readable without elevated rights, which this audit did not use. Delivery stays unconfigured (STA-130).
+- Seven-day CPU per operation and rows read: not recorded on Node.
+
 ### Measurement and sampling contract (SIG-1)
 
 - Count eligible operations and outcomes independently of detailed trace capture;
@@ -110,6 +152,47 @@ and status here; implementation belongs in the owning repository.
   against a known population; a sampling-policy change must not look like an
   improvement. Retain compatibility for legacy producers and deploy the
   receiver before emitting any new fields. Version strict schemas deliberately.
+
+#### SIG-1 contract (proposal)
+
+Proposed 2026-12-19 from the SIG-0 evidence; not implemented.
+
+**Do less first.** Two changes need no wire change. Dropping child events for successful polled reads and empty probe rounds removes about 30,100 of Stats' 42,763 weekly events (70%), and dropping the covering index takes the rest from about 73 MB to 12 MB (derived). That is enough for Stats' own storage, and at one poll a minute an aggregate row (1,091 B) costs as much as the event it would replace. It is not enough for the campaign: a poll falls from three events to one (67%, against a 95% goal), `verify` still stops at 5,000 events, and sampling further without producer counts would corrupt its denominators. So land 1A and 1B first, then read `stuff`. `agentctl` already passes the 5,000-event limit in a 24h comparison (5,672 events a day); at 1h and 6h no readable service does. If `stuff` is no busier, ask the owner whether 24h comparisons and the 95% goal still justify 1C and 1D before building them.
+
+**Interval frame.** An optional `intervals` member beside `events` in the existing v1 batch, following the additive `delivery` precedent; `events` may be empty when `intervals` is not. Each frame is strict and carries its own `schemaVersion: 1`:
+
+| Field | Meaning |
+| --- | --- |
+| `producer` | `{ id, startedAtMs }`, the process lifetime already used by `delivery` |
+| `sequence` | 1, 2, 3... per lifetime. `(service, producer.id, sequence)` is the identity |
+| `fromMs`, `toMs` | Half-open, by producer clock at `record()`. `fromMs` is the previous frame's `toMs`. A frame holding counts lies within one clock minute; idle time before it goes in its own empty frame |
+| `final` | True on the frame sent by `shutdown()` |
+| `totals` | Lifetime counters: `recorded`, `failed`, `invalid`, `sampledOut`, `eventsDropped` |
+| `series` | At most 32, keyed by release, operation, outcome and error code: `count`, `kept`, `durationMsSum`, `durationMsMax`, sparse `buckets`, and per work key `[present, total]` |
+| `overflow` | `{ series, count, failed }` for series beyond 32 or beyond 48 KiB encoded |
+
+Histogram `log4/1` covers integer milliseconds: exact below 8, then four equal buckets per power of two. A reported percentile is the bucket's upper bound, at most 25% high. Frames merge by adding buckets; percentiles are never averaged.
+
+**Idempotency.** A frame is immutable once built, and a retry resends the same bytes. The same identity with the same content is a duplicate; with different content it is `409 event_conflict`. Frames and events of a batch commit in one transaction.
+
+**Reset, loss and saturation.** A restart starts a new lifetime at sequence 1. A lifetime without a `final` frame is incomplete after its last frame, which loses at most the open minute plus unsent frames. The producer holds 15 unsent frames and drops the oldest; the missing sequence marks that interval incomplete, and the change in `totals` says how many operations it held. Idle producers send an empty frame every five minutes, so idle differs from silent. A window with `overflow` keeps its exact total and withholds per-operation metrics. Nothing incomplete reads as zero.
+
+**Detail sampling and failures.** Each operation has a success rate, default 1, so existing users see no change. With a trace the choice is a hash of the trace ID, so one trace's successes share a fate; otherwise it is every Nth event. Failures ignore the rate: each operation and error code keeps its first 5 a minute and then 1 in 100, and `count - kept` is the number suppressed. A kept failure does not imply a complete trace. A sampling producer also sends an optional `delivery.sampledOut`, so its events can never pass for a full population.
+
+**Verify.** The server computes the comparison, so it changes with the receiver. A side whose producers all send frames takes successes, failures, duration sums and work totals from frames, with no 5,000-event limit. It is complete only when every lifetime's frames are contiguous and cover the window without overflow. A side with neither frames nor `sampledOut` uses today's path. A side with `sampledOut` but missing frames is `insufficient-data`. Frames count before sampling, so changing a rate cannot move a metric. Comparing a legacy side with a frame side needs both complete. Frames count an operation when it is recorded and events may carry a start time, so the replay test uses operations shorter than a bucket.
+
+**Retention and cap (STA-147).** Raw events keep the seven-day age limit and gain a per-service cap of 50,000 rows or 96 MiB of used pages, whichever comes first. Eviction takes the oldest successes, then the oldest failures, and never a row received in the last 15 minutes. The rate limit bounds that excess at 230,400 rows. Each eviction raises a stored floor. An unknown event ID at or below the floor is rejected with the existing `expired_event`, so a replay can never count twice and no tombstones are needed. Rollups stop shrinking when raw rows go and expire by their own age; they then hold counts the raw rows no longer do, so they leave the snapshot's derived tables and enter backups. Frames keep seven days, about 11 MB per producer at three series a minute.
+
+**Rollout.** Receiver first, then producers; no negotiation. Version 0.2 producers keep working unchanged. Version 0.3 sends frames only when configured, and an older receiver rejects that batch whole, so turn frames off before rolling the receiver back.
+
+| Slice | Work | Owned files | Acceptance | Order |
+| --- | --- | --- | --- | --- |
+| 1A | Cap, floor, age-based rollup expiry, operations read from rollups, covering index removed | `cloudflare/src/observe/core/{store,limits}.ts`, `cloudflare/src/observe/application/{schema,rollups,telemetry}.ts`, matching `test/observe` files, `docs/{observe,integration}.md` | `node cloudflare/scripts/run-tests.mjs --file test/observe/store.test.ts --file test/observe/store-expiry.test.ts --file test/observe/application-rollups.test.ts --file test/node/snapshot.test.ts` | First; parallel with 1B |
+| 1B | No `installation.request` or `http.response.body` for successful polled reads, none for empty probe rounds; failures and cancellations still recorded | `cloudflare/src/node/application.ts`, `cloudflare/test/node/self-observation{,-budget}.test.ts`, `docs/platform-observability.md` | `node cloudflare/scripts/run-tests.mjs --file test/node/self-observation.test.ts --file test/node/self-observation-budget.test.ts`, with the read cap lowered from 3 events to 1 | Parallel with 1A |
+| 1C | Frame decoder, storage, comparison and `observe application` output; shared golden fixture committed first | `cloudflare/src/observe/ingest/`, `cloudflare/src/observe/core/{store,service}.ts`, `cloudflare/src/observe/{http/api,client/decode}.ts`, `cloudflare/src/observe/cloudflare/store-object.ts`, `cloudflare/src/deployments/service-compare.ts`, `cloudflare/src/{node,cloudflare}/installation.ts`, `cloudflare/src/node/observations.ts`, `cloudflare/src/cli/commands/observe.ts`, `fixtures/observe-ingest/` | `make fixtures && node cloudflare/scripts/run-tests.mjs --file test/observe/ingest.test.ts --file test/node/service-comparison.test.ts --file test/cli/verify-service.test.ts`, including one known population replayed through both paths | After 1A (shares `store.ts`) |
+| 1D | Counters, sampling and frames in both producers, version 0.3.0; then enable them for Stats' polls | `packages/producer/`, `packages/stats-producer/`, `cloudflare/test/producer/producer.test.ts`, then `cloudflare/src/node/application.ts` | `cd cloudflare && node --experimental-strip-types --test test/producer/producer.test.ts && cd .. && cargo test --locked -p stats-producer` | Starts at 1C's fixture commit; enabling waits for 1B and the deployed 1C |
+
+**Owner decisions.** The cap values, because a busy service then keeps less than seven days of raw events. And the visibility budget: frame counts appear up to about 65 s after the work, while events keep their 5 s target.
 
 ### Agent workflows and healthy telemetry (SIG-3/4)
 
