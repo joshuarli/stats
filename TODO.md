@@ -1,7 +1,16 @@
 Prefix: STA
-Next: 152
+Next: 155
 
 Production measurements quoted below are dated evidence, not a fresh account audit. Work in other repositories and owner acceptance remain open unless explicitly verified.
+
+### STA-153 · P1 · Reading one busy service's application events stalls all of Stats
+
+- **Area:** Observability · Reliability
+- **Where:** cloudflare/src/observe/core/store.ts (`summarizeExternalOperations`); cloudflare/src/cli/http.ts (`MAX_RETRIES`)
+- **Problem:** `GET /api/observe/:service/external/operations` aggregates raw JSON payloads in one synchronous SQLite call on the only event loop. On 2026-12-19 at 20:23:52 UTC, `statsctl observe application --service stuff` at 24h and 7d timed out, each after three 15 s attempts, and unrelated reads took 15 to 46 s until 20:24:54. The CLI retries a timeout while the server may still be running the abandoned query, which lengthens the stall. The event count and database size behind it are unmeasured.
+- **Recommendation:** Answer the route from the minute rollups (SIG-1A in the [roadmap](docs/roadmap.md#sig-1-contract-proposal)) and stop retrying timed-out reads. Until then do not run this command against `stuff`. Acceptance: a test shows the route reads no row of `observe_external_events`, and `test/cli/http.test.ts` shows one attempt after a timeout.
+- **Fix with:** make-it-fast
+- **Effort:** S
 
 ### STA-128 · P2 · Qualify observation overhead on the prepared tenfold fixture
 
@@ -12,13 +21,31 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### STA-147 · P2 · Self-observation stores three events per dashboard request for seven days with no row cap
+### STA-147 · P2 · External events have no row or byte cap, and one polled read stores three of them
 
-- **Area:** Needs owner · Observability storage
-- **Where:** cloudflare/src/node/application.ts (`capture`, `recordInvocation`, `recordOperation`, `bodyCompletion`); cloudflare/src/observe/core/store.ts (`ingestExternal`, `cleanup`); cloudflare/src/observe/core/limits.ts (`RETENTION_MS`)
-- **Problem:** The Node request capture emits `http.<method>.<route>`, with `installation.request` when the installation is invoked or reports operations, `http.response.body` for a tracked response body, and events for recorded operations such as `host.history`. On 2026-12-05, 1,000 dashboard-shaped requests produced 3,004 external events and occupied 4.84 MB by `dbstat`, about 1.6 KB per event including index storage. External events expire after seven days and have no row cap. At the measured bytes per request and an assumed nine requests per 15 seconds, one always-open fleet tab would use about 10.5 MB per hour, 251 MB per day and 1.76 GB over seven days.
-- **Recommendation:** Owner decision, because it changes what the stats application page shows: stop recording `installation.request` and `http.response.body` for polled GET reads or sample them, keep raw self events for less than seven days since the rollup tables carry the summaries, and add a row cap for external events beside the existing caps. Acceptance: `test/node/self-observation.test.ts` pins the events one polled read records, a test shows the cap evicting oldest first, and the database size after 1,000 polled requests is measured again.
+- **Area:** Observability storage
+- **Where:** cloudflare/src/node/application.ts (`recordInvocation`, `bodyCompletion`); cloudflare/src/observe/core/store.ts (`ingestExternal`, `cleanup`); cloudflare/src/observe/application/schema.ts; cloudflare/src/observe/core/limits.ts
+- **Problem:** Every successful polled read stores `http.<method>.<route>`, `installation.request` and `http.response.body`, and every health-probe round stores an `installation.request` with duration 0. In the seven days to 2026-12-19 Stats stored 42,763 events about itself; 30,036 (70%) came from 10,012 `/api/v1/hosts` polls and about 10,080 (24%) from probe rounds. Events expire after seven days and have no other bound: the rate limit admits 15,360 a minute per service. A stored event costs about 1.7 KB, a third of it a covering index that holds a second copy of the payload.
+- **Recommendation:** Land slices SIG-1A (caps, rollups that outlive evicted rows, no covering index) and SIG-1B (no child events for successful polled reads) of the [SIG-1 contract](docs/roadmap.md#sig-1-contract-proposal). The owner confirms the cap values, because a capped service keeps less than seven days of raw events.
 - **Fix with:** architect
+- **Effort:** M
+
+### STA-152 · P2 · `statsctl native series` cannot read production
+
+- **Area:** CLI · Metrics
+- **Where:** cloudflare/src/metrics/http.ts (`/native`); cloudflare/src/cli/commands/native-series.ts (`decode`); cloudflare/src/cli/http.ts (`JSON_BODY_LIMIT`)
+- **Problem:** The route answers `{ family, from, to, points }` and the decoder requires `fromMs` and `toMs`, so every response under the size limit fails with `invalid native series`. Larger windows exceed the 1 MiB body limit first, because each sample repeats its release identity. Database sizes, event-loop delay, telemetry drops and the running release are therefore unreadable from the CLI.
+- **Recommendation:** Return `fromMs` and `toMs`, and send each distinct identity once. Acceptance: a test passes the real route's response through the CLI decoder, and a 24h window of 8,640 samples fits the limit.
+- **Fix with:** root-cause
+- **Effort:** S
+
+### STA-154 · P2 · Registered services lack the identity and health that diagnosis needs
+
+- **Area:** Operations · Service registry
+- **Where:** service registrations; docs/integration.md (sections 4 and 9)
+- **Problem:** On 2026-12-19, of 15 registered services, 8 had no deployment marker (Stats among them, so `verify --service stats` exits 4), 7 had no health URL, 5 answered HTTP 200 with a body Stats rejects and so read as down, and 2 reported a cgroup. No read exposes the producer package version, so a stale producer cannot be found.
+- **Recommendation:** Mark each Stats activation from its deploy, correct the five health bodies in their own repositories, and decide whether to remove the five retired `oo-*` registrations. Removal revokes credentials and needs the owner. Acceptance: `statsctl service check` exits 0 for every service kept.
+- **Fix with:** none
 - **Effort:** M
 
 ### STA-130 · P3 · Deliver observer alerts
