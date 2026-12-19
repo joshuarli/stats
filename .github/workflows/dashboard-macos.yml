@@ -14,6 +14,10 @@ env:
   TMPDIR: ${{ github.workspace }}/.work/tmp
   PNPM_CONFIG_STORE_DIR: ${{ github.workspace }}/.work/tmp/pnpm-store
 
+concurrency:
+  group: "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
+  cancel-in-progress: true
+
 jobs:
   dashboard:
     name: dashboard
