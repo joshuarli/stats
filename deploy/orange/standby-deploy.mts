@@ -6,7 +6,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildApp } from "./app-release.mts";
 
-const HOST = "stats-standby", ROUTE_HOST = "lisa", BOUND_S = 300, DEADLINE_S = 300;
+const HOST = "stats-standby", ROUTE_HOST = "threadripper", BOUND_S = 300, DEADLINE_S = 300;
 const READY_S = 120;
 const LIMITS = { observe: 120000, authority: 30000, remote: 30000, build: 600000, test: 900000, stage: 600000, start: 1800000 };
 const EXIT = { promoted: 0, notPromoted: 3, lockHeld: 4, needsOperator: 5 } as const;

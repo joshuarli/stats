@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { COMMAND_KILL_GRACE_MS, runCommand, type CommandOptions } from "./command.mts";
 
 const LIMITS = { remote: 15000, build: 600000, restart: 150000, health: 90000, smoke: 180000, record: 30000, rollback: 180000 };
-const DEFAULT_HOST = "lisa", DEFAULT_URL = "https://stats.17166969.xyz";
+const DEFAULT_HOST = "threadripper", DEFAULT_URL = "https://stats.17166969.xyz";
 
 interface Deployment { readonly image: string; readonly version: number }
 type RunOptions = Omit<CommandOptions, "output">;

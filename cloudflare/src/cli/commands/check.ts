@@ -59,7 +59,7 @@ export const checkHostsCommand = defineCommand<CheckHostsPayload>({
     hosts: { type: "string", placeholder: "NAMES", required: true, description: "comma-separated names of expected online hosts" },
     "max-age": { type: "string", placeholder: "SPAN", default: "2m", description: "maximum age of the latest host receipt" }
   },
-  examples: ["statsctl check hosts --hosts lisa,threadripper --max-age 2m --json"],
+  examples: ["statsctl check hosts --hosts threadripper --max-age 2m --json"],
   limitations: ["Run after at least one reporting interval to verify recovery. A fresh receipt alone does not verify complete backfill."],
   async run(context) {
     const names = (context.option("hosts") ?? "").split(",").map(name => name.trim());

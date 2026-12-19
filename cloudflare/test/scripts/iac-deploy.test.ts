@@ -8,6 +8,15 @@ import { ARTIFACT, LOG_CALL, WATCHDOG, withWorkspace, type Outcome, type Script,
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const hostKeys = Object.keys((JSON.parse(readFileSync(join(repo, "deploy", "hosts.json"), "utf8")) as { hosts: Record<string, unknown> }).hosts);
 
+await test("observer direct reads and mandatory agent deployments use the retained fleet", () => {
+  assert.deepEqual(hostKeys.sort(), ["stats-recovery-vm", "stuff-primary", "threadripper"]);
+  const probes: unknown = JSON.parse(readFileSync(join(repo, "deploy/observer/stuff-content.json"), "utf8"));
+  assert.ok(Array.isArray(probes));
+  const direct = probes.filter(probe => probe.path === "direct");
+  assert.ok(direct.length > 0);
+  for (const probe of direct) assert.equal(probe.resolve, "100.98.145.91");
+});
+
 const IAC = `${LOG_CALL}[ "$1" != "$STUB_FAIL" ] || exit 1
 case "$1" in
   package)
@@ -123,7 +132,7 @@ await test("deploy-host.sh refuses a dirty tracked tree, a missing artifact, an 
 });
 
 await test("deploy-host.sh does not deploy when packaging fails and still removes its stage", async () => {
-  await deploy("deploy-host.sh", ["lisa"], { env: { STUB_FAIL: "package" } }, outcome => {
+  await deploy("deploy-host.sh", ["threadripper"], { env: { STUB_FAIL: "package" } }, outcome => {
     assert.notEqual(outcome.code, 0);
     assert.deepEqual(outcome.log.map(line => argv(line)[1]), ["package"]);
     assert.deepEqual(outcome.leftovers, []);

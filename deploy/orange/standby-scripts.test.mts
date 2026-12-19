@@ -92,7 +92,7 @@ function fixture(): Fixture {
       if (file === 'rollout' && args[0] === 'start') return { status: behaviour.startStatus, stdout: '{"run_id":"r","run":"/journals/r"}\n{"state":"x"}\n' };
       throw new Error(`unexpected command ${file} ${args.join(' ')}`);
     };
-    return { mode: 'deploy', root, state: join(root, 'state'), sshConfig: '/cfg/ssh_config', rollout: 'rollout', hosts: 'lisa,threadripper', statsctl: '/tools/statsctl', node: 'node', run, report: () => {}, now: () => Date.UTC(2026, 10, 21, 23, 30) };
+    return { mode: 'deploy', root, state: join(root, 'state'), sshConfig: '/cfg/ssh_config', rollout: 'rollout', hosts: 'threadripper', statsctl: '/tools/statsctl', node: 'node', run, report: () => {}, now: () => Date.UTC(2026, 10, 21, 23, 30) };
   };
   return { root, calls, effects };
 }
@@ -148,7 +148,7 @@ test('deploy starts one native-app transaction bound to the staged digest, runti
     const policy = JSON.parse(readFileSync(flag('policy'), 'utf8'));
     assert.deepEqual(policy.functional_check.argv.slice(2, 4), ['--target-kind', 'native-app']);
     assert.equal(policy.ready_s, 120);
-    assert.deepEqual(policy.authority_check.argv.slice(2), ['--route-host', 'lisa']);
+    assert.deepEqual(policy.authority_check.argv.slice(2), ['--route-host', 'threadripper']);
     assert.ok(existsSync(policy.functional_check.argv[1]) && existsSync(policy.authority_check.argv[1]));
     const receipt = JSON.parse(readFileSync(flag('receipt'), 'utf8'));
     assert.equal(receipt.schema, 'stats-app-admission/1');

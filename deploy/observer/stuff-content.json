@@ -8,7 +8,7 @@
   "name": "stuff-llms.direct",
   "url": "https://stuff.17166969.xyz/llms.txt",
   "path": "direct",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "crates-config.public",
@@ -19,7 +19,7 @@
   "name": "crates-config.direct",
   "url": "https://crates.17166969.xyz/current/crates-io/config.json",
   "path": "direct",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "crates-index.public",
@@ -30,7 +30,7 @@
   "name": "crates-index.direct",
   "url": "https://crates.17166969.xyz/current/crates-io/se/rd/serde",
   "path": "direct",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "crates-blob.public",
@@ -43,7 +43,7 @@
   "url": "https://crates-blobs.17166969.xyz/blobs/4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba.crate",
   "path": "direct",
   "sha256": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "npm-packument.public",
@@ -54,7 +54,7 @@
   "name": "npm-packument.direct",
   "url": "https://npm.17166969.xyz/current/semver",
   "path": "direct",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "npm-tarball.public",
@@ -67,7 +67,7 @@
   "url": "https://npm.17166969.xyz/current/-/tarballs/f65a52494e0c972de6aedaeec0bb3578b2bafa0cdbcea78117044d8c88c4fbd2ee0e959d61cb6b4254377a3d489608bb8249e9b134673e82cff03a421ea1c827.tgz",
   "path": "direct",
   "sha256": "c6584c324e8b1e5d0403c6c16ee2b25dd61567c13f0449a58820350c21cd71bf",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "pypi-simple.public",
@@ -78,7 +78,7 @@
   "name": "pypi-simple.direct",
   "url": "https://pypi.17166969.xyz/current/simple/",
   "path": "direct",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "pypi-project.public",
@@ -89,7 +89,7 @@
   "name": "pypi-project.direct",
   "url": "https://pypi.17166969.xyz/current/simple/annotated-doc/",
   "path": "direct",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "pypi-wheel.public",
@@ -102,7 +102,7 @@
   "url": "https://pypi.17166969.xyz/current/wheels/annotated_doc-0.0.5-py3-none-any.whl",
   "path": "direct",
   "sha256": "117bac03a25ede5df5440e855b32d556049ca169ead221505badf432fed4b101",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "oci-ping.public",
@@ -113,7 +113,7 @@
   "name": "oci-ping.direct",
   "url": "https://oci.17166969.xyz/v2/",
   "path": "direct",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "oci-tags.public",
@@ -124,7 +124,7 @@
   "name": "oci-tags.direct",
   "url": "https://oci.17166969.xyz/v2/example/app/tags/list",
   "path": "direct",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "mirror-sums.public",
@@ -135,7 +135,7 @@
   "name": "mirror-sums.direct",
   "url": "https://mirror.17166969.xyz/current/SHA256SUMS",
   "path": "direct",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "mirror-artifact.public",
@@ -148,7 +148,7 @@
   "url": "https://mirror.17166969.xyz/current/muse-install.tar.xz",
   "path": "direct",
   "sha256": "882381728554f6b2b875a3d0279d32de17845a2f77bb11b4c95a4bee6d1f24c2",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  },
  {
   "name": "oci-blob.public",
@@ -161,6 +161,6 @@
   "url": "https://oci-blobs.17166969.xyz/sha256/9ed3115c674dfca1f01c8d3235dc47f04c703aae180423982dc995e330f71010",
   "path": "direct",
   "sha256": "9ed3115c674dfca1f01c8d3235dc47f04c703aae180423982dc995e330f71010",
-  "resolve": "100.68.104.43"
+  "resolve": "100.98.145.91"
  }
 ]

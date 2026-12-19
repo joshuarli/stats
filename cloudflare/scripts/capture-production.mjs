@@ -28,7 +28,7 @@ for (const service of services.services) {
     }
   }
 }
-const host = hosts.hosts.find(entry => entry.name === 'lisa');
+const host = hosts.hosts.find(entry => entry.name === 'threadripper');
 if (!host) throw new Error('representative host unavailable');
 await save('host-system.json', await get(`/api/v1/hosts/${host.hostId}/system`));
 for (const [range, duration] of Object.entries(windows)) {

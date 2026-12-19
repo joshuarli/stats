@@ -55,7 +55,7 @@ All times are UTC. A window is half-open: [fromMs, toMs).
    exits 5 unless all are available. A signal the policy does not use never blocks it.
    During the deployment warm-up (after it begins, before the after window), save the
    safety check; verify never mutates:
-   pnpm --dir cloudflare -s statsctl check hosts --hosts lisa,threadripper --max-age 2m --json > .work/check-hosts.json
+   pnpm --dir cloudflare -s statsctl check hosts --hosts threadripper --max-age 2m --json > .work/check-hosts.json
 
 6. Wait for settlement
    pnpm --dir cloudflare -s statsctl verify --project stats --deployment DEPLOYMENT_ID --window 1h --policy bench/policies/EXPERIMENT.json --safety-check-file .work/check-hosts.json --wait --timeout 2h --json
@@ -84,7 +84,7 @@ All times are UTC. A window is half-open: [fromMs, toMs).
    pnpm --dir cloudflare -s statsctl verify --replay .work/statsctl/verify/DEPLOYMENT_ID.json
 
 9. Check host freshness
-   pnpm --dir cloudflare -s statsctl check hosts --hosts lisa,threadripper --max-age 2m --json
+   pnpm --dir cloudflare -s statsctl check hosts --hosts threadripper --max-age 2m --json
    Wait until every expected real host is reporting.
 
 10. Record and read service deployments (mutation, Cloudflare and Node origins)
