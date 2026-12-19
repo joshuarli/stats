@@ -205,7 +205,7 @@ past `--within`; choose `--within` to bound that repetition. Scheduling it (a
 host timer or an agent routine) and the alert destination are not set up and
 need a tailnet device.
 
-Run `statsctl check hosts --hosts lisa,threadripper --max-age 2m --json` after deployment begins. Save the output as `.work/check-hosts.json` for the verification safety check. Every expected host must report a receipt after deployment begins.
+Run `statsctl check hosts --hosts threadripper --max-age 2m --json` after deployment begins. Save the output as `.work/check-hosts.json` for the verification safety check. Every expected host must report a receipt after deployment begins.
 
 Deploy order matters for measurement. `stats` publishes one `operation` message
 per instrumented invocation, and `stats-observe` must already accept it,
@@ -499,9 +499,10 @@ Caddy uses the identity sidecar and forwards authenticated traffic with
 `Stats-Gateway-Secret` to `127.0.0.1:18489`. The local SSH forward reaches
 `127.0.0.1:8080` in `stats-recovery-vm`. The guest runs `stats-node.main`
 and owns the SQLite data. The same hostname on port 18467 accepts only
-signed application-event and deployment-marker POSTs. Lisa's Workerd
-containers use a scoped egress rule to reach that listener. Lisa's former Stats
-handlers and forwarding units are retired.
+signed application-event and deployment-marker POSTs. The IaC stats-edge
+unit translates the source of local container traffic to that port on
+Threadripper's tailnet address. The gateway verifies identity and Stats
+still checks each service token. Port 443 has no such translation.
 
 Production moved to Node on 2026-11-26.
 On 2026-11-26 at 15:53 UTC the OpenOrange units, the stats-infra-collector,
@@ -641,7 +642,7 @@ Verify the expected online roster with an authenticated read from the
 service that accepts production ingest.
 
 ```sh
-pnpm --dir cloudflare -s statsctl check hosts --hosts lisa,threadripper,sentry,tim,m1-max --max-age 2m --json
+pnpm --dir cloudflare -s statsctl check hosts --hosts threadripper --max-age 2m --json
 ```
 
 Exit 7 means at least one expected host is missing, ambiguous, revoked,
