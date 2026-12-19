@@ -12,7 +12,7 @@ import { readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import childProcess from 'node:child_process';
-import { EvidenceExhausted, Outbox, appendRotating, contentCheck, healthCheck, hostsCheck, httpCheck, parseContentTargets, parseTargets, runnerCheck, stateOutsideCandidate, tcpCheck } from './observer.mjs';
+import { EvidenceExhausted, Outbox, appendRotating, contentCheck, healthCheck, hostsCheck, httpCheck, parseContentTargets, parseTargets, runnerCheck, runnerWebhook, stateOutsideCandidate, tcpCheck } from './observer.mjs';
 
 // The observer loads `statsctl.mjs` from the directory of its `--statsctl` path; by default this one reports no hosts and exits 0.
 // A loaded module stays cached, so each distinct behavior needs its own directory.
@@ -446,4 +446,94 @@ test('only the redacted runner health response is served and stale samples are d
   } finally {
     await new Promise<void>(done => server.close(() => done()));
   }
+});
+
+test('a pending runner alert survives restart, retries in order and never sends unrelated transitions', async t => {
+  const dir = mkdtempSync(resolve('.work/tmp/observer-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = resolve(dir, 'url');
+  writeFileSync(file, 'http://example.invalid/private');
+  assert.throws(() => runnerWebhook(file), { message: 'invalid runner webhook file' });
+  writeFileSync(file, 'https://example.invalid/private\n');
+  const url = runnerWebhook(file);
+  const calls: Array<{ id: string, condition: string, transition: string }> = [];
+  t.mock.method(globalThis, 'fetch', async (target: URL, init: RequestInit) => {
+    assert.equal(target, url);
+    assert.equal(init.redirect, 'error');
+    const body = JSON.parse(String(init.body));
+    assert.equal(new Headers(init.headers).get('idempotency-key'), body.id);
+    calls.push(body);
+    if (calls.length === 1) throw new Error('unavailable');
+    return new Response(null, { status: calls.length === 2 ? 429 : 204 });
+  });
+  const first = new Outbox(dir, url);
+  first.transition('health', true);
+  first.transition('smolrunners', true);
+  first.transition('smolrunners', true);
+  first.transition('smolrunners', false);
+  assert.equal(await first.flush(), false);
+  const restarted = new Outbox(dir, url);
+  assert.equal(await restarted.flush(), false);
+  restarted.transition('smolrunners-worker', true);
+  assert.equal(await restarted.flush(), true);
+  assert.equal(await new Outbox(dir, url).flush(), true);
+  assert.deepEqual(calls.slice(0, 2), [calls[2], calls[2]]);
+  assert.deepEqual(calls.slice(2).map(call => [call.condition, call.transition]), [
+    ['smolrunners', 'open'], ['smolrunners', 'resolve'], ['smolrunners-worker', 'open'],
+  ]);
+  for (const name of ['alerts.jsonl', 'runner-delivered.jsonl']) assert.doesNotMatch(readFileSync(resolve(dir, name), 'utf8'), /private/);
+});
+
+test('later pages expose demand and duplicate rows fail the lane closed', async () => {
+  const page = Array.from({ length: 100 }, (_, i) => ({ id: 100 + i, event: 'ignored' }));
+  let duplicate = false;
+  const read = async (repo: string, path: string) => {
+    if (!path.includes('status=in_progress')) return runs(repo, path);
+    if (!path.includes('&page=')) return { total_count: 101, workflow_runs: page };
+    assert.match(path, /&page=2$/);
+    return { total_count: 101, workflow_runs: [duplicate ? page[0] : { id: 8, event: 'push', path: 'build.yml', head_branch: 'main' }] };
+  };
+  assert.equal((await queuedJobs(read, pilotLane, ['mac']))[0].id, 21);
+  duplicate = true;
+  await assert.rejects(queuedJobs(read, pilotLane, ['mac']));
+});
+
+test('missing scheduler still learns GitHub demand and reports simultaneous session and VM loss', async t => {
+  const report = {
+    policy: pilotPolicy, scheduler: null, github_session: { lanes: { pilot: { connected: false } } },
+    vm_execution: { verified: false }, ok: false,
+  };
+  t.mock.method(globalThis, 'fetch', async () => Response.json(report, { status: 503 }));
+  const observe = queueObserver(runs);
+  const initial = await runnerCheck('http://example.invalid', observe);
+  assert.equal(initial.warming, false);
+  await settle();
+  const result = await runnerCheck('http://example.invalid', observe);
+  assert.equal(result.reason, 'scheduler');
+  assert.deepEqual(result.disconnected, ['pilot']);
+  assert.equal(result.verified, false);
+  assert.equal(result.queued, 1);
+  assert.equal(result.oldest.reason, 'unavailable');
+});
+
+test('saved alerts cannot route unrelated conditions or invalid delivery records', t => {
+  const dir = mkdtempSync(resolve('.work/tmp/observer-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const record = { at: new Date().toISOString(), condition: 'health', transition: 'open', delivery: 'pending', id: crypto.randomUUID() };
+  for (const invalid of [record, { ...record, condition: 'smolrunners', id: null }]) {
+    writeFileSync(resolve(dir, 'alerts.jsonl'), JSON.stringify(invalid) + '\n');
+    assert.throws(() => new Outbox(dir));
+  }
+});
+
+test('initial demand can warm up but failed and expired observations cannot suppress alerts', async () => {
+  const observe = queueObserver(runs);
+  assert.equal(observe(pilotPolicy, free, 0).warming, true);
+  await settle();
+  assert.equal(observe(pilotPolicy, free, 1).warming, false);
+  assert.equal(observe(pilotPolicy, free, 55000).warming, false);
+  const failed = queueObserver(async () => { throw new Error('unavailable'); });
+  failed(pilotPolicy, free, 0);
+  await settle();
+  assert.equal(failed(pilotPolicy, free, 1).warming, false);
 });

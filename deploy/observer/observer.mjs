@@ -1,5 +1,5 @@
 import { actionsReader, queueObserver, healthServer } from './runners.mjs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { Agent as HttpAgent, request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
@@ -8,24 +8,81 @@ import { dirname, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
+function journal(path) {
+  let lines = '';
+  try { lines = readFileSync(path, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (lines && !lines.endsWith('\n')) throw new Error('incomplete alert outbox');
+  return lines.split('\n').filter(Boolean).map(line => JSON.parse(line));
+}
+
+export function runnerWebhook(file) {
+  try {
+    const url = new URL(readFileSync(file, 'utf8').trim());
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.hash) return url;
+  } catch {}
+  throw new Error('invalid runner webhook file');
+}
+
+const runnerConditions = new Set(['smolrunners', 'smolrunners-worker']);
+
+function deliveryId(record) {
+  if (typeof record.id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(record.id)
+      || typeof record.at !== 'string' || !Number.isFinite(Date.parse(record.at))) throw new Error('invalid delivery record');
+  return record.id;
+}
+
 export class Outbox {
-  constructor(directory) {
+  constructor(directory, webhook) {
     this.path = resolve(directory, 'alerts.jsonl');
+    this.receipts = resolve(directory, 'runner-delivered.jsonl');
+    this.webhook = webhook;
+    this.pending = [];
     this.open = new Set();
-    let lines = '';
-    try { lines = readFileSync(this.path, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    if (lines && !lines.endsWith('\n')) throw new Error('incomplete alert outbox');
-    for (const line of lines.split('\n').filter(Boolean)) {
-      const record = JSON.parse(line);
+    const delivered = new Set(journal(this.receipts).map(deliveryId));
+    for (const record of journal(this.path)) {
       if (record.transition === 'open') this.open.add(record.condition);
       else if (record.transition === 'resolve') this.open.delete(record.condition);
       else throw new Error('invalid alert transition');
+      if (record.delivery === 'unconfigured') continue;
+      if (record.delivery !== 'pending' || !runnerConditions.has(record.condition)) throw new Error('invalid alert delivery');
+      if (!delivered.has(deliveryId(record))) this.pending.push(record);
     }
   }
   transition(condition, failed) {
     if (this.open.has(condition) === failed) return;
-    appendDurable(this.path, { at: new Date().toISOString(), condition, transition: failed ? 'open' : 'resolve', delivery: 'unconfigured' });
+    const send = this.webhook && runnerConditions.has(condition);
+    const record = {
+      at: new Date().toISOString(), condition, transition: failed ? 'open' : 'resolve',
+      ...(send ? { delivery: 'pending', id: randomUUID() } : { delivery: 'unconfigured' }),
+    };
+    appendDurable(this.path, record);
+    if (send) this.pending.push(record);
     if (failed) this.open.add(condition); else this.open.delete(condition);
+  }
+  async flush() {
+    while (this.webhook && this.pending.length) {
+      const { id, at, condition, transition } = this.pending[0];
+      try {
+        const response = await fetch(this.webhook, {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
+          headers: { 'content-type': 'application/json', 'idempotency-key': id },
+          body: JSON.stringify({ id, at, condition, transition, text: condition + ' ' + transition + ' at ' + at }),
+        });
+        await response.body?.cancel();
+        if (!response.ok) return false;
+      } catch { return false; }
+      appendDurable(this.receipts, { id, at: new Date().toISOString() });
+      this.pending.shift();
+    }
+    return true;
+  }
+}
+
+async function deliver(outbox) {
+  for (;;) {
+    const ok = await outbox.flush();
+    if (!ok) console.error('runner alert delivery failed, retrying');
+    await delay(ok ? 2000 : 30000);
   }
 }
 export const ROTATE_BYTES = 64 * 1024 * 1024;
@@ -137,29 +194,32 @@ export async function runnerCheck(url, observe) {
   try {
     const report = await fetchDocument(url, 65536, true);
     const { policy, scheduler, github_session: github, vm_execution: vm, ok } = report.body;
-    const lanes = new Set(policy.lanes.map(lane => lane.name));
+    const strings = values => Array.isArray(values) && values.every(value => typeof value === 'string' && value.length);
+    const names = policy.lanes.map(lane => lane.name);
+    if (!names.length || !strings(names) || new Set(names).size !== names.length
+        || (observe && (!strings(policy.labels) || !policy.labels.length || policy.lanes.some(lane =>
+          !strings(lane.trusted_refs) || ['trusted_repositories', 'trusted_events', 'trusted_workflows']
+            .some(key => !strings(lane[key]) || !lane[key].length))))) throw new Error('invalid policy');
     const count = n => Number.isSafeInteger(n) && n >= 0;
-    const age = Date.now() - scheduler.sampled_at_ms;
-    if (!lanes.size || lanes.size !== policy.lanes.length || lanes.size !== Object.keys(github.lanes).length
-        || lanes.size !== Object.keys(scheduler.assigned).length || !Array.isArray(scheduler.active)
-        || !count(scheduler.max_concurrency) || !scheduler.max_concurrency || !count(scheduler.unconfirmed_removals)
-        || !count(scheduler.sampled_at_ms) || age < 0 || age > 30000) return { ok: false, reason: 'scheduler' };
-    const disconnected = [];
-    for (const name of lanes) {
-      if (typeof name !== 'string' || !name || !Object.hasOwn(github.lanes, name) || !count(scheduler.assigned[name])) return { ok: false, reason: 'lanes' };
-      if (github.lanes[name]?.connected !== true) disconnected.push(name);
-    }
-    const pending = scheduler.unconfirmed_removals;
+    const matches = lanes => lanes && Object.keys(lanes).length === names.length && names.every(name => Object.hasOwn(lanes, name));
+    const disconnected = names.filter(name => github.lanes[name]?.connected !== true);
+    const age = Date.now() - scheduler?.sampled_at_ms;
+    const valid = count(scheduler?.sampled_at_ms) && age >= 0 && age <= 30000 && Array.isArray(scheduler.active)
+      && count(scheduler.max_concurrency) && scheduler.max_concurrency > 0 && count(scheduler.unconfirmed_removals)
+      && matches(scheduler.assigned) && names.every(name => count(scheduler.assigned[name]));
+    const reason = !matches(github.lanes) ? 'lanes' : !valid ? 'scheduler' : undefined;
+    const pending = valid ? scheduler.unconfirmed_removals : null;
     const verified = vm.verified === true;
     const status = {
-      ok: report.status === 200 && ok === true && github.connected === true && verified && !disconnected.length && pending === 0,
-      verified, disconnected, pending, active: scheduler.active.length, capacity: scheduler.max_concurrency,
+      ok: !reason && report.status === 200 && ok === true && github.connected === true && verified && !disconnected.length && pending === 0,
+      verified, disconnected, pending, active: valid ? scheduler.active.length : null, capacity: valid ? scheduler.max_concurrency : null,
+      ...(reason && { reason }),
     };
     if (observe) {
-      const demand = observe(policy, { ...status, assigned: scheduler.assigned });
-      return { ...status, ...demand, ok: status.ok && demand.queued !== null && demand.stalled.length === 0 };
+      const demand = observe(policy, { ...status, assigned: scheduler?.assigned });
+      return { ...status, ...demand, warming: status.ok && demand.warming && !demand.stalled.length, ok: status.ok && demand.queued !== null && demand.stalled.length === 0 };
     }
-    return status;
+    return reason ? { ok: false, reason } : status;
   } catch { return { ok: false, reason: 'controller' }; }
 }
 
@@ -169,9 +229,9 @@ async function watchRunners(url, apps, port, statePath, outbox, rotatedLimit) {
   if (port) healthServer(() => latest).listen(Number(port), '127.0.0.1');
   for (;;) {
     const result = await runnerCheck(url, observe);
-    if (result.reason) Object.assign(result, observe(null, result));
+    if (result.reason === 'controller') Object.assign(result, observe(null, result));
     latest = { at: performance.now(), result };
-    outbox.transition('smolrunners', !result.ok);
+    if (!result.warming) outbox.transition('smolrunners', !result.ok);
     try {
       appendRotating(resolve(statePath, 'evidence.jsonl'), { at: new Date().toISOString(), condition: 'smolrunners', ...result }, { rotatedLimit });
     } catch (error) {
@@ -303,7 +363,9 @@ export async function main(args) {
   if (!Number.isSafeInteger(rotatedLimit) || rotatedLimit < 1) throw new Error('--retained-count must be a positive integer');
   mkdirSync(state, { recursive: true, mode: 0o700 });
   const statePath = stateOutsideCandidate(state, candidate);
-  const outbox = new Outbox(statePath);
+  const webhook = Object.hasOwn(config, 'runner-webhook-file') ? runnerWebhook(config['runner-webhook-file']) : undefined;
+  const outbox = new Outbox(statePath, webhook);
+  if (webhook) deliver(outbox).catch(() => { console.error('runner receipt write failed'); process.exit(1); });
   if (contentTargets.length > 0) contentLoop(statePath, contentTargets, contentInterval * 1000, outbox, rotatedLimit).catch(error => { console.error(`content loop failed: ${error.message}`); process.exit(1); });
   if (config['runner-apps']) {
     if (!config.smolrunners) throw new Error('--runner-apps requires --smolrunners');

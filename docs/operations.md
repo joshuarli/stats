@@ -91,7 +91,24 @@ counts, failed sessions, VM verification and outstanding runner removals.
 The `smolrunners` alert opens on lost or malformed responses, scheduler
 snapshots older than 30 seconds, inconsistent lanes or degraded service.
 Occupied capacity alone is healthy. Use the separate worker TCP check to
-distinguish listener loss from a failed VM canary. Alert transitions remain local until STA-130.
+distinguish listener loss from a failed VM canary. Transitions stay local by default.
+
+To deliver new `smolrunners` and `smolrunners-worker` transitions, set
+`--runner-webhook-file /etc/stats-observer/runner-webhook`. Provision a
+single HTTPS URL in this file (root:stats-observer, 0640) outside the
+release. Restart after rotation. The receiver must accept JSON POST
+with `id`, `at`, `condition`, `transition` (open or resolve) and `text`.
+Keep job details in local evidence. The aggregate runner alert waits for
+the first GitHub scans when all controller checks are healthy.
+
+Delivery is ordered and at least once. Deduplicate on `Idempotency-Key`
+(the event ID). Return 2xx after acceptance. Each attempt has eight
+seconds. Redirects, other statuses and network errors keep that event
+at the front of the queue for retry after 30 seconds. Observation continues
+independently. Preserve `alerts.jsonl` and `runner-delivered.jsonl` together
+across restarts. Pending records without receipts resume at the configured
+destination. Earlier unconfigured transitions stay local. Other Stats
+conditions remain local under STA-130. Host loss stops delivery.
 
 For independent GitHub demand checks, add `--runner-apps PATH`. The private
 JSON file maps each owner to `client` (GitHub App client ID), `installation`

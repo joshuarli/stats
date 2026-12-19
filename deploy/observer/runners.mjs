@@ -49,9 +49,18 @@ export async function queuedJobs(read, lane, labels) {
   const pending = new Map();
   for (const repo of lane.trusted_repositories) {
     async function list(path, key) {
-      const result = await read(repo, path, signal);
-      if (!Array.isArray(result[key]) || result.total_count !== result[key].length) throw new Error('incomplete ' + key);
-      return result[key];
+      const rows = new Map();
+      for (let page = 1, total; ; page++) {
+        const result = await read(repo, path + (page === 1 ? '' : '&page=' + page), signal);
+        total ??= result.total_count;
+        if (!Number.isSafeInteger(total) || total < 0 || total !== result.total_count || !Array.isArray(result[key])) throw new Error('incomplete ' + key);
+        for (const row of result[key]) {
+          if (!Number.isSafeInteger(row.id) || rows.has(row.id)) throw new Error('invalid ' + key);
+          rows.set(row.id, row);
+        }
+        if (rows.size === total) return rows.values();
+        if (rows.size > total || result[key].length !== 100) throw new Error('incomplete ' + key);
+      }
     }
     const refs = lane.trusted_refs;
     const branch = refs.length === 1 && refs[0].startsWith('refs/heads/') ? '&branch=' + encodeURIComponent(refs[0].slice(11)) : '';
@@ -60,10 +69,9 @@ export async function queuedJobs(read, lane, labels) {
       for (const run of runs) {
         if (!lane.trusted_events.includes(run.event) || !lane.trusted_workflows.includes(run.path)
             || (refs.length && !refs.includes('refs/heads/' + run.head_branch))) continue;
-        if (!Number.isSafeInteger(run.id)) throw new Error('invalid run');
         for (const job of await list('runs/' + run.id + '/jobs?per_page=100', 'jobs')) {
           if (job.status !== 'queued' || job.labels.length !== labels.length || !labels.every(label => job.labels.includes(label))) continue;
-          if (!Number.isSafeInteger(job.id) || !Number.isFinite(Date.parse(job.created_at))) throw new Error('invalid job');
+          if (!Number.isFinite(Date.parse(job.created_at))) throw new Error('invalid job');
           pending.set(job.id, { lane: lane.name, id: job.id, created: job.created_at });
         }
       }
@@ -86,6 +94,7 @@ export function queueObserver(read) {
       for (const key of scans.keys()) if (!active.has(key)) scans.delete(key);
     }
     const counts = {}, stalled = [], blocked = new Map();
+    let warming = scans.size > 0;
     let oldest = null;
     for (const scan of scans.values()) {
       const { lane, labels } = scan;
@@ -96,10 +105,11 @@ export function queueObserver(read) {
           () => { scan.jobs = null; }).finally(() => { scan.running = false; });
       }
       const jobs = scan.expires > now ? scan.jobs : null;
+      if (!jobs && (scan.jobs !== undefined || now >= scan.next)) warming = false;
       counts[lane.name] = jobs?.length ?? null;
       for (const job of jobs ?? []) {
         let reason = 'unavailable';
-        if (policy && status.verified && !status.disconnected.includes(lane.name)) {
+        if (policy && !status.reason && status.verified && !status.disconnected.includes(lane.name)) {
           if (status.active >= status.capacity) reason = 'capacity occupied';
           else {
             reason = status.assigned[lane.name] ? 'admission pending' : 'demand unseen';
@@ -113,7 +123,7 @@ export function queueObserver(read) {
     }
     waiting = blocked;
     const known = scans.size > 0 && !Object.values(counts).includes(null);
-    return { queued: known ? Object.values(counts).reduce((a, b) => a + b, 0) : null, queued_by_lane: counts, oldest, stalled };
+    return { warming: warming && !known, queued: known ? Object.values(counts).reduce((a, b) => a + b, 0) : null, queued_by_lane: counts, oldest, stalled };
   };
 }
 
@@ -127,11 +137,15 @@ export function healthServer(latest) {
     const issue = (name, detail) => { checks[name] = { status: 'degraded', detail }; };
     if (down) issue('coordinator', 'missing or stale observation');
     else {
-      if (result.reason) issue('scheduler', result.reason);
+      if (result.reason === 'lanes') issue('lanes', 'configuration mismatch');
+      if (result.reason === 'scheduler') issue('scheduler', 'missing, invalid or stale snapshot');
       if (result.pending) issue('registrations', result.pending + ' unconfirmed removals');
       if (!result.verified) issue('vm', 'unverified');
       for (const lane of result.disconnected ?? []) issue(lane, 'session stale');
-      if (result.queued === null) issue('github', 'demand unknown');
+      if (result.queued === null) {
+        const unknown = Object.keys(result.queued_by_lane).filter(name => result.queued_by_lane[name] === null);
+        issue('github', ('demand unknown for ' + unknown.join(', ')).slice(0, 256));
+      }
       for (const job of result.stalled) issue(job.lane, job.reason);
       if (!result.ok && !Object.keys(checks).length) issue('coordinator', 'unavailable');
     }
