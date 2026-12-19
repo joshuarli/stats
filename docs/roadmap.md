@@ -6,6 +6,8 @@ This is the single plan for this repository: all current and future work, and th
 
 **Owner decision, 2026-12-16: pause P6–P9 and speculative performance research indefinitely.** Preserve all drafts and evidence; ordinary production reliability, compatibility, security and necessary maintenance remain in scope. The candidate qualification is separate. Resume performance work only on explicit owner direction identifying a measured operational bottleneck.
 
+- **Stats Signal (owner-requested 2026-12-19):** [production evidence and telemetry quality](#campaign-stats-signal). Start with SIG-0; prioritize SIG-1 alongside FF, then qualify trace context and agent workflows. New signal types are gated by demonstrated need. This does not reopen P6–P9, authorize an external alert destination, or change the accepted production revision.
+
 - **Fewer and faster (owner-authorized 2026-12-17):** a bounded [simplification investigation](#campaign-fewer-and-faster) across all areas, distinct from the paused performance work. FF-0 baseline is recorded; FF-1 starts with the top-ranked high-confidence candidates.
 
 - [Threadripper consolidation](#campaign-threadripper-consolidation) moved canonical ingress, the receiver deployment path and producer ingress to Threadripper. The shared Lisa edge remains in service.
@@ -31,6 +33,149 @@ Preserve exact acknowledged data, authentication, bounded queues and gap semanti
 | S4 | Simplification | `deploy/orange/`, Stuff runtime build | Isolated runtime baseline | `make orange-test`; compare edit-to-ready and closure against baseline |
 | STA-128 | Performance W4 | `bench/observation-overhead*.mjs` | Classify original browser failure, preserve attempt ledger; no new allowance is implied | `node --test bench/observation-overhead-analysis.test.mjs`; full five-pair study requires its original conditions |
 | FF | Fewer and faster | Per candidate | FF-0 baseline (done) | Per slice in the campaign below |
+| SIG | Stats Signal | `packages/producer/`, `packages/stats-producer/`, `cloudflare/src/observe/`, `cloudflare/src/node/`, CLI and docs | SIG-0 read-only baseline; coordinate with FF; per-slice gates below | Existing affected suites, fixtures and release-policy verification; production evidence per slice |
+
+## Campaign: Stats Signal
+
+### Objective and scope
+
+Owner-requested 2026-12-19. Make Stats the fleet's production evidence layer:
+diagnose failures across services, quantify the useful work a release performs
+and its resource cost, and give agents a repeatable path from an incident to a
+tested fix to a verified deployment. Borrow the engineering principles of mature
+application observability, not their entire product surface.
+
+Production Node/SQLite is the first target; keep portable-core contracts and
+supported adapters compatible. Reuse the bounded TypeScript and Rust producers,
+existing service catalog, issue grouping, deployment markers, runtime/host
+measurements and `statsctl verify`. Preserve the host protocol and its exact
+acknowledgment semantics. Do not replace the store, add a collector daemon,
+introduce a general log warehouse, or build a second release evaluator. No
+Sentry wire compatibility, full OTel SDK dependency, public ingestion,
+multi-tenancy, session replay or speculative performance research. Keep work
+and personal fleet data separate; use only public specifications and Stats
+evidence. Do not import proprietary operational material.
+
+### Sequence and gates
+
+| Slice | Work | Acceptance |
+| --- | --- | --- |
+| SIG-0 | Inventory registered services and actual running releases, producer versions and expected operations/jobs. Read a bounded seven-day production window: event counts/bytes/rows by operation, error codes and cardinality, delivery gaps, duplicate spans, coverage, missing release identity, retention, resource use, stale producers and alert state. Record unavailable reads as gaps. | Dated evidence with query, window, revision and reproducible commands; rank measured defects and missing signals. No production writes. Reuse FF-0 and refresh rather than duplicate measurements. |
+| SIG-1 | Separate measurement from diagnostic detail. Implement bounded producer-side operation counters and mergeable latency histograms, explicit per-operation detail sampling, protected failure evidence, and external-event retention/cap policy. Start with Stats polling (STA-147). | Exact fixture oracle under sampling, retries, duplicates, restart and loss; old producers work during rollout; release comparison denominators and coverage remain valid; before/after event and storage evidence. |
+| SIG-2 | Extend trace context with optional parent span identity; propagate W3C trace context at actual trusted boundaries and preserve root sampling decisions. | Cross-language golden fixtures and a two-service local trace with correct parentage, release and missing-parent behavior; no duplicate instrumentation or leaked context. |
+| SIG-3 | Agent-native onboarding and health/incident workflows, using existing CLI registry, local stack, producer fixtures and service contracts. | A fresh service can be instrumented, locally verified and queried by an agent using documented commands; bounded JSON reads expose provenance, truncation and failures. Demonstrate a real read-only incident investigation. |
+| SIG-4 | Improve actionable errors and release identity: stable grouping, sanitized diagnostics, protected failure summaries, accurate deployed artifact and source maps, regressions and issue lifecycle. | Repeated failure groups once with correct occurrence counts; genuine regressions reopen; handled/async failures are captured once; artifact-specific stack frames resolve; synthetic secrets absent. |
+| SIG-5 | Evaluate typed custom metrics, bounded structured diagnostic context, scheduled-job freshness and alert delivery. Add only justified missing capabilities, in that order of need, not as a bundle. | Each addition has a named consumer/question, bounded data/cost policy and local fault test. Cron detection distinguishes missed, failed, late and unknown. STA-130 delivery remains deferred until owner names a destination; prove notification after approval. |
+| SIG-6 | Resource and cost accounting across core services: correlate successful work with CPU, I/O, bytes, elapsed time and relevant provider cost. | Provenance/units documented; reconcile direct counts with aggregate host/service counters without pretending exact per-request attribution; compare release candidates using the existing policy evaluator. |
+| SIG-7 | Investigate selective runtime CPU profiling only for a demonstrated bottleneck that traces and existing local profiling cannot explain. | Separate owner decision on any new profiler/runtime dependency; isolated overhead, bounded capture and a useful resolved diagnosis before wider adoption. Otherwise close as unnecessary. |
+| SIG-8 | Dogfood on Stats and then willing fleet service owners (e.g. Stuff, Tansu, Niceforge and usr). | At least two real cross-service or release-regression investigations with measured coverage, cost, a tested fix and post-deploy verification; publish remaining gaps rather than claim fleet-wide completion. |
+
+SIG-0 first; SIG-1 is the first implementation priority and shares STA-147 with
+FF rather than opening parallel edits. SIG-2/3 can proceed after the signal
+contract is stable; SIG-4 may land independent correctness fixes earlier.
+SIG-5/6 follow measured gaps; SIG-7 is conditional. SIG-8 is a closeout, not
+authority to change or deploy another repository. Maintain per-slice evidence
+and status here; implementation belongs in the owning repository.
+
+### Measurement and sampling contract (SIG-1)
+
+- Count eligible operations and outcomes independently of detailed trace capture;
+  aggregate count, sum and fixed histogram buckets at the producer with a bounded
+  dimension set (service, release, stable operation, outcome and explicitly
+  approved dimensions). Do not average percentiles. Document histogram
+  approximation, unit, schema, time window, clock and reset semantics.
+- Design bounded batching, stable aggregate identity and idempotent ingestion.
+  Preserve exact acknowledged data, deduplication and gap semantics. Record
+  producer lifetime/sequence, dropped counts, saturation and sampling policy;
+  incomplete intervals remain incomplete, never zero. Bound active series and
+  buffers; make overflow visible. No synchronous I/O on the application path.
+- Keep actionable failure counts independent of detail limits. Preserve the
+  first/recent representative diagnostics during storms and count suppressed
+  repeats. Keep ordinary successful details at a workload-derived rate (e.g.
+  0.1–5% for repetitive reads); low-volume critical jobs may retain all details.
+  Exclude unnecessary poll child events; do not discard meaningful failures.
+  Root decisions propagate to children; an independently reported error is not
+  proof of a complete trace. Do not promise outcome-aware head sampling.
+- Define per-service raw-event count/byte/age limits and explicit eviction
+  policy, prioritizing useful diagnostics. Resolve STA-147's uncapped native
+  external events here. Keep rollups sufficient for release comparisons and
+  trend reads; retain exact existing history and deduplication guarantees for
+  their documented lifetime. A cap that changes the retention or replay
+  contract requires a reviewed migration, including tombstones or explicit
+  rejection semantics as appropriate, not silent eviction.
+- Existing verification currently uses observed events. Before sampling them,
+  migrate counts, failure denominators, distribution queries, coverage and
+  uncertainty checks to qualified aggregates or explicitly label sampled
+  comparisons and refuse insufficient evidence. Replay the old and new paths
+  against a known population; a sampling-policy change must not look like an
+  improvement. Retain compatibility for legacy producers and deploy the
+  receiver before emitting any new fields. Version strict schemas deliberately.
+
+### Agent workflows and healthy telemetry (SIG-3/4)
+
+Prefer a small `statsctl init` instruction command and one reusable
+`stats` agent skill to a code-generating wizard. Reuse existing
+`statsctl service inspect`, `check`, `observe`, `services usage` and
+`verify` rather than duplicate them. Add narrowly scoped doctor/health,
+investigate, usage or local commands only where an existing composition is
+insufficient. Local verification should use the existing offline stack and
+in-memory/captured fixtures. A health report must distinguish measured healthy,
+unhealthy, unavailable and not applicable; report query window, deployed
+release and exact missing evidence. Check delivery, freshness, route/operation
+coverage, duplicates, cardinality, issue capture, source maps, sampling,
+privacy, and whether required monitors can actually notify. Never treat
+absence of events as absence of faults. Compare expected job schedules with
+actual completions; keep long-lived streams and routine cancellations separate
+from ordinary latency.
+
+The skill's primary loop: identify a failure or regression, read relevant
+issue/trace/host/rollout evidence, locate the owning revision, reproduce
+locally, implement and test, deploy through the existing authorized workflow,
+then run `statsctl verify` with the established policy and coverage gates.
+Keep data reads scoped and bounded; no automatic mutations, deployment,
+credential changes or issue resolution on a diagnostic command.
+
+### Budgets and proof
+
+Reuse existing FF-2 deterministic self-observation count gates and the existing
+STA-128/W4 overhead targets as design budgets, **not** as authorization to
+re-run its consumed trials or reopen P6–P9. For a new bounded measurement, use
+the smallest representative fixture and the existing harness; record baseline,
+workload, hardware, paired measurements and uncertainty. No duplicate
+benchmark campaign.
+
+| Measure | Initial goal / gate |
+| --- | --- |
+| Routine polling raw detail | At least 95% reduction versus refreshed baseline for the selected repetitive operation; exact aggregate counts preserved and no increase in unexplained drops |
+| CPU and application latency overhead | Aim below 3% CPU and 5% latency against disabled instrumentation on representative paired workloads; inconclusive if noise exceeds the target |
+| Event visibility | p95 at most 5 s in a healthy local/qualified deployment, or explain existing batching/runtime limits and obtain an explicit budget revision |
+| Resource/storage | Explicit bounded queues, raw rows/bytes, aggregate series and retention; actual steady-state bytes/rows and CPU compared with FF-2 and workload baseline |
+| Reliability | No telemetry-caused application failures or recursive observation; collector-down and shutdown tests preserve application behavior |
+| Correctness | Sampling-independent counts match fixture oracle; no double counting; missing data visible; old/new producer compatibility and release-policy gates pass |
+| Privacy and identity | Synthetic secrets absent from serialized payloads, logs and storage; stable service/release identity for all instrumented core operations |
+| Notifications | Required notification paths tested end to end once authorized; never label deferred delivery operational |
+
+Use `make fixtures`, `make agent-test`, producer tests, `make cloudflare-test`,
+`make dashboard-test` and `make check` as appropriate to changed surfaces;
+record skipped suites and platform blockers. On musl, do not claim Workers or
+browser gates passed when their binaries cannot execute. No production
+promotion before the existing applicable release gates. Report measured
+improvement and any remaining uncertainty after each deployment.
+
+### Later, only with a concrete consumer
+
+For custom metrics, start with counters, gauges and bounded distributions;
+prefer existing operation `work` fields and rollups where sufficient. For logs,
+favor typed, bounded diagnostic events linked by trace/release, allowlisted
+fields and explicit severity; no arbitrary payload forwarding or full-text
+warehouse. For alerting, use the existing observer/outbox and an owner-approved
+destination; propose an independent dead-man check outside Threadripper, but
+do not provision it without approval. For cost accounting, expose measured
+resource units and separately versioned price assumptions (not invented
+charges). For profiles, reuse local profiling first and require a specific
+unanswered CPU question. Update the historical non-goals in [Observe](observe.md)
+only when the corresponding gated slice is accepted. Stop adding features
+when the operational question is answered.
 
 ## Campaign: Fewer and faster
 
