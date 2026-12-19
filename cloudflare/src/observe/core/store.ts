@@ -1,9 +1,8 @@
-import { CLEANUP_BATCH, HEALTH_BUCKET_MS, MAX_FUTURE_SKEW_MS, MAX_ISSUES, MAX_PAGE_SIZE, MAX_RETAINED_INVOCATIONS, MAX_RETAINED_OCCURRENCES, MAX_TRACE_INVOCATIONS, RETENTION_MS, CLEANUP_INTERVAL_MS, ROLLOUT_RETENTION_MS, MAX_ARTIFACTS, OPERATION_BUCKET_MS, MAX_RETAINED_OPERATION_ROWS, OUTCOME_BUCKET_MS, MAX_RETAINED_OUTCOME_ROWS, MAX_OUTCOME_ROUTES_PER_CLASS, OBSERVE_FILTER_REVISION } from "./limits.ts";
+import { CLEANUP_BATCH, HEALTH_BUCKET_MS, MAX_FUTURE_SKEW_MS, MAX_ISSUES, MAX_PAGE_SIZE, MAX_RETAINED_INVOCATIONS, MAX_RETAINED_OCCURRENCES, MAX_TRACE_INVOCATIONS, RETENTION_MS, CLEANUP_INTERVAL_MS, ROLLOUT_RETENTION_MS, MAX_ARTIFACTS, OPERATION_BUCKET_MS, MAX_RETAINED_OPERATION_ROWS, OUTCOME_BUCKET_MS, MAX_RETAINED_OUTCOME_ROWS, MAX_OUTCOME_ROUTES_PER_CLASS, OBSERVE_FILTER_REVISION, EXTERNAL_EVENT_CAP } from "./limits.ts";
 import { isFailedInvocation, NOTHING_UNSENT, OCCURRENCE_SOURCES, OTHER_ROUTE, OUTCOME_CLASSES, summaryTotals, type CountDelta, type Flush, type UnsentTally, type InvocationKind, type OccurrenceSource, type OutcomeEvent, type Preparation, type PreparedError, type PreparedInvocation, type RolloutPreparation, type Stage, type VersionLabel } from "./model.ts";
 import { formatFrames, readFrames, type StackFrame, type SymbolicatedFrame } from "./stack.ts";
 import { representativeFrame } from "./grouping.ts";
-import { upgradeApplicationRollups } from "../application/rollups.ts";
-import { APPLICATION_SUMMARY_INDEX_SQL, upgradeApplicationProjection } from "../application/schema.ts";
+import { evictExternalEvents, expireMinuteRollups, nearExternalCap, oldestMinuteRollupExpiryMs, REMOVED_THROUGH, upgradeApplicationState } from "../application/retention.ts";
 import { cleanupCounts, COUNT_STATEMENTS, upgradeCountEntriesView, countBucket, eventBucket, oldestCountExpiryMs, recordCounts, samplingHealth, countWindow, countedRoutes, versionRequests, type CountedRoute, type SamplingHealth, type SamplingSummary } from "./counts.ts";
 import { KEEP_ALL, type Sampling } from "./sampling.ts";
 import { OPERATION_IDS, type OperationId, type OperationSummary } from "../producer/channel.ts";
@@ -437,7 +436,6 @@ const STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS observe_external_events_time ON observe_external_events (service, event_at)",
   "CREATE INDEX IF NOT EXISTS observe_external_events_event_at ON observe_external_events (event_at)",
   "CREATE INDEX IF NOT EXISTS observe_external_events_received_at ON observe_external_events (received_at)",
-  APPLICATION_SUMMARY_INDEX_SQL,
   `CREATE TABLE IF NOT EXISTS observe_ingest_windows (
     service TEXT NOT NULL,
     window_start INTEGER NOT NULL,
@@ -471,8 +469,7 @@ export function initializeStore(db: SqlStatements): void {
       }
       db.run("DROP TABLE observe_health");
     }
-    upgradeApplicationProjection(db);
-    upgradeApplicationRollups(db);
+    upgradeApplicationState(db);
   });
 }
 
@@ -637,8 +634,10 @@ function eventIdentity(event: ExternalEvent): string {
 export function ingestExternal(db: SqlStatements, service: string, received: readonly ReceivedEvent[], nowMs: number): ExternalIngest {
   const windowStart = nowMs - (nowMs % RATE_LIMIT_WINDOW_MS);
   return db.transaction((): ExternalIngest => {
-    const count = db.rows<{ count: number }>("SELECT count FROM observe_ingest_windows WHERE service = ? AND window_start = ?", service, windowStart)[0]?.count ?? 0;
-    if (count >= MAX_BATCHES_PER_WINDOW) return { ok: false, code: "rate_limited" };
+    const admission = db.rows<{ count: number | null; removed_through: number | null }>(
+      `SELECT (SELECT count FROM observe_ingest_windows WHERE service = ? AND window_start = ?) AS count, (${REMOVED_THROUGH}) AS removed_through`, service, windowStart, service
+    )[0];
+    if ((admission?.count ?? 0) >= MAX_BATCHES_PER_WINDOW) return { ok: false, code: "rate_limited" };
     db.run(
       "INSERT INTO observe_ingest_windows (service, window_start, count) VALUES (?, ?, 1) ON CONFLICT (service, window_start) DO UPDATE SET count = count + 1",
       service, windowStart
@@ -657,6 +656,8 @@ export function ingestExternal(db: SqlStatements, service: string, received: rea
     let duplicate = 0;
     const capacity: HealthEvent[] = [];
     const incoming = received.filter(({ event }) => !prior.has(event.eventId));
+    const removedThrough = admission?.removed_through ?? 0;
+    if (incoming.some(({ event }) => event.atMs <= removedThrough)) return { ok: false, code: "expired_event" };
     duplicate = received.length - incoming.length;
     // Workers SQLite limits statements to 100 bindings; each event uses six.
     const eventsPerStatement = 16;
@@ -708,20 +709,6 @@ export interface ExternalOperationsWindow {
   readonly fromMs: number;
   readonly toMs: number;
   readonly operations: readonly ExternalOperationTotals[];
-}
-
-export function summarizeExternalOperations(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs"> = {}): ExternalOperationsWindow {
-  const { fromMs, toMs } = eventWindow(nowMs, filter.fromMs, filter.toMs);
-  const operations = db.rows<{ operation: string; events: number; failed: number; duration_sum: number; duration_max: number; first_at: number; last_at: number }>(
-    `SELECT json_extract(payload, '$.operation') AS operation, COUNT(*) AS events,
-       SUM(json_extract(payload, '$.outcome') <> 'ok') AS failed,
-       SUM(json_extract(payload, '$.durationMs')) AS duration_sum, MAX(json_extract(payload, '$.durationMs')) AS duration_max,
-       MIN(event_at) AS first_at, MAX(event_at) AS last_at
-     FROM observe_external_events WHERE service = ? AND event_at >= ? AND event_at < ?
-     GROUP BY operation ORDER BY events DESC, operation`,
-    service, fromMs, toMs
-  ).map(row => ({ operation: row.operation, events: row.events, failed: row.failed, durationMsSum: row.duration_sum, durationMsMax: row.duration_max, firstAtMs: row.first_at, lastAtMs: row.last_at }));
-  return { fromMs, toMs, operations };
 }
 
 function keptCount(invocation: PreparedInvocation, nowMs: number): CountDelta {
@@ -986,8 +973,11 @@ export function cleanup(db: SqlStatements, nowMs: number): CleanupResult {
       "DELETE FROM observe_external_events WHERE (service, event_id) IN (SELECT service, event_id FROM observe_external_events WHERE received_at <= ? OR event_at <= ? LIMIT ?)",
       cutoff, cutoff, CLEANUP_BATCH
     );
+    const evictedExternal = evictExternalEvents(db, nowMs);
+    const expiredRollups = expireMinuteRollups(db, cutoff);
     db.run("DELETE FROM observe_ingest_windows WHERE window_start < ?", nowMs - 2 * RATE_LIMIT_WINDOW_MS);
     const evicted = evict(db);
+    if (evictedExternal.removed > 0) recordHealthTallies(db, nowMs, [{ counter: "evicted", reason: "external_events", example: null, count: evictedExternal.removed }]);
     recordHealth(db, nowMs, [
       ...Array.from({ length: evicted.invocations }, (): HealthEvent => ({ counter: "evicted", reason: "invocations", example: null })),
       ...Array.from({ length: evicted.occurrences }, (): HealthEvent => ({ counter: "evicted", reason: "occurrences", example: null })),
@@ -996,7 +986,10 @@ export function cleanup(db: SqlStatements, nowMs: number): CleanupResult {
     ]);
     recordWriteCost(db, nowMs, "cleanup", Math.min(expiredInvocations, CLEANUP_BATCH) + evicted.invocations, db.rowsWritten() - writtenBefore);
     const deleted = Math.min(expiredInvocations, CLEANUP_BATCH) + Math.min(expiredOccurrences, CLEANUP_BATCH) + Math.min(expiredExternal, CLEANUP_BATCH);
-    return { deleted, evicted: evicted.invocations + evicted.occurrences, more: expiredInvocations > CLEANUP_BATCH || expiredOccurrences > CLEANUP_BATCH || expiredExternal > CLEANUP_BATCH };
+    return {
+      deleted, evicted: evicted.invocations + evicted.occurrences + evictedExternal.removed,
+      more: expiredInvocations > CLEANUP_BATCH || expiredOccurrences > CLEANUP_BATCH || expiredExternal > CLEANUP_BATCH || evictedExternal.more || expiredRollups.more
+    };
   });
 }
 
@@ -1012,10 +1005,10 @@ export function nextCleanupAt(db: SqlStatements, nowMs: number, cleaned: Cleanup
   if (cleaned.more) return nowMs;
   const oldest = db.rows<{ at: number | null }>("SELECT MIN(at) AS at FROM (SELECT MIN(observed_at) AS at FROM observe_invocations UNION ALL SELECT MIN(observed_at) FROM observe_occurrences UNION ALL SELECT MIN(event_at) FROM observe_external_events UNION ALL SELECT MIN(received_at) FROM observe_external_events)")[0]?.at ?? null;
   const flushed = db.rows<{ at: number | null }>("SELECT MIN(applied_at) AS at FROM observe_applied_flushes")[0]?.at ?? null;
-  const expiries = [oldest === null ? null : oldest + RETENTION_MS, oldestCountExpiryMs(db), flushed === null ? null : flushed + RETENTION_MS].filter(at => at !== null);
+  const expiries = [oldest === null ? null : oldest + RETENTION_MS, oldestCountExpiryMs(db), oldestMinuteRollupExpiryMs(db), flushed === null ? null : flushed + RETENTION_MS].filter(at => at !== null);
   const expiry = expiries.length === 0 ? null : Math.min(...expiries);
   if (expiry === null) return null;
-  return Math.max(expiry, nowMs + CLEANUP_INTERVAL_MS);
+  return nearExternalCap(db) ? nowMs + EXTERNAL_EVENT_CAP.protectedMs : Math.max(expiry, nowMs + CLEANUP_INTERVAL_MS);
 }
 
 function count(db: SqlStatements, query: string, ...params: SqlValue[]): number {
@@ -1390,9 +1383,8 @@ export function readTrace(db: SqlStatements, nowMs: number, traceId: string): Tr
   return { traceId, rootPresent: invocations.some(invocation => invocation.stage === "worker"), truncated: rows.length > MAX_TRACE_INVOCATIONS, invocations, occurrences };
 }
 
-export function openIssueCount(db: SqlStatements, nowMs: number): number {
-  return count(db, `SELECT COUNT(*) AS n FROM observe_issues i WHERE i.state = 'open' AND EXISTS (SELECT 1 FROM observe_occurrences o WHERE o.fingerprint = i.fingerprint AND o.propagated = 0 AND o.observed_at > ?)`, nowMs - RETENTION_MS);
-}
+/** Takes the retention cutoff as its one parameter. */
+export const OPEN_ISSUES = "SELECT COUNT(*) AS n FROM observe_issues i WHERE i.state = 'open' AND EXISTS (SELECT 1 FROM observe_occurrences o WHERE o.fingerprint = i.fingerprint AND o.propagated = 0 AND o.observed_at > ?)";
 
 export function health(db: SqlStatements, nowMs: number, sampling: Sampling = KEEP_ALL): Health {
   const cutoff = nowMs - RETENTION_MS;
@@ -1412,7 +1404,7 @@ export function health(db: SqlStatements, nowMs: number, sampling: Sampling = KE
   );
   const ingestCost = cost.find(row => row.phase === "ingest");
   const cleanupCost = cost.find(row => row.phase === "cleanup");
-  const openIssues = openIssueCount(db, nowMs);
+  const openIssues = count(db, OPEN_ISSUES, cutoff);
   const oldestExpired = backlog?.oldest ?? null;
   return {
     newestAtMs: live?.newest ?? null,

@@ -123,4 +123,4 @@ export type ExternalDecode =
 
 export type ExternalIngest =
   | { readonly ok: true; readonly accepted: number; readonly duplicate: number }
-  | { readonly ok: false; readonly code: "rate_limited" | "event_conflict" };
+  | { readonly ok: false; readonly code: "rate_limited" | "event_conflict" | "expired_event" };

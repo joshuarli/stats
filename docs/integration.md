@@ -119,7 +119,7 @@ exactly these fields; an unknown field rejects the whole batch:
 | --- | --- |
 | `schemaVersion` | The integer `1`. |
 | `eventId` | `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`, unique within the batch and the service. |
-| `atMs` | Positive integer epoch milliseconds. Must be within the 7-day retention and no more than 5 minutes in the future. |
+| `atMs` | Positive integer epoch milliseconds. Must be within the 7-day retention, newer than any event already removed from the service unless its id is still stored, and no more than 5 minutes in the future. |
 | `operation` | Low-cardinality operation name, `^[a-z][A-Za-z0-9_.-]{0,63}$`. |
 | `outcome` | Low-cardinality outcome, `^[a-z][a-z0-9_-]{0,31}$`. |
 | `durationMs` | Integer from 0 to 86,400,000. Application-reported duration. |
@@ -152,7 +152,12 @@ Caps and rejection:
 - The same `(service, eventId)` with different content is `409 event_conflict`;
   nothing from that batch is stored. Identical content is a duplicate and is not
   stored twice.
-- Events, and their event ids for deduplication, are retained for 7 days.
+- Events, and their event ids for deduplication, are retained for 7 days. A
+  service above 50,000 events or 96 MiB of payload loses its oldest successes
+  first, then its oldest failures, but never an event received in the last 15
+  minutes. An unknown event id no newer than the newest removed event is
+  `400 expired_event`, and like any refusal it rejects the whole batch. Counts
+  in the operations and summary reads keep removed events for the full 7 days.
   Stored observations carry `provenance: "application"`. A reader must not
   confuse an application-reported `durationMs` with Cloudflare's `wallMs` or
   `cpuMs`, or with a host counter.
@@ -208,7 +213,10 @@ half-open and bounded by the seven-day retention. The response contains
 `provenance: "application"`, the effective window, whole-window `totals`,
 sparse time `buckets`, the busiest 20 `operations`, `moreOperations`, and the
 service's current retained `openIssues` count. The issue count is current state,
-not a count restricted to the selected window. Missing activity gives
+not a count restricted to the selected window. When the window starts where
+events were already removed, its edges widen to whole minutes and `stepMs` is a
+whole number of minutes, because only minute totals remain there; `fromMs` and
+`toMs` state the window the totals cover exactly. Missing activity gives
 `totals: null` and no buckets. This endpoint returns no individual event payloads.
 
 `GET /api/observe/:service/external/telemetry` adds the newest 50 `recent`
@@ -338,12 +346,16 @@ Reads:
   `{ events: [{ eventId, service, receivedAtMs, provenance, event }] }`, ordered
   by event time and then event id, bounded to the 7-day retention. It is behind
   Access or the tailnet identity, never a service token. `limit` is 1 to 5000
-  (default 1000), so a busy service's day does not fit in one read.
+  (default 1000), so a busy service's day does not fit in one read. Events that
+  the per-service cap removed are absent, and nothing in this response says so.
 - `GET /api/observe/:service/external/operations?from=<ms>&to=<ms>` totals the
   same events by operation in the store, over the half-open `[from, to)`
-  clamped to retention, with no event cap: `{ fromMs, toMs, operations:
+  clamped to retention, with no event cap and including events whose raw rows
+  were removed: `{ fromMs, toMs, operations:
   [{ operation, events, failed, durationMsSum, durationMsMax, firstAtMs,
   lastAtMs }] }`, most events first. `failed` counts outcomes other than `ok`.
+  It reads rollups, and widens a window that starts among removed events to
+  whole minutes as the summary does.
   `statsctl observe application --service NAME --window 24h` reads it; unlike
   `observe operations`, it accepts any service that reports application
   telemetry, because it reads the service's own events, not Cloudflare tail

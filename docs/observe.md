@@ -36,7 +36,7 @@ SQL spans, which stay in Workers traces.
 | Producer | Classic tail events. A service publishes one diagnostics-channel `operation` message per invocation, carrying the native trace context, and one error report per caught error. |
 | Collector | The `stats-observe` Worker, a tail consumer of every observed service, with no public route |
 | Storage | One SQLite-backed `ObservationStore` Durable Object per observed service |
-| Retention | 7 days, enforced on every read; an alarm deletes expired rows in bounded batches |
+| Retention | 7 days, enforced on every read; an alarm deletes expired rows in bounded batches. Application events also have a per-service size cap |
 | Capture | Every tailed invocation, minus the excluded routes |
 | Core | Portable TypeScript with no Cloudflare imports: model, grouping, SQL. `observe.tsconfig.json` typechecks it without Workers types, and it is tested with `node --test` and `node:sqlite`. |
 | UI | The stats dashboard, proxied through its tailnet gateway; and the `pnpm observe` CLI |
@@ -126,6 +126,29 @@ production:
   cleanup runs. Events already expired, or more than 5 minutes in the future,
   are rejected with a named reason. Live retention is not erasure from Durable
   Object point-in-time recovery, which keeps 30 days.
+- **Application event cap.** Raw application events keep the seven days and are
+  also capped per service by `EXTERNAL_EVENT_CAP` in `core/limits.ts`: 50,000
+  rows or 96 MiB of payload, whichever comes first. The bytes are stored
+  payload, not database pages, because one database can hold several services
+  and other tables. Cleanup evicts the oldest successes, then the oldest
+  failures, 250 rows a pass, and never a row received in the last 15 minutes.
+  It repeats until the service is under the cap, then runs every 15 minutes
+  while a service is above half of it and hourly otherwise. Between passes a
+  service can therefore exceed the cap by what the rate limit admits: 15,360
+  events a minute. Evictions appear in store health as `evicted` with the
+  reason `external_events`.
+- **Removal floor.** `observe_external_retention` holds one row per service: its
+  raw rows and payload bytes, and `removed_through`, the newest event time whose
+  raw row was removed by age or by the cap. Triggers keep it exact. An unknown
+  event id at or below the floor is refused, so a replay of a removed event is
+  never counted again. A retained id is still recognized as a duplicate.
+- **Rollups.** Minute rollups keep every accepted event and expire seven days
+  after their minute ends. Second rollups and the per-event projection go with
+  their raw rows; they only split minutes that are still complete. Raw events
+  cannot rebuild the minutes once rows are gone, so logical snapshots carry
+  the rollups and the retention row, and an import does not recount them. A
+  snapshot taken before this schema does not import into it. Raw events are
+  immutable: an `UPDATE` aborts.
 - **Versions and rollouts.** A version is the code identity every invocation
   carries. A rollout is an event at a time that sets the traffic mix across
   versions, with a source and a message; a plain deploy is a one-version

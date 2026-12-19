@@ -23,7 +23,7 @@ export const measureDefinitions = measures.map(([name]) => `${column(name)} INTE
 export function scalarMeasures(alias: string): string {
   return measures.map(([name, expression]) => `${expression.replace(/\b(event_at|duration_ms|outcome|http_status)\b/gu, field => field === "http_status" ? `NULLIF(${alias}.http_status, 0)` : `${alias}.${field}`)} AS ${column(name)}`).join(", ");
 }
-export function aggregateMeasures(alias: string): string {
-  return measures.map(([name, , aggregate]) => `${aggregate}(${alias}.${column(name)}) AS ${name}`).join(", ");
+export function aggregateMeasures(alias: string, names: readonly (keyof ApplicationTotals)[] = measures.map(([name]) => name)): string {
+  return measures.filter(([name]) => names.includes(name)).map(([name, , aggregate]) => `${aggregate}(${alias}.${column(name)}) AS ${name}`).join(", ");
 }
 export const updateMeasures = measures.map(([name, , aggregate]) => `${column(name)} = CASE WHEN ${column(name)} IS NULL THEN excluded.${column(name)} WHEN excluded.${column(name)} IS NULL THEN ${column(name)} ELSE ${aggregate === "SUM" ? `${column(name)} + excluded.${column(name)}` : `${aggregate}(${column(name)}, excluded.${column(name)})`} END`).join(", ");

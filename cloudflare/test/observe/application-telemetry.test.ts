@@ -2,23 +2,30 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createObserveService } from "../../src/observe/core/service.ts";
-import { readApplicationSummary, readApplicationSummaryTimed, readApplicationTelemetry } from "../../src/observe/application/telemetry.ts";
+import { readApplicationSummary, readApplicationSummaryTimed, readApplicationTelemetry, summarizeExternalOperations } from "../../src/observe/application/telemetry.ts";
 import { cleanup, initializeStore, ingestExternal } from "../../src/observe/core/store.ts";
 import { APPLICATION_ROLLUP_TABLE, APPLICATION_SNAPSHOT_POLICY, APPLICATION_SUMMARY_TABLE } from "../../src/observe/application/schema.ts";
 import { beginImport, exportManifest, exportPage, finishImport, importRows, initializeMaintenance, setFence } from "../../src/core/export/snapshot.ts";
 import { nodeSqlScopes } from "../../src/node/sql.ts";
 import { receiveEvents } from "../../src/observe/ingest/failures.ts";
+import { PROVENANCE } from "../../src/observe/ingest/model.ts";
 import { encodeEvent } from "../../src/observe/ingest/codec.ts";
 import type { SqlValue } from "../../src/core/sql.ts";
 import type { ExternalEvent } from "../../src/observe/ingest/model.ts";
 import { handleApi } from "../../src/observe/http/api.ts";
-import { database, wrap, T0, H, D } from "./support.ts";
+import { database, wrap, T0, H, D, type TestDatabase } from "./support.ts";
 
 const event = (index: number, service = "stats"): ExternalEvent => ({
   schemaVersion: 1, eventId: `event-${index}`, atMs: T0 - H + index,
   operation: `operation-${index % 25}`, outcome: index % 2 === 0 ? "ok" : "error",
   durationMs: 10, work: index % 3 === 0 ? { http_status: 503 } : {}, release: "release-1", service
 });
+
+const ACCUMULATED_TABLES: ReadonlySet<string> = new Set([APPLICATION_ROLLUP_TABLE, "observe_external_retention"]);
+
+function storeRaw(db: TestDatabase, batch: readonly ExternalEvent[]): void {
+  for (const entry of batch) db.run("INSERT INTO observe_external_events VALUES (?, ?, ?, ?, ?, ?)", entry.service, entry.eventId, T0, entry.atMs, PROVENANCE, encodeEvent(entry));
+}
 
 function legacyDatabase() {
   const template = database();
@@ -27,9 +34,10 @@ function legacyDatabase() {
     initializeMaintenance(sql);
     setFence(sql, true);
     const manifest = exportManifest(sql, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
-    assert.equal(manifest.tables.length, 16);
+    const canonical = manifest.tables.filter(table => !ACCUMULATED_TABLES.has(table.name));
+    assert.equal(canonical.length, 16);
     const legacy = wrap(new DatabaseSync(":memory:"));
-    for (const table of manifest.tables) legacy.run(table.sql);
+    for (const table of canonical) legacy.run(table.sql);
     return legacy;
   } finally { template.db.close(); }
 }
@@ -54,19 +62,40 @@ await test("summary reads use compact scalar rows without opening canonical even
   } finally { db.db.close(); }
 });
 
+await test("the operations read and the summary open no raw event row or index", async context => {
+  const db = database();
+  try {
+    ingestExternal(db, "stats", await receiveEvents("stats", [event(0), event(1), event(2)]), T0);
+    const queries: { readonly sql: string; readonly values: SqlValue[] }[] = [];
+    const original = db.rows.bind(db);
+    context.mock.method(db, "rows", (sql: string, ...values: SqlValue[]) => { queries.push({ sql, values }); return original(sql, ...values); });
+    const filter = { fromMs: T0 - H + 1, toMs: T0 - 1 };
+    assert.equal(summarizeExternalOperations(db, "stats", T0, filter).operations.length, 2);
+    readApplicationSummary(db, "stats", T0, filter);
+    assert.equal(queries.length, 4);
+    const raw = new Set(original<{ rootpage: number }>("SELECT rootpage FROM sqlite_master WHERE tbl_name = 'observe_external_events' AND rootpage > 0").map(row => row.rootpage));
+    assert.equal(raw.size, 4);
+    for (const { sql, values } of queries) {
+      const code = db.db.prepare(`EXPLAIN ${sql}`).all(...values) as { opcode: string; p2: number }[];
+      assert.ok(!code.some(op => op.opcode === "OpenRead" && raw.has(op.p2)), sql);
+    }
+  } finally { db.db.close(); }
+});
+
 await test("backfilling the compact projection preserves canonical rows, export compatibility and duplicate identity", async () => {
   const db = legacyDatabase();
   try {
     const sql = nodeSqlScopes(db.db).open();
     const batch = [event(0), { ...event(1), outcome: "cancelled" }, { ...event(2), work: { http_status: 503.5 } }];
     const received = await receiveEvents("stats", batch);
-    assert.deepEqual(ingestExternal(db, "stats", received, T0), { ok: true, accepted: 3, duplicate: 0 });
+    storeRaw(db, batch);
     initializeMaintenance(sql);
     setFence(sql, true);
     const before = exportManifest(sql, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
     assert.equal(db.rows("SELECT 1 FROM sqlite_master WHERE name = ?", APPLICATION_SUMMARY_TABLE).length, 0);
     initializeStore(db);
-    assert.deepEqual(exportManifest(sql, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY), before);
+    const after = exportManifest(sql, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
+    assert.deepEqual(after.tables.filter(table => !ACCUMULATED_TABLES.has(table.name)), before.tables);
     const summary = readApplicationSummary(db, "stats", T0, {});
     assert.equal(summary.totals?.events, 3);
     assert.equal(summary.totals.requests, 1);
@@ -78,10 +107,10 @@ await test("backfilling the compact projection preserves canonical rows, export 
   } finally { db.db.close(); }
 });
 
-await test("projection creation and backfill roll back together and repeat initialization avoids another backfill", async () => {
+await test("projection creation and backfill roll back together and repeat initialization avoids another backfill", () => {
   const db = legacyDatabase();
   try {
-    ingestExternal(db, "stats", await receiveEvents("stats", [event(0)]), T0);
+    storeRaw(db, [event(0)]);
     db.failOnRun = query => query.startsWith(`INSERT INTO ${APPLICATION_SUMMARY_TABLE}`);
     assert.throws(() => initializeStore(db), /injected write failure/u);
     assert.deepEqual(db.rows("SELECT name FROM sqlite_master WHERE name = ? OR name LIKE 'observe_projection_%'", APPLICATION_SUMMARY_TABLE), []);
@@ -97,12 +126,11 @@ await test("projection creation and backfill roll back together and repeat initi
   } finally { db.db.close(); }
 });
 
-await test("canonical mutation, rollback and cleanup maintain exact projection rows", async () => {
+await test("a refused update, a rollback and cleanup leave exact projection rows", async () => {
   const db = database();
   try {
-    ingestExternal(db, "stats", await receiveEvents("stats", [event(0), event(1)]), T0);
-    const changed = { ...event(0), atMs: T0 - H / 2, durationMs: 999, work: { http_status: 200.5 } };
-    db.run("UPDATE observe_external_events SET event_at = ?, payload = ? WHERE service = ? AND event_id = ?", changed.atMs, encodeEvent(changed), "stats", changed.eventId);
+    ingestExternal(db, "stats", await receiveEvents("stats", [{ ...event(0), atMs: T0 - H / 2, durationMs: 999, work: { http_status: 200.5 } }, event(1)]), T0);
+    assert.throws(() => db.run("UPDATE observe_external_events SET event_at = ?", T0), /external events are immutable/u);
     const summary = readApplicationSummary(db, "stats", T0, {});
     const detail = readApplicationTelemetry(db, "stats", T0, {});
     assert.deepEqual(summary.totals, detail.totals);
@@ -115,15 +143,18 @@ await test("canonical mutation, rollback and cleanup maintain exact projection r
   } finally { db.db.close(); }
 });
 
-await test("canonical snapshot import rebuilds the real projection and resumes without clearing accepted rows", async () => {
+await test("snapshot import rebuilds the projection, keeps rollups whose raw rows are gone, and resumes without clearing accepted rows", async () => {
   const source = database(), target = database();
   try {
+    const removed = await receiveEvents("stats", [{ ...event(3), atMs: T0 - 2 * H }]);
+    ingestExternal(source, "stats", removed, T0);
     ingestExternal(source, "stats", await receiveEvents("stats", [event(0), event(1), event(2)]), T0);
+    source.run("DELETE FROM observe_external_events WHERE event_id = 'event-3'");
     const from = nodeSqlScopes(source.db).open(), to = nodeSqlScopes(target.db).open();
     for (const sql of [from, to]) initializeMaintenance(sql);
     setFence(from, true);
     const manifest = exportManifest(from, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
-    assert.equal(manifest.tables.length, 16);
+    assert.equal(manifest.tables.length, 18);
     beginImport(to, manifest, APPLICATION_SNAPSHOT_POLICY);
     for (const table of manifest.tables) {
       const page = exportPage(from, table.name, null, 2000, APPLICATION_SNAPSHOT_POLICY);
@@ -136,9 +167,14 @@ await test("canonical snapshot import rebuilds the real projection and resumes w
       }
     }
     finishImport(to, APPLICATION_SNAPSHOT_POLICY);
+    assert.equal(readApplicationSummary(target, "stats", T0, {}).totals?.events, 4);
     assert.deepEqual(readApplicationSummary(target, "stats", T0, {}), readApplicationSummary(source, "stats", T0, {}));
     setFence(to, true);
     assert.deepEqual(exportManifest(to, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY), manifest);
+    setFence(to, false);
+    assert.deepEqual(ingestExternal(target, "stats", removed, T0), { ok: false, code: "expired_event" });
+    ingestExternal(target, "stats", await receiveEvents("stats", [event(4)]), T0);
+    assert.equal(readApplicationSummary(target, "stats", T0, {}).totals?.events, 5);
   } finally { source.db.close(); target.db.close(); }
 });
 
