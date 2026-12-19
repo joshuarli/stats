@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
 import type { SqlDatabase, SqlValue } from "../sql.ts";
+import { IMPORT_TABLE, initializeMaintenance, MAINTENANCE_TABLE } from "./maintenance.ts";
 
 export const EXPORT_FORMAT = "stats-export/1";
 export const MAX_PAGE_ROWS = 2000;
 export const MAX_PAGE_BYTES = 4 * 1024 * 1024;
 
-const MAINTENANCE_TABLE = "stats_maintenance";
-const IMPORT_TABLE = "stats_import";
 const INTERNAL_TABLES: ReadonlySet<string> = new Set([MAINTENANCE_TABLE, IMPORT_TABLE, "schema_version"]);
 const NAME = /^[a-z_][a-z0-9_]{0,62}$/u;
 
@@ -57,11 +56,6 @@ export class SnapshotError extends Error {
 function quote(name: string): string {
   if (!NAME.test(name)) throw new SnapshotError("invalid", `unexpected identifier ${name}`);
   return `"${name}"`;
-}
-
-export function initializeMaintenance(sql: Pick<SqlDatabase, "run">): void {
-  sql.run(`CREATE TABLE IF NOT EXISTS ${MAINTENANCE_TABLE} (id INTEGER PRIMARY KEY CHECK (id = 1), state TEXT NOT NULL CHECK (state IN ('fenced', 'importing'))) STRICT`);
-  sql.run(`CREATE TABLE IF NOT EXISTS ${IMPORT_TABLE} (table_name TEXT PRIMARY KEY, manifest TEXT NOT NULL, rows INTEGER NOT NULL) STRICT`);
 }
 
 export function maintenanceState(sql: SqlDatabase): MaintenanceState {

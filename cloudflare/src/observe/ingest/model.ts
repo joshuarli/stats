@@ -89,6 +89,20 @@ export interface ExternalEventRecord {
   readonly event: ExternalEvent;
 }
 
+/** Retained events of a window. Raw events are complete only after `removedThroughMs`; null when the service has lost none. */
+export interface ExternalRead {
+  readonly events: readonly ExternalEventRecord[];
+  readonly removedThroughMs: number | null;
+}
+
+/** Checks the shape of an /external response body, whose records the store already validated at ingestion. */
+export function externalRead(body: unknown): ExternalRead {
+  const { events, removedThroughMs } = (body ?? {}) as { readonly events?: unknown; readonly removedThroughMs?: unknown };
+  if (!Array.isArray(events)) throw new Error("observe external read returned no events array");
+  if (removedThroughMs !== null && !Number.isSafeInteger(removedThroughMs)) throw new Error("observe external read returned no removal floor");
+  return { events: events as readonly ExternalEventRecord[], removedThroughMs: removedThroughMs as number | null };
+}
+
 export interface ExternalFilter {
   readonly fromMs?: number;
   readonly toMs?: number;
@@ -123,4 +137,4 @@ export type ExternalDecode =
 
 export type ExternalIngest =
   | { readonly ok: true; readonly accepted: number; readonly duplicate: number }
-  | { readonly ok: false; readonly code: "rate_limited" | "event_conflict" };
+  | { readonly ok: false; readonly code: "rate_limited" | "event_conflict" | "expired_event" };

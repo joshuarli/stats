@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { beginImport, initializeMaintenance, exportManifest, exportPage, finishImport, importProgress, importRows, maintenanceState, setFence, SnapshotError, type ObjectManifest, type SnapshotPolicy } from "../../src/core/export/snapshot.ts";
+import { initializeMaintenance } from "../../src/core/export/maintenance.ts";
+import { beginImport, exportManifest, exportPage, finishImport, importProgress, importRows, maintenanceState, setFence, SnapshotError, type ObjectManifest, type SnapshotPolicy } from "../../src/core/export/snapshot.ts";
 import { migrate } from "../../src/core/installation/schema.ts";
 import type { SqlDatabase, SqlValue } from "../../src/core/sql.ts";
 import { initializeStore } from "../../src/observe/core/store.ts";

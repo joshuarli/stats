@@ -199,7 +199,13 @@ export async function handleApi(request: Request, path: string, store: ObserveSe
       const decoded = decodeBatch(body, { service, nowMs });
       if (!decoded.ok) return failure(400, decoded.code, decoded.message);
       const result = await store.ingestExternal(service, decoded.batch.events);
-      if (!result.ok) return result.code === "rate_limited" ? failure(429, "rate_limited", "too many batches in this minute") : failure(409, "event_conflict", "an event id was already stored with different content");
+      if (!result.ok) {
+        switch (result.code) {
+          case "rate_limited": return failure(429, result.code, "too many batches in this minute");
+          case "event_conflict": return failure(409, result.code, "an event id was already stored with different content");
+          case "expired_event": return failure(400, result.code, "an unknown event is no newer than events already removed from this service");
+        }
+      }
       return json({ accepted: result.accepted, duplicate: result.duplicate }, result.accepted > 0 ? 202 : 200);
     }
     const artifact = /^\/artifacts\/([^/]+)\/([^/]+)$/u.exec(path);
@@ -294,7 +300,7 @@ export async function handleApi(request: Request, path: string, store: ObserveSe
         if (!/^\d{1,4}$/u.test(limit) || value < 1 || value > 5000) throw new BadRequest("invalid limit");
         filter.limit = value;
       }
-      return json({ events: await store.external(service, filter) });
+      return json(await store.external(service, filter));
     }
     const trace = /^\/traces\/([^/]+)$/u.exec(path);
     if (trace !== null) {

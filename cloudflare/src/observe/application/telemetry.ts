@@ -1,7 +1,8 @@
 import type { SqlStatements } from "../../core/sql.ts";
-import { aggregateMeasures, measureColumns, scalarMeasures } from "./measures.ts";
-import { APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE } from "./schema.ts";
-import { eventWindow, openIssueCount } from "../core/store.ts";
+import { REMOVED_THROUGH } from "./retention.ts";
+import { aggregateMeasures, APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, measureColumns, MINUTE_MS, scalarMeasures, SECOND_MS } from "./schema.ts";
+import { RETENTION_MS } from "../core/limits.ts";
+import { eventWindow, OPEN_ISSUES, type ExternalOperationsWindow, type ExternalOperationTotals } from "../core/store.ts";
 import { PROVENANCE, type ExternalEvent, type ExternalEventRecord, type ExternalFilter } from "../ingest/model.ts";
 
 export interface ApplicationTotals {
@@ -51,21 +52,22 @@ interface ReadClock {
   issuesMs: number;
 }
 
-type SummaryInterval = readonly [resolution: 0 | 1000 | 60000, fromMs: number, toMs: number, bucketAtMs: number];
-const SUMMARY_RESOLUTIONS = [60000, 1000] as const;
+type SummaryInterval = readonly [resolution: 0 | typeof SECOND_MS | typeof MINUTE_MS, fromMs: number, toMs: number, bucketAtMs: number];
+const SUMMARY_RESOLUTIONS = [MINUTE_MS, SECOND_MS] as const;
 // SQLite-backed Durable Objects allow 100 bound parameters: https://developers.cloudflare.com/durable-objects/platform/limits/
-const SUMMARY_SQL = `SELECT * FROM (WITH ranges AS MATERIALIZED (
+const RANGES = `ranges AS MATERIALIZED (
       SELECT json_extract(value, '$[0]') AS resolution, json_extract(value, '$[1]') AS lo, json_extract(value, '$[2]') AS hi, json_extract(value, '$[3]') AS atMs FROM json_each(?)
-    ), events AS MATERIALIZED (
-      SELECT r.atMs, CASE WHEN v.operation_present = 1 THEN v.operation END AS operation, ${measureColumns.split(", ").map(name => `v.${name}`).join(", ")}
+    )`;
+const RANGE_EVENTS = `SELECT r.atMs, CASE WHEN v.operation_present = 1 THEN v.operation END AS operation, ${measureColumns.split(", ").map(name => `v.${name}`).join(", ")}
       FROM ranges r CROSS JOIN ${APPLICATION_ROLLUP_TABLE} v WHERE r.resolution IN (1000, 60000) AND v.service = ? AND v.resolution = r.resolution AND v.bucket >= r.lo AND v.bucket < r.hi
       UNION ALL
-      SELECT r.atMs, p.operation, ${scalarMeasures("p")} FROM ranges r CROSS JOIN ${APPLICATION_SUMMARY_TABLE} p WHERE r.resolution = 0 AND p.service = ? AND p.event_at >= r.lo AND p.event_at < r.hi
-    ), buckets AS (
+      SELECT r.atMs, p.operation, ${scalarMeasures("p")} FROM ranges r CROSS JOIN ${APPLICATION_SUMMARY_TABLE} p WHERE r.resolution = 0 AND p.service = ? AND p.event_at >= r.lo AND p.event_at < r.hi`;
+const SUMMARY_SQL = `SELECT * FROM (WITH ${RANGES}, events AS MATERIALIZED (${RANGE_EVENTS}), buckets AS (
       SELECT 0 AS kind, atMs, NULL AS operation, ${aggregateMeasures("events")} FROM events GROUP BY atMs
     ), operations AS (
       SELECT 1 AS kind, NULL AS atMs, operation, ${aggregateMeasures("events")} FROM events GROUP BY operation ORDER BY events DESC, operation LIMIT 21
     ) SELECT * FROM buckets UNION ALL SELECT * FROM operations) ORDER BY kind, atMs, events DESC, operation`;
+const OPERATIONS_SQL = `SELECT * FROM (WITH ${RANGES} SELECT operation, ${aggregateMeasures("events", ["events", "failed", "durationMsSum", "durationMsMax", "firstAtMs", "lastAtMs"])} FROM (${RANGE_EVENTS}) events GROUP BY operation) ORDER BY events DESC, operation`;
 
 type SummaryRow = ApplicationTotals & (
   | { readonly kind: 0; readonly atMs: number; readonly operation: null }
@@ -93,11 +95,21 @@ function windowTotals(buckets: readonly ApplicationTotals[]): ApplicationTotals 
   return checked(total);
 }
 
-function summarize(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs">, clock?: ReadClock): ApplicationSummary {
+interface RollupWindow {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly unitMs: typeof SECOND_MS | typeof MINUTE_MS;
+}
+
+/** Only whole minutes outlive their raw rows, so a window that starts where rows were removed widens to the minutes that hold its edges. */
+function rollupWindow(nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs">, removedThrough: number): RollupWindow {
   const { fromMs, toMs } = eventWindow(nowMs, filter.fromMs, filter.toMs);
-  const stepMs = Math.max(1000, Math.ceil((toMs - fromMs) / 120_000) * 1000);
-  // OpenOrange 1.0.2 treats a leading WITH as a write turn. Keep SELECT first until its read classifier supports CTEs.
-  const queryStarted = clock?.now();
+  if (fromMs > removedThrough) return { fromMs, toMs, unitMs: SECOND_MS };
+  const minuteOf = (atMs: number): number => Math.floor(atMs / MINUTE_MS) * MINUTE_MS;
+  return { fromMs: minuteOf(fromMs), toMs: minuteOf(toMs) > removedThrough ? toMs : Math.ceil(toMs / MINUTE_MS) * MINUTE_MS, unitMs: MINUTE_MS };
+}
+
+function rollupIntervals({ fromMs, toMs }: RollupWindow, stepMs: number): readonly SummaryInterval[] {
   const intervals: SummaryInterval[] = [];
   const split = (lo: number, hi: number, level: number, atMs: number): void => {
     if (lo >= hi) return;
@@ -108,9 +120,29 @@ function summarize(db: SqlStatements, service: string, nowMs: number, filter: Pi
     else split(lo, hi, level + 1, atMs);
   };
   for (let atMs = fromMs; atMs < toMs; atMs += stepMs) split(atMs, Math.min(toMs, atMs + stepMs), 0, atMs);
+  return intervals;
+}
+
+export function summarizeExternalOperations(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs"> = {}): ExternalOperationsWindow {
+  const removedThrough = db.rows<{ removed_through: number }>(REMOVED_THROUGH, service)[0]?.removed_through ?? 0;
+  const window = rollupWindow(nowMs, filter, removedThrough);
+  const { fromMs, toMs } = window;
+  const operations = db.rows<ExternalOperationTotals>(OPERATIONS_SQL, JSON.stringify(rollupIntervals(window, toMs - fromMs)), service, service).map(row => ({ ...row }));
+  return { fromMs, toMs, operations };
+}
+
+function summarize(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs">, clock?: ReadClock): ApplicationSummary {
+  const issuesStarted = clock?.now();
+  const state = db.rows<{ openIssues: number; removedThrough: number | null }>(`SELECT (${OPEN_ISSUES}) AS openIssues, (${REMOVED_THROUGH}) AS removedThrough`, nowMs - RETENTION_MS, service)[0];
+  if (clock !== undefined) clock.issuesMs = clock.now() - issuesStarted!;
+  const window = rollupWindow(nowMs, filter, state?.removedThrough ?? 0);
+  const { fromMs, toMs, unitMs } = window;
+  const stepMs = Math.max(unitMs, Math.ceil((toMs - fromMs) / 120 / unitMs) * unitMs);
+  // OpenOrange 1.0.2 treats a leading WITH as a write turn. Keep SELECT first until its read classifier supports CTEs.
+  const queryStarted = clock?.now();
   const rows = db.rows<SummaryRow>(
     SUMMARY_SQL,
-    JSON.stringify(intervals), service, service
+    JSON.stringify(rollupIntervals(window, stepMs)), service, service
   );
   if (clock !== undefined) clock.queryMs = clock.now() - queryStarted!;
   const buckets: (ApplicationTotals & { readonly atMs: number })[] = [];
@@ -119,13 +151,10 @@ function summarize(db: SqlStatements, service: string, nowMs: number, filter: Pi
     if (kind === 0) buckets.push({ ...checked(totals), atMs });
     else operations.push({ ...checked(totals), operation });
   }
-  const issuesStarted = clock?.now();
-  const openIssues = openIssueCount(db, nowMs);
-  if (clock !== undefined) clock.issuesMs = clock.now() - issuesStarted!;
   return {
     provenance: PROVENANCE, fromMs, toMs, stepMs,
     totals: windowTotals(buckets),
-    openIssues,
+    openIssues: state?.openIssues ?? 0,
     buckets,
     operations: operations.slice(0, 20),
     moreOperations: operations.length > 20,

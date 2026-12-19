@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { comparisonBounds, DEPLOYMENT_BUCKET_MS, type MetricRow } from "../../src/deployments/compare.ts";
 import type { Deployment } from "../../src/deployments/model.ts";
-import { compareServiceDeployment, SERVICE_COMPARISON_CAVEAT, type MinuteRollup, type ProbeSource } from "../../src/deployments/service-compare.ts";
+import { compareServiceDeployment, SERVICE_COMPARISON_CAVEAT, type ApplicationTruncation, type MinuteRollup, type ProbeSource } from "../../src/deployments/service-compare.ts";
 import type { ExternalEvent, ExternalEventRecord } from "../../src/observe/ingest/model.ts";
 import { parseServicePolicyText } from "../../src/cli/verify/policy.ts";
 import { decodeServiceComparison } from "../../src/deployments/service-decode.ts";
@@ -261,7 +261,7 @@ await test("--service refuses --project, --wait, and a policy for another servic
   assert.equal((JSON.parse(node.stdout) as Document).error?.code, "unsupported_on_target");
 });
 
-function withApplicationRead(read: { readonly applicationTruncated?: boolean; readonly applicationProblem?: string }, events: readonly ExternalEventRecord[]) {
+function withApplicationRead(read: { readonly applicationTruncation?: ApplicationTruncation; readonly applicationProblem?: string }, events: readonly ExternalEventRecord[]) {
   const { before, after } = comparisonBounds(CANDIDATE.atMs, "1h");
   const rollups = cgroupRollups(CANDIDATE, 1, 0.5);
   return compareServiceDeployment({ service: "web", deployment: CANDIDATE, deployments: [PREVIOUS, CANDIDATE], hostIds: [HOST], hostRollups: hostId => rollups.get(hostId) ?? [], probeRows: [...probeRows(before, 40, 1), ...probeRows(after, 40, 1)], probeSource: "probed", window: "1h", now: AT + 3 * HOUR, truncated: false, applicationEvents: events, ...read });
@@ -274,9 +274,10 @@ function completeEvents(): ExternalEventRecord[] {
 
 const WORK_POLICY = { metric: "application.cpuPerWork", operation: "note.save", work: "saves", floor: 0.0001 };
 
-for (const [name, read, code] of [
-  ["a truncated application read", { applicationTruncated: true }, "application-truncated"],
-  ["a failed application read", { applicationProblem: "the observe store did not answer" }, "application-unavailable"]
+for (const [name, read, code, detail] of [
+  ["a truncated application read", { applicationTruncation: "read-limit" }, "application-truncated", "Application telemetry for these windows exceeded the 5000-event read limit; partial events are withheld."],
+  ["an application read that reaches removed events", { applicationTruncation: "removed-events" }, "application-truncated", "Application telemetry for these windows reaches back to events already removed by age or by the service's cap; partial events are withheld."],
+  ["a failed application read", { applicationProblem: "the observe store did not answer" }, "application-unavailable", "Application telemetry unavailable: the observe store did not answer"]
 ] as const) {
   await test(`${name} suppresses every application-derived metric and the verdicts that depend on them, and keeps host and cgroup levels`, async () => {
     const body = withApplicationRead(read, completeEvents());
@@ -286,7 +287,7 @@ for (const [name, read, code] of [
     assert.deepEqual(body.metrics.filter(metric => metric.metric.startsWith("application.")), []);
     assert.equal(body.metrics.find(metric => metric.metric === "service.cpu")?.verdict, "improved");
     assert.equal(body.sources.find(source => source.source === "application")?.status, "unavailable");
-    if (code === "application-truncated") assert.equal(body.applicationSuppression?.detail, "Application telemetry for these windows exceeded the 5000-event read limit; partial events are withheld.");
+    assert.equal(body.applicationSuppression?.detail, detail);
     const verdict = await verify(body, [], policyFile(`${code}.json`, WORK_POLICY));
     assert.equal(verdict.run.code, 5, verdict.run.stdout);
     assert.equal(verdict.document.payload?.verdict, "insufficient-data");

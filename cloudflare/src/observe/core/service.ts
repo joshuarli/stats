@@ -7,15 +7,15 @@ import { representativeFrame, sha256Hex } from "./grouping.ts";
 import { RETENTION_MS } from "./limits.ts";
 import { createSymbolicator } from "./symbolicate.ts";
 import {
-  cleanup, decodeFlush, eventWindow, explore, health, objectMethods, ingest, ingestExternal, issueOccurrences, latestFrames, listIssues, listTraces, nextCleanupAt, readArtifact, readExternalEvents, readIssue, summarizeExternalOperations, readTrace, recordArtifact, recordRollouts, rolloutImpact, setIssueState, statsWindow,
+  cleanup, decodeFlush, eventWindow, explore, health, objectMethods, ingest, ingestExternal, issueOccurrences, latestFrames, listIssues, listTraces, nextCleanupAt, readArtifact, readExternalEvents, readIssue, readTrace, recordArtifact, recordRollouts, rolloutImpact, setIssueState, statsWindow,
   KEEP_ALL_COUNTING, type ArtifactResult, type CleanupResult, type CountingPolicy, type Exploration, type Health, type IngestResult, type ObjectMethods, type IssueState, type IssueSummary, type Occurrence, type Page, type RolloutImpact,
   type RolloutResult, type RouteStats, type StatsWindow, type TraceDetail, type TraceFilter, type TracePage, type WindowQuery, type ExternalOperationsWindow
 } from "./store.ts";
 import { profileWindow, type ProfileWindow } from "./profile.ts";
 import { receiveEvents } from "../ingest/failures.ts";
-import type { ExternalEvent, ExternalEventRecord, ExternalFilter, ExternalIngest } from "../ingest/model.ts";
+import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalRead } from "../ingest/model.ts";
 import type { SqlStatements } from "../../core/sql.ts";
-import { readApplicationSummaryTimed, readApplicationTelemetry, type ApplicationSummaryRead, type ApplicationTelemetry } from "../application/telemetry.ts";
+import { readApplicationSummaryTimed, readApplicationTelemetry, summarizeExternalOperations, type ApplicationSummaryRead, type ApplicationTelemetry } from "../application/telemetry.ts";
 
 export interface ServiceHealth extends Health {
   readonly databaseBytes: number;
@@ -37,7 +37,7 @@ export interface ObserveService {
   profile(filter: { readonly fromMs?: number; readonly toMs?: number }): Promise<ProfileWindow>;
   artifact(artifact: Artifact): Promise<ArtifactOutcome>;
   ingestExternal(service: string, events: readonly ExternalEvent[]): Promise<ExternalIngest>;
-  external(service: string, filter: ExternalFilter): Promise<readonly ExternalEventRecord[]>;
+  external(service: string, filter: ExternalFilter): Promise<ExternalRead>;
   externalOperations(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ExternalOperationsWindow>;
   applicationTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationTelemetry>;
   platformTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<PlatformTelemetry>;

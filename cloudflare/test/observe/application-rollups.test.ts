@@ -3,11 +3,11 @@ import test from "node:test";
 import { database, T0, H, D } from "./support.ts";
 import { ingestExternal } from "../../src/observe/core/store.ts";
 import { receiveEvents } from "../../src/observe/ingest/failures.ts";
-import { readApplicationSummary } from "../../src/observe/application/telemetry.ts";
+import { readApplicationSummary, summarizeExternalOperations } from "../../src/observe/application/telemetry.ts";
 import type { ExternalEvent } from "../../src/observe/ingest/model.ts";
 import type { SqlValue } from "../../src/core/sql.ts";
 
-await test("rollup rows equal raw aggregates across unaligned windows and canonical mutations", async context => {
+await test("rollup reads equal the aggregates of every accepted event across unaligned windows, before and after raw rows go", async context => {
   const db = database();
   try {
     const events: ExternalEvent[] = Array.from({ length: 540 }, (_, i) => ({ schemaVersion: 1, eventId: `e${i}`, atMs: T0 - H + Math.floor(i / 3) * 6731 + i % 3 * 231 + Math.floor(i / 3) % 17, operation: `op${Math.floor(i / 3) % 24}`, outcome: i % 3 === 0 ? "cancelled" : i % 2 === 0 ? "ok" : "error", durationMs: i, work: i % 4 === 0 ? { http_status: 200 + i % 400 } : {}, release: "r", service: "stats" }));
@@ -22,20 +22,30 @@ await test("rollup rows equal raw aggregates across unaligned windows and canoni
     let actual: unknown;
     let oracle: ReturnType<typeof original> | undefined;
     context.mock.method(db, "rows", (sql: string, ...args: SqlValue[]) => { const rows = sql.includes("WITH ranges") && oracle !== undefined ? oracle : original(sql, ...args); if (sql.includes("WITH ranges")) actual = rows; return rows; });
-    const check = () => {
-      for (const [from, to] of [[T0 - H + 31, T0 - H + 900003], [T0 - H + 999, T0 - H + 120001], [T0 - H, T0], [T0 - 6 * H + 31, T0], [T0 - D + 999, T0 - 1234], [T0 - 7 * D + 31, T0]] as const) {
+    const check = (table: string, effective: (from: number, to: number) => readonly [number, number]) => {
+      for (const [from, to] of [[T0 - H + 31, T0 - H + 5_021], [T0 - H + 2_013, T0 - H + 30_500], [T0 - H + 31, T0 - H + 900003], [T0 - H + 999, T0 - H + 120001], [T0 - H, T0], [T0 - 6 * H + 31, T0], [T0 - D + 999, T0 - 1234], [T0 - 7 * D + 31, T0]] as const) {
         const result = readApplicationSummary(db, "stats", T0, { fromMs: from, toMs: to });
-        const raw = original(`SELECT * FROM (WITH events AS MATERIALIZED (SELECT event_at, operation, outcome, duration_ms, NULLIF(http_status, 0) AS http_status FROM observe_application_projection WHERE service = ? AND event_at >= ? AND event_at < ?), buckets AS (SELECT 0 AS kind, CAST((event_at - ?) / ? AS INTEGER) * ? + ? AS atMs, NULL AS operation, ${measures} FROM events GROUP BY atMs), operations AS (SELECT 1 AS kind, NULL AS atMs, operation, ${measures} FROM events GROUP BY operation ORDER BY events DESC, operation LIMIT 21) SELECT * FROM buckets UNION ALL SELECT * FROM operations) ORDER BY kind, atMs, events DESC, operation`, "stats", from!, to!, from!, result.stepMs, result.stepMs, from!);
+        const [lo, hi] = effective(from, to);
+        assert.deepEqual([result.fromMs, result.toMs], [lo, hi]);
+        const raw = original(`SELECT * FROM (WITH events AS MATERIALIZED (SELECT event_at, operation, outcome, duration_ms, NULLIF(http_status, 0) AS http_status FROM ${table} WHERE service = ? AND event_at >= ? AND event_at < ?), buckets AS (SELECT 0 AS kind, CAST((event_at - ?) / ? AS INTEGER) * ? + ? AS atMs, NULL AS operation, ${measures} FROM events GROUP BY atMs), operations AS (SELECT 1 AS kind, NULL AS atMs, operation, ${measures} FROM events GROUP BY operation ORDER BY events DESC, operation LIMIT 21) SELECT * FROM buckets UNION ALL SELECT * FROM operations) ORDER BY kind, atMs, events DESC, operation`, "stats", lo, hi, lo, result.stepMs, result.stepMs, lo);
         assert.deepEqual(actual, raw);
         oracle = raw;
         assert.equal(JSON.stringify(readApplicationSummary(db, "stats", T0, { fromMs: from, toMs: to })), JSON.stringify(result));
         oracle = undefined;
+        assert.deepEqual(summarizeExternalOperations(db, "stats", T0, { fromMs: from, toMs: to }), {
+          fromMs: lo, toMs: hi,
+          operations: original(`SELECT operation, COUNT(*) AS events, SUM(outcome <> 'ok') AS failed, SUM(duration_ms) AS durationMsSum, MAX(duration_ms) AS durationMsMax, MIN(event_at) AS firstAtMs, MAX(event_at) AS lastAtMs FROM ${table} WHERE service = ? AND event_at >= ? AND event_at < ? GROUP BY operation ORDER BY events DESC, operation`, "stats", lo, hi).map(row => ({ ...row as object }))
+        });
       }
     };
-    check();
-    db.run("UPDATE observe_external_events SET event_at = event_at + 1299, payload = '{}' WHERE event_id = ?", "e1");
-    db.run("UPDATE observe_external_events SET payload = ? WHERE event_id = ?", '{"operation":""}', "e4");
+    check("observe_application_projection", (from, to) => [from, to]);
+    assert.throws(() => db.run("UPDATE observe_external_events SET payload = '{}' WHERE event_id = 'e1'"), /external events are immutable/u);
+    db.run("CREATE TABLE accepted_events AS SELECT * FROM observe_application_projection");
     db.run("DELETE FROM observe_external_events WHERE event_id IN ('e2', 'e3', 'e5', 'legacy-known')");
-    check();
+    const removedThrough = T0 - H + 6731 + 2 * 231 + 1, M = 60_000;
+    check("accepted_events", (from, to) => {
+      const lastMinute = to - to % M;
+      return [from - from % M, lastMinute > removedThrough ? to : Math.ceil(to / M) * M];
+    });
   } finally { db.db.close(); }
 });

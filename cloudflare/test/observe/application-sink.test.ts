@@ -106,7 +106,7 @@ await test("reported errors reach application issues and resolve uploaded source
     const decoded = decodeBatch(text, { service: "stats", nowMs: NOW });
     assert.ok(decoded.ok);
     assert.equal(decoded.batch.events[0]!.diagnostics!.frames.length, 31);
-    assert.equal((await service.external("stats", {}))[0]!.event.outcome, "error");
+    assert.equal((await service.external("stats", {})).events[0]!.event.outcome, "error");
     const response = await handleApi(new Request("https://observe.test/api/observe/stats/issues"), "/issues", service, "stats", NOW);
     assert.equal(response.status, 200);
     const issues = await response.json() as { items: { fingerprint: string; frame: string }[] };

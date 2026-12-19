@@ -1,7 +1,7 @@
 import type { PlatformTelemetry } from "../../../../packages/platform-bridge/src/contract.ts";
 import { DurableObject } from "cloudflare:workers";
 import type { Artifact, ObservedRollout, OutcomeEvent, Preparation, VersionLabel } from "../core/model.ts";
-import type { ExternalEvent, ExternalEventRecord, ExternalFilter, ExternalIngest } from "../ingest/model.ts";
+import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalRead } from "../ingest/model.ts";
 import { initializeStore, KEEP_ALL_COUNTING, type CountingPolicy, type Exploration, type IngestResult, type ObjectMethods, type IssueState, type IssueSummary, type Occurrence, type Page, type RolloutImpact, type RolloutResult, type StatsWindow, type TraceDetail, type TraceFilter, type TracePage, type WindowQuery, type ExternalOperationsWindow } from "../core/store.ts";
 import type { ProfileWindow } from "../core/profile.ts";
 import { createObserveService, type ArtifactOutcome, type MaintainedService, type ObserveService, type ServiceHealth } from "../core/service.ts";
@@ -9,7 +9,8 @@ import { CLEANUP_INTERVAL_MS } from "../core/limits.ts";
 import { POLICIES } from "../core/policies.ts";
 import { CloudflareSql } from "../../cloudflare/sql.ts";
 import { handleMaintenance } from "../../core/export/http.ts";
-import { initializeMaintenance, maintenanceState } from "../../core/export/snapshot.ts";
+import { initializeMaintenance } from "../../core/export/maintenance.ts";
+import { maintenanceState } from "../../core/export/snapshot.ts";
 import { APPLICATION_SNAPSHOT_POLICY } from "../application/schema.ts";
 import type { ApplicationSummaryRead, ApplicationTelemetry } from "../application/telemetry.ts";
 
@@ -87,7 +88,7 @@ export class ObservationStore extends DurableObject<ObserveEnv> implements Obser
     if (result.ok && result.accepted > 0 && await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + CLEANUP_INTERVAL_MS);
     return result;
   }
-  async external(service: string, filter: ExternalFilter): Promise<readonly ExternalEventRecord[]> { return this.service.external(service, filter); }
+  async external(service: string, filter: ExternalFilter): Promise<ExternalRead> { return this.service.external(service, filter); }
   async externalOperations(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ExternalOperationsWindow> { return this.service.externalOperations(service, filter); }
   async applicationTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationTelemetry> { return this.service.applicationTelemetry(service, filter); }
   async platformTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<PlatformTelemetry> { return this.service.platformTelemetry(service, filter); }

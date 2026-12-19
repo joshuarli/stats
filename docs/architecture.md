@@ -679,7 +679,7 @@ project `DeploymentComparison` (invocation counts are `null` and
   window is still open it gives the time it closes. On a target that runs no
   health probes, `probe` says so;
 - `applicationSuppression`, `null` or `{ code, detail }` with `code`
-  `application-truncated` (the event read for both windows reached its 5,000-event limit, `APPLICATION_EVENT_READ_LIMIT`) or
+  `application-truncated` (the event read for both windows reached its 5,000-event limit, `APPLICATION_EVENT_READ_LIMIT`, or starts at or before the newest raw event removed by age or the cap) or
   `application-unavailable` (the target has no reader, or the observe store did
   not answer). Either one withholds every application-derived value: `work` is
   empty, no `application.*` metric is returned, and `application` is
@@ -1113,17 +1113,20 @@ Application summary SQL combines whole-minute and whole-second cells from
 `observe_application_rollups` with fractional boundary events from
 `observe_application_projection`. The projection stores one scalar row per
 canonical event. Canonical mutation triggers maintain the projection, whose
-triggers maintain both rollup resolutions in the same transaction. Deletion
-rebuilds the affected second cell before its minute cell, preserving maxima.
-The schema transaction creates and backfills derived state once; later actor
-activations skip the backfill.
+triggers maintain both rollup resolutions in the same transaction. Deleting a
+raw event removes its projection row and its second cell but leaves the minute
+cell, which expires by its own age. A window that starts at or before the newest
+removed event widens to whole minutes and reports the widened bounds. Raw events
+are immutable. The schema transaction creates and backfills this state once;
+later activations skip the backfill. [Observe](observe.md) describes the cap and
+the removal floor.
 
 Scalars retain the original JSON expressions' nulls. HTTP status uses an internal
 zero sentinel that reads convert to null. Operation keys distinguish null from
 empty text. Canonical payloads, duplicate identity and complete summary responses
-remain unchanged. Logical backups omit both derived tables and rebuild them
-through the canonical mutation triggers. The payload-containing index remains
-available for legacy projection backfill.
+remain unchanged. Logical backups omit the projection, which an import rebuilds
+through the insert trigger, and include the rollups and the
+`observe_external_retention` row, which raw events can no longer rebuild.
 
 `cloudflare/src/client/` is a Solid application built by Vite's client
 environment and charted with uPlot. `api.ts` decodes every response once at the

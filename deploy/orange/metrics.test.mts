@@ -150,7 +150,7 @@ async function metrics(root: string, directory: string) {
     const schemas = await manifests();
     assert.deepEqual(schemas, [
       { schemaSha256: "559dd48a83287dce2819935dff7b06de92f4a69a8e0d3747c6e7633d2ce835f8", tables: (schemas[0] as { tables: unknown[] }).tables },
-      { schemaSha256: "484df217758ba57b8ec79ba18f8e5ae27fcf41e037ba0fad0092d71030cad4e0", tables: (schemas[1] as { tables: unknown[] }).tables }
+      { schemaSha256: "365ff849da4e3a7306832ee3014fe6a2f0253b55a1ca27e019399d9314f96edf", tables: (schemas[1] as { tables: unknown[] }).tables }
     ]);
     assert.deepEqual((schemas[0] as { tables: { name: string }[] }).tables.map(table => table.name), [
       "collector_runs", "host_history_versions", "host_system", "hosts", "project_deployment_coverage",
@@ -158,8 +158,8 @@ async function metrics(root: string, directory: string) {
       "project_samples", "rollup_pending_hours", "rollups", "samples", "service_deployments", "service_probe_results", "service_probe_round", "services"
     ]);
     assert.deepEqual((schemas[1] as { tables: { name: string }[] }).tables.map(table => table.name), [
-      "observe_applied_flushes", "observe_artifacts", "observe_counts", "observe_external_events",
-      "observe_health_events", "observe_ingest_windows", "observe_invocations", "observe_issues",
+      "observe_application_rollups", "observe_applied_flushes", "observe_artifacts", "observe_counts",
+      "observe_external_events", "observe_external_retention", "observe_health_events", "observe_ingest_windows", "observe_invocations", "observe_issues",
       "observe_occurrences", "observe_operations", "observe_outcomes", "observe_profile",
       "observe_rollout_shares", "observe_rollouts", "observe_version_labels", "observe_write_cost"
     ]);
