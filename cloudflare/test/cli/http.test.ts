@@ -46,15 +46,58 @@ await test("an unsolicited 304 is not accepted as data", async () => {
   }
 });
 
-await test("a stalled response times out after bounded retries", async () => {
+await test("a read that times out is attempted once, because the server may still be running the abandoned query", async () => {
   const origin = await fakeOrigin(() => undefined);
   try {
     const http = await client(origin.origin, { timeoutMs: 40 });
     const error = await failure(http.getJson("/x", value => value));
     assert.equal(error.code, "timeout");
+    assert.equal(http.requests(), 1);
+    await new Promise<void>(resolve => setTimeout(resolve, 20));
+    assert.equal(origin.seen.length, 1);
+  } finally {
+    await origin.close();
+  }
+});
+
+await test("a response that stalls after its headers also times out without a retry", async () => {
+  const origin = await fakeOrigin((_, response) => { response.writeHead(200, { "content-type": "application/json" }); response.write("["); });
+  try {
+    const http = await client(origin.origin, { timeoutMs: 40 });
+    assert.equal((await failure(http.getJson("/x", value => value))).code, "timeout");
+    assert.equal(http.requests(), 1);
+  } finally {
+    await origin.close();
+  }
+});
+
+await test("other retryable failures keep two retries: a dropped connection, then 502, 503 and 504", async () => {
+  const origin = await fakeOrigin(request => { request.socket.destroy(); });
+  try {
+    const http = await client(origin.origin);
+    assert.equal((await failure(http.getJson("/x", value => value))).code, "network");
     assert.equal(http.requests(), 3);
   } finally {
     await origin.close();
+  }
+  for (const status of [502, 503, 504]) {
+    let answered = 0;
+    const flaky = await fakeOrigin((_, response) => { answered += 1; sendJson(response, answered < 3 ? { error: { message: "busy" } } : [answered], answered < 3 ? status : 200); });
+    try {
+      const http = await client(flaky.origin);
+      assert.deepEqual(await http.getJson("/x", value => value), { kind: "ok", value: [3], etag: null });
+      assert.equal(http.requests(), 3, `status ${status}`);
+    } finally {
+      await flaky.close();
+    }
+  }
+  const down = await fakeOrigin((_, response) => { sendJson(response, { error: { message: "down" } }, 503); });
+  try {
+    const http = await client(down.origin);
+    assert.equal((await failure(http.getJson("/x", value => value))).code, "http_503");
+    assert.equal(http.requests(), 3);
+  } finally {
+    await down.close();
   }
 });
 

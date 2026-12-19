@@ -127,7 +127,7 @@ export function createHttpClient(options: HttpOptions): HttpClient {
       try {
         reply = await attempt(target, accept, limit, extra);
       } catch (error) {
-        const retryable = error instanceof Error && "code" in error && (error.code === "network" || error.code === "timeout");
+        const retryable = error instanceof Error && "code" in error && error.code === "network";
         if (last || !retryable) throw error;
         await pause(tries);
         continue;
