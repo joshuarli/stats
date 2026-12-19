@@ -207,7 +207,9 @@ Shipped to the repository, not deployed:
 1. Time the migration on a copy of the production store. It is one transaction at startup, before the server listens. On the 200,000-row store it took 47 to 165 ms with a warm page cache, about 1.8 s cold, and 9.4 s in the worst cold run. It grows with the store, and the size of `stuff`'s store is unknown.
 2. Take a logical backup with the running release before the first start. Snapshots from the previous release do not import into this schema, so that backup restores only into the previous release.
 
-A rollback to the previous release opens the migrated store, but it enforces neither the cap nor the floor, so a replay of a removed event is counted again.
+A rollback to the previous release opens the migrated store, but it enforces neither the cap nor the floor, so a replay of a removed event is counted again. Only events removed by the cap are exposed: the previous receiver already rejects an event older than seven days, so a service that never passed 50,000 retained rows cannot double count. Prefer rolling forward. If a rollback is unavoidable, treat the counts of any service that reached the cap as unproven from the rollback until seven days later.
+
+Both preconditions need the production store, and reading it can stall the service. Do them in one window the owner approves: stop the server, copy the whole data directory (the only complete Node backup), start it again, then time the migration on the copy with the server's own release.
 
 ### Agent workflows and healthy telemetry (SIG-3/4)
 
