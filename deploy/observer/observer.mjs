@@ -26,7 +26,7 @@ export function runnerWebhook(file) {
 const runnerConditions = new Set(['smolrunners', 'smolrunners-worker']);
 
 function deliveryId(record) {
-  if (typeof record.id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(record.id)
+  if (typeof record?.id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(record.id)
       || typeof record.at !== 'string' || !Number.isFinite(Date.parse(record.at))) throw new Error('invalid delivery record');
   return record.id;
 }
@@ -38,7 +38,11 @@ export class Outbox {
     this.webhook = webhook;
     this.pending = [];
     this.open = new Set();
-    const delivered = new Set(journal(this.receipts).map(deliveryId));
+    const delivered = new Set(journal(this.receipts).map(receipt => {
+      const id = deliveryId(receipt);
+      if (Object.keys(receipt).length !== 2) throw new Error('invalid runner receipt');
+      return id;
+    }));
     for (const record of journal(this.path)) {
       if (record.transition === 'open') this.open.add(record.condition);
       else if (record.transition === 'resolve') this.open.delete(record.condition);

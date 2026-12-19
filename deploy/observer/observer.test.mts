@@ -524,6 +524,11 @@ test('saved alerts cannot route unrelated conditions or invalid delivery records
     writeFileSync(resolve(dir, 'alerts.jsonl'), JSON.stringify(invalid) + '\n');
     assert.throws(() => new Outbox(dir));
   }
+  writeFileSync(resolve(dir, 'alerts.jsonl'), JSON.stringify({ ...record, condition: 'smolrunners' }) + '\n');
+  for (const invalid of [null, record, { id: record.id, at: 'bad' }]) {
+    writeFileSync(resolve(dir, 'runner-delivered.jsonl'), JSON.stringify(invalid) + '\n');
+    assert.throws(() => new Outbox(dir), /invalid (delivery record|runner receipt)/);
+  }
 });
 
 test('initial demand can warm up but failed and expired observations cannot suppress alerts', async () => {

@@ -105,7 +105,9 @@ Delivery is ordered and at least once. Deduplicate on `Idempotency-Key`
 (the event ID). Return 2xx after acceptance. Each attempt has eight
 seconds. Redirects, other statuses and network errors keep that event
 at the front of the queue for retry after 30 seconds. Observation continues
-independently. Preserve `alerts.jsonl` and `runner-delivered.jsonl` together
+independently during network retries. A local receipt write failure stops
+the observer so that supervision can restart it from durable state.
+Preserve `alerts.jsonl` and `runner-delivered.jsonl` together
 across restarts. Pending records without receipts resume at the configured
 destination. Earlier unconfigured transitions stay local. Other Stats
 conditions remain local under STA-130. Host loss stops delivery.
