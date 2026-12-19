@@ -149,7 +149,12 @@ explicit parent span ID. Node SQLite cannot measure rows read, so Node operation
 events omit that work field.
 
 With `APPLICATION_EVENTS_RELEASE` configured, Node records response-header
-latency and a separate response-body completion or cancellation event. Browser
+latency and a separate response-body completion or cancellation event. A
+successful read that runs no described operation, such as the `/api/v1/hosts`
+poll, stores only its `http.<method>.<route>` event: no `installation.request`
+and no completed `http.response.body`. A health-probe round that does nothing
+stores no event. Failures, cancelled bodies and described operations such as
+`host.history` keep their `installation.request` and body events. Browser
 journeys use the same bounded, authenticated admission as the Worker.
 
 Node samples process CPU, memory, event-loop delay and utilization, garbage

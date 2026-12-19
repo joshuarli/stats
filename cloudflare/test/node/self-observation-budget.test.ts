@@ -21,7 +21,9 @@ import { fixtureSource, scratchDirectory } from "./support.ts";
 const BUDGET = {
   ingestFrame: { events: 0, rows: 0, executions: 0 },
   runtimeTick: { transactions: 1, rows: 2, executions: 3, payloadBytes: 2000 },
-  apiRead: { events: 3, rows: 5, transactions: 1 }
+  apiRead: { events: 1, rows: 3, transactions: 1 },
+  failedRead: { events: 2 },
+  cancelledRead: { events: 2 }
 } as const;
 
 const counter = installSqlCounter();
@@ -103,6 +105,15 @@ await test("self-observation stays within its budget per unit of work", async ()
     assert.ok(read.events <= BUDGET.apiRead.events, `read events ${read.events}`);
     assert.ok(read.rows <= BUDGET.apiRead.rows, `read rows ${read.rows}`);
     assert.ok(read.transactions <= BUDGET.apiRead.transactions, `read observe transactions ${read.transactions}`);
+
+    // Failures and cancellations keep their detail: the request event plus the failed invocation or the cancelled body.
+    const failed = await measure(observeFile, () => assert.rejects(application.capture(new Request(`${origin}/api/v1/hosts`), async () => { application.operations.invocation(); throw new Error("failed read"); })));
+    assert.equal(failed.events, BUDGET.failedRead.events, `failed read events ${failed.events}`);
+    const cancelled = await measure(observeFile, async () => {
+      const response = await application.capture(new Request(`${origin}/api/v1/hosts`), async () => { application.operations.invocation(); return new Response("[]"); });
+      application.bodyCompletion(response)!(true);
+    });
+    assert.equal(cancelled.events, BUDGET.cancelledRead.events, `cancelled read events ${cancelled.events}`);
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

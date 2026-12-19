@@ -18,6 +18,7 @@ interface RequestContext {
   readonly operations: OperationSummary[];
   invoked: boolean;
   active: boolean;
+  quiet: boolean;
 }
 
 function id(bytes: number): string {
@@ -35,7 +36,7 @@ function excluded(request: Request): boolean {
 }
 
 export class NodeApplicationEvents {
-  private readonly responseTraces = new WeakMap<Response, string>();
+  private readonly responseContexts = new WeakMap<Response, RequestContext>();
   private readonly context = new AsyncLocalStorage<RequestContext | null>();
   private readonly producer: ReturnType<typeof createBindingProducer>;
   private readonly options: ApplicationEventSinkOptions;
@@ -65,9 +66,7 @@ export class NodeApplicationEvents {
     this.operations = {
       invocation: () => {
         const context = this.context.getStore();
-        if (context === null) return;
         if (context?.active) context.invoked = true;
-        else this.recordInvocation(id(16), Date.now(), 0, "ok");
       },
       operation: summary => {
         const context = this.context.getStore();
@@ -90,7 +89,7 @@ export class NodeApplicationEvents {
       if (excluded(request) || new URL(request.url).pathname === "/api/v1/ui-journeys") return run();
       const response = await captureApplicationRequest(request, run, { ...this.options, monotonic: () => performance.now() });
       const context = this.context.getStore();
-      if (context !== undefined && context !== null) this.responseTraces.set(response, context.traceId);
+      if (context !== undefined && context !== null) this.responseContexts.set(response, context);
       return response;
     });
   }
@@ -104,17 +103,20 @@ export class NodeApplicationEvents {
   }
 
   bodyCompletion(response: Response): ((cancelled: boolean) => void) | undefined {
-    const traceId = this.responseTraces.get(response);
-    if (traceId === undefined) return undefined;
+    const context = this.responseContexts.get(response);
+    if (context === undefined) return undefined;
     const started = performance.now();
-    return cancelled => this.record({ atMs: Date.now(), operation: "http.response.body", outcome: cancelled ? "cancelled" : "ok",
-      durationMs: Math.min(86_400_000, Math.max(0, Math.round(performance.now() - started))),
-      work: { http_status: response.status }, trace: { traceId, spanId: id(8) } });
+    return cancelled => {
+      if (!cancelled && context.quiet) return;
+      this.record({ atMs: Date.now(), operation: "http.response.body", outcome: cancelled ? "cancelled" : "ok",
+        durationMs: Math.min(86_400_000, Math.max(0, Math.round(performance.now() - started))),
+        work: { http_status: response.status }, trace: { traceId: context.traceId, spanId: id(8) } });
+    };
   }
 
   async run(request: Request, run: () => Promise<Response>): Promise<Response> {
     if (excluded(request)) return this.context.run(null, run);
-    const context: RequestContext = { traceId: traceId(request), atMs: Date.now(), started: performance.now(), operations: [], invoked: false, active: true };
+    const context: RequestContext = { traceId: traceId(request), atMs: Date.now(), started: performance.now(), operations: [], invoked: false, active: true, quiet: false };
     return this.context.run(context, async () => {
       let outcome = "error";
       try {
@@ -123,7 +125,8 @@ export class NodeApplicationEvents {
         return response;
       } finally {
         context.active = false;
-        if (context.invoked || context.operations.length > 0) this.recordInvocation(context.traceId, context.atMs, Math.min(86_400_000, Math.max(0, Math.round(performance.now() - context.started))), outcome);
+        context.quiet = outcome === "ok" && context.invoked && context.operations.length === 0;
+        if (!context.quiet && (context.invoked || context.operations.length > 0)) this.recordInvocation(context.traceId, context.atMs, Math.min(86_400_000, Math.max(0, Math.round(performance.now() - context.started))), outcome);
         for (const summary of context.operations) this.recordOperation(context.traceId, summary, outcome);
       }
     });
