@@ -12,12 +12,21 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** make-it-fast
 - **Effort:** M
 
+### STA-155 · P1 · The event cap drops every older successful event while failures exceed it
+
+- **Area:** Receiver · Application events
+- **Where:** cloudflare/src/observe/application/retention.ts (`evictExternalEvents`)
+- **Problem:** Over the cap, successful events are removed before failed ones, and `removed_through` rises to the newest event removed. When a service holds more than 50,000 failed events, every successful event older than the 15-minute protection goes, and the floor follows 15 minutes behind now. An event delivered later than that is then refused as `expired_event`, and comparisons read as truncated. Seen on a copy of production: the `stuff` outage of 2026-12-19 left 66,852 failed events, and after the drain the floor was 15 minutes old while 50,000 events remained.
+- **Recommendation:** Bound the share of the cap that failed events may hold, so an outage cannot displace all successful events. Acceptance: with more failed events than the cap, the store keeps the newest events of both outcomes and the floor stays older than the protection window.
+- **Fix with:** none
+- **Effort:** S
+
 ### STA-154 · P2 · Registered services lack the identity and health that diagnosis needs
 
 - **Area:** Operations · Service registry
 - **Where:** service registrations; docs/integration.md (sections 4 and 9)
-- **Problem:** On 2026-12-19, of 15 registered services, 8 had no deployment marker (Stats among them, so `verify --service stats` exits 4), 7 had no health URL, 5 answered HTTP 200 with a body Stats rejects and so read as down, and 2 reported a cgroup. No read exposes the producer package version, so a stale producer cannot be found.
-- **Recommendation:** Mark each Stats activation from its deploy, correct the five health bodies in their own repositories, and decide whether to remove the five retired `oo-*` registrations. Removal revokes credentials and needs the owner. Acceptance: `statsctl service check` exits 0 for every service kept.
+- **Problem:** On 2026-12-19, of 15 registered services (10 since the five retired `oo-*` registrations were removed that day), 8 had no deployment marker (Stats among them, so `verify --service stats` exits 4), 7 had no health URL, 5 answered HTTP 200 with a body Stats rejects and so read as down, and 2 reported a cgroup. No read exposes the producer package version, so a stale producer cannot be found.
+- **Recommendation:** Mark each Stats activation from its deploy, and correct the five health bodies in their own repositories. Acceptance: `statsctl service check` exits 0 for every service kept.
 - **Fix with:** none
 - **Effort:** M
 

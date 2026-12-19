@@ -202,14 +202,16 @@ Shipped to the repository, not deployed:
 - The covering index is gone: 1,902 to 1,219 bytes an event on a 200,000-row store spread over 6.9 days, and the 7d operations read there fell from about 190 ms to 60 to 72 ms.
 - `/external` returns `removedThroughMs` beside its events, read in the same synchronous call, and a comparison whose read starts at or before it is `application-truncated`.
 
-**Preconditions for deploying 1A:**
+**Preconditions for deploying 1A** (both met on 2026-12-19, in an owner-approved window):
 
-1. Time the migration on a copy of the production store. It is one transaction at startup, before the server listens. On the 200,000-row store it took 47 to 165 ms with a warm page cache, about 1.8 s cold, and 9.4 s in the worst cold run. It grows with the store, and the size of `stuff`'s store is unknown.
-2. Take a logical backup with the running release before the first start. Snapshots from the previous release do not import into this schema, so that backup restores only into the previous release.
+1. **Backup:** Stats was stopped for 12 s (22:27:56 to 22:28:08 UTC) and the whole data directory copied to `/var/lib/stats-node/sig1a-copy` in the guest (3.8 GB). A second copy on Threadripper matched it file by file. Pre-1A snapshots do not import into the new schema, so this copy restores only into the previous release.
+2. **Migration time:** `stuff`'s store is 3.2 GB with 2,168,056 events over seven days. Opening every store as the server does at startup took 25.2 s and 25.8 s cold (1,220 MB read from disk) and 1.2 s and 3.7 s warm, on Threadripper itself, not in the guest. It runs before the server listens. `quick_check` passed afterwards.
+
+**What deploying does to `stuff`:** cleanup then removes about 2.1 million events, 250 at a time. On the copy that took 8,461 passes and 267 s of work on the event loop: median 11.6 ms, p99 129 ms, longest 12.7 s. Disk writeback from making the copy may explain part of the longest pass. The file stays 3.2 GB, 98% free pages, until it is vacuumed. At `stuff`'s current rate 50,000 events cover about two hours.
+
+**Open before deploying:** STA-155, the cap removes every successful event first.
 
 A rollback to the previous release opens the migrated store, but it enforces neither the cap nor the floor, so a replay of a removed event is counted again. Only events removed by the cap are exposed: the previous receiver already rejects an event older than seven days, so a service that never reached 50,000 rows or 96 MiB of payload cannot double count. Prefer rolling forward. If a rollback is unavoidable, treat the counts of any service that reached the cap as unproven from the rollback until seven days later.
-
-Both preconditions need the production store, and reading it can stall the service. Do them in one window the owner approves: stop the server, copy the whole data directory (the only complete Node backup), start it again, then time the migration on the copy with the server's own release.
 
 ### Agent workflows and healthy telemetry (SIG-3/4)
 
