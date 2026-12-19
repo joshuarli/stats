@@ -6,7 +6,7 @@ This is the single plan for this repository: all current and future work, and th
 
 **Owner decision, 2026-12-16: pause P6–P9 and speculative performance research indefinitely.** Preserve all drafts and evidence; ordinary production reliability, compatibility, security and necessary maintenance remain in scope. The candidate qualification is separate. Resume performance work only on explicit owner direction identifying a measured operational bottleneck.
 
-- **Stats Signal (owner-requested 2026-12-19):** [production evidence and telemetry quality](#campaign-stats-signal). SIG-0 is [recorded](#sig-0-results-2026-12-19) and the [SIG-1 contract](#sig-1-contract-proposal) is proposed, not implemented. Next: slices 1A and 1B in parallel, with the STA-152 fix. Do not read `stuff` application events with `statsctl` before 1A; that read stalls production (STA-153). New signal types are gated by demonstrated need. This does not reopen P6–P9, authorize an external alert destination, or change the accepted production revision.
+- **Stats Signal (owner-requested 2026-12-19):** [production evidence and telemetry quality](#campaign-stats-signal). SIG-0 is [recorded](#sig-0-results-2026-12-19) and the [SIG-1 contract](#sig-1-contract-proposal) is proposed, not implemented. Slice 1B and the STA-152 fix are integrated, not deployed. Next: slice 1A. Do not read `stuff` application events with `statsctl` before 1A; that read stalls production (STA-153). New signal types are gated by demonstrated need. This does not reopen P6–P9, authorize an external alert destination, or change the accepted production revision.
 
 - **Fewer and faster (owner-authorized 2026-12-17):** a bounded [simplification investigation](#campaign-fewer-and-faster) across all areas, distinct from the paused performance work. FF-0 baseline is recorded; FF-1 starts with the top-ranked high-confidence candidates.
 
@@ -328,7 +328,7 @@ Proposed budget, enforced by FF-2 as a deterministic count check over fixtures. 
 | --- | --- | --- |
 | Host ingest frame | 0 self-observation events, rows or executions | 0 (`excluded()`, `src/node/application.ts:32`) |
 | 10 s runtime tick | at most 1 transaction, 2 rows changed, 3 executions (FF-2 tightened it from 5 to the measured steady state), 2,000 B payload | 1 transaction, 1 row, 3 executions, 1,653 B (at FF-2; FF-0 measured 8.14 executions, 1,650 B) |
-| API read (`/api/v1/hosts`) | at most 3 events, 5 rows written, 1 observe transaction | 3 events, 5 rows, 1 observe transaction (at FF-2; FF-0 measured 3 to 4 events, 5 to 6 rows) |
+| API read (`/api/v1/hosts`) | at most 1 event, 3 rows written, 1 observe transaction; a failed or cancelled read 2 events (SIG-1B tightened it from 3 events and 5 rows) | 1 event, 3 rows, 1 observe transaction (at SIG-1B; FF-2 measured 3 events, 5 rows) |
 | Observer cycle | 0 spawned processes | 1 |
 | Production-equivalent day | at most 30,000 rows, 20 MB logical, 120,000 executions | about 27,500 rows, 19.2 MB, 111,000 executions |
 
