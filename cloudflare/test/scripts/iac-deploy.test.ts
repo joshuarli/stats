@@ -12,9 +12,15 @@ await test("observer direct reads and mandatory agent deployments use the retain
   assert.deepEqual(hostKeys.sort(), ["stats-recovery-vm", "stuff-primary", "threadripper"]);
   const probes: unknown = JSON.parse(readFileSync(join(repo, "deploy/observer/stuff-content.json"), "utf8"));
   assert.ok(Array.isArray(probes));
-  const direct = probes.filter(probe => probe.path === "direct");
-  assert.ok(direct.length > 0);
-  for (const probe of direct) assert.equal(probe.resolve, "100.98.145.91");
+  let direct = 0;
+  for (const probe of probes as unknown[]) {
+    assert.ok(typeof probe === "object" && probe !== null && "path" in probe);
+    if (probe.path !== "direct") continue;
+    assert.ok("resolve" in probe);
+    assert.equal(probe.resolve, "100.98.145.91");
+    direct++;
+  }
+  assert.ok(direct > 0);
 });
 
 const IAC = `${LOG_CALL}[ "$1" != "$STUB_FAIL" ] || exit 1
