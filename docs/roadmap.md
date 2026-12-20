@@ -222,6 +222,18 @@ Shipped to the repository, not deployed:
 - **Host load:** the first open's migration took 20 min while the host's disk was saturated by other work, compared with 25 s measured on a quiet host. Schedule the window when Threadripper is quiet, and stop heavy sessions for its duration.
 - **Telemetry gap:** ingest is down from the stop to the new release listening: about 15 s of backup, the migration, the drain and the restart. Each producer keeps its newest 256 events. Only `stuff` overflows that queue: at its average of 3.6 events a second it loses about 220 events a minute, about 3,500 for a 16-minute quiet-host drain and about 8,800 for a 40-minute busy one, which is 0.2 to 0.4% of a week. The next busiest producers, Stats at about 4 events a minute and `discover` at about 2, fill their queues in about an hour or more, so they lose nothing in a window that size. No producer sends interval frames yet.
 
+**Stuff on producer v0.3.0: budget and frame retention (2026-12-20).** These figures were read from the production copy's minute rollups for the seven days to 2026-12-19 22:27 UTC.
+
+- **Topology:** `stuff` sends from three producers, `reader-a`, `reader-b` and `publisher` on `stuff-primary` (Stuff's [native host](https://github.com/laputa-systems/stuff/blob/main/docs/native-host.md)). Each runs the producer vendored at v0.2.0 in `crates/stuff-worker/vendor/stats-producer`. In a normal hour the three emit only two operations: `registry.request` (32,241 events) and `stuff.native.runtime` (180, one per instance a minute). A minute holds two or three operation/outcome series, three at most.
+- **Week by operation:** `registry.request` had 2,139,420 events, 66,836 of them failed. Of those failures, 66,161 fell in the 132 minutes with more than five failures, which was the outage. `stuff.native.runtime` had 29,861, and publication attempts 25.
+- **Budget for at most 50,000 raw events a week:**
+  - The runtime event alone takes 60% of the budget at one a minute. Send it every five minutes (about 6,000), or carry its counters elsewhere.
+  - The v0.3.0 failure capture keeps the first five failures a minute per operation and code, then 1 in 100. Over this week that keeps about 1,300.
+  - A 1% detail rate on successful `registry.request` keeps about 20,700.
+  - That totals about 28,000 a week, a 98.7% cut. Exact counts and latency stay in the frames.
+- **Frame retention:** three always-on producers write about 4,320 frames a day, 30,240 a week, against the 50,000-frame cap: 1.65 times headroom. The cap holds seven days for up to four always-on producers; a fifth or more would hold less. Restarts start new lifetimes without raising the frame rate. At about 1.1 kB a frame with three series, a week is about 33 MB against the 96 MiB byte cap.
+- **Before Stuff's Worker build moves to v0.3.0:** decide whether it may send frames at all. Every isolate would be a separate producer lifetime.
+
 A rollback to the previous release opens the migrated store, but it enforces neither the cap nor the floor, so a replay of a removed event is counted again. Only events removed by the cap are exposed: the previous receiver already rejects an event older than seven days, so a service that never reached 50,000 rows or 96 MiB of payload cannot double count. Prefer rolling forward. If a rollback is unavoidable, treat the counts of any service that reached the cap as unproven from the rollback until seven days later.
 
 ### Agent workflows and healthy telemetry (SIG-3/4)
