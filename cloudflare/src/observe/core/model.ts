@@ -94,6 +94,7 @@ export interface ServiceOperationReading {
 export interface TraceContext {
   readonly traceId: string;
   readonly spanId: string;
+  readonly parentSpanId?: string;
 }
 
 export interface ObservedError {
@@ -204,7 +205,8 @@ export async function prepareInvocation(input: ObservedInvocation, policy: Messa
 }
 
 export function rejection(input: ObservedInvocation): Rejection | null {
-  if (input.trace !== null && (!TRACE_ID.test(input.trace.traceId) || !SPAN_ID.test(input.trace.spanId))) return "invalid_trace";
+  if (input.trace !== null && (!TRACE_ID.test(input.trace.traceId) || !SPAN_ID.test(input.trace.spanId)
+    || (input.trace.parentSpanId !== undefined && (typeof input.trace.parentSpanId !== "string" || !SPAN_ID.test(input.trace.parentSpanId) || input.trace.parentSpanId === input.trace.spanId)))) return "invalid_trace";
   if (input.version !== null && !VERSION.test(input.version)) return "invalid_version";
   if ((input.stage === "object") !== (input.objectId !== null) || (input.objectId !== null && !OBJECT_ID.test(input.objectId))) return "invalid_object";
   if (input.label === "" || utf8Length(input.label) > MAX_LABEL_BYTES || hasControlCharacter(input.label)) return "invalid_label";

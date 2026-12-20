@@ -1,5 +1,6 @@
 mod backoff;
 mod frames;
+mod trace_context;
 mod wire;
 
 use backoff::backoff_delay;
@@ -13,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+pub use trace_context::{format_traceparent, parse_traceparent, TraceParent};
 pub use wire::{MAX_BATCH_BYTES, MAX_EVENTS};
 use wire::{decode_ack, encode_batch, WireBatch, WireDelivery, WireError, WireEvent, WireTrace, MAX_ACK_BYTES};
 
@@ -25,6 +27,7 @@ const CONTENT_TYPE: &str = "application/json";
 pub struct Trace {
     pub trace_id: String,
     pub span_id: String,
+    pub parent_span_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -841,7 +844,7 @@ fn normalize(event: OperationEvent, config: &Config) -> Option<WireEvent> {
     if host.as_deref().is_some_and(|text| !valid_label(text)) {
         return None;
     }
-    let trace = event.trace.map(|trace| WireTrace { trace_id: trace.trace_id, span_id: trace.span_id });
+    let trace = event.trace.map(|trace| WireTrace { trace_id: trace.trace_id, span_id: trace.span_id, parent_span_id: trace.parent_span_id });
     if trace.as_ref().is_some_and(|trace| !valid_trace(trace)) {
         return None;
     }
@@ -900,7 +903,11 @@ fn valid_error_code(text: &str) -> bool {
 }
 
 fn valid_trace(trace: &WireTrace) -> bool {
-    hex_id(&trace.trace_id, 32) && hex_id(&trace.span_id, 16)
+    let parent = trace
+        .parent_span_id
+        .as_deref()
+        .is_none_or(|parent| parent != trace.span_id && hex_id(parent, 16));
+    hex_id(&trace.trace_id, 32) && hex_id(&trace.span_id, 16) && parent
 }
 
 fn hex_id(text: &str, width: usize) -> bool {

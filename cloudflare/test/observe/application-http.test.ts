@@ -17,7 +17,17 @@ await test("HTTP correlation retains only valid nonzero W3C trace identities", a
       waitUntil: promise => pending.push(promise), post: async body => { events.push(...body.events); return true; }
     });
     await Promise.all(pending);
-    assert.deepEqual(events[0]?.trace, valid ? { traceId: "11111111111111111111111111111111", spanId: "2222222222222222" } : undefined);
+    const trace = events[0]?.trace;
+    assert.ok(trace !== undefined);
+    assert.match(trace.spanId, /^(?!0{16})[0-9a-f]{16}$/u);
+    assert.notEqual(trace.spanId, "2222222222222222");
+    if (valid) {
+      assert.equal(trace.traceId, "11111111111111111111111111111111");
+      assert.equal(trace.parentSpanId, "2222222222222222");
+    } else {
+      assert.match(trace.traceId, /^(?!0{32})[0-9a-f]{32}$/u);
+      assert.equal(trace.parentSpanId, undefined);
+    }
     assert.doesNotMatch(JSON.stringify(events), /secret-not-a-trace/u);
   }
 });

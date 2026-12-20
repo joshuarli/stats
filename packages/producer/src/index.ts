@@ -8,6 +8,7 @@ import {
 
 export type { Diagnostics, EventError, OperationEvent, Trace } from "./protocol.ts";
 export { MAX_BATCH_BYTES, MAX_EVENTS, SCHEMA_VERSION } from "./protocol.ts";
+export { formatTraceparent, parseTraceparent, type TraceParent } from "./trace-context.ts";
 
 const MAX_ACK_BYTES = 4096;
 const DEFAULT_QUEUE_LIMIT = 256;
@@ -206,7 +207,8 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     if (work === null || typeof eventRelease !== "string" || !RELEASE.test(eventRelease)) return null;
     if (instance !== undefined && !INSTANCE.test(instance)) return null;
     if (host !== undefined && !HOST.test(host)) return null;
-    if (input.trace !== undefined && (!TRACE_ID.test(input.trace.traceId) || !SPAN_ID.test(input.trace.spanId))) return null;
+    if (input.trace !== undefined && (!TRACE_ID.test(input.trace.traceId) || !SPAN_ID.test(input.trace.spanId)
+      || (input.trace.parentSpanId !== undefined && (typeof input.trace.parentSpanId !== "string" || !SPAN_ID.test(input.trace.parentSpanId) || input.trace.parentSpanId === input.trace.spanId)))) return null;
     if (input.errorCode !== undefined && (typeof input.errorCode !== "string" || !ERROR_CODE.test(input.errorCode) || input.outcome === SUCCESS_OUTCOME)) return null;
     if (input.diagnostics !== undefined && (input.diagnostics.version !== 1 || typeof input.diagnostics.name !== "string" || typeof input.diagnostics.message !== "string" || !Array.isArray(input.diagnostics.frames) || !input.diagnostics.frames.every(frame => typeof frame === "string"))) return null;
     return {
@@ -221,7 +223,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
       service,
       ...(instance === undefined ? {} : { instance }),
       ...(host === undefined ? {} : { host }),
-      ...(input.trace === undefined ? {} : { trace: input.trace }),
+      ...(input.trace === undefined ? {} : { trace: { traceId: input.trace.traceId, spanId: input.trace.spanId, ...(input.trace.parentSpanId === undefined ? {} : { parentSpanId: input.trace.parentSpanId }) } }),
       ...(input.errorCode === undefined ? {} : { error: { code: input.errorCode } }),
       ...(input.diagnostics === undefined ? {} : { diagnostics: boundedDiagnostics(input.diagnostics) })
     };

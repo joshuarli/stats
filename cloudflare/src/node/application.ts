@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
-import { createBindingProducer, type ProducerStats } from "../../../packages/producer/src/index.ts";
+import { createBindingProducer, parseTraceparent, type ProducerStats, type Trace } from "../../../packages/producer/src/index.ts";
 import type { OperationSink } from "../operations.ts";
 import type { OperationSummary } from "../observe/producer/channel.ts";
 import { captureApplicationRequest } from "../observe/application/http.ts";
@@ -12,7 +12,8 @@ import { handleApi } from "../observe/http/api.ts";
 import type { NodeObservations } from "./observations.ts";
 
 interface RequestContext {
-  readonly traceId: string;
+  traceId: string;
+  requestSpanId: string | undefined;
   readonly atMs: number;
   readonly started: number;
   readonly operations: OperationSummary[];
@@ -26,8 +27,7 @@ function id(bytes: number): string {
 }
 
 function traceId(request: Request): string {
-  const parent = /^00-([a-f0-9]{32})-([a-f0-9]{16})-([a-f0-9]{2})$/u.exec(request.headers.get("traceparent") ?? "");
-  return parent !== null && !/^0+$/u.test(parent[1]!) && !/^0+$/u.test(parent[2]!) ? parent[1]! : id(16);
+  return parseTraceparent(request.headers.get("traceparent") ?? "")?.traceId ?? id(16);
 }
 
 function excluded(request: Request): boolean {
@@ -55,9 +55,7 @@ export class NodeApplicationEvents {
       for (const event of body.events) this.record({
         eventId: event.eventId, atMs: event.atMs, release: event.release, operation: event.operation,
         outcome: event.outcome, durationMs: event.durationMs, work: event.work,
-        ...(event.operation.startsWith("http.") && this.context.getStore() != null
-          ? { trace: { traceId: this.context.getStore()!.traceId, spanId: id(8) } }
-          : event.trace === undefined ? {} : { trace: event.trace }),
+        ...(event.trace === undefined ? {} : { trace: event.trace }),
         ...(event.error === undefined ? {} : { errorCode: event.error.code }),
         ...(event.instance === undefined ? {} : { instance: event.instance })
       });
@@ -77,8 +75,8 @@ export class NodeApplicationEvents {
         }
         else {
           const trace = id(16);
-          this.recordInvocation(trace, Date.now(), summary.durationMs ?? 0, "ok");
-          this.recordOperation(trace, summary, "ok");
+          this.recordInvocation(trace, Date.now(), summary.durationMs ?? 0, "ok", undefined);
+          this.recordOperation(trace, summary, "ok", undefined);
         }
       }
     };
@@ -87,7 +85,16 @@ export class NodeApplicationEvents {
   capture(request: Request, run: () => Promise<Response>): Promise<Response> {
     return this.run(request, async () => {
       if (excluded(request) || new URL(request.url).pathname === "/api/v1/ui-journeys") return run();
-      const response = await captureApplicationRequest(request, run, { ...this.options, monotonic: () => performance.now() });
+      const response = await captureApplicationRequest(request, run, {
+        ...this.options,
+        monotonic: () => performance.now(),
+        onRequestSpan: span => {
+          const context = this.context.getStore();
+          if (context === undefined || context === null) return;
+          context.traceId = span.traceId;
+          context.requestSpanId = span.spanId;
+        }
+      });
       const context = this.context.getStore();
       if (context !== undefined && context !== null) this.responseContexts.set(response, context);
       return response;
@@ -110,13 +117,13 @@ export class NodeApplicationEvents {
       if (!cancelled && context.quiet) return;
       this.record({ atMs: Date.now(), operation: "http.response.body", outcome: cancelled ? "cancelled" : "ok",
         durationMs: Math.min(86_400_000, Math.max(0, Math.round(performance.now() - started))),
-        work: { http_status: response.status }, trace: { traceId: context.traceId, spanId: id(8) } });
+        work: { http_status: response.status }, trace: this.trace(context.traceId, context.requestSpanId) });
     };
   }
 
   async run(request: Request, run: () => Promise<Response>): Promise<Response> {
     if (excluded(request)) return this.context.run(null, run);
-    const context: RequestContext = { traceId: traceId(request), atMs: Date.now(), started: performance.now(), operations: [], invoked: false, active: true, quiet: false };
+    const context: RequestContext = { traceId: traceId(request), requestSpanId: undefined, atMs: Date.now(), started: performance.now(), operations: [], invoked: false, active: true, quiet: false };
     return this.context.run(context, async () => {
       let outcome = "error";
       try {
@@ -126,23 +133,27 @@ export class NodeApplicationEvents {
       } finally {
         context.active = false;
         context.quiet = outcome === "ok" && context.invoked && context.operations.length === 0;
-        if (!context.quiet && (context.invoked || context.operations.length > 0)) this.recordInvocation(context.traceId, context.atMs, Math.min(86_400_000, Math.max(0, Math.round(performance.now() - context.started))), outcome);
-        for (const summary of context.operations) this.recordOperation(context.traceId, summary, outcome);
+        if (!context.quiet && (context.invoked || context.operations.length > 0)) this.recordInvocation(context.traceId, context.atMs, Math.min(86_400_000, Math.max(0, Math.round(performance.now() - context.started))), outcome, context.requestSpanId);
+        for (const summary of context.operations) this.recordOperation(context.traceId, summary, outcome, context.requestSpanId);
       }
     });
   }
 
-  private recordInvocation(traceId: string, atMs: number, durationMs: number, outcome: string): void {
-    this.record({ atMs, operation: "installation.request", outcome, durationMs, trace: { traceId, spanId: id(8) },
+  private trace(traceId: string, parentSpanId: string | undefined): Trace {
+    return { traceId, spanId: id(8), ...(parentSpanId === undefined ? {} : { parentSpanId }) };
+  }
+
+  private recordInvocation(traceId: string, atMs: number, durationMs: number, outcome: string, parentSpanId: string | undefined): void {
+    this.record({ atMs, operation: "installation.request", outcome, durationMs, trace: this.trace(traceId, parentSpanId),
       ...(outcome === "error" ? { errorCode: "installation.request" } : {}) });
   }
 
-  private recordOperation(traceId: string, summary: OperationSummary, outcome: string): void {
+  private recordOperation(traceId: string, summary: OperationSummary, outcome: string, parentSpanId: string | undefined): void {
     const event = toApplicationEvent(summary, this.options);
     const work = { ...event.work };
     delete work["sql_rows_read"];
     this.record({ atMs: event.atMs, operation: event.operation, outcome, durationMs: event.durationMs,
-      work, trace: { traceId, spanId: id(8) },
+      work, trace: this.trace(traceId, parentSpanId),
       ...(outcome === "error" ? { errorCode: event.operation } : {}) });
   }
 

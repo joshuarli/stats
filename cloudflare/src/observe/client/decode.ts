@@ -1,5 +1,5 @@
 import { HEALTH_COUNTERS, type HealthReason } from "../core/store.ts";
-import type { ExternalOperationsWindow, InvocationWindowRow, LagTotals, OperationWindowRow, OperationWorkField, OperationWorkTotals, OutcomeWindowRow, StatsWindow, Exploration, Health, Heatmap, ImpactState, ObjectMethods, ObjectMethodStats, RouteComparison, RouteStats, RouteVersionStats, InvocationSummary, IssueRef, IssueState, IssueSummary, Occurrence, Page, RolloutImpact, TraceDetail, TracePage, VersionStats } from "../core/store.ts";
+import type { ExternalOperationsWindow, InvocationWindowRow, LagTotals, OperationWindowRow, OperationWorkField, OperationWorkTotals, OutcomeWindowRow, StatsWindow, Exploration, Health, Heatmap, ImpactState, ObjectMethods, ObjectMethodStats, RouteComparison, RouteStats, RouteVersionStats, InvocationSummary, IssueRef, IssueState, IssueSummary, Occurrence, Page, RolloutImpact, TraceDetail, TracePage, TraceSpan, VersionStats } from "../core/store.ts";
 import type { CountedRoute, SamplingHealth, SamplingSummary } from "../core/counts.ts";
 import type { OriginalPosition, SymbolicatedFrame } from "../core/stack.ts";
 import { MAX_LABEL_BYTES } from "../core/limits.ts";
@@ -167,6 +167,23 @@ export function decodeTraces(value: unknown): TracePage {
   };
 }
 
+function traceSpan(value: unknown): TraceSpan {
+  const fields = record(value, "trace span");
+  return {
+    eventId: text(fields["eventId"], "span event id", 64),
+    service: text(fields["service"], "span service", 32),
+    release: text(fields["release"], "span release", 64),
+    operation: text(fields["operation"], "span operation", 64),
+    outcome: text(fields["outcome"], "span outcome", 32),
+    durationMs: integer(fields["durationMs"], "span duration"),
+    atMs: integer(fields["atMs"], "span time"),
+    traceId: text(fields["traceId"], "span trace id", 32),
+    spanId: text(fields["spanId"], "span id", 16),
+    parentSpanId: nullableText(fields["parentSpanId"], "span parent id", 16),
+    missingParent: bool(fields["missingParent"], "span missing parent")
+  };
+}
+
 export function decodeTrace(value: unknown, traceId: string): TraceDetail {
   const fields = record(value, "trace detail");
   if (fields["traceId"] !== traceId) fail("trace id mismatch");
@@ -175,6 +192,7 @@ export function decodeTrace(value: unknown, traceId: string): TraceDetail {
     rootPresent: bool(fields["rootPresent"], "root present"),
     truncated: bool(fields["truncated"], "truncated"),
     invocations: list(fields["invocations"], 16, invocation, "invocations"),
+    spans: fields["spans"] === undefined ? [] : list(fields["spans"], 4096, traceSpan, "spans"),
     occurrences: list(fields["occurrences"], 64, occurrence, "occurrences"),
     ...withSampling(value)
   };

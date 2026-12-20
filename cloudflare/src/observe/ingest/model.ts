@@ -30,6 +30,7 @@ export const SUCCESS_OUTCOME = "ok";
 export interface ExternalTrace {
   readonly traceId: string;
   readonly spanId: string;
+  readonly parentSpanId?: string;
 }
 
 export interface ExternalError {
