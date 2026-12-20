@@ -585,7 +585,14 @@ release, switches `/opt/stats-node/current`, restarts `stats-node.main` and
 requires `/health` to report `stats-node-<release>` with status `ok` or
 `degraded`. A failed restart or probe restores the previous link and
 configuration; an interrupted deploy is settled by the next `iac deploy` or
-`iac rollback`. Keep the existing SQLite data and verify guest-local and
+`iac rollback`. After a successful activation the script records a deployment
+marker for the service `stats`: version `stats-node-<commit12>` (the
+release the health body reports), marker id
+`production:threadripper:<UTC timestamp>-<commit8>`, message
+`iac deploy <commit12>`, using `STATS_DEPLOY_TOKEN_FILE` (default
+`~/.config/stats/services/stats.json`). A marker failure exits nonzero after
+reporting the manual command and leaves the healthy activation in place without
+rolling it back. Keep the existing SQLite data and verify guest-local and
 canonical health.
 
 #### Draining observation stores offline

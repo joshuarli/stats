@@ -41,3 +41,22 @@ chmod -R a+rX,go-w "$tree"
 
 "$iac" package stats:production --tree "$tree" --out "$stage/artifact" --revision "$source_commit" --executable cloudflare/src/node/main.mjs
 "$iac" deploy stats:production --artifact "$stage/artifact" --yes
+
+# iac deploy returns only after the release is active and /health reports
+# stats-node-<commit12>, the release id the Stats node reports in its health body.
+sha12=$(printf '%.12s' "$source_commit")
+release="stats-node-$sha12"
+marker_id="production:threadripper:$(date -u +%FT%TZ)-$(printf '%.8s' "$source_commit")"
+marker_message="iac deploy $sha12"
+deploy_token_file=${STATS_DEPLOY_TOKEN_FILE:-${HOME:-}/.config/stats/services/stats.json}
+marker_status=0
+pnpm --dir cloudflare -s statsctl deploy mark \
+  --service stats \
+  --version "$release" \
+  --message "$marker_message" \
+  --marker-id "$marker_id" \
+  --token-file "$deploy_token_file" || marker_status=$?
+if [ "$marker_status" -ne 0 ]; then
+  echo "deploy: ERROR: marker for release $release failed (exit $marker_status); the healthy activation was left in place and was not rolled back. Record it with: pnpm --dir cloudflare -s statsctl deploy mark --service stats --version $release --message '$marker_message' --marker-id $marker_id --token-file $deploy_token_file" >&2
+  exit "$marker_status"
+fi
