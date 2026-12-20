@@ -255,3 +255,61 @@ await test("observe application totals a non-tail service's application events a
     assert.equal(origin.seen.length, seen);
   });
 });
+
+await test("observe application renders frame-derived totals, gaps, overflow, sampling without frames, and covered zeros explicitly", async () => {
+  const base = { fromMs: 1_000, toMs: 2_000, operations: [] };
+  const operation = { operation: "note.save", events: 4, failed: 1, durationMsSum: 54, durationMsMax: 30, firstAtMs: 1_100, lastAtMs: 1_900 };
+  const renderFor = async (frames: Record<string, unknown>) => {
+    const handle: Handler = (request, response) => {
+      if (!authorized(request)) return void response.writeHead(401).end();
+      const url = new URL(request.url ?? "/", "http://x");
+      if (url.pathname === "/api/observe/tansu/external/operations") return sendJson(response, { ...base, frames });
+      return void response.writeHead(404).end();
+    };
+    const origin = await fakeOrigin(handle);
+    try {
+      return {
+        json: await run(origin, ["observe", "application", "--service", "tansu", "--window", "6h"]),
+        text: await run(origin, ["observe", "application", "--service", "tansu", "--window", "6h"], false)
+      };
+    } finally {
+      await origin.close();
+    }
+  };
+
+  const complete = await renderFor({ status: "complete", complete: true, gaps: [], frames: 3, lifetimes: 1, totals: { operations: 4, successes: 3, failures: 1 }, overflow: null, operations: [operation], firstAtMs: 1_100, lastToMs: 1_900 });
+  assert.equal(complete.json.code, EXIT.ok, complete.json.stdout + complete.json.stderr);
+  assert.equal(complete.text.code, EXIT.ok, complete.text.stderr);
+  assert.equal((JSON.parse(complete.json.stdout) as { payload: { frames: { status: string; operations: unknown[] } } }).payload.frames.status, "complete");
+  assert.match(complete.text.stdout, /interval frames: complete \(3 frames from 1 lifetimes; /u);
+  assert.match(complete.text.stdout, /frame total: 4 operations, 1 failed \(3 successful\)/u);
+  assert.match(complete.text.stdout, /note\.save\s+4\s+1\s+25\.0%\s+14 ms\s+30 ms/u);
+  assert.doesNotMatch(complete.text.stdout, /incomplete|withheld|insufficient data/u);
+
+  const incomplete = await renderFor({ status: "incomplete", complete: false, gaps: ["producer p1 is missing sequence 2", "no interval frame covers a gap"], frames: 2, lifetimes: 1, totals: { operations: 2, successes: 2, failures: 0 }, overflow: null, operations: [{ ...operation, events: 2, failed: 0, durationMsSum: 30, durationMsMax: 20 }], firstAtMs: 1_100, lastToMs: 1_900 });
+  assert.equal(incomplete.text.code, EXIT.ok, incomplete.text.stderr);
+  assert.match(incomplete.text.stdout, /interval frames: incomplete \(2 frames from 1 lifetimes; /u);
+  assert.match(incomplete.text.stdout, /frame coverage gaps:\n- producer p1 is missing sequence 2\n- no interval frame covers a gap/u);
+  assert.match(incomplete.text.stdout, /operation \(observed\)/u);
+  assert.match(incomplete.text.stdout, /frame total: 2 operations, 0 failed \(2 successful\)/u);
+  assert.match(incomplete.text.stdout, /frame coverage is incomplete; these are observed frame counts only and do not prove the full window/u);
+
+  const overflow = await renderFor({ status: "overflow", complete: false, gaps: ["producer p1 sequence 3 overflowed 2 series, 9 operations, 1 failed"], frames: 1, lifetimes: 1, totals: { operations: 10, successes: 9, failures: 1 }, overflow: { series: 2, count: 9, failed: 1 }, operations: [], firstAtMs: 1_100, lastToMs: 1_900 });
+  assert.equal(overflow.text.code, EXIT.ok, overflow.text.stderr);
+  assert.match(overflow.text.stdout, /interval frames: overflow \(1 frames from 1 lifetimes; /u);
+  assert.match(overflow.text.stdout, /frame total: 10 operations, 1 failed \(9 successful\)/u);
+  assert.match(overflow.text.stdout, /per-operation metrics withheld because frames overflowed \(2 series, 9 operations, 1 failed overflowed\); the exact total is kept above/u);
+  assert.doesNotMatch(overflow.text.stdout, /\bno operations\b|\b0 operations\b/u);
+
+  const idle = await renderFor({ status: "complete", complete: true, gaps: [], frames: 1, lifetimes: 1, totals: { operations: 0, successes: 0, failures: 0 }, overflow: null, operations: [], firstAtMs: 1_100, lastToMs: 1_900 });
+  assert.equal(idle.text.code, EXIT.ok, idle.text.stderr);
+  assert.match(idle.text.stdout, /no operations were recorded in the covered frames/u);
+  assert.doesNotMatch(idle.text.stdout, /incomplete|not a zero/u);
+
+  const sampled = await renderFor({ status: "sampled-unframed", complete: false, gaps: ["sampledOut events have no interval frames in this window"], frames: 0, lifetimes: 0, totals: null, overflow: null, operations: [], firstAtMs: null, lastToMs: null });
+  assert.equal(sampled.text.code, EXIT.ok, sampled.text.stderr);
+  assert.match(sampled.text.stdout, /interval frames: sampled-unframed \(0 frames from 0 lifetimes; no frame time span\)/u);
+  assert.match(sampled.text.stdout, /frame coverage gaps:\n- sampledOut events have no interval frames in this window/u);
+  assert.match(sampled.text.stdout, /frame-derived metrics are insufficient data: sampledOut events have no frames covering this window/u);
+  assert.doesNotMatch(sampled.text.stdout, /\bno operations\b|\b0 operations\b|frame total/u);
+});

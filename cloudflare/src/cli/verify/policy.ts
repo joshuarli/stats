@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { COMPARISON_WINDOWS, type ComparisonWindow } from "../../deployments/compare.ts";
 import { OPERATION_METRICS, type MetricFloors, type OperationMetric } from "../../compare/operation.ts";
 import { OPERATION, WORK_KEY } from "../../observe/ingest/model.ts";
-import { SERVICE_LEVEL_METRICS, SERVICE_WORK_METRICS } from "../../deployments/service-compare.ts";
+import { SERVICE_LEVEL_METRICS, SERVICE_WORK_METRICS } from "../../deployments/service-metrics.ts";
 import type { ClassedOperation, ClasslessOperation, ComparableOperation } from "../../compare/spec.ts";
 
 export const POLICY_SCHEMA = "statsctl-policy/1";

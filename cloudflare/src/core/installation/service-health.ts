@@ -1,4 +1,4 @@
-import { SERVICE_PROBE_NAME } from "../../deployments/service-compare.ts";
+import { SERVICE_PROBE_NAME } from "../../deployments/service-metrics.ts";
 import { BUCKET_MS } from "../../projects/queries.ts";
 import { HOUR_MS, HOUR_RETENTION_MS } from "../../limits.ts";
 import type { SqlDatabase } from "../sql.ts";

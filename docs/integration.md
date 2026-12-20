@@ -111,12 +111,16 @@ Send one JSON object to `POST /ingest/observe/v1/:service/batches` with
 The route is versioned in the path; every event also carries
 `schemaVersion: 1`.
 
-The body is exactly `{ "events": [...] }` with 1 to 128 events. Each event has
-exactly these fields; an unknown field rejects the whole batch:
+The body is `{ "events": [...], "intervals": [...] }`. `events` is required and
+holds 0 to 128 events; it may be empty only when `intervals` is present.
+`intervals`, when present, is a non-empty array of frames (section 5a). Events
+and frames of one batch commit in one transaction and count together in the
+response. Each event has exactly these fields; an unknown field rejects the
+whole batch:
 
 | Field | Rule |
-| `delivery` | Optional producer evidence: exactly `id`, `sequence`, `accepted`, `dropped`, `queued`, `startedAtMs`, `atMs`. Counters and times are non-negative safe integers. The sequence starts at 1 and does not exceed accepted. The producer ID identifies one process lifetime. |
 | --- | --- |
+| `delivery` | Optional producer evidence: exactly `id`, `sequence`, `accepted`, `dropped`, `queued`, `startedAtMs`, `atMs`, plus optional `sampledOut`. Counters and times are non-negative safe integers; `sampledOut` is a non-negative safe integer marking a sampled producer whose events cannot pass for a full population. The sequence starts at 1 and does not exceed accepted. The producer ID identifies one process lifetime. |
 | `schemaVersion` | The integer `1`. |
 | `eventId` | `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`, unique within the batch and the service. |
 | `atMs` | Positive integer epoch milliseconds. Must be within the 7-day retention, newer than any event already removed from the service unless its id is still stored, and no more than 5 minutes in the future. |
@@ -131,6 +135,46 @@ exactly these fields; an unknown field rejects the whole batch:
 | `trace` | Optional `{ traceId, spanId }`: a non-zero 32-character lowercase hex `traceId` and a non-zero 16-character lowercase hex `spanId`. |
 | `error` | Optional `{ code }`, only when `outcome` is not `ok`. `code` matches `^[a-z][a-z0-9_.-]{0,63}$` and has no other fields. |
 
+### 5a. Interval frames
+
+A frame is strict and carries its own `schemaVersion: 1`; an unknown or missing
+field rejects the whole batch. Fields:
+
+| Field | Rule |
+| --- | --- |
+| `schemaVersion` | The integer `1`. |
+| `producer` | Exactly `{ id, startedAtMs }`: `id` matches the event-id pattern and identifies one process lifetime; `startedAtMs` is a positive integer within 5 minutes of now and no later than `fromMs`. |
+| `sequence` | Positive integer, 1, 2, 3... within the lifetime. `(service, producer.id, sequence)` is the frame identity. |
+| `fromMs`, `toMs` | Positive integers with `toMs > fromMs`. `toMs` must be newer than the 7-day retention and no more than 5 minutes in the future. A frame holding counts or overflow must lie within one clock minute: `floor(fromMs/60000) === floor((toMs-1)/60000)`. An empty frame lasts at most 5 minutes. |
+| `final` | Boolean; true on the frame sent at shutdown. |
+| `totals` | Exactly `{ recorded, failed, invalid, sampledOut, eventsDropped }`, all non-negative integers; lifetime counters. |
+| `series` | At most 32 entries, unique on `(release, operation, outcome, errorCode)`, and at most 48 KiB canonical encoded. Each entry has exactly `release`, `operation`, `outcome`, optional `errorCode` (only when outcome is not `ok`, matching the error-code pattern), `count` (positive), `kept` (`0..count`), `durationMsSum`, `durationMsMax` (`durationMsMax <= durationMsSum <= 86,400,000`), sparse `buckets` of unique `[bucket, count]` pairs with `bucket` 0-103 summing to `count`, and `work` of at most 16 keys mapping to `[present, total]` with `present <= count`. |
+| `overflow` | Exactly `{ series, count, failed }`, non-negative integers; series beyond 32 or 48 KiB. If `series` is 0, `count` and `failed` are 0; otherwise `count >= series` and `failed <= count`. |
+
+The frame's listed series counts plus overflow must not exceed lifetime `totals.recorded`
+and `totals.failed`. Histograms use 104 `log4/1` buckets over integer
+milliseconds: exact below 8 ms, then four equal buckets per power of two; a
+percentile is the bucket upper bound and is never an average. Frames merge by
+adding bucket counts. The canonical wire shape and the log4/1 edges are fixed
+by `fixtures/observe-ingest/intervals.json` and `fixtures/observe-ingest/intervals/`.
+A restart starts a new producer id and lifetime at sequence 1.
+
+Idempotency and storage:
+
+- The same frame identity with the same canonical content is a duplicate and
+  is not stored twice; the same identity with different content is `409
+  event_conflict`. Within one batch the first occurrence is stored and a
+  repeated identical frame counts as a duplicate.
+- Frames and events of one batch are validated and stored in one transaction;
+  a conflict or refusal stores nothing from the batch.
+- Frames are retained for 7 days by frame end time or receipt. They are removed
+  by the bounded cleanup pass separately from the raw-event row and byte cap.
+- The same transaction upserts one small `observe_event_evidence` row per
+  service and producer id with whether any stored event carried
+  `delivery.sampledOut` and the `event_at` and receipt range it covers. That
+  row is read for frame coverage instead of raw event payloads, and expires
+  after 7 days by its last event time or receipt in the same bounded cleanup.
+
 Caps and rejection:
 
 - A body over 64 KiB is refused with `413 too_large` before JSON parsing.
@@ -141,24 +185,31 @@ Caps and rejection:
   `invalid_schema_version`, `invalid_event_id`, `duplicate_event_id`,
   `invalid_time`, `expired_event`, `future_event`, `invalid_operation`,
   `invalid_outcome`, `invalid_duration`, `invalid_work`, `invalid_release`,
-  `invalid_service`, `invalid_instance`, `invalid_host`, `invalid_trace`, or
-  `invalid_error`. `invalid_error` covers an `error` that is not exactly
-  `{ code }`, a code outside its pattern, and an `error` on an `ok` event.
+  `invalid_service`, `invalid_instance`, `invalid_host`, `invalid_trace`,
+  `invalid_error`, `invalid_intervals`, `invalid_interval`, `invalid_producer`,
+  `invalid_sequence`, `invalid_totals`, `invalid_series`, `invalid_histogram`,
+  `invalid_overflow`, or `interval_too_large`. `invalid_error` covers an `error`
+  that is not exactly `{ code }`, a code outside its pattern, and an `error` on
+  an `ok` event. `invalid_batch` covers unknown body keys, a missing `events`
+  array and an empty `events` without `intervals`; `invalid_intervals` covers a
+  present but empty or non-array `intervals`.
 - A service may send at most 120 batches in a fixed 60-second window; the next
   request is `429 rate_limited`.
-- A successful new batch answers `202` with `{ "accepted": N, "duplicate": M }`.
-  A batch whose event ids were all stored before answers `200` with
-  `{ "accepted": 0, "duplicate": M }`.
-- The same `(service, eventId)` with different content is `409 event_conflict`;
-  nothing from that batch is stored. Identical content is a duplicate and is not
-  stored twice.
+- A successful new batch answers `202` with `{ "accepted": N, "duplicate": M }`,
+  counting events and frames together. A batch whose events and frames were all
+  stored before answers `200` with `{ "accepted": 0, "duplicate": M }`.
+- The same `(service, eventId)` with different content, or the same
+  `(service, producer.id, sequence)` with different canonical frame content, is
+  `409 event_conflict`; nothing from that batch is stored. Identical content is
+  a duplicate and is not stored twice.
 - Events, and their event ids for deduplication, are retained for 7 days. A
   service above 50,000 events or 96 MiB of payload first loses its oldest
   failures beyond half of the 50,000-row cap, then its oldest successes, then
   its oldest failures, but never an event received in the last 15 minutes. An
   unknown event id no newer than the newest removed event is `400 expired_event`,
   and like any refusal it rejects the whole batch. Counts in the operations and
-  summary reads keep removed events for the full 7 days.
+  summary reads keep removed events for the full 7 days. Interval frames keep
+  their own 7-day retention and have no row or byte cap.
   Stored observations carry `provenance: "application"`. A reader must not
   confuse an application-reported `durationMs` with Cloudflare's `wallMs` or
   `cpuMs`, or with a host counter.
@@ -203,8 +254,11 @@ Grouping:
   both producers reproduce byte for byte.
 
 The golden frame and the malformed corpus are in `fixtures/observe-ingest/`.
-JSON object order is not significant; the golden file is the canonical encoder
-output of the TypeScript and Rust producers.
+JSON object order is not significant for event frames; the golden file is the
+canonical encoder output of the TypeScript and Rust producers. The
+interval-frame manifest `fixtures/observe-ingest/intervals.json` and its
+`intervals/` scenarios fix canonical interval-frame bytes, log4/1 histogram
+edges, expected coverage statuses and malformed frame cases.
 
 ### Reading application telemetry
 
@@ -292,7 +346,18 @@ Telemetry must never fail or block the application operation that produced it.
   checkpoints bracketing a comparison window. Both boundary queues must be
   empty and dropped must not increase. Missing evidence remains unproven.
   Completeness covers reported producers, not a producer that never reported.
-  Truncated or failed reads still suppress every application metric.
+  Truncated or failed reads still suppress every application metric; so does an
+  incomplete, overflowed or unframed sampled frame side.
+- This receiver accepts the additive `intervals` array and optional
+  `delivery.sampledOut`; version 0.2 producers keep sending events only. Frames
+  are immutable once built and a retry resends the same bytes. Missing
+  sequences, uncovered intervals, a missing final frame, count-bearing frames
+  straddling a window or overflow make coverage incomplete; overflow keeps the
+  exact total and withholds per-operation metrics. A producer whose events
+  carry `sampledOut` cannot pass for a full population and is insufficient data
+  without covering frames. Earlier receivers reject a batch carrying
+  `intervals` whole, so deploy the receiver before enabling frames and turn
+  frames off before rolling the receiver back. Frames keep seven days.
 - Deploy the compatible observation decoder before upgrading producers. Earlier
   decoders reject the additive `delivery` field. Existing events without that
   field remain readable with unproven coverage. The shared
@@ -345,10 +410,14 @@ Reads:
   `{ deploymentId, markerId, hostIds }` for each marker.
 - `GET /api/observe/:service/external?from=<ms>&to=<ms>&limit=<n>` returns
   `{ events: [{ eventId, service, receivedAtMs, provenance, event }],
-  removedThroughMs }`, ordered by event time and then event id. It returns only
-  retained events: those removed by the 7-day age limit or the per-service cap
-  are absent. `removedThroughMs` is the newest event time removed, or `null`
-  when none was; a window is complete only if it starts after it and holds fewer
+  removedThroughMs, frames? }`, ordered by event time and then event id. When
+  interval frames overlap the half-open window they are returned in `frames`
+  as `[{ service, receivedAtMs, provenance, frame }]`, ordered by `fromMs`,
+  producer id and sequence; there is no frame limit and the event `limit`
+  applies only to `events`. It returns only retained data: events removed by
+  the 7-day age limit or the per-service cap and frames older than 7 days are
+  absent. `removedThroughMs` is the newest event time removed, or `null` when
+  none was; a window is complete only if it starts after it and holds fewer
   events than `limit`. The route is behind Access or the tailnet identity, never
   a service token. `limit` is 1 to 5000 (default 1000), so a busy service's day
   does not fit in one read.
@@ -359,11 +428,26 @@ Reads:
   [{ operation, events, failed, durationMsSum, durationMsMax, firstAtMs,
   lastAtMs }] }`, most events first. `failed` counts outcomes other than `ok`.
   It reads rollups, and widens a window that starts among removed events to
-  whole minutes as the summary does.
-  `statsctl observe application --service NAME --window 24h` reads it; unlike
-  `observe operations`, it accepts any service that reports application
-  telemetry, because it reads the service's own events, not Cloudflare tail
-  observation.
+  whole minutes as the summary does. When interval-frame evidence overlaps the
+  window, the response also carries `frames`: `{ status, complete, gaps,
+  frames, lifetimes, totals, overflow, operations, firstAtMs, lastToMs }`.
+  `status` is `complete`, `incomplete`, `overflow`, `sampled-unframed` or
+  `mixed`. Complete means every contributing producer lifetime has contiguous
+  sequences and covering time, count-bearing frames lie within the window and
+  none overflowed. `gaps` names each missing sequence, uncovered interval,
+  missing final frame, straddling frame or overflow; totals are withheld from
+  per-operation rows when frames overflow (`operations` is empty and `overflow`
+  holds `{ series, count, failed }`, while `totals` keeps the exact total).
+  `sampledOut` events with no covering frames are `sampled-unframed` and
+  insufficient data, not zero. Legacy event-only windows omit `frames`.
+  Operation totals come from rollups; checking frame evidence reads the small
+  per-producer `observe_event_evidence` row written at ingest, never raw event
+  rows or payloads.
+  `statsctl observe application --service NAME --window 24h` reads it and
+  renders interval-frame coverage, gaps, exact totals and per-operation rows
+  explicitly; unlike `observe operations`, it accepts any service that reports
+  application telemetry, because it reads the service's own events, not
+  Cloudflare tail observation.
 - `statsctl service deployments --service NAME` and
   `statsctl verify --service NAME` use the marker history. Verification compares
   resource levels and per-work application ratios around a marker. The
@@ -372,6 +456,21 @@ Reads:
   `application.durationPerWork` (ms per unit), `application.cpuPerWork`
   (CPU-seconds per unit), and `application.ioPerWork` (bytes per unit). A
   policy names the `operation`, and the per-work kinds also name `work`.
+- Comparison and `verify` take counts, failures, duration sums and work totals
+  for a frame side from interval frames before detail sampling, with no
+  5,000-event limit. A frame side is complete only when every contributing
+  lifetime's frames are contiguous and cover the window without overflow and
+  count-bearing frames do not straddle it; restarts start a new lifetime at
+  sequence 1. A side with neither frames nor `sampledOut` uses the legacy event
+  path unchanged. A side with `sampledOut` events but no covering frames is
+  `insufficient-data`. Changing a frame producer's sampling rate cannot move a
+  frame-derived metric. Comparing a legacy side with a frame side needs both
+  complete; otherwise application-derived metrics and work are withheld and the
+  suppression detail names the gap. Overflow keeps the exact operation and
+  failure totals but withholds per-operation metrics. Nothing incomplete reads
+  as zero. Frames count an operation when recorded while events may carry a
+  start time, so the replay test compares a known population of operations
+  shorter than a five-minute bucket through both paths.
 
 Provenance and privacy:
 

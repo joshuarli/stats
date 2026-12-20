@@ -37,13 +37,13 @@ await test("external cleanup is bounded and immediately schedules a backlog", ()
   const db = database();
   for (let i = 0; i < CLEANUP_BATCH + 1; i++) insert(db, String(i), cutoff, cutoff + 1);
   const first = cleanup(db, now);
-  assert.deepEqual(first, { deleted: CLEANUP_BATCH, evicted: 0, more: true });
+  assert.deepEqual(first, { deleted: CLEANUP_BATCH + 1, evicted: 0, more: true });
   assert.equal(nextCleanupAt(db, now, first), now);
   assert.equal(db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM observe_external_events")[0]!.n, 1);
-  assert.equal(health(db, now).writes.cleanupRows, CLEANUP_BATCH);
+  assert.equal(health(db, now).writes.cleanupRows, CLEANUP_BATCH + 1);
   const second = cleanup(db, now);
   assert.deepEqual(second, { deleted: 1, evicted: 0, more: false });
-  assert.equal(nextCleanupAt(db, now, second), now + CLEANUP_INTERVAL_MS, "the minute rollup still has to expire");  assert.equal(health(db, now).writes.cleanupRows, CLEANUP_BATCH + 1);
+  assert.equal(nextCleanupAt(db, now, second), now + CLEANUP_INTERVAL_MS, "the minute rollup still has to expire");  assert.equal(health(db, now).writes.cleanupRows, CLEANUP_BATCH + 2);
   const last = cleanup(db, now + CLEANUP_INTERVAL_MS);
   assert.deepEqual(db.rows("SELECT * FROM observe_application_rollups"), []);
   assert.equal(nextCleanupAt(db, now + CLEANUP_INTERVAL_MS, last), null);

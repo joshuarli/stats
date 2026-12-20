@@ -10,7 +10,7 @@ import type { ResultMeta, Warning } from "../envelope.ts";
 import { EXIT, transportError, unsupportedOnTarget, usageError, type ExitCode } from "../exit.ts";
 import { defineCommand, type Command, type CommandContext } from "../registry.ts";
 import { MEASUREMENT_REVISION } from "../revisions.ts";
-import { SERVICE_LEVEL_METRICS, SERVICE_WORK_METRICS } from "../../deployments/service-compare.ts";
+import { SERVICE_LEVEL_METRICS, SERVICE_WORK_METRICS } from "../../deployments/service-metrics.ts";
 import { table, timeText } from "../text.ts";
 import { EXIT_FOR_VERDICT, type Decision, type Reason, type SafetyRecord, type VerifyVerdict } from "../verify/decide.ts";
 import { parseDuration, readPolicyFile, readSafetyFile, readServicePolicyFile, resolveInvocationPath, sleepUntil, source } from "../verify/files.ts";

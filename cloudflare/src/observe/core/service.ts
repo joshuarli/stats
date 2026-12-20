@@ -13,7 +13,7 @@ import {
 } from "./store.ts";
 import { profileWindow, type ProfileWindow } from "./profile.ts";
 import { receiveEvents } from "../ingest/failures.ts";
-import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalRead } from "../ingest/model.ts";
+import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalRead, IntervalFrame } from "../ingest/model.ts";
 import type { SqlStatements } from "../../core/sql.ts";
 import { readApplicationSummaryTimed, readApplicationTelemetry, summarizeExternalOperations, type ApplicationSummaryRead, type ApplicationTelemetry } from "../application/telemetry.ts";
 
@@ -36,7 +36,7 @@ export interface ObserveService {
   window(query: WindowQuery): Promise<StatsWindow>;
   profile(filter: { readonly fromMs?: number; readonly toMs?: number }): Promise<ProfileWindow>;
   artifact(artifact: Artifact): Promise<ArtifactOutcome>;
-  ingestExternal(service: string, events: readonly ExternalEvent[]): Promise<ExternalIngest>;
+  ingestExternal(service: string, events: readonly ExternalEvent[], frames?: readonly IntervalFrame[]): Promise<ExternalIngest>;
   external(service: string, filter: ExternalFilter): Promise<ExternalRead>;
   externalOperations(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ExternalOperationsWindow>;
   applicationTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationTelemetry>;
@@ -136,7 +136,7 @@ export function createObserveService(db: SqlStatements, clock: ServiceClock, pol
       if (problem !== null) return { problem };
       return { result: recordArtifact(db, { ...artifact, digest: await sha256Hex(artifact.map) }, clock.now()) };
     },
-    ingestExternal: async (service, events) => ingestExternal(db, service, await receiveEvents(service, events), clock.now()),
+    ingestExternal: async (service, events, frames = []) => ingestExternal(db, service, await receiveEvents(service, events), clock.now(), frames),
     external: async (service, filter) => readExternalEvents(db, service, clock.now(), filter),
     externalOperations: async (service, filter) => summarizeExternalOperations(db, service, clock.now(), filter),
     applicationTelemetry: async (service, filter) => readApplicationTelemetry(db, service, clock.now(), filter),

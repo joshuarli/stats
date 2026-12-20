@@ -4,8 +4,10 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { comparisonBounds, DEPLOYMENT_BUCKET_MS, type MetricRow } from "../../src/deployments/compare.ts";
 import type { Deployment } from "../../src/deployments/model.ts";
-import { compareServiceDeployment, SERVICE_COMPARISON_CAVEAT, type ApplicationTruncation, type MinuteRollup, type ProbeSource } from "../../src/deployments/service-compare.ts";
-import type { ExternalEvent, ExternalEventRecord } from "../../src/observe/ingest/model.ts";
+import { compareServiceDeployment, type ApplicationTruncation, type MinuteRollup, type ProbeSource } from "../../src/deployments/service-compare.ts";
+import { SERVICE_COMPARISON_CAVEAT } from "../../src/deployments/service-metrics.ts";
+import type { ExternalEvent, ExternalEventRecord, IntervalFrame, IntervalFrameRecord } from "../../src/observe/ingest/model.ts";
+import { histogramBucket } from "../../src/observe/ingest/frames.ts";
 import { parseServicePolicyText } from "../../src/cli/verify/policy.ts";
 import { decodeServiceComparison } from "../../src/deployments/service-decode.ts";
 import { fakeOrigin, runCli, sendJson } from "./support.ts";
@@ -363,4 +365,199 @@ await test("verify preserves reconciled coverage without reporting missing produ
   const verdict = await verify(complete, [], policyFile("reconciled.json", WORK_POLICY));
   assert.notEqual(verdict.document.payload?.verdict, "insufficient-data");
   assert.equal(verdict.document.payload?.reasons.some(reason => reason.code === "observed-work"), false);
+});
+
+interface FramePopulation {
+  readonly events: ExternalEventRecord[];
+  readonly frames: IntervalFrameRecord[];
+}
+
+function windowPopulation(window: { readonly fromMs: number; readonly toMs: number }, producerId: string, successDurationMs: number, options: { readonly split?: boolean } = {}): FramePopulation {
+  const events: ExternalEventRecord[] = [];
+  const frames: IntervalFrameRecord[] = [];
+  const minutes = Math.round((window.toMs - window.fromMs) / 60_000);
+  const half = Math.floor(minutes / 2);
+  const segments = options.split ? [[0, half, `${producerId}-a`], [half, minutes, `${producerId}-b`]] as const : [[0, minutes, producerId]] as const;
+  for (const [startMinute, endMinute, id] of segments) {
+    const startedAtMs = window.fromMs + startMinute * 60_000;
+    let recorded = 0;
+    let failed = 0;
+    for (let minute = startMinute; minute < endMinute; minute++) {
+      const fromMs = window.fromMs + minute * 60_000;
+      const toMs = fromMs + 60_000;
+      const failure = minute % 10 === startMinute % 10;
+      const series: IntervalFrame["series"][number][] = [];
+      if (failure) series.push({ release: "1.0.0", operation: "note.save", outcome: "error", count: 1, kept: 1, durationMsSum: 5, durationMsMax: 5, buckets: [[histogramBucket(5), 1]], work: {} });
+      series.push({ release: "1.0.0", operation: "note.save", outcome: "ok", count: 2, kept: 2, durationMsSum: 2 * successDurationMs, durationMsMax: successDurationMs, buckets: [[histogramBucket(successDurationMs), 2]], work: { saves: [2, 2] } });
+      recorded += 2 + (failure ? 1 : 0);
+      failed += failure ? 1 : 0;
+      const frame: IntervalFrame = {
+        schemaVersion: 1,
+        producer: { id, startedAtMs },
+        sequence: minute - startMinute + 1,
+        fromMs,
+        toMs,
+        final: minute === endMinute - 1,
+        totals: { recorded, failed, invalid: 0, sampledOut: 0, eventsDropped: 0 },
+        series,
+        overflow: { series: 0, count: 0, failed: 0 }
+      };
+      frames.push({ service: "web", receivedAtMs: toMs, provenance: "application", frame });
+      for (let index = 0; index < 2; index++) {
+        events.push(applicationEvent(`${id}-${minute}-ok-${index}`, fromMs + 1_000 + index * 1_000, "note.save", successDurationMs, { saves: 1 }));
+      }
+      if (failure) events.push(applicationEvent(`${id}-${minute}-err`, fromMs + 1_500, "note.save", 5, {}, "error"));
+    }
+  }
+  return { events, frames };
+}
+
+function withApplicationFrames(frames: readonly IntervalFrameRecord[], applicationEvents: readonly ExternalEventRecord[] = [], extra: { readonly applicationTruncation?: ApplicationTruncation; readonly applicationProblem?: string } = {}) {
+  const { before, after } = comparisonBounds(CANDIDATE.atMs, "1h");
+  const rollups = cgroupRollups(CANDIDATE, 1, 0.5);
+  return compareServiceDeployment({
+    service: "web", deployment: CANDIDATE, deployments: [PREVIOUS, CANDIDATE], hostIds: [HOST],
+    hostRollups: hostId => rollups.get(hostId) ?? [],
+    probeRows: [...probeRows(before, 40, 1), ...probeRows(after, 40, 1)], probeSource: "probed", window: "1h", now: AT + 3 * HOUR, truncated: false,
+    applicationEvents, applicationFrames: frames, ...extra
+  });
+}
+
+await test("a known population with sub-bucket operations replays identically through legacy events and interval frames", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const beforePop = windowPopulation(bounds.before, "before-producer", 20);
+  const afterPop = windowPopulation(bounds.after, "after-producer", 10);
+  const legacy = withApplicationFrames([], [...beforePop.events, ...afterPop.events]);
+  const framed = withApplicationFrames([...beforePop.frames, ...afterPop.frames], []);
+  assert.equal(legacy.applicationSuppression, null);
+  assert.equal(framed.applicationSuppression, null);
+  assert.equal(legacy.applicationCoverage?.before.completeness, "unproven");
+  assert.equal(framed.applicationCoverage?.before.completeness, "complete");
+  assert.equal(framed.applicationCoverage?.after.completeness, "complete");
+  assert.deepEqual(framed.applicationCoverage?.after.unrecorded, []);
+  assert.deepEqual(framed.work, legacy.work);
+  assert.equal(framed.work[0]?.before.successes, 120);
+  assert.equal(framed.work[0]?.before.failures, 6);
+  assert.equal(framed.work[0]?.after.successes, 120);
+  assert.equal(framed.work[0]?.after.work[0]?.durationPerUnitMs, 10);
+  const applicationMetrics = (body: ReturnType<typeof compareServiceDeployment>) => body.metrics.filter(metric => metric.metric.startsWith("application.")).map(metric => ({ metric: metric.metric, before: metric.before, after: metric.after, verdict: metric.verdict, reasonCode: metric.reasonCode, basis: metric.basis }));
+  assert.deepEqual(applicationMetrics(framed), applicationMetrics(legacy));
+  assert.ok(applicationMetrics(framed).some(metric => metric.metric === "application.note.save.saves.cpu" && metric.verdict === "improved" && metric.basis === "observed-work"));
+  assert.ok(applicationMetrics(framed).some(metric => metric.metric === "application.note.save.saves.duration" && metric.verdict === "improved"));
+  const verdict = await verify(framed, [], policyFile("frames-replay.json", WORK_POLICY));
+  assert.equal(verdict.run.code, 0, verdict.run.stdout);
+  assert.equal(verdict.document.payload?.verdict, "improved");
+  assert.equal(verdict.document.payload?.reasons.some(reason => reason.code === "observed-work"), false);
+  assert.deepEqual(verdict.urls.length > 0, true);
+});
+
+await test("changing frame sampling rates keeps frame-derived counts and work identical", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const beforePop = windowPopulation(bounds.before, "before-producer", 20);
+  const afterPop = windowPopulation(bounds.after, "after-producer", 10);
+  const original = withApplicationFrames([...beforePop.frames, ...afterPop.frames], []);
+  const resampled = [...beforePop.frames, ...afterPop.frames].map(record => ({
+    ...record,
+    frame: {
+      ...record.frame,
+      totals: { ...record.frame.totals, sampledOut: record.frame.totals.recorded },
+      series: record.frame.series.map(series => ({ ...series, kept: 0 }))
+    }
+  }));
+  const changed = withApplicationFrames(resampled, []);
+  assert.equal(changed.applicationSuppression, null);
+  assert.equal(changed.applicationCoverage?.after.completeness, "complete");
+  assert.deepEqual(changed.work, original.work);
+  const metrics = (body: ReturnType<typeof compareServiceDeployment>) => body.metrics.filter(metric => metric.metric.startsWith("application.")).map(metric => ({ metric: metric.metric, before: metric.before, after: metric.after, verdict: metric.verdict }));
+  assert.deepEqual(metrics(changed), metrics(original));
+});
+
+await test("frame comparison accepts a restart at sequence 1 and rejects missing sequences and overflow", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const beforePop = windowPopulation(bounds.before, "before-producer", 20, { split: true });
+  const afterPop = windowPopulation(bounds.after, "after-producer", 10);
+  const complete = withApplicationFrames([...beforePop.frames, ...afterPop.frames], []);
+  assert.equal(complete.applicationSuppression, null);
+  assert.equal(complete.applicationCoverage?.before.completeness, "complete");
+  assert.equal(complete.work[0]?.before.successes, 120);
+  assert.equal(complete.work[0]?.after.successes, 120);
+
+  const missing = withApplicationFrames([...beforePop.frames.filter(record => !(record.frame.producer.id === "before-producer-a" && record.frame.sequence === 2)), ...afterPop.frames], []);
+  assert.equal(missing.applicationSuppression?.code, "application-unavailable");
+  assert.match(missing.applicationSuppression?.detail ?? "", /missing sequence 2/u);
+  assert.deepEqual(missing.work, []);
+  const suppressed = await verify(missing, [], policyFile("frames-missing.json", WORK_POLICY));
+  assert.equal(suppressed.run.code, 5, suppressed.run.stdout);
+  assert.equal(suppressed.document.payload?.verdict, "insufficient-data");
+  assert.ok(suppressed.document.payload?.reasons.some(reason => reason.code === "application-unavailable"));
+
+  const overflowed = [...beforePop.frames, ...afterPop.frames].map(record => record.frame.producer.id === "before-producer-a" && record.frame.sequence === 3
+    ? { ...record, frame: { ...record.frame, overflow: { series: 2, count: 9, failed: 1 } } }
+    : record);
+  const overflow = withApplicationFrames(overflowed, []);
+  assert.equal(overflow.applicationSuppression?.code, "application-unavailable");
+  assert.match(overflow.applicationSuppression?.detail ?? "", /overflowed 2 series, 9 operations, 1 failed/u);
+  assert.match(overflow.applicationSuppression?.detail ?? "", /exact total 135 operations, 7 failed; per-operation metrics withheld/u);
+  assert.deepEqual(overflow.work, []);
+  assert.equal(overflow.applicationCoverage, null);
+
+  const overflowVerify = await verify(overflow, [], policyFile("frames-overflow.json", { metric: "application.duration", operation: "note.save", floor: 1 }));
+  assert.equal(overflowVerify.run.code, 5, overflowVerify.run.stdout);
+  assert.equal(overflowVerify.document.payload?.verdict, "insufficient-data");
+  assert.equal(overflowVerify.document.payload?.target.before, null);
+});
+
+await test("sampledOut events without interval frames are insufficient data on the comparison path", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const sampled = (window: { readonly fromMs: number; readonly toMs: number }, prefix: string, durationMs: number) => workEvents(window, "note.save", durationMs, { saves: 1 }, prefix).map((record, index) => ({
+    ...record,
+    event: { ...record.event, delivery: { id: `${prefix}-producer`, sequence: index + 1, accepted: 999, dropped: 0, queued: 0, startedAtMs: window.fromMs, atMs: record.event.atMs, sampledOut: 1 } }
+  }));
+  const body = withApplicationFrames([], [...sampled(bounds.before, "b", 20), ...sampled(bounds.after, "a", 10)]);
+  assert.equal(body.applicationSuppression?.code, "application-unavailable");
+  assert.match(body.applicationSuppression?.detail ?? "", /sampledOut events without interval frames/u);
+  assert.deepEqual(body.work, []);
+  assert.deepEqual(body.metrics.filter(metric => metric.metric.startsWith("application.")), []);
+  const verdict = await verify(body, [], policyFile("frames-sampled.json", { metric: "application.duration", operation: "note.save", floor: 1 }));
+  assert.equal(verdict.run.code, 5, verdict.run.stdout);
+  assert.equal(verdict.document.payload?.verdict, "insufficient-data");
+  assert.equal(verdict.document.payload?.target.before, null);
+  assert.equal(verdict.document.payload?.target.after, null);
+  assert.equal(verdict.document.payload?.sources.find(source => source.source === "application")?.status, "unavailable");
+});
+
+await test("frame sides ignore the legacy 5000-event read limit and a truncated legacy side needs complete delivery evidence to mix with frames", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const beforePop = windowPopulation(bounds.before, "before-producer", 20);
+  const afterPop = windowPopulation(bounds.after, "after-producer", 10);
+  const manyEvents = Array.from({ length: 5_100 }, (_, index) => {
+    const record = applicationEvent(`bulk-${index}`, bounds.before.fromMs + (index % 60) * 60_000 + 500, "note.save", 20, { saves: 1 });
+    return { ...record, event: { ...record.event, delivery: { id: "before-producer", sequence: index + 1, accepted: 5_100, dropped: 0, queued: 0, startedAtMs: bounds.before.fromMs, atMs: record.event.atMs } } };
+  });
+  const body = withApplicationFrames([...beforePop.frames, ...afterPop.frames], manyEvents, { applicationTruncation: "read-limit" });
+  assert.equal(body.applicationSuppression, null);
+  assert.equal(body.applicationCoverage?.before.completeness, "complete");
+  assert.equal(body.work[0]?.before.successes, 120);
+
+  const legacyBefore = (includeEnd: boolean) => {
+    const first = applicationEvent("delivery-1", bounds.before.fromMs, "note.save", 20, { saves: 1 });
+    const second = applicationEvent("delivery-2", bounds.after.toMs, "note.save", 20, { saves: 1 });
+    const withDelivery = (record: ExternalEventRecord, sequence: number) => ({ ...record, event: { ...record.event, delivery: { id: "legacy-producer", sequence, accepted: 2, dropped: 0, queued: 0, startedAtMs: bounds.before.fromMs, atMs: bounds.after.toMs } } });
+    return includeEnd ? [withDelivery(first, 1), withDelivery(second, 2)] : [withDelivery(first, 1)];
+  };
+  const mixed = withApplicationFrames(afterPop.frames, legacyBefore(true));
+  assert.equal(mixed.applicationSuppression, null);
+  assert.equal(mixed.applicationCoverage?.before.completeness, "complete");
+  assert.equal(mixed.applicationCoverage?.after.completeness, "complete");
+  assert.equal(mixed.work[0]?.before.successes, 1);
+  assert.equal(mixed.work[0]?.after.successes, 120);
+  assert.match(mixed.sources.find(source => source.source === "application")?.detail ?? "", /interval frame coverage complete/u);
+
+  const incomplete = withApplicationFrames(afterPop.frames, legacyBefore(false));
+  assert.equal(incomplete.applicationSuppression?.code, "application-unavailable");
+  assert.match(incomplete.applicationSuppression?.detail ?? "", /legacy delivery coverage is not complete/u);
+  assert.deepEqual(incomplete.work, []);
+  const truncated = withApplicationFrames(afterPop.frames, legacyBefore(true), { applicationTruncation: "read-limit" });
+  assert.equal(truncated.applicationSuppression?.code, "application-truncated");
+  assert.deepEqual(truncated.work, []);
 });

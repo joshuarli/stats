@@ -1,7 +1,8 @@
 import { HOST_ID, MARKER_ID, MARKER_VERSION, type Service, type ServiceHealth, type ServiceDeploymentHistory, type ServiceMarker } from "../core/installation/services.ts";
 import { decodeDeploymentComparison } from "./decode.ts";
 import type { ComparisonWindow } from "./compare.ts";
-import { SERVICE_LEVEL_METRICS, SERVICE_WORK_METRICS, SOURCE_NAMES, UNRECORDED_COVERAGE_EVIDENCE, type ApplicationCoverage, type ApplicationSuppression, type ServiceComparison, type SourceStatus, type WorkBucket, type WorkMeasurement, type WorkSide, type WindowCoverage, type WorkSummary } from "./service-compare.ts";
+import { SERVICE_LEVEL_METRICS, SERVICE_WORK_METRICS, SOURCE_NAMES, UNRECORDED_COVERAGE_EVIDENCE } from "./service-metrics.ts";
+import type { ApplicationCoverage, ApplicationSuppression, ServiceComparison, SourceStatus, WorkBucket, WorkMeasurement, WorkSide, WindowCoverage, WorkSummary } from "./service-compare.ts";
 import { UUID, annotation, record, type Deployment, type LatestDeployment } from "./model.ts";
 
 function string(value: unknown, limit: number): string {

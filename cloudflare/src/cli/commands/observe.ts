@@ -6,6 +6,7 @@ import { POLICIES } from "../../observe/core/policies.ts";
 import { observeWindowPath } from "../verify/gather.ts";
 import { VERSION, type Stage } from "../../observe/core/model.ts";
 import type { SamplingSummary } from "../../observe/core/counts.ts";
+import type { FrameCoverageSummary } from "../../observe/ingest/frames.ts";
 import { isObservedService, OBSERVED_SERVICES, type ObservedService } from "../../observe/services.ts";
 import type { Window } from "../envelope.ts";
 import { CommandError, EXIT, transportError, usageError } from "../exit.ts";
@@ -373,12 +374,41 @@ export const observeOperationsCommand = defineCommand<OperationsPayload>({
   }
 });
 
+function renderFrameApplication(lines: string[], frames: FrameCoverageSummary): string[] {
+  const span = frames.firstAtMs === null || frames.lastToMs === null ? "no frame time span" : `${timeText(frames.firstAtMs)}..${timeText(frames.lastToMs)}`;
+  const rendered = [...lines, `interval frames: ${frames.status} (${frames.frames} frames from ${frames.lifetimes} lifetimes; ${span})`];
+  if (frames.gaps.length > 0) {
+    rendered.push("frame coverage gaps:");
+    for (const gap of frames.gaps.slice(0, 20)) rendered.push(`- ${gap}`);
+    if (frames.gaps.length > 20) rendered.push(`${frames.gaps.length - 20} more gaps; use --json`);
+  }
+  if (frames.totals !== null) rendered.push(`frame total: ${frames.totals.operations} operations, ${frames.totals.failures} failed (${frames.totals.successes} successful)`);
+  if (frames.status === "sampled-unframed") return [...rendered, "frame-derived metrics are insufficient data: sampledOut events have no frames covering this window"];
+  if (frames.status === "overflow") {
+    const overflow = frames.overflow === null ? "" : ` (${frames.overflow.series} series, ${frames.overflow.count} operations, ${frames.overflow.failed} failed overflowed)`;
+    return [...rendered, `per-operation metrics withheld because frames overflowed${overflow}; the exact total is kept above`];
+  }
+  if (frames.operations.length === 0) {
+    return [...rendered, frames.complete ? "no operations were recorded in the covered frames" : "no operations were observed in the available frames; coverage is incomplete, so this is not a zero total for the window"];
+  }
+  rendered.push(...table([
+    [frames.complete ? "operation" : "operation (observed)", "events", "failed", "failed %", "mean", "max", "last"],
+    ...frames.operations.slice(0, TEXT_ROWS).map(row => [
+      row.operation, String(row.events), String(row.failed), row.events === 0 ? "-" : `${((row.failed / row.events) * 100).toFixed(1)}%`,
+      ms(Math.round(row.durationMsSum / Math.max(1, row.events))), ms(Math.round(row.durationMsMax)), timeText(row.lastAtMs)
+    ])
+  ]), ...omitted(frames.operations.length));
+  if (!frames.complete) rendered.push("frame coverage is incomplete; these are observed frame counts only and do not prove the full window");
+  return rendered;
+}
+
 export interface ApplicationPayload {
   readonly span: string;
   readonly fromMs: number;
   readonly toMs: number;
   readonly source: "application";
   readonly operations: readonly ExternalOperationTotals[];
+  readonly frames?: FrameCoverageSummary;
 }
 
 export const observeApplicationCommand = defineCommand<ApplicationPayload>({
@@ -406,10 +436,11 @@ export const observeApplicationCommand = defineCommand<ApplicationPayload>({
     if (!SERVICE_NAME.test(name)) throw usageError("--service must be 1-32 lowercase letters, digits, or hyphens, starting with a letter");
     const span = trailingWindow(context);
     const totals = await read(context, name, `/external/operations?${new URLSearchParams({ from: String(span.fromMs), to: String(span.toMs) })}`, decodeExternalOperations);
-    return { project: name, windows: [{ fromMs: totals.fromMs, toMs: totals.toMs }], payload: { span: span.span, fromMs: totals.fromMs, toMs: totals.toMs, source: "application", operations: totals.operations } };
+    return { project: name, windows: [{ fromMs: totals.fromMs, toMs: totals.toMs }], payload: { span: span.span, fromMs: totals.fromMs, toMs: totals.toMs, source: "application", operations: totals.operations, ...(totals.frames === undefined ? {} : { frames: totals.frames }) } };
   },
   render(payload) {
     const lines = [`observe application, last ${payload.span}: [${timeText(payload.fromMs)}, ${timeText(payload.toMs)})`];
+    if (payload.frames !== undefined) return renderFrameApplication(lines, payload.frames);
     if (payload.operations.length === 0) return [...lines, "no application events in this window"];
     return [...lines, ...table([
       ["operation", "events", "failed", "failed %", "mean", "max", "last"],

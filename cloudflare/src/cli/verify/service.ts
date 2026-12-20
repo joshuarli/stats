@@ -1,7 +1,8 @@
 import type { ComparisonSpec } from "../../compare/spec.ts";
 import { UUID } from "../../deployments/model.ts";
 import { decodeServiceComparison, decodeServiceDeploymentHistory } from "../../deployments/service-decode.ts";
-import { applicationMetricName, SERVICE_COMPARISON_CAVEAT, SERVICE_LEVEL_METRICS, type ServiceComparison, type SourceStatus, type WorkMetricKind } from "../../deployments/service-compare.ts";
+import { applicationMetricName, SERVICE_COMPARISON_CAVEAT, SERVICE_LEVEL_METRICS, type WorkMetricKind } from "../../deployments/service-metrics.ts";
+import type { ServiceComparison, SourceStatus } from "../../deployments/service-compare.ts";
 import type { ComparisonWindow } from "../../deployments/compare.ts";
 import { transportError, usageError } from "../exit.ts";
 import type { HttpClient } from "../http.ts";

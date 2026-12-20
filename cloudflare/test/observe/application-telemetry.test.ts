@@ -36,7 +36,7 @@ function legacyDatabase() {
     setFence(sql, true);
     const manifest = exportManifest(sql, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
     const canonical = manifest.tables.filter(table => !ACCUMULATED_TABLES.has(table.name));
-    assert.equal(canonical.length, 16);
+    assert.equal(canonical.length, 18);
     const legacy = wrap(new DatabaseSync(":memory:"));
     for (const table of canonical) legacy.run(table.sql);
     return legacy;
@@ -63,17 +63,24 @@ await test("summary reads use compact scalar rows without opening canonical even
   } finally { db.db.close(); }
 });
 
-await test("the operations read and the summary open no raw event row or index", async context => {
+await test("the summary and operations read open no raw event row or index", async context => {
   const db = database();
   try {
-    ingestExternal(db, "stats", await receiveEvents("stats", [event(0), event(1), event(2)]), T0);
+    const delivery = (base: ExternalEvent, id: string, sampledOut?: number): ExternalEvent => ({
+      ...base,
+      delivery: { id, sequence: 1, accepted: 1, dropped: 0, queued: 0, startedAtMs: T0 - H, atMs: base.atMs, ...(sampledOut === undefined ? {} : { sampledOut }) }
+    });
+    ingestExternal(db, "stats", await receiveEvents("stats", [delivery(event(0), "producer-a"), delivery(event(1), "producer-a"), event(2)]), T0);
     const queries: { readonly sql: string; readonly values: SqlValue[] }[] = [];
     const original = db.rows.bind(db);
     context.mock.method(db, "rows", (sql: string, ...values: SqlValue[]) => { queries.push({ sql, values }); return original(sql, ...values); });
     const filter = { fromMs: T0 - H + 1, toMs: T0 - 1 };
     assert.equal(summarizeExternalOperations(db, "stats", T0, filter).operations.length, 2);
-    readApplicationSummary(db, "stats", T0, filter);
     assert.equal(queries.length, 4);
+    assert.equal(queries.filter(entry => entry.sql.includes("observe_event_evidence")).length, 1);
+    assert.ok(!queries.some(entry => entry.sql.includes("observe_external_events")));
+    readApplicationSummary(db, "stats", T0, filter);
+    assert.equal(queries.length, 6);
     const raw = new Set(original<{ rootpage: number }>("SELECT rootpage FROM sqlite_master WHERE tbl_name = 'observe_external_events' AND rootpage > 0").map(row => row.rootpage));
     assert.equal(raw.size, 4);
     for (const { sql, values } of queries) {
@@ -138,7 +145,7 @@ await test("a refused update, a rollback and cleanup leave exact projection rows
     assert.equal(summary.totals?.requests, 0);
     assert.throws(() => db.transaction(() => { db.run("DELETE FROM observe_external_events"); throw new Error("abort mutation"); }), /abort mutation/u);
     assert.deepEqual(readApplicationSummary(db, "stats", T0, {}), summary);
-    assert.equal(cleanup(db, T0 + 8 * D).deleted, 2);
+    assert.equal(cleanup(db, T0 + 8 * D).deleted, 3);
     assert.deepEqual(db.rows(`SELECT * FROM ${APPLICATION_SUMMARY_TABLE}`), []);
     assert.deepEqual(db.rows(`SELECT * FROM ${APPLICATION_ROLLUP_TABLE}`), []);
   } finally { db.db.close(); }
@@ -155,7 +162,7 @@ await test("snapshot import rebuilds the projection, keeps rollups whose raw row
     for (const sql of [from, to]) initializeMaintenance(sql);
     setFence(from, true);
     const manifest = exportManifest(from, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
-    assert.equal(manifest.tables.length, 18);
+    assert.equal(manifest.tables.length, 20);
     beginImport(to, manifest, APPLICATION_SNAPSHOT_POLICY);
     for (const table of manifest.tables) {
       const page = exportPage(from, table.name, null, 2000, APPLICATION_SNAPSHOT_POLICY);

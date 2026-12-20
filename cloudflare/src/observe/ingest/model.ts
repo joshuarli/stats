@@ -7,6 +7,12 @@ export const RATE_LIMIT_WINDOW_MS = 60_000;
 export const MAX_DURATION_MS = 86_400_000;
 export const MAX_WORK_VALUE = 1_000_000_000_000;
 export const PROVENANCE = "application";
+export const MAX_FRAME_SERIES = 32;
+export const MAX_FRAME_SERIES_BYTES = 48 * 1024;
+export const FRAME_MINUTE_MS = 60_000;
+export const FRAME_IDLE_MS = 5 * 60_000;
+export const HISTOGRAM_BUCKETS = 104;
+export const MAX_HISTOGRAM_BUCKET = HISTOGRAM_BUCKETS - 1;
 
 export const SERVICE_SLUG = /^[a-z][a-z0-9-]{0,31}$/u;
 export const EVENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u;
@@ -45,6 +51,7 @@ export interface ProducerDelivery {
   readonly queued: number;
   readonly startedAtMs: number;
   readonly atMs: number;
+  readonly sampledOut?: number;
 }
 
 export interface ExternalEvent {
@@ -77,8 +84,62 @@ export interface ReceivedEvent {
   readonly failure: ApplicationFailure | null;
 }
 
+export interface FrameProducer {
+  readonly id: string;
+  readonly startedAtMs: number;
+}
+
+export interface FrameTotals {
+  readonly recorded: number;
+  readonly failed: number;
+  readonly invalid: number;
+  readonly sampledOut: number;
+  readonly eventsDropped: number;
+}
+
+export type FrameSeriesWork = readonly number[];
+
+export interface FrameSeries {
+  readonly release: string;
+  readonly operation: string;
+  readonly outcome: string;
+  readonly errorCode?: string;
+  readonly count: number;
+  readonly kept: number;
+  readonly durationMsSum: number;
+  readonly durationMsMax: number;
+  readonly buckets: readonly (readonly number[])[];
+  readonly work: Readonly<Record<string, FrameSeriesWork>>;
+}
+
+export interface FrameOverflow {
+  readonly series: number;
+  readonly count: number;
+  readonly failed: number;
+}
+
+export interface IntervalFrame {
+  readonly schemaVersion: typeof INGEST_SCHEMA_VERSION;
+  readonly producer: FrameProducer;
+  readonly sequence: number;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly final: boolean;
+  readonly totals: FrameTotals;
+  readonly series: readonly FrameSeries[];
+  readonly overflow: FrameOverflow;
+}
+
+export interface IntervalFrameRecord {
+  readonly service: string;
+  readonly receivedAtMs: number;
+  readonly provenance: typeof PROVENANCE;
+  readonly frame: IntervalFrame;
+}
+
 export interface ExternalBatch {
   readonly events: readonly ExternalEvent[];
+  readonly intervals?: readonly IntervalFrame[];
 }
 
 export interface ExternalEventRecord {
@@ -93,14 +154,16 @@ export interface ExternalEventRecord {
 export interface ExternalRead {
   readonly events: readonly ExternalEventRecord[];
   readonly removedThroughMs: number | null;
+  readonly frames?: readonly IntervalFrameRecord[];
 }
 
 /** Checks the shape of an /external response body, whose records the store already validated at ingestion. */
 export function externalRead(body: unknown): ExternalRead {
-  const { events, removedThroughMs } = (body ?? {}) as { readonly events?: unknown; readonly removedThroughMs?: unknown };
+  const { events, removedThroughMs, frames } = (body ?? {}) as { readonly events?: unknown; readonly removedThroughMs?: unknown; readonly frames?: unknown };
   if (!Array.isArray(events)) throw new Error("observe external read returned no events array");
   if (removedThroughMs !== null && !Number.isSafeInteger(removedThroughMs)) throw new Error("observe external read returned no removal floor");
-  return { events: events as readonly ExternalEventRecord[], removedThroughMs: removedThroughMs as number | null };
+  if (frames !== undefined && !Array.isArray(frames)) throw new Error("observe external read returned invalid frames");
+  return { events: events as readonly ExternalEventRecord[], removedThroughMs: removedThroughMs as number | null, ...(frames === undefined ? {} : { frames: frames as readonly IntervalFrameRecord[] }) };
 }
 
 export interface ExternalFilter {
@@ -129,7 +192,16 @@ export type ExternalDecodeCode =
   | "invalid_instance"
   | "invalid_host"
   | "invalid_trace"
-  | "invalid_error";
+  | "invalid_error"
+  | "invalid_intervals"
+  | "invalid_interval"
+  | "invalid_producer"
+  | "invalid_sequence"
+  | "invalid_totals"
+  | "invalid_series"
+  | "invalid_histogram"
+  | "invalid_overflow"
+  | "interval_too_large";
 
 export type ExternalDecode =
   | { readonly ok: true; readonly batch: ExternalBatch }
