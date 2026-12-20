@@ -29,6 +29,8 @@ pub struct WireDelivery {
     pub started_at_ms: u64,
     #[deser(rename = "atMs")]
     pub at_ms: u64,
+    #[deser(default, skip_serializing_if = Option::is_none, rename = "sampledOut")]
+    pub sampled_out: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,8 +61,69 @@ pub struct WireEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireFrameProducer {
+    pub id: String,
+    #[deser(rename = "startedAtMs")]
+    pub started_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireFrameTotals {
+    pub recorded: u64,
+    pub failed: u64,
+    pub invalid: u64,
+    #[deser(rename = "sampledOut")]
+    pub sampled_out: u64,
+    #[deser(rename = "eventsDropped")]
+    pub events_dropped: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireFrameOverflow {
+    pub series: u64,
+    pub count: u64,
+    pub failed: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireFrameSeries {
+    pub release: String,
+    pub operation: String,
+    pub outcome: String,
+    #[deser(default, skip_serializing_if = Option::is_none, rename = "errorCode")]
+    pub error_code: Option<String>,
+    pub count: u64,
+    pub kept: u64,
+    #[deser(rename = "durationMsSum")]
+    pub duration_ms_sum: u64,
+    #[deser(rename = "durationMsMax")]
+    pub duration_ms_max: u64,
+    pub buckets: Vec<Vec<u64>>,
+    pub work: BTreeMap<String, Vec<u64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireFrame {
+    #[deser(rename = "schemaVersion")]
+    pub schema_version: u8,
+    pub producer: WireFrameProducer,
+    pub sequence: u64,
+    #[deser(rename = "fromMs")]
+    pub from_ms: u64,
+    #[deser(rename = "toMs")]
+    pub to_ms: u64,
+    #[deser(rename = "final")]
+    pub is_final: bool,
+    pub totals: WireFrameTotals,
+    pub series: Vec<WireFrameSeries>,
+    pub overflow: WireFrameOverflow,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireBatch {
     pub events: Vec<WireEvent>,
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub intervals: Option<Vec<WireFrame>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -133,10 +196,10 @@ mod tests {
             trace: None,
             error: None,
         };
-        let text = String::from_utf8(encode_batch(&WireBatch { events: vec![event.clone()] }).unwrap()).unwrap();
+        let text = String::from_utf8(encode_batch(&WireBatch { events: vec![event.clone()], intervals: None }).unwrap()).unwrap();
         assert_eq!(text, r#"{"events":[{"schemaVersion":1,"eventId":"event-1","atMs":1,"operation":"note.save","outcome":"ok","durationMs":1,"work":{"a":2,"z":1},"release":"r1","service":"tansu"}]}"#);
         event.work.clear();
-        let text = String::from_utf8(encode_batch(&WireBatch { events: vec![event] }).unwrap()).unwrap();
+        let text = String::from_utf8(encode_batch(&WireBatch { events: vec![event], intervals: None }).unwrap()).unwrap();
         assert!(text.ends_with(r#""work":{},"release":"r1","service":"tansu"}]}"#));
     }
 

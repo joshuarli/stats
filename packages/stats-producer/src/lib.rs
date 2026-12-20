@@ -1,7 +1,9 @@
 mod backoff;
+mod frames;
 mod wire;
 
 use backoff::backoff_delay;
+use frames::{FrameAccumulator, SamplingState, SUCCESS_OUTCOME};
 use h12tiny_client_sync::http::{header, HeaderValue, Method, Request, Uri};
 use h12tiny_client_sync::{Client, ClientTlsConfigBuilder};
 use std::collections::{BTreeMap, VecDeque};
@@ -17,7 +19,6 @@ use wire::{decode_ack, encode_batch, WireBatch, WireDelivery, WireError, WireEve
 const MAX_DURATION_MS: u64 = 86_400_000;
 const MAX_WORK_VALUE: u64 = 1_000_000_000_000;
 const MAX_WORK_MEASUREMENTS: usize = 16;
-const SUCCESS_OUTCOME: &str = "ok";
 const CONTENT_TYPE: &str = "application/json";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,7 +58,7 @@ impl OperationEvent {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ProducerConfig {
     pub endpoint: String,
     pub service: String,
@@ -72,6 +73,34 @@ pub struct ProducerConfig {
     pub max_retries: u32,
     pub backoff_base: Duration,
     pub max_retry_after: Duration,
+    pub producer_id: Option<String>,
+    pub frames: bool,
+    pub sample: BTreeMap<String, f64>,
+    pub now_ms: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
+}
+
+impl fmt::Debug for ProducerConfig {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("ProducerConfig")
+            .field("endpoint", &self.endpoint)
+            .field("service", &self.service)
+            .field("token", &"<redacted>")
+            .field("release", &self.release)
+            .field("instance", &self.instance)
+            .field("host", &self.host)
+            .field("queue_limit", &self.queue_limit)
+            .field("batch_size", &self.batch_size)
+            .field("flush_interval", &self.flush_interval)
+            .field("timeout", &self.timeout)
+            .field("max_retries", &self.max_retries)
+            .field("backoff_base", &self.backoff_base)
+            .field("max_retry_after", &self.max_retry_after)
+            .field("producer_id", &self.producer_id)
+            .field("frames", &self.frames)
+            .field("sample", &self.sample)
+            .field("now_ms", &self.now_ms.as_ref().map(|_| "<clock>"))
+            .finish()
+    }
 }
 
 impl Default for ProducerConfig {
@@ -90,6 +119,10 @@ impl Default for ProducerConfig {
             max_retries: 5,
             backoff_base: Duration::from_millis(250),
             max_retry_after: Duration::from_secs(30),
+            producer_id: None,
+            frames: false,
+            sample: BTreeMap::new(),
+            now_ms: None,
         }
     }
 }
@@ -148,6 +181,8 @@ struct Config {
     max_retries: u32,
     backoff_base: Duration,
     max_retry_after: Duration,
+    frames: bool,
+    sample: BTreeMap<String, f64>,
 }
 
 struct QueuedEvent {
@@ -156,11 +191,33 @@ struct QueuedEvent {
 }
 
 struct State {
-    queue: VecDeque<QueuedEvent>,
+    success_queue: VecDeque<QueuedEvent>,
+    failure_queue: VecDeque<QueuedEvent>,
+    frame_queue: VecDeque<frames::BuiltFrame>,
+    frames: FrameAccumulator,
+    sampling: SamplingState,
     flush_deadline: Option<Instant>,
     sending: bool,
     shutdown: bool,
     flush_requested: bool,
+}
+
+impl State {
+    fn queued_events(&self) -> usize {
+        self.success_queue.len() + self.failure_queue.len()
+    }
+
+    fn roll_for_record(&mut self, now_ms: u64) {
+        self.frames.advance_for_record(now_ms, &mut self.frame_queue);
+    }
+
+    fn roll_for_timer(&mut self, now_ms: u64) -> bool {
+        self.frames.advance_for_timer(now_ms, &mut self.frame_queue)
+    }
+
+    fn finalize_frames(&mut self, now_ms: u64) {
+        self.frames.finalize(now_ms, &mut self.frame_queue);
+    }
 }
 
 struct Inner {
@@ -171,6 +228,8 @@ struct Inner {
     accepted: AtomicU64,
     producer_id: String,
     started_at_ms: u64,
+    now_clock: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
+    sampling_enabled: bool,
     dropped: AtomicU64,
     sent: AtomicU64,
     duplicates: AtomicU64,
@@ -182,15 +241,31 @@ struct Inner {
 }
 
 impl Inner {
-    fn new(config: Config, token: String) -> Self {
+    fn new(config: Config, token: String, producer_id: Option<String>, now_clock: Option<Arc<dyn Fn() -> u64 + Send + Sync>>) -> Self {
+        let started_at_ms = now_clock.as_ref().map(|clock| clock()).unwrap_or_else(now_ms);
+        let producer_id = producer_id.unwrap_or_else(default_event_id);
+        let sampling_enabled = !config.sample.is_empty();
+        let frames = FrameAccumulator::new(producer_id.clone(), started_at_ms);
         Self {
             config,
-            state: Mutex::new(State { queue: VecDeque::new(), flush_deadline: None, sending: false, shutdown: false, flush_requested: false }),
+            state: Mutex::new(State {
+                success_queue: VecDeque::new(),
+                failure_queue: VecDeque::new(),
+                frame_queue: VecDeque::new(),
+                frames,
+                sampling: SamplingState::default(),
+                flush_deadline: None,
+                sending: false,
+                shutdown: false,
+                flush_requested: false,
+            }),
             wake: Condvar::new(),
             token: Mutex::new(token),
             accepted: AtomicU64::new(0),
-            producer_id: default_event_id(),
-            started_at_ms: now_ms(),
+            producer_id,
+            started_at_ms,
+            now_clock,
+            sampling_enabled,
             dropped: AtomicU64::new(0),
             sent: AtomicU64::new(0),
             duplicates: AtomicU64::new(0),
@@ -200,6 +275,10 @@ impl Inner {
             alive: AtomicBool::new(true),
             jitter: AtomicU64::new(now_ms() | 1),
         }
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.now_clock.as_ref().map(|clock| clock()).unwrap_or_else(now_ms)
     }
 
     fn error(&self, message: impl Into<String>) {
@@ -249,6 +328,21 @@ impl Producer {
                 return Err(ProducerError::Config("host must be 1-128 letters, digits, or ._:- starting with a letter or digit".to_owned()));
             }
         }
+        if let Some(producer_id) = &config.producer_id {
+            if !valid_event_id(producer_id) {
+                return Err(ProducerError::Config("producer_id must be 1-64 letters, digits, or ._:- starting with a letter or digit".to_owned()));
+            }
+        }
+        let mut sample = BTreeMap::new();
+        for (operation, rate) in &config.sample {
+            if !valid_operation(operation) {
+                return Err(ProducerError::Config("sample operation must be 1-64 letters, digits, or ._- starting with a lowercase letter".to_owned()));
+            }
+            if !rate.is_finite() || *rate < 0.0 || *rate > 1.0 {
+                return Err(ProducerError::Config("sample rate must be between 0 and 1".to_owned()));
+            }
+            sample.insert(operation.clone(), *rate);
+        }
         if config.queue_limit == 0 || config.queue_limit > 256 {
             return Err(ProducerError::Config("queue_limit must be 1-256".to_owned()));
         }
@@ -286,8 +380,10 @@ impl Producer {
             max_retries: config.max_retries,
             backoff_base: config.backoff_base,
             max_retry_after: config.max_retry_after,
+            frames: config.frames,
+            sample,
         };
-        let inner = Arc::new(Inner::new(resolved, token.to_owned()));
+        let inner = Arc::new(Inner::new(resolved, token.to_owned(), config.producer_id.clone(), config.now_ms.clone()));
         let worker = thread::Builder::new()
             .name("stats-producer".to_owned())
             .spawn({
@@ -304,42 +400,109 @@ impl Producer {
 
     pub fn record(&self, event: OperationEvent) {
         let Some(inner) = &self.inner else { return };
+        let now = inner.now_ms();
         let Some(mut wire) = normalize(event, &inner.config) else {
             inner.dropped.fetch_add(1, Ordering::Relaxed);
+            {
+                let mut state = inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                state.frames.totals.invalid += 1;
+            }
             inner.error("invalid_event");
             return;
         };
-        // Sequence is assigned under the lock; size the remaining immutable fields here.
-        wire.delivery = Some(WireDelivery { id: inner.producer_id.clone(), sequence: 0, accepted: u64::MAX, dropped: u64::MAX, queued: inner.config.queue_limit as u64, started_at_ms: inner.started_at_ms, at_ms: u64::MAX });
-        let size = deser_json::to_string(&wire).map(|json| json.len()).unwrap_or(usize::MAX);
+        let size = {
+            let mut sized = wire.clone();
+            sized.delivery = Some(WireDelivery {
+                id: inner.producer_id.clone(),
+                sequence: u64::MAX,
+                accepted: u64::MAX,
+                dropped: u64::MAX,
+                queued: inner.config.queue_limit as u64,
+                started_at_ms: inner.started_at_ms,
+                at_ms: u64::MAX,
+                sampled_out: if inner.sampling_enabled { Some(u64::MAX) } else { None },
+            });
+            deser_json::to_string(&sized).map(|json| json.len()).unwrap_or(usize::MAX)
+        };
         let mut state = inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if state.shutdown {
+            state.frames.totals.events_dropped += 1;
             drop(state);
             inner.dropped.fetch_add(1, Ordering::Relaxed);
             inner.error("closed");
             return;
         }
-        if state.queue.len() >= inner.config.queue_limit {
-            state.queue.pop_front();
-            inner.dropped.fetch_add(1, Ordering::Relaxed);
-            inner.error("queue_overflow");
+        if inner.config.frames {
+            state.roll_for_record(now);
         }
-        if state.queue.is_empty() {
+        let outcome_ok = wire.outcome == SUCCESS_OUTCOME;
+        let error_code = wire.error.as_ref().map(|error| error.code.clone());
+        let series_key = state.frames.add_operation(
+            &wire.release, &wire.operation, &wire.outcome, error_code.as_deref(), wire.duration_ms, &wire.work, inner.config.frames,
+        );
+        let kept = if !inner.sampling_enabled {
+            true
+        } else if outcome_ok {
+            let rate = inner.config.sample.get(&wire.operation).copied().unwrap_or(1.0);
+            let trace_id = wire.trace.as_ref().map(|trace| trace.trace_id.clone());
+            state.sampling.keep_success(&wire.operation, trace_id.as_deref(), rate)
+        } else {
+            state.sampling.keep_failure(now, &wire.operation, error_code.as_deref())
+        };
+        let was_empty = state.queued_events() == 0;
+        if !kept {
+            state.frames.totals.sampled_out += 1;
+        } else {
+            state.frames.mark_kept(series_key.as_ref());
+            let queue_limit = inner.config.queue_limit;
+            let queue_full = if outcome_ok { state.success_queue.len() >= queue_limit } else { state.failure_queue.len() >= queue_limit };
+            if queue_full {
+                if outcome_ok { state.success_queue.pop_front(); } else { state.failure_queue.pop_front(); }
+                state.frames.totals.events_dropped += 1;
+            }
+            let sequence = inner.accepted.fetch_add(1, Ordering::Relaxed) + 1;
+            wire.delivery = Some(WireDelivery {
+                id: inner.producer_id.clone(),
+                sequence,
+                accepted: sequence,
+                dropped: 0,
+                queued: 0,
+                started_at_ms: inner.started_at_ms,
+                at_ms: now,
+                sampled_out: if inner.sampling_enabled { Some(state.frames.totals.sampled_out) } else { None },
+            });
+            let queued = QueuedEvent { event: wire, size };
+            if outcome_ok { state.success_queue.push_back(queued); } else { state.failure_queue.push_back(queued); }
+            if queue_full {
+                inner.dropped.fetch_add(1, Ordering::Relaxed);
+                inner.error("queue_overflow");
+            }
+            if was_empty && state.flush_deadline.is_none() {
+                state.flush_deadline = Some(Instant::now() + inner.config.flush_interval);
+            }
+        }
+        if inner.config.frames && !state.frame_queue.is_empty() && state.flush_deadline.is_none() {
             state.flush_deadline = Some(Instant::now() + inner.config.flush_interval);
         }
-        let sequence = inner.accepted.fetch_add(1, Ordering::Relaxed) + 1;
-        wire.delivery = Some(WireDelivery { id: inner.producer_id.clone(), sequence, accepted: sequence, dropped: 0, queued: 0, started_at_ms: inner.started_at_ms, at_ms: now_ms() });
-        let size = size.saturating_add(sequence.to_string().len() - 1);
-        state.queue.push_back(QueuedEvent { event: wire, size });
         inner.wake.notify_all();
     }
 
     pub fn flush(&self) -> Result<(), ProducerError> {
         let Some(inner) = &self.inner else { return Ok(()) };
         let mut state = inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if inner.config.frames && !state.frames.finalized {
+            let now = inner.now_ms();
+            let before = state.frames.next_sequence;
+            let emitted = state.roll_for_timer(now);
+            if emitted || state.frames.next_sequence != before {
+                if state.flush_deadline.is_none() {
+                    state.flush_deadline = Some(Instant::now());
+                }
+            }
+        }
         state.flush_requested = true;
         inner.wake.notify_all();
-        while !state.queue.is_empty() || state.sending {
+        while state.queued_events() > 0 || !state.frame_queue.is_empty() || state.sending {
             state.flush_requested = true;
             inner.wake.notify_all();
             if !inner.alive.load(Ordering::Relaxed) {
@@ -360,6 +523,10 @@ impl Producer {
         {
             let mut state = inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             state.shutdown = true;
+            if inner.config.frames {
+                let now = inner.now_ms();
+                state.finalize_frames(now);
+            }
             inner.wake.notify_all();
         }
         let flushed = self.flush();
@@ -387,7 +554,7 @@ impl Producer {
         };
         let state = inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         ProducerStats {
-            queued: state.queue.len(),
+            queued: state.queued_events(),
             dropped: inner.dropped.load(Ordering::Relaxed),
             sent: inner.sent.load(Ordering::Relaxed),
             duplicates: inner.duplicates.load(Ordering::Relaxed),
@@ -419,32 +586,69 @@ fn run(inner: Arc<Inner>) {
         let batch = {
             let mut state = inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             loop {
-                if state.shutdown && state.queue.is_empty() {
+                if config.frames && !state.frames.finalized {
+                    let now = inner.now_ms();
+                    if let Some(deadline) = state.frames.next_timer_deadline_ms() {
+                        if now >= deadline {
+                            let before = state.frames.next_sequence;
+                            let emitted = state.roll_for_timer(now);
+                            if emitted || state.frames.next_sequence != before {
+                                state.flush_deadline = Some(Instant::now());
+                            }
+                        }
+                    }
+                }
+                let total_events = state.queued_events();
+                let has_frames = !state.frame_queue.is_empty();
+                if state.shutdown && total_events == 0 && !has_frames {
                     inner.alive.store(false, Ordering::Relaxed);
                     inner.wake.notify_all();
                     return;
                 }
-                if !state.queue.is_empty() && (state.queue.len() >= config.batch_size || state.flush_requested || state.shutdown) {
+                if total_events == 0 && !has_frames {
+                    state.flush_deadline = None;
+                }
+                let deadline_due = state.flush_deadline.is_some_and(|deadline| deadline <= Instant::now());
+                let events_ready = total_events > 0 && (total_events >= config.batch_size || state.flush_requested || state.shutdown || deadline_due);
+                let frames_ready = has_frames && (state.flush_requested || state.shutdown || deadline_due);
+                if events_ready || frames_ready {
                     state.sending = true;
                     state.flush_requested = false;
                     break take_batch(&mut state, &inner);
                 }
-                if state.queue.is_empty() {
-                    state = inner.wake.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
-                    continue;
+                let mut wait_until: Option<Instant> = state.flush_deadline;
+                if config.frames && !state.frames.finalized {
+                    if let Some(deadline_ms) = state.frames.next_timer_deadline_ms() {
+                        let now = inner.now_ms();
+                        let delay = Duration::from_millis(deadline_ms.saturating_sub(now));
+                        let frame_instant = Instant::now() + delay;
+                        wait_until = Some(wait_until.map_or(frame_instant, |current| current.min(frame_instant)));
+                    }
                 }
-                let remaining = state.flush_deadline.unwrap().saturating_duration_since(Instant::now());
-                let (next, timeout) = inner.wake.wait_timeout(state, remaining).unwrap_or_else(|poisoned| poisoned.into_inner());
-                state = next;
-                if timeout.timed_out() && !state.flush_requested && state.queue.len() < config.batch_size && !state.shutdown {
-                    state.sending = true;
-                    break take_batch(&mut state, &inner);
+                match wait_until {
+                    Some(until) => {
+                        let remaining = until.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            thread::yield_now();
+                            continue;
+                        }
+                        let (next, _) = inner.wake.wait_timeout(state, remaining).unwrap_or_else(|poisoned| poisoned.into_inner());
+                        state = next;
+                    }
+                    None => {
+                        state = inner.wake.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
+                    }
                 }
             }
         };
-        if !batch.events.is_empty() {
+        if !batch.events.is_empty() || batch.intervals.as_ref().is_some_and(|frames| !frames.is_empty()) {
             if let Err(error) = send_batch(&client, &inner, &config, &batch) {
-                inner.dropped.fetch_add(batch.events.len() as u64, Ordering::Relaxed);
+                let event_count = batch.events.len() as u64;
+                inner.dropped.fetch_add(event_count, Ordering::Relaxed);
+                if event_count > 0 {
+                    let mut state = inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    state.frames.totals.events_dropped += event_count;
+                }
                 inner.error(error);
             }
         }
@@ -456,34 +660,71 @@ fn run(inner: Arc<Inner>) {
 
 fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
     let mut events = Vec::new();
+    let mut frames = Vec::new();
     let mut size: usize = 13; // {"events":[]}
+    if inner.config.frames {
+        while let Some(front) = state.frame_queue.front() {
+            let added = front.size.saturating_add(if frames.is_empty() { 15 } else { 1 });
+            if size.saturating_add(added) > MAX_BATCH_BYTES {
+                if frames.is_empty() {
+                    state.frame_queue.pop_front();
+                    continue;
+                }
+                break;
+            }
+            size += added;
+            frames.push(state.frame_queue.pop_front().unwrap().frame);
+        }
+    }
     while events.len() < inner.config.batch_size {
-        let Some(front) = state.queue.front() else { break };
+        let pick_success = {
+            let success = state.success_queue.front();
+            let failure = state.failure_queue.front();
+            match (success, failure) {
+                (Some(success), Some(failure)) => {
+                    let success_sequence = success.event.delivery.as_ref().map_or(0, |delivery| delivery.sequence);
+                    let failure_sequence = failure.event.delivery.as_ref().map_or(0, |delivery| delivery.sequence);
+                    success_sequence <= failure_sequence
+                }
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) => break,
+            }
+        };
+        let front = if pick_success { state.success_queue.front().unwrap() } else { state.failure_queue.front().unwrap() };
         let added = front.size.saturating_add(usize::from(!events.is_empty()));
         if size.saturating_add(added) > MAX_BATCH_BYTES {
-            if events.is_empty() {
-                state.queue.pop_front();
+            if events.is_empty() && frames.is_empty() {
+                if pick_success { state.success_queue.pop_front(); } else { state.failure_queue.pop_front(); }
                 inner.dropped.fetch_add(1, Ordering::Relaxed);
+                state.frames.totals.events_dropped += 1;
                 inner.error("event_too_large");
                 continue;
             }
             break;
         }
         size += added;
-        events.push(state.queue.pop_front().unwrap().event);
+        let queued = if pick_success { state.success_queue.pop_front() } else { state.failure_queue.pop_front() }.unwrap();
+        events.push(queued.event);
     }
-    if state.queue.is_empty() {
+    if state.queued_events() == 0 && state.frame_queue.is_empty() {
         state.flush_deadline = None;
     }
+    let queued = state.queued_events() as u64;
+    let accepted = inner.accepted.load(Ordering::Relaxed);
+    let dropped = inner.dropped.load(Ordering::Relaxed);
+    let sampled_out = state.frames.totals.sampled_out;
+    let at_ms = inner.now_ms();
     for event in &mut events {
         if let Some(delivery) = &mut event.delivery {
-            delivery.accepted = inner.accepted.load(Ordering::Relaxed);
-            delivery.dropped = inner.dropped.load(Ordering::Relaxed);
-            delivery.queued = state.queue.len() as u64;
-            delivery.at_ms = now_ms();
+            delivery.accepted = accepted;
+            delivery.dropped = dropped;
+            delivery.queued = queued;
+            delivery.at_ms = at_ms;
+            delivery.sampled_out = if inner.sampling_enabled { Some(sampled_out) } else { None };
         }
     }
-    WireBatch { events }
+    WireBatch { events, intervals: if frames.is_empty() { None } else { Some(frames) } }
 }
 
 fn send_batch(client: &Client, inner: &Inner, config: &Config, batch: &WireBatch) -> Result<(), String> {

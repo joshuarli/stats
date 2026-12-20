@@ -46,6 +46,7 @@ export interface ProducerDelivery {
   readonly queued: number;
   readonly startedAtMs: number;
   readonly atMs: number;
+  readonly sampledOut?: number;
 }
 
 export interface OperationEvent {
@@ -80,7 +81,7 @@ export function workOf(value: Readonly<Record<string, number>>): Readonly<Record
 
 function plainEvent(event: OperationEvent): Record<string, unknown> {
   return {
-    ...(event.delivery === undefined ? {} : { delivery: { id: event.delivery.id, sequence: event.delivery.sequence, accepted: event.delivery.accepted, dropped: event.delivery.dropped, queued: event.delivery.queued, startedAtMs: event.delivery.startedAtMs, atMs: event.delivery.atMs } }),
+    ...(event.delivery === undefined ? {} : { delivery: { id: event.delivery.id, sequence: event.delivery.sequence, accepted: event.delivery.accepted, dropped: event.delivery.dropped, queued: event.delivery.queued, startedAtMs: event.delivery.startedAtMs, atMs: event.delivery.atMs, ...(event.delivery.sampledOut === undefined ? {} : { sampledOut: event.delivery.sampledOut }) } }),
     schemaVersion: event.schemaVersion,
     eventId: event.eventId,
     atMs: event.atMs,
