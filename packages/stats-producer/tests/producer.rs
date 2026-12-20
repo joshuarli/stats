@@ -488,6 +488,28 @@ fn reproduces_the_shared_empty_idle_and_duplicate_interval_frames_byte_for_byte(
     }
 }
 
+#[test]
+fn reproduces_the_shared_restart_at_sequence_one_frames_byte_for_byte() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_040_000, Ordering::Relaxed);
+    let receiver_old = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let producer_old = Producer::new(fixture_config(&receiver_old.endpoint, &clock, "producer-old")).unwrap();
+    producer_old.record(ok_event("note.save", 10));
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    producer_old.shutdown().unwrap();
+    let old_frames = intervals_text(&split(&receiver_old.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
+
+    let receiver_new = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let producer_new = Producer::new(fixture_config(&receiver_new.endpoint, &clock, "producer-new")).unwrap();
+    producer_new.record(ok_event("note.save", 9));
+    producer_new.record(ok_event("note.save", 11));
+    clock.store(1_793_966_160_000, Ordering::Relaxed);
+    producer_new.shutdown().unwrap();
+    let new_frames = intervals_text(&split(&receiver_new.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
+    let produced = format!("[{},{}]", old_frames.trim_matches(['[', ']']), new_frames.trim_matches(['[', ']']));
+    assert_eq!(produced, fixture_intervals(include_str!("../../../fixtures/observe-ingest/intervals/restart-sequence-1.json")));
+}
+
 fn aggregate_signature(frames: &[TestFrame]) -> Vec<(String, String, String, Option<String>, u64, u64, u64, Vec<Vec<u64>>, BTreeMap<String, Vec<u64>>)> {
     frames.iter().flat_map(|frame| frame.series.iter().map(|series| (
         series.release.clone(), series.operation.clone(), series.outcome.clone(), series.error_code.clone(),

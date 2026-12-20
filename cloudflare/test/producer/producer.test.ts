@@ -566,6 +566,21 @@ await test("the producers reproduce the shared empty idle and duplicate interval
   assert.equal(duplicate, fixtureIntervals("intervals/duplicate-frame.json"));
 });
 
+await test("the producers reproduce the shared restart-at-sequence-1 interval frames byte for byte", async () => {
+  const oldLifetime = await produceFixtureFrames({
+    producerId: "producer-old", start: 1793966040000, end: 1793966100000,
+    steps: [{ at: 1793966040000, event: { operation: "note.save", outcome: "ok", durationMs: 10 } }]
+  });
+  const newLifetime = await produceFixtureFrames({
+    producerId: "producer-new", start: 1793966100000, end: 1793966160000,
+    steps: [
+      { at: 1793966100000, event: { operation: "note.save", outcome: "ok", durationMs: 9 } },
+      { at: 1793966100000, event: { operation: "note.save", outcome: "ok", durationMs: 11 } }
+    ]
+  });
+  assert.equal(`[${oldLifetime.slice(1, -1)},${newLifetime.slice(1, -1)}]`, fixtureIntervals("intervals/restart-sequence-1.json"));
+});
+
 function framesInBodies(bodies: readonly string[]): { totals: { recorded: number; failed: number; invalid: number; sampledOut: number; eventsDropped: number }; series: { release: string; operation: string; outcome: string; errorCode?: string; count: number; kept: number; durationMsSum: number; durationMsMax: number; buckets: [number, number][]; work: Record<string, [number, number]> }[]; overflow: { series: number; count: number; failed: number }; sequence: number; fromMs: number; toMs: number; final: boolean }[] {
   const frames = [] as ReturnType<typeof framesInBodies>;
   for (const body of bodies) {
