@@ -36,7 +36,7 @@ function legacyDatabase() {
     setFence(sql, true);
     const manifest = exportManifest(sql, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
     const canonical = manifest.tables.filter(table => !ACCUMULATED_TABLES.has(table.name));
-    assert.equal(canonical.length, 16);
+    assert.equal(canonical.length, 17);
     const legacy = wrap(new DatabaseSync(":memory:"));
     for (const table of canonical) legacy.run(table.sql);
     return legacy;
@@ -63,7 +63,7 @@ await test("summary reads use compact scalar rows without opening canonical even
   } finally { db.db.close(); }
 });
 
-await test("the operations read and the summary open no raw event row or index", async context => {
+await test("the summary opens no raw event row or index, and operations reads raw payload only for delivery evidence", async context => {
   const db = database();
   try {
     ingestExternal(db, "stats", await receiveEvents("stats", [event(0), event(1), event(2)]), T0);
@@ -72,13 +72,20 @@ await test("the operations read and the summary open no raw event row or index",
     context.mock.method(db, "rows", (sql: string, ...values: SqlValue[]) => { queries.push({ sql, values }); return original(sql, ...values); });
     const filter = { fromMs: T0 - H + 1, toMs: T0 - 1 };
     assert.equal(summarizeExternalOperations(db, "stats", T0, filter).operations.length, 2);
-    readApplicationSummary(db, "stats", T0, filter);
     assert.equal(queries.length, 4);
+    const evidence = queries.filter(entry => entry.sql.includes("$.delivery.id"));
+    assert.equal(evidence.length, 1);
+    readApplicationSummary(db, "stats", T0, filter);
+    assert.equal(queries.length, 6);
     const raw = new Set(original<{ rootpage: number }>("SELECT rootpage FROM sqlite_master WHERE tbl_name = 'observe_external_events' AND rootpage > 0").map(row => row.rootpage));
     assert.equal(raw.size, 4);
     for (const { sql, values } of queries) {
       const code = db.db.prepare(`EXPLAIN ${sql}`).all(...values) as { opcode: string; p2: number }[];
-      assert.ok(!code.some(op => op.opcode === "OpenRead" && raw.has(op.p2)), sql);
+      if (evidence.some(entry => entry.sql === sql && JSON.stringify(entry.values) === JSON.stringify(values))) {
+        assert.ok(code.some(op => op.opcode === "OpenRead" && raw.has(op.p2)), sql);
+      } else {
+        assert.ok(!code.some(op => op.opcode === "OpenRead" && raw.has(op.p2)), sql);
+      }
     }
   } finally { db.db.close(); }
 });
@@ -155,7 +162,7 @@ await test("snapshot import rebuilds the projection, keeps rollups whose raw row
     for (const sql of [from, to]) initializeMaintenance(sql);
     setFence(from, true);
     const manifest = exportManifest(from, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
-    assert.equal(manifest.tables.length, 18);
+    assert.equal(manifest.tables.length, 19);
     beginImport(to, manifest, APPLICATION_SNAPSHOT_POLICY);
     for (const table of manifest.tables) {
       const page = exportPage(from, table.name, null, 2000, APPLICATION_SNAPSHOT_POLICY);

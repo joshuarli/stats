@@ -435,6 +435,8 @@ Reads:
   holds `{ series, count, failed }`, while `totals` keeps the exact total).
   `sampledOut` events with no covering frames are `sampled-unframed` and
   insufficient data, not zero. Legacy event-only windows omit `frames`.
+  Operation totals come from rollups; checking frame evidence looks only at
+  retained event delivery metadata.
   `statsctl observe application --service NAME --window 24h` reads it and
   renders interval-frame coverage, gaps, exact totals and per-operation rows
   explicitly; unlike `observe operations`, it accepts any service that reports
