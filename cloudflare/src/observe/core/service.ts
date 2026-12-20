@@ -15,7 +15,7 @@ import { profileWindow, type ProfileWindow } from "./profile.ts";
 import { receiveEvents } from "../ingest/failures.ts";
 import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalRead, IntervalFrame } from "../ingest/model.ts";
 import type { SqlStatements } from "../../core/sql.ts";
-import { readApplicationSummaryTimed, readApplicationTelemetry, summarizeExternalOperations, type ApplicationSummaryRead, type ApplicationTelemetry } from "../application/telemetry.ts";
+import { evaluateExternalOperations, readApplicationSummaryTimed, readApplicationTelemetry, readExternalOperations, type ApplicationSummaryRead, type ApplicationTelemetry } from "../application/telemetry.ts";
 
 export interface ServiceHealth extends Health {
   readonly databaseBytes: number;
@@ -138,7 +138,12 @@ export function createObserveService(db: SqlStatements, clock: ServiceClock, pol
     },
     ingestExternal: async (service, events, frames = []) => ingestExternal(db, service, await receiveEvents(service, events), clock.now(), frames),
     external: async (service, filter) => readExternalEvents(db, service, clock.now(), filter),
-    externalOperations: async (service, filter) => summarizeExternalOperations(db, service, clock.now(), filter),
+    externalOperations: async (service, filter) => {
+      const read = readExternalOperations(db, service, clock.now(), filter);
+      // The read took one consistent snapshot; evaluating it needs none of the store, so the loop serves other work between the two halves.
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      return evaluateExternalOperations(read);
+    },
     applicationTelemetry: async (service, filter) => readApplicationTelemetry(db, service, clock.now(), filter),
     platformTelemetry: async (service, filter) => readPlatformTelemetry(db, service, clock.now(), filter),
     applicationSummary: async (service, filter) => readApplicationSummaryTimed(db, service, clock.now(), filter, () => performance.now()),
