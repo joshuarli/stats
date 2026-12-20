@@ -1,4 +1,6 @@
 packages: []
+overrides:
+  "ws@<8.23.0": 8.23.1
 ignoredOptionalDependencies:
   - '@rivet-dev/services'
 allowBuilds:
