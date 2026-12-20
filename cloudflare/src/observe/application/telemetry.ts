@@ -124,10 +124,8 @@ function rollupIntervals({ fromMs, toMs }: RollupWindow, stepMs: number): readon
   return intervals;
 }
 
-const FRAME_EVENT_EVIDENCE = `SELECT json_extract(payload, '$.delivery.id') AS producer,
-  CASE WHEN json_extract(payload, '$.delivery.id') IS NOT NULL AND json_extract(payload, '$.delivery.sampledOut') IS NOT NULL THEN 1 ELSE 0 END AS sampled,
-  COUNT(*) AS events
-  FROM observe_external_events WHERE service = ? AND event_at >= ? AND event_at < ? GROUP BY producer, sampled`;
+const FRAME_EVENT_EVIDENCE = `SELECT producer_id AS producer, sampled_out AS sampled
+  FROM observe_event_evidence WHERE service = ? AND last_event_at >= ? AND first_event_at < ? ORDER BY producer_id`;
 
 export function summarizeExternalOperations(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs"> = {}): ExternalOperationsWindow {
   const removedThrough = db.rows<{ removed_through: number }>(REMOVED_THROUGH, service)[0]?.removed_through ?? 0;
@@ -135,8 +133,8 @@ export function summarizeExternalOperations(db: SqlStatements, service: string, 
   const { fromMs, toMs } = window;
   const operations = db.rows<ExternalOperationTotals>(OPERATIONS_SQL, JSON.stringify(rollupIntervals(window, toMs - fromMs)), service, service).map(row => ({ ...row }));
   const frames = readIntervalFrames(db, service, fromMs, toMs);
-  const evidence: FrameEventEvidenceItem[] = db.rows<{ producer: string | null; sampled: number }>(FRAME_EVENT_EVIDENCE, service, fromMs, toMs)
-    .map(row => ({ producerId: row.producer, sampledOut: row.sampled === 1 }));
+  const evidence: FrameEventEvidenceItem[] = db.rows<{ producer: string; sampled: number }>(FRAME_EVENT_EVIDENCE, service, fromMs, toMs)
+    .map(row => ({ producerId: row.producer === "" ? null : row.producer, sampledOut: row.sampled === 1 }));
   const evaluation = evaluateFrameSide({ frames, events: evidence, bounds: { fromMs, toMs }, readFromMs: fromMs, nowMs });
   return { fromMs, toMs, operations, ...(evaluation.status === "legacy" ? {} : { frames: frameCoverageSummary(evaluation) }) };
 }

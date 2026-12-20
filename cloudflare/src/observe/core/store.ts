@@ -450,6 +450,17 @@ const STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS observe_interval_frames_time ON observe_interval_frames (service, from_ms, to_ms)",
   "CREATE INDEX IF NOT EXISTS observe_interval_frames_to ON observe_interval_frames (to_ms)",
   "CREATE INDEX IF NOT EXISTS observe_interval_frames_received_at ON observe_interval_frames (received_at)",
+  `CREATE TABLE IF NOT EXISTS observe_event_evidence (
+    service TEXT NOT NULL,
+    producer_id TEXT NOT NULL,
+    sampled_out INTEGER NOT NULL CHECK (sampled_out IN (0, 1)),
+    first_event_at INTEGER NOT NULL,
+    last_event_at INTEGER NOT NULL,
+    last_received_at INTEGER NOT NULL,
+    PRIMARY KEY (service, producer_id)
+  ) WITHOUT ROWID`,
+  "CREATE INDEX IF NOT EXISTS observe_event_evidence_time ON observe_event_evidence (service, last_event_at)",
+  "CREATE INDEX IF NOT EXISTS observe_event_evidence_received_at ON observe_event_evidence (last_received_at)",
   `CREATE TABLE IF NOT EXISTS observe_ingest_windows (
     service TEXT NOT NULL,
     window_start INTEGER NOT NULL,
@@ -469,6 +480,7 @@ function upgradeOperations(db: SqlStatements): void {
 }
 
 export function initializeStore(db: SqlStatements): void {
+  const evidenceExisted = db.rows<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'observe_event_evidence'").length > 0;
   db.transaction(() => {
     for (const statement of STATEMENTS) db.run(statement);
     upgradeOperations(db);
@@ -484,6 +496,30 @@ export function initializeStore(db: SqlStatements): void {
       db.run("DROP TABLE observe_health");
     }
     upgradeApplicationState(db);
+    if (!evidenceExisted) {
+      db.run(`INSERT INTO observe_event_evidence (service, producer_id, sampled_out, first_event_at, last_event_at, last_received_at)
+        SELECT service, COALESCE(json_extract(payload, '$.delivery.id'), '') AS producer_id,
+          MAX(CASE WHEN json_extract(payload, '$.delivery.id') IS NOT NULL AND json_extract(payload, '$.delivery.sampledOut') IS NOT NULL THEN 1 ELSE 0 END) AS sampled_out,
+          MIN(event_at), MAX(event_at), MAX(received_at)
+        FROM observe_external_events GROUP BY service, producer_id`);
+    }
+    // Keep the compact evidence current in the insert transaction as derived state, without adding rows to each stored event's write budget.
+    db.run(`CREATE TRIGGER IF NOT EXISTS observe_event_evidence_insert AFTER INSERT ON observe_external_events
+      WHEN NOT EXISTS (SELECT 1 FROM stats_maintenance WHERE state = 'importing')
+      BEGIN
+        INSERT INTO observe_event_evidence (service, producer_id, sampled_out, first_event_at, last_event_at, last_received_at)
+        VALUES (
+          NEW.service,
+          COALESCE(json_extract(NEW.payload, '$.delivery.id'), ''),
+          CASE WHEN json_extract(NEW.payload, '$.delivery.id') IS NOT NULL AND json_extract(NEW.payload, '$.delivery.sampledOut') IS NOT NULL THEN 1 ELSE 0 END,
+          NEW.event_at, NEW.event_at, NEW.received_at
+        )
+        ON CONFLICT (service, producer_id) DO UPDATE SET
+          sampled_out = MAX(sampled_out, excluded.sampled_out),
+          first_event_at = MIN(first_event_at, excluded.first_event_at),
+          last_event_at = MAX(last_event_at, excluded.last_event_at),
+          last_received_at = MAX(last_received_at, excluded.last_received_at);
+      END`);
   });
 }
 
@@ -1037,6 +1073,11 @@ export function cleanup(db: SqlStatements, nowMs: number): CleanupResult {
       "DELETE FROM observe_interval_frames WHERE (service, producer_id, sequence) IN (SELECT service, producer_id, sequence FROM observe_interval_frames WHERE received_at <= ? OR to_ms <= ? LIMIT ?)",
       cutoff, cutoff, CLEANUP_BATCH
     );
+    const expiredEvidence = count(db, "SELECT COUNT(*) AS n FROM (SELECT 1 FROM observe_event_evidence WHERE last_received_at <= ? OR last_event_at <= ? LIMIT ?)", cutoff, cutoff, CLEANUP_BATCH + 1);
+    db.run(
+      "DELETE FROM observe_event_evidence WHERE (service, producer_id) IN (SELECT service, producer_id FROM observe_event_evidence WHERE last_received_at <= ? OR last_event_at <= ? LIMIT ?)",
+      cutoff, cutoff, CLEANUP_BATCH
+    );
     const evictedExternal = evictExternalEvents(db, nowMs);
     const expiredRollups = expireMinuteRollups(db, cutoff);
     db.run("DELETE FROM observe_ingest_windows WHERE window_start < ?", nowMs - 2 * RATE_LIMIT_WINDOW_MS);
@@ -1049,10 +1090,10 @@ export function cleanup(db: SqlStatements, nowMs: number): CleanupResult {
       ...Array.from({ length: Math.max(outcomeExcess, 0) }, (): HealthEvent => ({ counter: "evicted", reason: "outcomes", example: null }))
     ]);
     recordWriteCost(db, nowMs, "cleanup", Math.min(expiredInvocations, CLEANUP_BATCH) + evicted.invocations, db.rowsWritten() - writtenBefore);
-    const deleted = Math.min(expiredInvocations, CLEANUP_BATCH) + Math.min(expiredOccurrences, CLEANUP_BATCH) + Math.min(expiredExternal, CLEANUP_BATCH) + Math.min(expiredFrames, CLEANUP_BATCH);
+    const deleted = Math.min(expiredInvocations, CLEANUP_BATCH) + Math.min(expiredOccurrences, CLEANUP_BATCH) + Math.min(expiredExternal, CLEANUP_BATCH) + Math.min(expiredFrames, CLEANUP_BATCH) + Math.min(expiredEvidence, CLEANUP_BATCH);
     return {
       deleted, evicted: evicted.invocations + evicted.occurrences + evictedExternal.removed,
-      more: expiredInvocations > CLEANUP_BATCH || expiredOccurrences > CLEANUP_BATCH || expiredExternal > CLEANUP_BATCH || expiredFrames > CLEANUP_BATCH || evictedExternal.more || expiredRollups.more
+      more: expiredInvocations > CLEANUP_BATCH || expiredOccurrences > CLEANUP_BATCH || expiredExternal > CLEANUP_BATCH || expiredFrames > CLEANUP_BATCH || expiredEvidence > CLEANUP_BATCH || evictedExternal.more || expiredRollups.more
     };
   });
 }
@@ -1067,7 +1108,7 @@ function evict(db: SqlStatements): { readonly invocations: number; readonly occu
 
 export function nextCleanupAt(db: SqlStatements, nowMs: number, cleaned: CleanupResult): number | null {
   if (cleaned.more) return nowMs;
-  const oldest = db.rows<{ at: number | null }>("SELECT MIN(at) AS at FROM (SELECT MIN(observed_at) AS at FROM observe_invocations UNION ALL SELECT MIN(observed_at) FROM observe_occurrences UNION ALL SELECT MIN(event_at) FROM observe_external_events UNION ALL SELECT MIN(received_at) FROM observe_external_events UNION ALL SELECT MIN(to_ms) FROM observe_interval_frames UNION ALL SELECT MIN(received_at) FROM observe_interval_frames)")[0]?.at ?? null;
+  const oldest = db.rows<{ at: number | null }>("SELECT MIN(at) AS at FROM (SELECT MIN(observed_at) AS at FROM observe_invocations UNION ALL SELECT MIN(observed_at) FROM observe_occurrences UNION ALL SELECT MIN(event_at) FROM observe_external_events UNION ALL SELECT MIN(received_at) FROM observe_external_events UNION ALL SELECT MIN(to_ms) FROM observe_interval_frames UNION ALL SELECT MIN(received_at) FROM observe_interval_frames UNION ALL SELECT MIN(last_event_at) FROM observe_event_evidence UNION ALL SELECT MIN(last_received_at) FROM observe_event_evidence)")[0]?.at ?? null;
   const flushed = db.rows<{ at: number | null }>("SELECT MIN(applied_at) AS at FROM observe_applied_flushes")[0]?.at ?? null;
   const expiries = [oldest === null ? null : oldest + RETENTION_MS, oldestCountExpiryMs(db), oldestMinuteRollupExpiryMs(db), flushed === null ? null : flushed + RETENTION_MS].filter(at => at !== null);
   const expiry = expiries.length === 0 ? null : Math.min(...expiries);

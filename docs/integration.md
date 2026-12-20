@@ -169,6 +169,11 @@ Idempotency and storage:
   a conflict or refusal stores nothing from the batch.
 - Frames are retained for 7 days by frame end time or receipt. They are removed
   by the bounded cleanup pass separately from the raw-event row and byte cap.
+- The same transaction upserts one small `observe_event_evidence` row per
+  service and producer id with whether any stored event carried
+  `delivery.sampledOut` and the `event_at` and receipt range it covers. That
+  row is read for frame coverage instead of raw event payloads, and expires
+  after 7 days by its last event time or receipt in the same bounded cleanup.
 
 Caps and rejection:
 
@@ -435,8 +440,9 @@ Reads:
   holds `{ series, count, failed }`, while `totals` keeps the exact total).
   `sampledOut` events with no covering frames are `sampled-unframed` and
   insufficient data, not zero. Legacy event-only windows omit `frames`.
-  Operation totals come from rollups; checking frame evidence looks only at
-  retained event delivery metadata.
+  Operation totals come from rollups; checking frame evidence reads the small
+  per-producer `observe_event_evidence` row written at ingest, never raw event
+  rows or payloads.
   `statsctl observe application --service NAME --window 24h` reads it and
   renders interval-frame coverage, gaps, exact totals and per-operation rows
   explicitly; unlike `observe operations`, it accepts any service that reports

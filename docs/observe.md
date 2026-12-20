@@ -158,7 +158,13 @@ production:
   `observe_external_events`; frames have no separate cap. Coverage reads and
   comparisons require contiguous sequences and time covering the window, so a
   missing sequence, uncovered interval, missing final frame, straddling count
-  frame or overflow is reported as incomplete, never as zero.
+  frame or overflow is reported as incomplete, never as zero. In the same
+  transaction as an event batch, Stats upserts one small row per service and
+  producer id in `observe_event_evidence` with whether any event carried
+  `delivery.sampledOut` and the `event_at` and receipt range it covers.
+  Operations reads check that row instead of opening raw event rows or
+  payloads; the row expires after seven days with the same receipt or event
+  time bound inside the bounded cleanup pass.
 - **Rollups.** Minute rollups keep every accepted event and expire seven days
   after their minute ends. Second rollups and the per-event projection go with
   their raw rows; they only split minutes that are still complete. Raw events

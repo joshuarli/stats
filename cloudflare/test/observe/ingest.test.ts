@@ -544,12 +544,14 @@ await test("events and frames of one batch commit in one transaction and a frame
     await assert.rejects(() => handleApi(request(body), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs), /injected write failure/u);
     assert.equal(count(db), 0);
     assert.equal(rowCount(db, "observe_interval_frames"), 0);
+    assert.equal(rowCount(db, "observe_event_evidence"), 0);
     db.failOnRun = null;
     const stored = await handleApi(request(body), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
     assert.equal(stored.status, 202, await stored.clone().text());
     assert.deepEqual(await stored.json(), { accepted: 2, duplicate: 0 });
     assert.equal(count(db), 1);
     assert.equal(rowCount(db, "observe_interval_frames"), 1);
+    assert.equal(rowCount(db, "observe_event_evidence"), 1);
 
     const conflictFrame = { ...frame, final: false, series: [] } as IntervalFrame;
     const another = { ...manifest.base, eventId: "txn-event-00000000002", atMs: manifest.nowMs - 30_000 };
@@ -557,6 +559,7 @@ await test("events and frames of one batch commit in one transaction and a frame
     assert.equal(conflict.status, 409);
     assert.equal(count(db), 1);
     assert.equal(rowCount(db, "observe_interval_frames"), 1);
+    assert.equal(rowCount(db, "observe_event_evidence"), 1);
   } finally { db.db.close(); }
 });
 
@@ -577,6 +580,61 @@ await test("interval frames expire after seven days in the bounded cleanup pass"
     assert.equal(second.more, false);
     assert.equal(rowCount(db, "observe_interval_frames"), 0);
     assert.deepEqual(readExternalEvents(db, intervalsManifest.service, later), { events: [], removedThroughMs: null });
+  } finally { db.db.close(); }
+});
+
+await test("event evidence rows expire after seven days in the bounded cleanup pass", async () => {
+  const db = database();
+  try {
+    const receivedAt = manifest.nowMs - 1_000;
+    const batch: ExternalEvent[] = Array.from({ length: CLEANUP_BATCH + 1 }, (_, index) => ({
+      ...manifest.base,
+      eventId: `evidence-${index}`,
+      atMs: receivedAt,
+      delivery: {
+        id: `producer-${index}`, sequence: 1, accepted: 1, dropped: 0, queued: 0,
+        startedAtMs: manifest.nowMs - 60_000, atMs: receivedAt,
+        ...(index === 0 ? { sampledOut: 2 } : {})
+      }
+    }) as unknown as ExternalEvent);
+    assert.deepEqual(storeExternal(db, manifest.service, await receiveEvents(manifest.service, batch), manifest.nowMs), { ok: true, accepted: CLEANUP_BATCH + 1, duplicate: 0 });
+    assert.equal(rowCount(db, "observe_event_evidence"), CLEANUP_BATCH + 1);
+    assert.equal(db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM observe_event_evidence WHERE sampled_out = 1")[0]?.n, 1);
+    assert.deepEqual(db.rows<{ producer_id: string; sampled_out: number; first_event_at: number; last_event_at: number }>("SELECT producer_id, sampled_out, first_event_at, last_event_at FROM observe_event_evidence WHERE producer_id = 'producer-0'").map(row => [row.producer_id, row.sampled_out, row.first_event_at, row.last_event_at]), [["producer-0", 1, receivedAt, receivedAt]]);
+    const later = manifest.nowMs + RETENTION_MS + 1;
+    const first = cleanup(db, later);
+    assert.equal(first.deleted, CLEANUP_BATCH * 2);
+    assert.equal(first.more, true);
+    assert.equal(rowCount(db, "observe_external_events"), 1);
+    assert.equal(rowCount(db, "observe_event_evidence"), 1);
+    const second = cleanup(db, later);
+    assert.equal(second.deleted, 2);
+    assert.equal(second.more, false);
+    assert.equal(rowCount(db, "observe_external_events"), 0);
+    assert.equal(rowCount(db, "observe_event_evidence"), 0);
+  } finally { db.db.close(); }
+});
+
+await test("event evidence upserts one producer lifetime row with its event range and keeps sampledOut", async () => {
+  const db = database();
+  try {
+    const now = manifest.nowMs;
+    const event = (eventId: string, atMs: number, sampledOut?: number): ExternalEvent => ({
+      ...manifest.base,
+      eventId,
+      atMs,
+      delivery: {
+        id: "producer-range", sequence: 1, accepted: 1, dropped: 0, queued: 0,
+        startedAtMs: now - 60_000, atMs, ...(sampledOut === undefined ? {} : { sampledOut })
+      }
+    }) as unknown as ExternalEvent;
+    const row = () => db.rows<{ producer_id: string; sampled_out: number; first_event_at: number; last_event_at: number; last_received_at: number }>("SELECT producer_id, sampled_out, first_event_at, last_event_at, last_received_at FROM observe_event_evidence").map(item => [item.producer_id, item.sampled_out, item.first_event_at, item.last_event_at, item.last_received_at]);
+    assert.ok((await ingestExternal(db, manifest.service, [event("range-a", now - 5_000), event("range-b", now - 1_000, 4)], now)).ok);
+    assert.deepEqual(row(), [["producer-range", 1, now - 5_000, now - 1_000, now]]);
+    assert.ok((await ingestExternal(db, manifest.service, [event("range-c", now - 2_000)], now + 60_000)).ok);
+    assert.deepEqual(row(), [["producer-range", 1, now - 5_000, now - 1_000, now + 60_000]]);
+    assert.ok((await ingestExternal(db, manifest.service, [event("range-d", now + 30_000)], now + 60_000)).ok);
+    assert.deepEqual(row(), [["producer-range", 1, now - 5_000, now + 30_000, now + 60_000]]);
   } finally { db.db.close(); }
 });
 
@@ -651,6 +709,7 @@ await test("sampledOut events without frames are insufficient data rather than a
     const delivery = { id: "producer-sampled", sequence: 1, accepted: 1, dropped: 0, queued: 0, startedAtMs: manifest.nowMs - 300_000, atMs: manifest.nowMs - 60_000, sampledOut: 3 };
     const event = { ...manifest.base, eventId: "sampled-only-00000001", atMs: manifest.nowMs - 60_000, delivery };
     assert.ok((await ingestExternal(db, manifest.service, [event as unknown as ExternalEvent], manifest.nowMs)).ok);
+    assert.deepEqual(db.rows<{ producer_id: string; sampled_out: number; first_event_at: number; last_event_at: number }>("SELECT producer_id, sampled_out, first_event_at, last_event_at FROM observe_event_evidence").map(row => [row.producer_id, row.sampled_out, row.first_event_at, row.last_event_at]), [["producer-sampled", 1, manifest.nowMs - 60_000, manifest.nowMs - 60_000]]);
     const response = await handleApi(new Request(`https://observe.test/external/operations?from=${manifest.nowMs - 300_000}&to=${manifest.nowMs}`), "/external/operations", service, manifest.service, manifest.nowMs);
     assert.equal(response.status, 200);
     const body = await response.json() as { operations: unknown[]; frames?: { status: string; complete: boolean; gaps: string[]; totals: unknown; operations: unknown[] } };
