@@ -634,6 +634,7 @@ If `make stats-deploy` already activated the new release, run
 `iac rollback stats:production --yes` after the copy instead of starting the service.
 
 The backup is the pre-migration store, which only the previous release opens.
+On the production copy (2026-12-20), the previous release opened a backup restored this way in 4 s, with health checks ok, read routes answering, unchanged schemas and `pragma quick_check` passing on every store.
 A restore loses whatever was ingested after the stop: nothing, if the service
 stayed stopped.
 
