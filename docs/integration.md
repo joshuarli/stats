@@ -153,11 +153,12 @@ Caps and rejection:
   nothing from that batch is stored. Identical content is a duplicate and is not
   stored twice.
 - Events, and their event ids for deduplication, are retained for 7 days. A
-  service above 50,000 events or 96 MiB of payload loses its oldest successes
-  first, then its oldest failures, but never an event received in the last 15
-  minutes. An unknown event id no newer than the newest removed event is
-  `400 expired_event`, and like any refusal it rejects the whole batch. Counts
-  in the operations and summary reads keep removed events for the full 7 days.
+  service above 50,000 events or 96 MiB of payload first loses its oldest
+  failures beyond half of the 50,000-row cap, then its oldest successes, then
+  its oldest failures, but never an event received in the last 15 minutes. An
+  unknown event id no newer than the newest removed event is `400 expired_event`,
+  and like any refusal it rejects the whole batch. Counts in the operations and
+  summary reads keep removed events for the full 7 days.
   Stored observations carry `provenance: "application"`. A reader must not
   confuse an application-reported `durationMs` with Cloudflare's `wallMs` or
   `cpuMs`, or with a host counter.

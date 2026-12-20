@@ -73,7 +73,7 @@ function drain(db: TestDatabase, nowMs: number): { readonly evicted: number; rea
   }
 }
 
-await test("the row cap evicts the oldest successes, then the oldest failures, and keeps every count", () => {
+await test("the row cap evicts failures beyond half the cap, then successes, and keeps every count", () => {
   const db = database();
   seed(db, { prefix: "failure", count: 48_600, outcome: "error", fromMs: START, stepMs: 1_000 });
   seed(db, { prefix: "success", count: 2_500, outcome: "ok", fromMs: START + 500, stepMs: 1_000 });
@@ -81,14 +81,29 @@ await test("the row cap evicts the oldest successes, then the oldest failures, a
   const before = summarizeExternalOperations(db, "stats", T0, window);
   assert.deepEqual(before.operations.map(row => row.events), [48_600, 2_500]);
   assert.deepEqual(drain(db, T0), { evicted: 1_100, passes: 5 });
-  assert.deepEqual([remaining(db, "failure").length, remaining(db, "success")[0]], [48_600, 1_100]);
+  assert.deepEqual([remaining(db, "failure").length, remaining(db, "success")[0]], [47_500, 0]);
   assert.deepEqual(summarizeExternalOperations(db, "stats", T0, window), before);
 
   seed(db, { prefix: "later", count: 3_000, outcome: "error", fromMs: T0 - 4 * H, stepMs: 1_000 });
   assert.deepEqual(drain(db, T0), { evicted: 3_000, passes: 12 });
-  assert.deepEqual([remaining(db, "success"), remaining(db, "failure")[0], remaining(db, "later").length], [[], 1_600, 3_000]);
+  assert.deepEqual([remaining(db, "success").length, remaining(db, "success")[0], remaining(db, "failure")[0], remaining(db, "later").length], [2_500, 0, 4_100, 3_000]);
   assert.deepEqual(summarizeExternalOperations(db, "stats", T0, window).operations.map(row => [row.operation, row.events]), [["failure", 48_600], ["later", 3_000], ["success", 2_500]]);
   assert.deepEqual(health(db, T0).reasons.map(({ counter, reason, count }) => [counter, reason, count]), [["evicted", "external_events", 4_100]]);
+});
+
+await test("a failure surge beyond the cap keeps the newest failures and successes and leaves the floor old", () => {
+  const db = database();
+  const failed = EXTERNAL_EVENT_CAP.rows + 10_000;
+  const protectedCutoff = T0 - EXTERNAL_EVENT_CAP.protectedMs;
+  seed(db, { prefix: "failure", count: failed, outcome: "error", fromMs: START, stepMs: 1_000 });
+  seed(db, { prefix: "older", count: 500, outcome: "ok", fromMs: START - H, stepMs: 1_000 });
+  seed(db, { prefix: "newer", count: 500, outcome: "ok", fromMs: protectedCutoff + 60_000, stepMs: 100, receivedMs: protectedCutoff });
+  const excess = failed + 1_000 - EXTERNAL_EVENT_CAP.rows;
+  assert.deepEqual(drain(db, T0), { evicted: excess, passes: Math.ceil(excess / EXTERNAL_EVENT_CAP.evictionsPerPass) });
+  assert.deepEqual([remaining(db, "older").length, remaining(db, "newer").length], [500, 500]);
+  assert.deepEqual([remaining(db, "failure").length, remaining(db, "failure")[0], remaining(db, "failure").at(-1)], [failed - excess, excess, failed - 1]);
+  const floor = db.rows<{ removed_through: number }>("SELECT removed_through FROM observe_external_retention WHERE service = 'stats'")[0]!.removed_through;
+  assert.ok(floor < protectedCutoff, `removed_through ${floor} reached the protection window ${protectedCutoff}`);
 });
 
 await test("the byte cap evicts by payload size and never a row received in the last 15 minutes", () => {
@@ -161,6 +176,25 @@ await test("every query on raw events seeks an index", async context => {
   for (const [query, params] of queries) {
     const plan = db.db.prepare(`EXPLAIN QUERY PLAN ${query}`).all(...params) as { detail: string }[];
     assert.ok(!plan.some(row => /^SCAN (?:observe_external_events|e)\b/u.test(row.detail)), `${query}\n${plan.map(row => row.detail).join("\n")}`);
+  }
+});
+
+await test("the failure-share probe seeks the projection primary key", async context => {
+  const db = database();
+  seed(db, { prefix: "failure", count: EXTERNAL_EVENT_CAP.rows + EXTERNAL_EVENT_CAP.evictionsPerPass, outcome: "error", fromMs: START, stepMs: 1_000 });
+  const probes = new Map<string, SqlValue[]>();
+  const original = db.rows.bind(db) as (query: string, ...params: SqlValue[]) => never;
+  context.mock.method(db, "rows", (query: string, ...params: SqlValue[]) => {
+    if (query.includes("observe_application_projection") && query.includes("OFFSET")) probes.set(query, params);
+    return original(query, ...params);
+  });
+  const cleaned = cleanup(db, T0);
+  context.mock.restoreAll();
+  assert.equal(cleaned.evicted, EXTERNAL_EVENT_CAP.evictionsPerPass);
+  assert.equal(probes.size, 1);
+  for (const [query, params] of probes) {
+    const plan = db.db.prepare(`EXPLAIN QUERY PLAN ${query}`).all(...params) as { detail: string }[];
+    assert.ok(plan.some(row => row.detail.startsWith("SEARCH observe_application_projection USING PRIMARY KEY")), `${query}\n${plan.map(row => row.detail).join("\n")}`);
   }
 });
 

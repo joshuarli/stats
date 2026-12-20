@@ -54,11 +54,16 @@ export function evictExternalEvents(db: SqlStatements, nowMs: number): BoundedRe
     `SELECT service, events, payload_bytes FROM ${RETENTION_TABLE} WHERE events > ? OR payload_bytes > ? ORDER BY service`, EXTERNAL_EVENT_CAP.rows, EXTERNAL_EVENT_CAP.payloadBytes
   )) {
     let excessRows = events - EXTERNAL_EVENT_CAP.rows, excessBytes = payload_bytes - EXTERNAL_EVENT_CAP.payloadBytes;
-    for (const outcome of ["p.outcome IS 'ok'", "p.outcome IS NOT 'ok'"]) {
+    const failuresOverShare = db.rows<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${APPLICATION_SUMMARY_TABLE} WHERE service = ? AND outcome IS NOT 'ok' ORDER BY event_at DESC, event_id DESC LIMIT ? OFFSET ?)`,
+      service, limit - removed, EXTERNAL_EVENT_CAP.failedRows
+    )[0]?.n ?? 0;
+    for (const [outcome, most] of [["p.outcome IS NOT 'ok'", failuresOverShare], ["p.outcome IS 'ok'", limit], ["p.outcome IS NOT 'ok'", limit]] as const) {
+      if (most === 0) continue;
       const oldest = db.rows<{ event_id: string; bytes: number }>(
         `SELECT p.event_id, ${bytesOf("e.payload")} AS bytes FROM ${APPLICATION_SUMMARY_TABLE} p CROSS JOIN observe_external_events e ON e.service = p.service AND e.event_id = p.event_id
          WHERE p.service = ? AND p.event_at <= ? AND ${outcome} AND e.received_at <= ? ORDER BY p.event_at, p.event_id LIMIT ?`,
-        service, receivedBy + MAX_FUTURE_SKEW_MS, receivedBy, limit - removed
+        service, receivedBy + MAX_FUTURE_SKEW_MS, receivedBy, Math.min(most, limit - removed)
       );
       const evicted: string[] = [];
       for (const { event_id, bytes } of oldest) {
