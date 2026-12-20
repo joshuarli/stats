@@ -1,0 +1,1 @@
+{"events":[],"intervals":[{"schemaVersion":1,"producer":{"id":"producer-idle-1","startedAtMs":1793966100000},"sequence":1,"fromMs":1793966100000,"toMs":1793966400000,"final":true,"totals":{"recorded":0,"failed":0,"invalid":0,"sampledOut":0,"eventsDropped":0},"series":[],"overflow":{"series":0,"count":0,"failed":0}}]}

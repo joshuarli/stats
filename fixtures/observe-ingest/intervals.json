@@ -1,0 +1,512 @@
+{
+  "schemaVersion": 1,
+  "service": "tansu",
+  "nowMs": 1793966400000,
+  "canonical": "Batch bodies encode as {\"events\":[...],\"intervals\":[...]} with no whitespace. Frames are sorted by (release, operation, outcome, errorCode) and sparse buckets by ascending index. Frames with counts must lie within one clock minute; empty frames last at most 5 minutes.",
+  "histogram": {
+    "name": "log4/1",
+    "exactBelow": 8,
+    "bucketsPerPowerOfTwo": 4,
+    "bucketCount": 104,
+    "upperBounds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      10,
+      12,
+      14,
+      16,
+      20,
+      24,
+      28,
+      32,
+      40,
+      48,
+      56,
+      64,
+      80,
+      96,
+      112,
+      128,
+      160,
+      192,
+      224,
+      256,
+      320,
+      384,
+      448,
+      512,
+      640,
+      768,
+      896,
+      1024,
+      1280,
+      1536,
+      1792,
+      2048,
+      2560,
+      3072,
+      3584,
+      4096,
+      5120,
+      6144,
+      7168,
+      8192,
+      10240,
+      12288,
+      14336,
+      16384,
+      20480,
+      24576,
+      28672,
+      32768,
+      40960,
+      49152,
+      57344,
+      65536,
+      81920,
+      98304,
+      114688,
+      131072,
+      163840,
+      196608,
+      229376,
+      262144,
+      327680,
+      393216,
+      458752,
+      524288,
+      655360,
+      786432,
+      917504,
+      1048576,
+      1310720,
+      1572864,
+      1835008,
+      2097152,
+      2621440,
+      3145728,
+      3670016,
+      4194304,
+      5242880,
+      6291456,
+      7340032,
+      8388608,
+      10485760,
+      12582912,
+      14680064,
+      16777216,
+      20971520,
+      25165824,
+      29360128,
+      33554432,
+      41943040,
+      50331648,
+      58720256,
+      67108864,
+      83886080,
+      100663296,
+      117440512,
+      134217728
+    ],
+    "edges": [
+      {
+        "ms": 0,
+        "bucket": 0,
+        "upperBoundMs": 0
+      },
+      {
+        "ms": 7,
+        "bucket": 7,
+        "upperBoundMs": 7
+      },
+      {
+        "ms": 8,
+        "bucket": 8,
+        "upperBoundMs": 10
+      },
+      {
+        "ms": 9,
+        "bucket": 8,
+        "upperBoundMs": 10
+      },
+      {
+        "ms": 10,
+        "bucket": 9,
+        "upperBoundMs": 12
+      },
+      {
+        "ms": 15,
+        "bucket": 11,
+        "upperBoundMs": 16
+      },
+      {
+        "ms": 16,
+        "bucket": 12,
+        "upperBoundMs": 20
+      },
+      {
+        "ms": 31,
+        "bucket": 15,
+        "upperBoundMs": 32
+      },
+      {
+        "ms": 32,
+        "bucket": 16,
+        "upperBoundMs": 40
+      },
+      {
+        "ms": 63,
+        "bucket": 19,
+        "upperBoundMs": 64
+      },
+      {
+        "ms": 64,
+        "bucket": 20,
+        "upperBoundMs": 80
+      },
+      {
+        "ms": 86400000,
+        "bucket": 101,
+        "upperBoundMs": 100663296
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "contiguous lifetime with final",
+      "batch": "intervals/contiguous-lifetime.json",
+      "coverage": {
+        "window": {
+          "fromMs": 1793966100000,
+          "toMs": 1793966280000
+        },
+        "status": "complete"
+      },
+      "steps": [
+        {
+          "status": 202,
+          "accepted": 3,
+          "duplicate": 0
+        }
+      ]
+    },
+    {
+      "name": "missing sequence",
+      "batch": "intervals/missing-sequence.json",
+      "coverage": {
+        "window": {
+          "fromMs": 1793966220000,
+          "toMs": 1793966400000
+        },
+        "status": "incomplete",
+        "missingSequence": 2
+      },
+      "steps": [
+        {
+          "status": 202,
+          "accepted": 2,
+          "duplicate": 0
+        }
+      ]
+    },
+    {
+      "name": "restart at sequence 1",
+      "batch": "intervals/restart-sequence-1.json",
+      "coverage": {
+        "window": {
+          "fromMs": 1793966040000,
+          "toMs": 1793966160000
+        },
+        "status": "complete"
+      },
+      "steps": [
+        {
+          "status": 202,
+          "accepted": 2,
+          "duplicate": 0
+        }
+      ]
+    },
+    {
+      "name": "overflow",
+      "batch": "intervals/overflow.json",
+      "coverage": {
+        "window": {
+          "fromMs": 1793966040000,
+          "toMs": 1793966100000
+        },
+        "status": "overflow",
+        "exactTotal": {
+          "recorded": 10,
+          "failed": 1
+        }
+      },
+      "steps": [
+        {
+          "status": 202,
+          "accepted": 1,
+          "duplicate": 0
+        }
+      ]
+    },
+    {
+      "name": "duplicate identical frame",
+      "steps": [
+        {
+          "batch": "intervals/duplicate-frame.json",
+          "status": 202,
+          "accepted": 1,
+          "duplicate": 0
+        },
+        {
+          "batch": "intervals/duplicate-frame.json",
+          "status": 200,
+          "accepted": 0,
+          "duplicate": 1
+        }
+      ]
+    },
+    {
+      "name": "conflicting frame",
+      "steps": [
+        {
+          "batch": "intervals/conflicting-frame.json",
+          "status": 202,
+          "accepted": 1,
+          "duplicate": 0
+        },
+        {
+          "batch": "intervals/conflicting-frame-changed.json",
+          "status": 409,
+          "code": "event_conflict"
+        }
+      ]
+    },
+    {
+      "name": "empty idle frame",
+      "batch": "intervals/empty-idle-frame.json",
+      "coverage": {
+        "window": {
+          "fromMs": 1793966100000,
+          "toMs": 1793966400000
+        },
+        "status": "complete"
+      },
+      "steps": [
+        {
+          "status": 202,
+          "accepted": 1,
+          "duplicate": 0
+        }
+      ]
+    },
+    {
+      "name": "log4/1 buckets including values below 8 and power-of-two edges",
+      "batch": "intervals/histogram-edges.json",
+      "coverage": {
+        "window": {
+          "fromMs": 1793966340000,
+          "toMs": 1793966400000
+        },
+        "status": "complete"
+      },
+      "steps": [
+        {
+          "status": 202,
+          "accepted": 1,
+          "duplicate": 0
+        }
+      ]
+    }
+  ],
+  "malformed": [
+    {
+      "name": "unknown frame field",
+      "frame": {
+        "schemaVersion": 1,
+        "producer": {
+          "id": "p",
+          "startedAtMs": 1793966340000
+        },
+        "sequence": 1,
+        "fromMs": 1793966340000,
+        "toMs": 1793966400000,
+        "final": true,
+        "totals": {
+          "recorded": 0,
+          "failed": 0,
+          "invalid": 0,
+          "sampledOut": 0,
+          "eventsDropped": 0
+        },
+        "series": [],
+        "overflow": {
+          "series": 0,
+          "count": 0,
+          "failed": 0
+        },
+        "extra": true
+      },
+      "code": "invalid_interval"
+    },
+    {
+      "name": "frame schema version",
+      "frame": {
+        "schemaVersion": 2
+      },
+      "code": "invalid_schema_version"
+    },
+    {
+      "name": "sequence zero",
+      "frame": {
+        "schemaVersion": 1,
+        "producer": {
+          "id": "p",
+          "startedAtMs": 1793966340000
+        },
+        "sequence": 0,
+        "fromMs": 1793966340000,
+        "toMs": 1793966400000,
+        "final": true,
+        "totals": {
+          "recorded": 0,
+          "failed": 0,
+          "invalid": 0,
+          "sampledOut": 0,
+          "eventsDropped": 0
+        },
+        "series": [],
+        "overflow": {
+          "series": 0,
+          "count": 0,
+          "failed": 0
+        }
+      },
+      "code": "invalid_sequence"
+    },
+    {
+      "name": "count frame crosses a clock minute",
+      "frame": {
+        "schemaVersion": 1,
+        "producer": {
+          "id": "p",
+          "startedAtMs": 1793966340000
+        },
+        "sequence": 1,
+        "fromMs": 1793966340000,
+        "toMs": 1793966400001,
+        "final": true,
+        "totals": {
+          "recorded": 1,
+          "failed": 0,
+          "invalid": 0,
+          "sampledOut": 0,
+          "eventsDropped": 0
+        },
+        "series": [
+          {
+            "release": "1.0.0",
+            "operation": "note.save",
+            "outcome": "ok",
+            "count": 1,
+            "kept": 1,
+            "durationMsSum": 1,
+            "durationMsMax": 1,
+            "buckets": [
+              [
+                1,
+                1
+              ]
+            ],
+            "work": {}
+          }
+        ],
+        "overflow": {
+          "series": 0,
+          "count": 0,
+          "failed": 0
+        }
+      },
+      "code": "invalid_interval"
+    },
+    {
+      "name": "histogram sum differs from count",
+      "frame": {
+        "schemaVersion": 1,
+        "producer": {
+          "id": "p",
+          "startedAtMs": 1793966340000
+        },
+        "sequence": 1,
+        "fromMs": 1793966340000,
+        "toMs": 1793966400000,
+        "final": true,
+        "totals": {
+          "recorded": 2,
+          "failed": 0,
+          "invalid": 0,
+          "sampledOut": 0,
+          "eventsDropped": 0
+        },
+        "series": [
+          {
+            "release": "1.0.0",
+            "operation": "note.save",
+            "outcome": "ok",
+            "count": 2,
+            "kept": 2,
+            "durationMsSum": 2,
+            "durationMsMax": 1,
+            "buckets": [
+              [
+                1,
+                1
+              ]
+            ],
+            "work": {}
+          }
+        ],
+        "overflow": {
+          "series": 0,
+          "count": 0,
+          "failed": 0
+        }
+      },
+      "code": "invalid_histogram"
+    },
+    {
+      "name": "overflow failed exceeds count",
+      "frame": {
+        "schemaVersion": 1,
+        "producer": {
+          "id": "p",
+          "startedAtMs": 1793966340000
+        },
+        "sequence": 1,
+        "fromMs": 1793966340000,
+        "toMs": 1793966400000,
+        "final": true,
+        "totals": {
+          "recorded": 1,
+          "failed": 2,
+          "invalid": 0,
+          "sampledOut": 0,
+          "eventsDropped": 0
+        },
+        "series": [],
+        "overflow": {
+          "series": 1,
+          "count": 1,
+          "failed": 2
+        }
+      },
+      "code": "invalid_overflow"
+    }
+  ]
+}
