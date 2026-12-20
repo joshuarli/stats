@@ -315,3 +315,488 @@ fn steady_sub_batch_arrivals_do_not_restart_the_flush_deadline() {
     }
     producer.shutdown().unwrap();
 }
+
+use deser::Deserialize;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct TestTotals {
+    recorded: u64,
+    failed: u64,
+    invalid: u64,
+    #[deser(rename = "sampledOut")]
+    sampled_out: u64,
+    #[deser(rename = "eventsDropped")]
+    events_dropped: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct TestOverflow {
+    series: u64,
+    count: u64,
+    failed: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct TestSeries {
+    release: String,
+    operation: String,
+    outcome: String,
+    #[deser(default, rename = "errorCode")]
+    error_code: Option<String>,
+    count: u64,
+    kept: u64,
+    #[deser(rename = "durationMsSum")]
+    duration_ms_sum: u64,
+    #[deser(rename = "durationMsMax")]
+    duration_ms_max: u64,
+    buckets: Vec<Vec<u64>>,
+    work: BTreeMap<String, Vec<u64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct TestFrame {
+    sequence: u64,
+    #[deser(rename = "fromMs")]
+    from_ms: u64,
+    #[deser(rename = "toMs")]
+    to_ms: u64,
+    #[deser(rename = "final")]
+    is_final: bool,
+    totals: TestTotals,
+    series: Vec<TestSeries>,
+    overflow: TestOverflow,
+}
+
+fn intervals_text(text: &str) -> String {
+    let marker = "\"intervals\":";
+    match text.find(marker) {
+        Some(index) => {
+            let start = index + marker.len();
+            let end = text.rfind('}').unwrap();
+            text[start..end].to_owned()
+        }
+        None => "[]".to_owned(),
+    }
+}
+
+fn parse_frames(body: &str) -> Vec<TestFrame> {
+    let text = intervals_text(body);
+    if text == "[]" {
+        Vec::new()
+    } else {
+        deser_json::from_str(&text).unwrap()
+    }
+}
+
+fn fixture_intervals(text: &str) -> String {
+    intervals_text(text.trim())
+}
+
+fn clock() -> (Arc<AtomicU64>, u64) {
+    let clock = Arc::new(AtomicU64::new(0));
+    (clock, 0)
+}
+
+fn fixture_config(endpoint: &str, clock: &Arc<AtomicU64>, producer_id: &str) -> ProducerConfig {
+    let mut settings = config(endpoint);
+    settings.release = "1.0.0".to_owned();
+    settings.frames = true;
+    settings.batch_size = 128;
+    settings.flush_interval = Duration::from_secs(60);
+    settings.producer_id = Some(producer_id.to_owned());
+    let clock = Arc::clone(clock);
+    settings.now_ms = Some(Arc::new(move || clock.load(Ordering::Relaxed)));
+    settings
+}
+
+fn ok_event(operation: &str, duration_ms: u64) -> OperationEvent {
+    OperationEvent::new(operation, "ok", duration_ms)
+}
+
+fn with_work(mut event: OperationEvent, key: &str, value: u64) -> OperationEvent {
+    event.work.insert(key.to_owned(), value);
+    event
+}
+
+fn error_event(operation: &str, duration_ms: u64, code: &str) -> OperationEvent {
+    let mut event = OperationEvent::new(operation, "error", duration_ms);
+    event.error_code = Some(code.to_owned());
+    event
+}
+
+#[test]
+fn reproduces_the_shared_contiguous_lifetime_interval_frames_byte_for_byte() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-tansu-1")).unwrap();
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    producer.record(with_work(ok_event("note.save", 12), "bytes", 1200));
+    clock.store(1_793_966_110_000, Ordering::Relaxed);
+    producer.record(with_work(ok_event("note.save", 30), "bytes", 1200));
+    clock.store(1_793_966_160_000, Ordering::Relaxed);
+    producer.record(error_event("note.save", 5, "db.timeout"));
+    clock.store(1_793_966_170_000, Ordering::Relaxed);
+    producer.record(with_work(ok_event("note.save", 7), "bytes", 600));
+    clock.store(1_793_966_280_000, Ordering::Relaxed);
+    producer.shutdown().unwrap();
+    let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let body = split(&request).1;
+    assert_eq!(intervals_text(&body), fixture_intervals(include_str!("../../../fixtures/observe-ingest/intervals/contiguous-lifetime.json")));
+}
+
+#[test]
+fn reproduces_the_shared_histogram_interval_frame_byte_for_byte() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_340_000, Ordering::Relaxed);
+    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-hist-1")).unwrap();
+    for duration_ms in [0_u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 30, 31, 32, 33, 62, 63, 64] {
+        producer.record(ok_event("hist.edges", duration_ms));
+    }
+    clock.store(1_793_966_400_000, Ordering::Relaxed);
+    producer.shutdown().unwrap();
+    let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let body = split(&request).1;
+    assert_eq!(intervals_text(&body), fixture_intervals(include_str!("../../../fixtures/observe-ingest/intervals/histogram-edges.json")));
+}
+
+#[test]
+fn reproduces_the_shared_empty_idle_and_duplicate_interval_frames_byte_for_byte() {
+    {
+        let (clock, _) = clock();
+        clock.store(1_793_966_100_000, Ordering::Relaxed);
+        let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-idle-1")).unwrap();
+        clock.store(1_793_966_400_000, Ordering::Relaxed);
+        producer.shutdown().unwrap();
+        let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(intervals_text(&split(&request).1), fixture_intervals(include_str!("../../../fixtures/observe-ingest/intervals/empty-idle-frame.json")));
+    }
+    {
+        let (clock, _) = clock();
+        clock.store(1_793_966_340_000, Ordering::Relaxed);
+        let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-dup-1")).unwrap();
+        producer.record(ok_event("note.save", 8));
+        clock.store(1_793_966_400_000, Ordering::Relaxed);
+        producer.shutdown().unwrap();
+        let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(intervals_text(&split(&request).1), fixture_intervals(include_str!("../../../fixtures/observe-ingest/intervals/duplicate-frame.json")));
+    }
+}
+
+#[test]
+fn reproduces_the_shared_restart_at_sequence_one_frames_byte_for_byte() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_040_000, Ordering::Relaxed);
+    let receiver_old = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let producer_old = Producer::new(fixture_config(&receiver_old.endpoint, &clock, "producer-old")).unwrap();
+    producer_old.record(ok_event("note.save", 10));
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    producer_old.shutdown().unwrap();
+    let old_frames = intervals_text(&split(&receiver_old.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
+
+    let receiver_new = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let producer_new = Producer::new(fixture_config(&receiver_new.endpoint, &clock, "producer-new")).unwrap();
+    producer_new.record(ok_event("note.save", 9));
+    producer_new.record(ok_event("note.save", 11));
+    clock.store(1_793_966_160_000, Ordering::Relaxed);
+    producer_new.shutdown().unwrap();
+    let new_frames = intervals_text(&split(&receiver_new.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
+    let produced = format!("[{},{}]", old_frames.trim_matches(['[', ']']), new_frames.trim_matches(['[', ']']));
+    assert_eq!(produced, fixture_intervals(include_str!("../../../fixtures/observe-ingest/intervals/restart-sequence-1.json")));
+}
+
+fn aggregate_signature(frames: &[TestFrame]) -> Vec<(String, String, String, Option<String>, u64, u64, u64, Vec<Vec<u64>>, BTreeMap<String, Vec<u64>>)> {
+    frames.iter().flat_map(|frame| frame.series.iter().map(|series| (
+        series.release.clone(), series.operation.clone(), series.outcome.clone(), series.error_code.clone(),
+        series.count, series.duration_ms_sum, series.duration_ms_max, series.buckets.clone(), series.work.clone(),
+    ))).collect()
+}
+
+fn sample_run(rate: f64) -> (Vec<TestFrame>, String) {
+    let (clock, _) = clock();
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let mut settings = fixture_config(&receiver.endpoint, &clock, &format!("producer-sample-{rate}"));
+    settings.sample.insert("note.save".to_owned(), rate);
+    let producer = Producer::new(settings).unwrap();
+    for index in 0..120_u64 {
+        producer.record(with_work(ok_event("note.save", (index % 40) + 1), "bytes", index));
+    }
+    for _ in 0..30 {
+        producer.record(error_event("note.save", 5, "db.timeout"));
+    }
+    clock.store(1_793_966_160_000, Ordering::Relaxed);
+    producer.shutdown().unwrap();
+    let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let body = split(&request).1;
+    (parse_frames(&body), body)
+}
+
+#[test]
+fn aggregate_frame_counts_durations_buckets_and_work_match_at_rates_one_tenth_and_hundredth() {
+    let (one, one_body) = sample_run(1.0);
+    let (tenth, tenth_body) = sample_run(0.1);
+    let (hundredth, hundredth_body) = sample_run(0.01);
+    assert_eq!(one.len(), 1);
+    assert_eq!(tenth.len(), 1);
+    assert_eq!(hundredth.len(), 1);
+    assert_eq!(aggregate_signature(&one), aggregate_signature(&tenth));
+    assert_eq!(aggregate_signature(&one), aggregate_signature(&hundredth));
+    for frames in [&one, &tenth, &hundredth] {
+        assert_eq!((frames[0].totals.recorded, frames[0].totals.failed), (150, 30));
+        assert_eq!(frames[0].series.iter().find(|series| series.outcome == "ok").unwrap().count, 120);
+        assert_eq!(frames[0].series.iter().find(|series| series.outcome == "error").unwrap().count, 30);
+    }
+    let kept_at = |frames: &[TestFrame], body: &str| {
+        let ok = frames[0].series.iter().find(|series| series.outcome == "ok").unwrap();
+        let error = frames[0].series.iter().find(|series| series.outcome == "error").unwrap();
+        (ok.kept, error.kept, frames[0].totals.sampled_out, body.matches("\"eventId\":").count())
+    };
+    assert_eq!(kept_at(&one, &one_body), (120, 5, 25, 125));
+    assert_eq!(kept_at(&tenth, &tenth_body), (12, 5, 133, 17));
+    assert_eq!(kept_at(&hundredth, &hundredth_body), (1, 5, 144, 6));
+    for (frames, body) in [(&one, &one_body), (&tenth, &tenth_body), (&hundredth, &hundredth_body)] {
+        let stamped = format!("\"sampledOut\":{}", frames[0].totals.sampled_out);
+        assert_eq!(body.matches(&stamped).count() as u64, body.matches("\"eventId\":").count() as u64 + 1);
+    }
+}
+
+#[test]
+fn with_frames_and_sampling_disabled_the_wire_body_has_no_intervals_or_sampled_out() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":1,"duplicate":0}"#)]);
+    let mut settings = config(&receiver.endpoint);
+    settings.now_ms = Some(std::sync::Arc::new(move || clock.load(Ordering::Relaxed)));
+    let producer = Producer::new(settings).unwrap();
+    producer.record(event("note.save", 3));
+    producer.shutdown().unwrap();
+    let body = split(&receiver.request.recv_timeout(Duration::from_secs(2)).unwrap()).1;
+    assert!(body.starts_with("{\"events\":["));
+    assert!(!body.contains("\"intervals\""));
+    assert!(!body.contains("\"sampledOut\""));
+}
+
+#[test]
+fn failure_detail_sampling_keeps_first_five_a_minute_then_one_in_a_hundred_per_operation_and_code() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let mut settings = fixture_config(&receiver.endpoint, &clock, "producer-failures-1");
+    settings.sample.insert("note.save".to_owned(), 0.1);
+    let producer = Producer::new(settings).unwrap();
+    for _ in 0..300 {
+        producer.record(error_event("note.save", 5, "db.timeout"));
+    }
+    for _ in 0..5 {
+        producer.record(error_event("note.save", 5, "other.code"));
+    }
+    clock.store(1_793_966_160_000, Ordering::Relaxed);
+    producer.record(error_event("note.save", 5, "db.timeout"));
+    clock.store(1_793_966_160_001, Ordering::Relaxed);
+    producer.shutdown().unwrap();
+    let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let body = split(&request).1;
+    let frames = parse_frames(&body);
+    assert_eq!(frames.len(), 2);
+    let first = &frames[0];
+    let timeout = first.series.iter().find(|series| series.error_code.as_deref() == Some("db.timeout")).unwrap();
+    let other = first.series.iter().find(|series| series.error_code.as_deref() == Some("other.code")).unwrap();
+    assert_eq!((timeout.count, timeout.kept), (300, 7));
+    assert_eq!((other.count, other.kept), (5, 5));
+    assert_eq!((first.totals.recorded, first.totals.failed, first.totals.sampled_out), (305, 305, 293));
+    let second = &frames[1];
+    assert_eq!((second.series[0].count, second.series[0].kept), (1, 1));
+    assert_eq!((second.totals.recorded, second.totals.sampled_out), (306, 293));
+}
+
+#[test]
+fn success_and_failure_detail_queues_are_bounded_separately() {
+    fn run(storm: &str) -> (String, u64) {
+        let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let mut settings = config(&receiver.endpoint);
+        settings.queue_limit = 2;
+        settings.batch_size = 128;
+        settings.flush_interval = Duration::from_secs(60);
+        settings.sample.insert("note.save".to_owned(), 1.0);
+        settings.sample.insert("note.other".to_owned(), 1.0);
+        let producer = Producer::new(settings).unwrap();
+        if storm == "failures" {
+            let mut first = ok_event("note.save", 1);
+            first.event_id = Some("ok-1".to_owned());
+            let mut second = ok_event("note.save", 1);
+            second.event_id = Some("ok-2".to_owned());
+            producer.record(first);
+            producer.record(second);
+            for index in 0..10 {
+                let mut event = error_event("note.other", 1, &format!("e{index}"));
+                event.event_id = Some(format!("fail-{index}"));
+                producer.record(event);
+            }
+        } else {
+            let mut failure = error_event("note.other", 1, "e0");
+            failure.event_id = Some("fail-0".to_owned());
+            producer.record(failure);
+            for index in 0..10 {
+                let mut event = ok_event("note.save", 1);
+                event.event_id = Some(format!("ok-{index}"));
+                producer.record(event);
+            }
+        }
+        producer.shutdown().unwrap();
+        let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+        let body = split(&request).1;
+        (body, producer.stats().dropped)
+    }
+    let (failures_body, failures_dropped) = run("failures");
+    for present in ["ok-1", "ok-2", "fail-8", "fail-9"] {
+        assert!(failures_body.contains(&format!("\"eventId\":\"{present}\"")), "{failures_body}");
+    }
+    assert!(!failures_body.contains("\"eventId\":\"fail-0\""));
+    assert_eq!(failures_dropped, 8);
+    let (successes_body, successes_dropped) = run("successes");
+    for present in ["fail-0", "ok-8", "ok-9"] {
+        assert!(successes_body.contains(&format!("\"eventId\":\"{present}\"")), "{successes_body}");
+    }
+    assert!(!successes_body.contains("\"eventId\":\"ok-0\""));
+    assert!(!successes_body.contains("\"intervals\""));
+    assert_eq!(successes_dropped, 8);
+}
+
+#[test]
+fn frames_hold_at_most_fifteen_unsent_frames_and_drop_the_oldest() {
+    let (clock, _) = clock();
+    let start = 1_793_966_100_000_u64;
+    clock.store(start, Ordering::Relaxed);
+    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-frame-queue-1")).unwrap();
+    for index in 0..17_u64 {
+        clock.store(start + index * 60_000, Ordering::Relaxed);
+        producer.record(ok_event("note.save", index + 1));
+    }
+    producer.shutdown().unwrap();
+    let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let frames = parse_frames(&split(&request).1);
+    assert_eq!(frames.iter().map(|frame| frame.sequence).collect::<Vec<_>>(), (3..=17).collect::<Vec<_>>());
+    assert_eq!(frames[0].from_ms, start + 2 * 60_000);
+    assert!(frames.last().unwrap().is_final);
+    assert_eq!(frames.last().unwrap().totals.recorded, 17);
+}
+
+#[test]
+fn retries_resend_an_immutable_frame_batch_byte_for_byte() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    let receiver = receiver(vec![
+        response("503 Service Unavailable", "{}"),
+        response("202 Accepted", r#"{"accepted":2,"duplicate":0}"#),
+    ]);
+    let mut settings = fixture_config(&receiver.endpoint, &clock, "producer-retry-frame-1");
+    settings.max_retries = 2;
+    settings.backoff_base = Duration::from_millis(1);
+    let producer = Producer::new(settings).unwrap();
+    let mut event = ok_event("note.save", 3);
+    event.event_id = Some("event-1".to_owned());
+    producer.record(event);
+    clock.store(1_793_966_160_000, Ordering::Relaxed);
+    producer.shutdown().unwrap();
+    let first = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let second = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let first_body = split(&first).1;
+    let second_body = split(&second).1;
+    assert_eq!(first_body, second_body);
+    assert!(first_body.contains("\"intervals\":"));
+    assert_eq!(parse_frames(&first_body).iter().map(|frame| frame.sequence).collect::<Vec<_>>(), vec![1]);
+    assert_eq!(producer.stats().retries, 1);
+    assert_eq!(producer.stats().sent, 2);
+}
+
+#[test]
+fn frames_beyond_thirty_two_series_account_overflow() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-overflow-1")).unwrap();
+    for index in 0..40 {
+        producer.record(error_event(&format!("op{index}"), 1, "e.x"));
+    }
+    clock.store(1_793_966_160_000, Ordering::Relaxed);
+    producer.shutdown().unwrap();
+    let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let frames = parse_frames(&split(&request).1);
+    let frame = &frames[0];
+    assert_eq!(frame.series.len(), 32);
+    assert_eq!((frame.overflow.series, frame.overflow.count, frame.overflow.failed), (8, 8, 8));
+    assert_eq!((frame.totals.recorded, frame.totals.failed), (40, 40));
+    assert_eq!(frame.series.iter().map(|series| series.count).sum::<u64>() + frame.overflow.count, 40);
+}
+
+#[test]
+fn frames_whose_series_exceed_48_kib_move_the_remaining_series_into_overflow() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let mut settings = fixture_config(&receiver.endpoint, &clock, "producer-byte-overflow-1");
+    let operations: Vec<String> = (0..32).map(|index| format!("op{index}")).collect();
+    for operation in &operations {
+        settings.sample.insert(operation.clone(), 0.0);
+    }
+    let producer = Producer::new(settings).unwrap();
+    let work: BTreeMap<String, u64> = (0..16).map(|index| (format!("k{index}{}", "a".repeat(29)), 1_000_000_000_000)).collect();
+    let durations: Vec<u64> = (0..=100_u64).map(|bucket| {
+        if bucket < 8 {
+            bucket
+        } else {
+            let relative = bucket - 8;
+            let power = 3 + relative / 4;
+            (1_u64 << power) + (relative % 4) * (1_u64 << (power - 2))
+        }
+    }).collect();
+    for operation in &operations {
+        for &duration_ms in &durations {
+            let mut event = ok_event(operation, duration_ms);
+            event.work = work.clone();
+            producer.record(event);
+        }
+    }
+    clock.store(1_793_966_160_000, Ordering::Relaxed);
+    producer.shutdown().unwrap();
+    let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let frames = parse_frames(&split(&request).1);
+    let frame = frames.last().unwrap();
+    assert!(!frame.series.is_empty() && frame.series.len() <= 32);
+    assert!(frame.overflow.series > 0);
+    assert_eq!(frame.totals.recorded, 32 * durations.len() as u64);
+    assert_eq!(frame.totals.sampled_out, 32 * durations.len() as u64);
+    assert_eq!(frame.series.iter().map(|series| series.count).sum::<u64>() + frame.overflow.count, 32 * durations.len() as u64);
+}
+
+#[test]
+fn idle_producers_emit_an_empty_frame_for_each_five_minutes() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_100_000, Ordering::Relaxed);
+    let receiver = receiver(vec![
+        response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#),
+        response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#),
+    ]);
+    let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-idle-periodic-1")).unwrap();
+    clock.store(1_793_966_700_000, Ordering::Relaxed);
+    producer.flush().unwrap();
+    let first = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let frames = parse_frames(&split(&first).1);
+    assert_eq!(frames.iter().map(|frame| (frame.from_ms, frame.to_ms, frame.is_final)).collect::<Vec<_>>(), vec![
+        (1_793_966_100_000, 1_793_966_400_000, false),
+        (1_793_966_400_000, 1_793_966_700_000, false),
+    ]);
+    producer.shutdown().unwrap();
+    let second = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let final_frames = parse_frames(&split(&second).1);
+    assert_eq!(final_frames.len(), 1);
+    assert!(final_frames[0].is_final);
+    assert_eq!(final_frames[0].sequence, 3);
+}

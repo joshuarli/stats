@@ -481,3 +481,389 @@ await test("concurrent flush and shutdown honor their boundaries under overflow"
   assert.deepEqual(producer.stats(), { queued: 0, dropped: 3, sent: 4, duplicates: 0, batches: 3, retries: 0, lastError: "closed" });
   assert.equal(bodies.length, 3);
 });
+
+function intervalsText(text: string): string {
+  const marker = '"intervals":';
+  const start = text.indexOf(marker);
+  if (start < 0) return "[]";
+  return text.slice(start + marker.length, text.lastIndexOf("}"));
+}
+
+function bodyOfInit(init: RequestInit | undefined): string {
+  const body = init?.body;
+  if (typeof body !== "string") throw new TypeError("expected a string body");
+  return body;
+}
+
+function combinedIntervals(bodies: readonly string[]): string {
+  const parts = bodies.map(intervalsText).filter(part => part !== "[]").map(part => part.slice(1, -1));
+  return `[${parts.join(",")}]`;
+}
+
+function fixtureIntervals(path: string): string {
+  return intervalsText(readFileSync(join(FIXTURES, path), "utf8").trim());
+}
+
+interface FixtureStep {
+  readonly at: number;
+  readonly event: Parameters<ReturnType<typeof createProducer>["record"]>[0];
+}
+
+async function produceFixtureFrames(options: { readonly producerId: string; readonly start: number; readonly end: number; readonly steps: readonly FixtureStep[] }): Promise<string> {
+  const bodies: string[] = [];
+  let current = options.start;
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: options.producerId, frames: true, batchSize: 128, flushIntervalMs: 60_000,
+    now: () => current,
+    sleep: noSleep,
+    fetch: async (_input, init) => {
+      bodies.push(bodyOfInit(init));
+      return Response.json({ accepted: 0, duplicate: 0 });
+    }
+  }));
+  for (const step of options.steps) {
+    current = step.at;
+    producer.record(step.event);
+  }
+  current = options.end;
+  await producer.shutdown();
+  return combinedIntervals(bodies);
+}
+
+await test("the producers reproduce the shared contiguous-lifetime interval frames byte for byte", async () => {
+  const produced = await produceFixtureFrames({
+    producerId: "producer-tansu-1",
+    start: 1793966100000,
+    end: 1793966280000,
+    steps: [
+      { at: 1793966100000, event: { operation: "note.save", outcome: "ok", durationMs: 12, work: { bytes: 1200 } } },
+      { at: 1793966110000, event: { operation: "note.save", outcome: "ok", durationMs: 30, work: { bytes: 1200 } } },
+      { at: 1793966160000, event: { operation: "note.save", outcome: "error", durationMs: 5, errorCode: "db.timeout" } },
+      { at: 1793966170000, event: { operation: "note.save", outcome: "ok", durationMs: 7, work: { bytes: 600 } } }
+    ]
+  });
+  assert.equal(produced, fixtureIntervals("intervals/contiguous-lifetime.json"));
+});
+
+await test("the producers reproduce the shared log4/1 histogram interval frame byte for byte", async () => {
+  const durations = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 30, 31, 32, 33, 62, 63, 64];
+  const produced = await produceFixtureFrames({
+    producerId: "producer-hist-1",
+    start: 1793966340000,
+    end: 1793966400000,
+    steps: durations.map(durationMs => ({ at: 1793966340000, event: { operation: "hist.edges", outcome: "ok", durationMs } }))
+  });
+  assert.equal(produced, fixtureIntervals("intervals/histogram-edges.json"));
+});
+
+await test("the producers reproduce the shared empty idle and duplicate interval frames byte for byte", async () => {
+  const idle = await produceFixtureFrames({ producerId: "producer-idle-1", start: 1793966100000, end: 1793966400000, steps: [] });
+  assert.equal(idle, fixtureIntervals("intervals/empty-idle-frame.json"));
+  const duplicate = await produceFixtureFrames({
+    producerId: "producer-dup-1", start: 1793966340000, end: 1793966400000,
+    steps: [{ at: 1793966340000, event: { operation: "note.save", outcome: "ok", durationMs: 8 } }]
+  });
+  assert.equal(duplicate, fixtureIntervals("intervals/duplicate-frame.json"));
+});
+
+await test("the producers reproduce the shared restart-at-sequence-1 interval frames byte for byte", async () => {
+  const oldLifetime = await produceFixtureFrames({
+    producerId: "producer-old", start: 1793966040000, end: 1793966100000,
+    steps: [{ at: 1793966040000, event: { operation: "note.save", outcome: "ok", durationMs: 10 } }]
+  });
+  const newLifetime = await produceFixtureFrames({
+    producerId: "producer-new", start: 1793966100000, end: 1793966160000,
+    steps: [
+      { at: 1793966100000, event: { operation: "note.save", outcome: "ok", durationMs: 9 } },
+      { at: 1793966100000, event: { operation: "note.save", outcome: "ok", durationMs: 11 } }
+    ]
+  });
+  assert.equal(`[${oldLifetime.slice(1, -1)},${newLifetime.slice(1, -1)}]`, fixtureIntervals("intervals/restart-sequence-1.json"));
+});
+
+function framesInBodies(bodies: readonly string[]): { totals: { recorded: number; failed: number; invalid: number; sampledOut: number; eventsDropped: number }; series: { release: string; operation: string; outcome: string; errorCode?: string; count: number; kept: number; durationMsSum: number; durationMsMax: number; buckets: [number, number][]; work: Record<string, [number, number]> }[]; overflow: { series: number; count: number; failed: number }; sequence: number; fromMs: number; toMs: number; final: boolean }[] {
+  const frames = [] as ReturnType<typeof framesInBodies>;
+  for (const body of bodies) {
+    const parsed = JSON.parse(body) as { intervals?: typeof frames };
+    frames.push(...(parsed.intervals ?? []));
+  }
+  return frames;
+}
+
+function aggregateSignature(frames: ReturnType<typeof framesInBodies>) {
+  return frames.flatMap(frame => frame.series.map(series => ({
+    release: series.release, operation: series.operation, outcome: series.outcome,
+    errorCode: series.errorCode, count: series.count, durationMsSum: series.durationMsSum,
+    durationMsMax: series.durationMsMax, buckets: series.buckets, work: series.work
+  })));
+}
+
+async function sampleRun(rate: number) {
+  const bodies: string[] = [];
+  let current = 1793966100000;
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: `producer-sample-${rate}`, frames: true, sample: { "note.save": rate },
+    batchSize: 128, flushIntervalMs: 60_000, now: () => current, sleep: noSleep,
+    fetch: async (_input, init) => {
+      bodies.push(bodyOfInit(init));
+      return Response.json({ accepted: 0, duplicate: 0 });
+    }
+  }));
+  for (let index = 0; index < 120; index += 1) producer.record({ operation: "note.save", outcome: "ok", durationMs: (index % 40) + 1, work: { bytes: index } });
+  for (let index = 0; index < 30; index += 1) producer.record({ operation: "note.save", outcome: "error", durationMs: 5, errorCode: "db.timeout" });
+  current = 1793966160000;
+  await producer.shutdown();
+  return { frames: framesInBodies(bodies), events: bodies.flatMap(body => (JSON.parse(body) as { events: unknown[] }).events) };
+}
+
+await test("aggregate frame counts, durations, buckets and work are identical at sample rates 1, 0.1 and 0.01", async () => {
+  const one = await sampleRun(1);
+  const tenth = await sampleRun(0.1);
+  const hundredth = await sampleRun(0.01);
+  assert.equal(one.frames.length, 1);
+  assert.equal(tenth.frames.length, 1);
+  assert.equal(hundredth.frames.length, 1);
+  assert.deepEqual(aggregateSignature(one.frames), aggregateSignature(tenth.frames));
+  assert.deepEqual(aggregateSignature(one.frames), aggregateSignature(hundredth.frames));
+  const signatures = [one, tenth, hundredth].map(run => ({
+    recorded: run.frames[0]!.totals.recorded, failed: run.frames[0]!.totals.failed,
+    okCount: run.frames[0]!.series.find(series => series.outcome === "ok")!.count,
+    errorCount: run.frames[0]!.series.find(series => series.outcome === "error")!.count
+  }));
+  assert.deepEqual(signatures, [
+    { recorded: 150, failed: 30, okCount: 120, errorCount: 30 },
+    { recorded: 150, failed: 30, okCount: 120, errorCount: 30 },
+    { recorded: 150, failed: 30, okCount: 120, errorCount: 30 }
+  ]);
+  const keptAt = [one, tenth, hundredth].map(run => {
+    const ok = run.frames[0]!.series.find(series => series.outcome === "ok")!;
+    const error = run.frames[0]!.series.find(series => series.outcome === "error")!;
+    return { okKept: ok.kept, errorKept: error.kept, sampledOut: run.frames[0]!.totals.sampledOut, events: run.events.length };
+  });
+  assert.deepEqual(keptAt, [
+    { okKept: 120, errorKept: 5, sampledOut: 25, events: 125 },
+    { okKept: 12, errorKept: 5, sampledOut: 133, events: 17 },
+    { okKept: 1, errorKept: 5, sampledOut: 144, events: 6 }
+  ]);
+  for (const run of [one, tenth, hundredth]) {
+    const expected = run.frames[0]!.totals.sampledOut;
+    const deliveries = run.events.map(event => (event as { delivery?: { sampledOut?: number } }).delivery?.sampledOut);
+    assert.ok(deliveries.length > 0 && deliveries.every(value => value === expected));
+  }
+});
+
+await test("with frames and sampling disabled the wire body matches 0.2 with no intervals or sampledOut", async () => {
+  const bodies: string[] = [];
+  let current = 1793966100000;
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: "producer-legacy-wire-1", batchSize: 128,
+    now: () => current, sleep: noSleep,
+    fetch: async (_input, init) => {
+      bodies.push(bodyOfInit(init));
+      return Response.json({ accepted: 0, duplicate: 0 });
+    }
+  }));
+  producer.record({ operation: "note.save", outcome: "ok", durationMs: 3, eventId: "event-1" });
+  current = 1793966160000;
+  await producer.shutdown();
+  assert.equal(bodies.length, 1);
+  assert.deepEqual(Object.keys(JSON.parse(bodies[0]!) as Record<string, unknown>), ["events"]);
+  assert.ok(!bodies[0]!.includes('"intervals"'));
+  assert.ok(!bodies[0]!.includes('"sampledOut"'));
+});
+
+await test("failure detail sampling keeps the first five a minute then one in a hundred per operation and error code", async () => {
+  const bodies: string[] = [];
+  let current = 1793966100000;
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: "producer-failures-1", frames: true, sample: { "note.save": 0.1 },
+    batchSize: 128, flushIntervalMs: 60_000, now: () => current, sleep: noSleep,
+    fetch: async (_input, init) => {
+      bodies.push(bodyOfInit(init));
+      return Response.json({ accepted: 0, duplicate: 0 });
+    }
+  }));
+  for (let index = 0; index < 300; index += 1) producer.record({ operation: "note.save", outcome: "error", durationMs: 5, errorCode: "db.timeout" });
+  for (let index = 0; index < 5; index += 1) producer.record({ operation: "note.save", outcome: "error", durationMs: 5, errorCode: "other.code" });
+  current = 1793966160000;
+  producer.record({ operation: "note.save", outcome: "error", durationMs: 5, errorCode: "db.timeout" });
+  current = 1793966160001;
+  await producer.shutdown();
+  const frames = framesInBodies(bodies);
+  assert.equal(frames.length, 2);
+  const first = frames[0]!;
+  const timeout = first.series.find(series => series.errorCode === "db.timeout")!;
+  const other = first.series.find(series => series.errorCode === "other.code")!;
+  assert.equal(timeout.count, 300);
+  assert.equal(timeout.kept, 7);
+  assert.equal(other.count, 5);
+  assert.equal(other.kept, 5);
+  assert.equal(first.totals.recorded, 305);
+  assert.equal(first.totals.failed, 305);
+  assert.equal(first.totals.sampledOut, 293);
+  const second = frames[1]!;
+  assert.equal(second.series[0]!.count, 1);
+  assert.equal(second.series[0]!.kept, 1);
+  assert.equal(second.totals.sampledOut, 293);
+  assert.equal(second.totals.recorded, 306);
+});
+
+await test("success and failure detail queues are bounded separately so storms cannot evict the other class", async () => {
+  async function run(storm: "failures" | "successes"): Promise<{ ids: string[]; dropped: number; sampledOut: number }> {
+    const bodies: string[] = [];
+    let current = 1793966100000;
+    const producer = createProducer(configure("http://127.0.0.1:9", {
+      release: "1.0.0", producerId: `producer-storm-${storm}`, queueLimit: 2, batchSize: 128,
+      sample: { "note.save": 1, "note.other": 1 }, flushIntervalMs: 60_000, now: () => current, sleep: noSleep,
+      fetch: async (_input, init) => {
+        bodies.push(bodyOfInit(init));
+        return Response.json({ accepted: 0, duplicate: 0 });
+      }
+    }));
+    if (storm === "failures") {
+      producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: "ok-1" });
+      producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: "ok-2" });
+      for (let index = 0; index < 10; index += 1) producer.record({ operation: "note.other", outcome: "error", durationMs: 1, errorCode: `e${index}`, eventId: `fail-${index}` });
+    } else {
+      producer.record({ operation: "note.other", outcome: "error", durationMs: 1, errorCode: "e0", eventId: "fail-0" });
+      for (let index = 0; index < 10; index += 1) producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: `ok-${index}` });
+    }
+    await producer.flush();
+    await producer.shutdown();
+    const events = bodies.flatMap(body => (JSON.parse(body) as { events: { eventId: string }[] }).events);
+    return { ids: events.map(event => event.eventId), dropped: producer.stats().dropped, sampledOut: producer.stats().dropped };
+  }
+  const failures = await run("failures");
+  assert.deepEqual(failures.ids, ["ok-1", "ok-2", "fail-8", "fail-9"]);
+  assert.equal(failures.dropped, 8);
+  const successes = await run("successes");
+  assert.deepEqual(successes.ids, ["fail-0", "ok-8", "ok-9"]);
+  assert.equal(successes.dropped, 8);
+});
+
+await test("frames hold at most fifteen unsent frames and drop the oldest, leaving a sequence gap", async () => {
+  const bodies: string[] = [];
+  const start = 1793966100000;
+  let current = start;
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: "producer-frame-queue-1", frames: true, batchSize: 128, flushIntervalMs: 60_000,
+    now: () => current, sleep: noSleep,
+    fetch: async (_input, init) => {
+      bodies.push(bodyOfInit(init));
+      return Response.json({ accepted: 0, duplicate: 0 });
+    }
+  }));
+  for (let index = 0; index < 17; index += 1) {
+    current = start + index * 60_000;
+    producer.record({ operation: "note.save", outcome: "ok", durationMs: index + 1, eventId: `e-${index}` });
+  }
+  await producer.shutdown();
+  const frames = framesInBodies(bodies);
+  assert.deepEqual(frames.map(frame => frame.sequence), [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+  assert.equal(frames[0]!.fromMs, start + 2 * 60_000);
+  assert.equal(frames.at(-1)!.final, true);
+  assert.equal(frames.at(-1)!.totals.recorded, 17);
+});
+
+await test("retries resend an immutable frame batch byte for byte", async () => {
+  const bodies: string[] = [];
+  let current = 1793966100000;
+  let calls = 0;
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: "producer-retry-frame-1", frames: true, batchSize: 128, flushIntervalMs: 60_000,
+    maxRetries: 2, backoffBaseMs: 1, now: () => current, sleep: noSleep,
+    fetch: async (_input, init) => {
+      calls += 1;
+      bodies.push(bodyOfInit(init));
+      return calls === 1
+        ? Response.json({ error: { code: "unavailable", message: "retry" } }, { status: 503 })
+        : Response.json({ accepted: 2, duplicate: 0 });
+    }
+  }));
+  producer.record({ operation: "note.save", outcome: "ok", durationMs: 3, eventId: "event-1" });
+  current = 1793966160000;
+  await producer.shutdown();
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[0], bodies[1]);
+  assert.ok(bodies[0]!.includes('"intervals":'));
+  assert.deepEqual(framesInBodies(bodies).map(frame => frame.sequence), [1, 1]);
+  assert.equal(producer.stats().retries, 1);
+  assert.equal(producer.stats().sent, 2);
+});
+
+await test("frames beyond thirty-two series account overflow and withhold per-operation series", async () => {
+  const bodies: string[] = [];
+  let current = 1793966100000;
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: "producer-overflow-1", frames: true, batchSize: 128, flushIntervalMs: 60_000,
+    now: () => current, sleep: noSleep,
+    fetch: async (_input, init) => {
+      bodies.push(bodyOfInit(init));
+      return Response.json({ accepted: 0, duplicate: 0 });
+    }
+  }));
+  for (let index = 0; index < 40; index += 1) producer.record({ operation: `op${index}`, outcome: "error", durationMs: 1, errorCode: "e.x" });
+  current = 1793966160000;
+  await producer.shutdown();
+  const frame = framesInBodies(bodies)[0]!;
+  assert.equal(frame.series.length, 32);
+  assert.equal(frame.overflow.series, 8);
+  assert.equal(frame.overflow.count, 8);
+  assert.equal(frame.overflow.failed, 8);
+  assert.equal(frame.totals.recorded, 40);
+  assert.equal(frame.totals.failed, 40);
+  assert.equal(frame.series.reduce((sum, series) => sum + series.count, 0) + frame.overflow.count, 40);
+});
+
+await test("frames whose series exceed 48 KiB encoded move the remaining series into overflow", async () => {
+  const intervalsManifest = JSON.parse(readFileSync(join(FIXTURES, "intervals.json"), "utf8")) as { histogram: { upperBounds: number[] } };
+  const bodies: string[] = [];
+  let current = 1793966100000;
+  const operations = Array.from({ length: 32 }, (_, index) => `op${index}`);
+  const work = Object.fromEntries(Array.from({ length: 16 }, (_, index) => [`k${index}${"a".repeat(29)}`, 1_000_000_000_000]));
+  const sample = Object.fromEntries(operations.map(operation => [operation, 0]));
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: "producer-byte-overflow-1", frames: true, sample, batchSize: 128, flushIntervalMs: 60_000,
+    now: () => current, sleep: noSleep,
+    fetch: async (_input, init) => {
+      bodies.push(bodyOfInit(init));
+      return Response.json({ accepted: 0, duplicate: 0 });
+    }
+  }));
+  const durations = intervalsManifest.histogram.upperBounds.filter(ms => ms <= 86_400_000);
+  for (const operation of operations) {
+    for (const durationMs of durations) {
+      producer.record({ operation, outcome: "ok", durationMs, work });
+    }
+  }
+  current = 1793966160000;
+  await producer.shutdown();
+  const frame = framesInBodies(bodies).at(-1)!;
+  assert.ok(frame.series.length > 0 && frame.series.length <= 32);
+  assert.ok(frame.overflow.series > 0);
+  assert.ok(JSON.stringify(frame.series).length <= 48 * 1024);
+  assert.equal(frame.totals.recorded, 32 * durations.length);
+  assert.equal(frame.overflow.count, 32 * durations.length - frame.series.reduce((sum, series) => sum + series.count, 0));
+  assert.equal(frame.totals.sampledOut, 32 * durations.length);
+});
+
+await test("idle producers emit an empty frame for each five minutes of elapsed time", async () => {
+  const bodies: string[] = [];
+  let current = 1793966100000;
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: "producer-idle-periodic-1", frames: true, flushIntervalMs: 60_000,
+    now: () => current, sleep: noSleep,
+    fetch: async (_input, init) => {
+      bodies.push(bodyOfInit(init));
+      return Response.json({ accepted: 0, duplicate: 0 });
+    }
+  }));
+  current = 1793966700000;
+  await producer.flush();
+  const frames = framesInBodies(bodies);
+  assert.deepEqual(frames.map(frame => [frame.fromMs, frame.toMs, frame.final]), [
+    [1793966100000, 1793966400000, false],
+    [1793966400000, 1793966700000, false]
+  ]);
+  await producer.shutdown();
+});

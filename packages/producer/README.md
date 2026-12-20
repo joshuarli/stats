@@ -42,9 +42,11 @@ The caller must keep `flush()` alive through its runtime's background-task API.
 
 ## Delivery
 
-- The queue holds at most 256 events by default and is capped at 256. The
-  worst-case encoded event is 1,512 bytes, so the queue stays under 0.4 MiB.
-  When it is full the oldest event is dropped and counted in `stats().dropped`.
+- Success and failure detail events use separate bounded queues, each holding at
+  most `queueLimit` events (default 256, capped at 256), so an error storm
+  cannot evict successes or vice versa. When a class queue is full its oldest
+  event is dropped and counted in `stats().dropped`; `stats().queued` is the
+  sum of both queues.
 - A batch holds at most 64 events by default and never exceeds the protocol
   limits of 128 events or 64 KiB.
 - Requests time out after 5 s. Retryable failures (network, timeout, 408, 425,
@@ -65,7 +67,34 @@ The caller must keep `flush()` alive through its runtime's background-task API.
 Call `shutdown()` before process exit to flush the queue and stop the flush
 timer.
 
-Version 0.2.0.
+Version 0.3.0.
+
+## Interval frames
+
+Set `frames: true` to send aggregate interval frames beside events. Frames are
+half-open clock-minute windows in producer order, `fromMs` is the previous
+frame's `toMs`, and `sequence` starts at 1 per producer lifetime. Lifetime
+`totals` are cumulative. Shutdown sends a `final: true` frame, and an idle
+producer sends an empty frame every five minutes. At most 15 unsent frames are
+held; adding another drops the oldest and leaves a sequence gap. Series beyond
+32 entries or 48 KiB encoded move into `overflow` with their exact counts.
+Frames are immutable once built and retries reuse the same batch bytes.
+
+Frames default to off. With frames off and no sampling configured, the wire
+body and events are unchanged from 0.2.0: no `intervals` or `delivery.sampledOut`
+member is sent. `producerId` optionally pins the producer identity for fixture
+tests.
+
+## Detail sampling
+
+Set per-operation success rates with `sample: { "note.save": 0.1 }`; operations
+without a configured rate keep all details. There is no universal default rate.
+Counts, durations, outcomes, histograms and work are aggregated before sampling
+and never depend on the rate. Success decisions hash the trace ID when present
+so one trace shares a fate, otherwise every Nth event is kept. Failures ignore
+the success rate: each operation and error code keeps its first 5 a minute and
+then 1 in 100. A configured sampling producer adds lifetime `delivery.sampledOut`
+to sent events; `series.kept` is the retained detail count for that frame.
 
 ## Forwarded releases
 
