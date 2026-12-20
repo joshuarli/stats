@@ -168,7 +168,13 @@ Idempotency and storage:
 - Frames and events of one batch are validated and stored in one transaction;
   a conflict or refusal stores nothing from the batch.
 - Frames are retained for 7 days by frame end time or receipt. They are removed
-  by the bounded cleanup pass separately from the raw-event row and byte cap.
+  by the bounded cleanup pass and capped per service at 50,000 rows or 96 MiB
+  of stored payload, the same bounds as the raw-event cap. Cleanup evicts the
+  oldest frames beyond the cap first, never one received in the last 15
+  minutes, in bounded passes; evictions are recorded in store health as
+  `evicted` with reason `interval_frames`. The cap bounds storage under a flood
+  of tiny frames to the cap plus what ingest admits during the protected
+  window.
 - The same transaction upserts one small `observe_event_evidence` row per
   service and producer id with whether any stored event carried
   `delivery.sampledOut` and the `event_at` and receipt range it covers. That
@@ -431,13 +437,20 @@ Reads:
   whole minutes as the summary does. When interval-frame evidence overlaps the
   window, the response also carries `frames`: `{ status, complete, gaps,
   frames, lifetimes, totals, overflow, operations, firstAtMs, lastToMs }`.
+  When interval-frame evidence overlaps or remains open at the window, the
+  effective `[from, to)` is aligned inward to whole clock minutes for both
+  rollup operation totals and frame coverage, so both sides cover the same
+  intervals and partial edge minutes are excluded rather than read as complete.
   `status` is `complete`, `incomplete`, `overflow`, `sampled-unframed` or
   `mixed`. Complete means every contributing producer lifetime has contiguous
-  sequences and covering time, count-bearing frames lie within the window and
-  none overflowed. `gaps` names each missing sequence, uncovered interval,
-  missing final frame, straddling frame or overflow; totals are withheld from
-  per-operation rows when frames overflow (`operations` is empty and `overflow`
-  holds `{ series, count, failed }`, while `totals` keeps the exact total).
+  sequences and covering time, its cumulative lifetime totals reconcile with
+  the sum of its interval counts, count-bearing frames lie within the window
+  and none overflowed. `gaps` names each missing sequence range (`from..to`),
+  uncovered interval, clock regression, missing final frame, straddling frame,
+  lifetime totals mismatch or overflow; totals are withheld from per-operation
+  rows when frames overflow (`operations` is empty and `overflow` holds
+  `{ series, count, failed }`, while `totals` keeps the exact total), and an
+  incomplete window with no observed counts reports `totals: null`, never zero.
   `sampledOut` events with no covering frames are `sampled-unframed` and
   insufficient data, not zero. Legacy event-only windows omit `frames`.
   Operation totals come from rollups; checking frame evidence reads the small
@@ -459,10 +472,12 @@ Reads:
 - Comparison and `verify` take counts, failures, duration sums and work totals
   for a frame side from interval frames before detail sampling, with no
   5,000-event limit. A frame side is complete only when every contributing
-  lifetime's frames are contiguous and cover the window without overflow and
-  count-bearing frames do not straddle it; restarts start a new lifetime at
-  sequence 1. A side with neither frames nor `sampledOut` uses the legacy event
-  path unchanged. A side with `sampledOut` events but no covering frames is
+  lifetime's frames are contiguous and cover the window without overflow,
+  lifetime totals reconcile with interval counts, and count-bearing frames do
+  not straddle it; restarts start a new lifetime at sequence 1, a missing final
+  frame is incomplete after the last frame, a backwards producer interval is a
+  clock regression, and incomplete windows never read as zero. A side with
+  neither frames nor `sampledOut` uses the legacy event path unchanged. A side with `sampledOut` events but no covering frames is
   `insufficient-data`. Changing a frame producer's sampling rate cannot move a
   frame-derived metric. Comparing a legacy side with a frame side needs both
   complete; otherwise application-derived metrics and work are withheld and the

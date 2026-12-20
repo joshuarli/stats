@@ -450,6 +450,19 @@ function intervalBatch(path: string): readonly IntervalFrame[] {
   return decoded.batch.intervals ?? [];
 }
 
+function testFrame(producer: string, startedAtMs: number, sequence: number, fromMs: number, toMs: number, options: { readonly final?: boolean; readonly recorded: number; readonly failed?: number; readonly count?: number } = { recorded: 0 }): IntervalFrame {
+  const count = options.count ?? 0;
+  const failed = options.failed ?? 0;
+  const success = count - failed;
+  const series: IntervalFrame["series"] = [
+    ...(success > 0 ? [{ release: "1.0.0", operation: "note.save", outcome: "ok", count: success, kept: success, durationMsSum: success * 5, durationMsMax: success > 0 ? 5 : 0, buckets: [[histogramBucket(5), success]] as [number, number][], work: {} }] : []),
+    ...(failed > 0 ? [{ release: "1.0.0", operation: "note.save", outcome: "error", count: failed, kept: failed, durationMsSum: failed * 5, durationMsMax: 5, buckets: [[histogramBucket(5), failed]] as [number, number][], work: {} }] : [])
+  ];
+  return {
+    schemaVersion: 1, producer: { id: producer, startedAtMs }, sequence, fromMs, toMs, final: options.final ?? false,
+    totals: { recorded: options.recorded, failed, invalid: 0, sampledOut: 0, eventsDropped: 0 }, series, overflow: { series: 0, count: 0, failed: 0 }
+  };
+}
 await test("the shared interval frames decode to their canonical golden bytes and match the log4/1 edges", () => {
   for (const scenario of intervalsManifest.scenarios) {
     for (const step of scenario.steps) {
@@ -718,5 +731,134 @@ await test("sampledOut events without frames are insufficient data rather than a
     assert.equal(body.frames?.totals, null);
     assert.deepEqual(body.frames?.operations, []);
     assert.ok(body.frames?.gaps.some(gap => /sampledOut events have no interval frames/u.test(gap)));
+  } finally { db.db.close(); }
+});
+
+await test("frame lifetime totals that disagree with interval counts make coverage incomplete instead of trusting either", async () => {
+  const db = database();
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  try {
+    const T = intervalsManifest.nowMs, fromMs = T - 60_000, toMs = T;
+    assert.ok((await service.ingestExternal(intervalsManifest.service, [], [testFrame("producer-totals", fromMs, 1, fromMs, toMs, { final: true, recorded: 5, count: 1 })])).ok);
+    const response = await handleApi(new Request(`https://observe.test/external/operations?from=${fromMs}&to=${toMs}`), "/external/operations", service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.equal(response.status, 200);
+    const body = await response.json() as { frames?: { status: string; complete: boolean; gaps: string[] } };
+    assert.equal(body.frames?.complete, false);
+    assert.equal(body.frames?.status, "incomplete");
+    assert.ok(body.frames?.gaps.some(gap => /lifetime totals.*reconcile|reconcile.*interval counts/u.test(gap)), JSON.stringify(body.frames?.gaps));
+  } finally { db.db.close(); }
+});
+
+await test("long missing sequence runs are reported as one bounded range per producer lifetime", async () => {
+  const db = database();
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  try {
+    const T = intervalsManifest.nowMs, fromMs = T - 120_000, midMs = T - 60_000;
+    const frames = [
+      testFrame("producer-range", fromMs, 1, fromMs, midMs, { recorded: 1, count: 1 }),
+      testFrame("producer-range", fromMs, 1001, midMs, T, { final: true, recorded: 2, count: 1 })
+    ];
+    assert.ok((await service.ingestExternal(intervalsManifest.service, [], frames)).ok);
+    const response = await handleApi(new Request(`https://observe.test/external/operations?from=${fromMs}&to=${T}`), "/external/operations", service, intervalsManifest.service, intervalsManifest.nowMs);
+    const body = await response.json() as { frames?: { status: string; gaps: string[] } };
+    assert.equal(body.frames?.status, "incomplete");
+    const missing = body.frames?.gaps.filter(gap => /missing sequence/u.test(gap)) ?? [];
+    assert.equal(missing.length, 1, JSON.stringify(body.frames?.gaps));
+    assert.match(missing[0] ?? "", /missing sequences 2\.\.1000/u);
+  } finally { db.db.close(); }
+});
+
+await test("a complete concurrent producer does not mask another lifetime missing coverage in the same window", async () => {
+  const db = database();
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  try {
+    const T = intervalsManifest.nowMs, fromMs = T - 120_000, midMs = T - 60_000;
+    const frames = [
+      testFrame("producer-a", fromMs, 1, fromMs, midMs, { recorded: 1, count: 1 }),
+      testFrame("producer-a", fromMs, 2, midMs, T, { final: true, recorded: 2, count: 1 }),
+      testFrame("producer-b", fromMs - 60_000, 1, fromMs - 60_000, fromMs, { recorded: 1, count: 1 })
+    ];
+    assert.ok((await service.ingestExternal(intervalsManifest.service, [], frames)).ok);
+    const response = await handleApi(new Request(`https://observe.test/external/operations?from=${fromMs}&to=${T}`), "/external/operations", service, intervalsManifest.service, intervalsManifest.nowMs);
+    const body = await response.json() as { frames?: { status: string; complete: boolean; gaps: string[] } };
+    assert.equal(body.frames?.complete, false);
+    assert.ok(body.frames?.gaps.some(gap => /producer-b.*no final frame/u.test(gap)), JSON.stringify(body.frames?.gaps));
+  } finally { db.db.close(); }
+});
+
+await test("frame-based windows align inward to clock minutes and partial edge minutes never read as complete", async () => {
+  const db = database();
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  try {
+    const T = intervalsManifest.nowMs;
+    const frames = [
+      testFrame("producer-align", T - 180_000, 1, T - 180_000, T - 120_000, { recorded: 1, count: 1 }),
+      testFrame("producer-align", T - 180_000, 2, T - 120_000, T - 60_000, { recorded: 2, count: 1 }),
+      testFrame("producer-align", T - 180_000, 3, T - 60_000, T, { final: true, recorded: 3, count: 1 })
+    ];
+    assert.ok((await service.ingestExternal(intervalsManifest.service, [], frames)).ok);
+    const unaligned = await handleApi(new Request(`https://observe.test/external/operations?from=${T - 179_999}&to=${T - 1}`), "/external/operations", service, intervalsManifest.service, intervalsManifest.nowMs);
+    const aligned = await unaligned.json() as { fromMs: number; toMs: number; frames?: { status: string; complete: boolean; totals: { operations: number } | null } };
+    assert.equal(aligned.fromMs, T - 120_000);
+    assert.equal(aligned.toMs, T - 60_000);
+    assert.equal(aligned.frames?.complete, true);
+    assert.equal(aligned.frames?.totals?.operations, 1);
+
+    const partial = await handleApi(new Request(`https://observe.test/external/operations?from=${T - 30_000}&to=${T}`), "/external/operations", service, intervalsManifest.service, intervalsManifest.nowMs);
+    const partialBody = await partial.json() as { frames?: { complete: boolean; gaps: string[] } };
+    assert.equal(partialBody.frames?.complete, false);
+    assert.ok(partialBody.frames?.gaps.some(gap => /partial edge minutes|clock minutes/u.test(gap)), JSON.stringify(partialBody.frames?.gaps));
+  } finally { db.db.close(); }
+});
+
+await test("a flood of tiny frames is bounded by the per-service frame row cap and evicted oldest first", async () => {
+  const db = database();
+  const capRows = 50_000, extra = 300, T = intervalsManifest.nowMs, fromMs = T - 300_000;
+  try {
+    const frames = Array.from({ length: capRows + extra }, (_, index) => testFrame("producer-flood", fromMs, index + 1, fromMs, T, { recorded: 0 }));
+    assert.deepEqual(storeExternal(db, intervalsManifest.service, [], T, frames), { ok: true, accepted: capRows + extra, duplicate: 0 });
+    const cleanupNow = T + 15 * 60_000 + 1;
+    let cleaned = cleanup(db, cleanupNow);
+    for (let pass = 0; cleaned.more && pass < 20; pass++) cleaned = cleanup(db, cleanupNow);
+    assert.equal(cleaned.more, false);
+    assert.equal(db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM observe_interval_frames")[0]?.n, capRows);
+    const bytes = db.rows<{ bytes: number }>("SELECT COALESCE(SUM(LENGTH(CAST(payload AS BLOB))), 0) AS bytes FROM observe_interval_frames")[0]?.bytes ?? 0;
+    assert.ok(bytes <= 96 * 1024 * 1024, `retained ${bytes} bytes`);
+    const evicted = db.rows<{ count: number | null }>("SELECT SUM(count) AS count FROM observe_health_events WHERE counter = 'evicted' AND reason = 'interval_frames'")[0]?.count ?? 0;
+    assert.equal(evicted, extra);
+  } finally { db.db.close(); }
+});
+
+await test("a lifetime without a final frame is incomplete after its last frame and never reads as zero", async () => {
+  const db = database();
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  try {
+    const T = intervalsManifest.nowMs, fromMs = T - 120_000, midMs = T - 60_000;
+    assert.ok((await service.ingestExternal(intervalsManifest.service, [], [testFrame("producer-open", fromMs, 1, fromMs, midMs, { recorded: 0 })])).ok);
+    const response = await handleApi(new Request(`https://observe.test/external/operations?from=${midMs}&to=${T}`), "/external/operations", service, intervalsManifest.service, intervalsManifest.nowMs);
+    const body = await response.json() as { operations: unknown[]; frames?: { status: string; complete: boolean; gaps: string[]; totals: unknown } };
+    assert.equal(body.frames?.status, "incomplete");
+    assert.equal(body.frames?.complete, false);
+    assert.equal(body.frames?.totals, null);
+    assert.deepEqual(body.operations, []);
+    assert.ok(body.frames?.gaps.some(gap => /no final frame/u.test(gap)), JSON.stringify(body.frames?.gaps));
+  } finally { db.db.close(); }
+});
+
+await test("a producer clock regression names the backwards interval and stays incomplete", async () => {
+  const db = database();
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  try {
+    const T = intervalsManifest.nowMs, fromMs = T - 120_000, midMs = T - 60_000;
+    const frames = [
+      testFrame("producer-regress", fromMs, 1, midMs, T, { recorded: 1, count: 1 }),
+      testFrame("producer-regress", fromMs, 2, fromMs, midMs, { final: true, recorded: 2, count: 1 })
+    ];
+    assert.ok((await service.ingestExternal(intervalsManifest.service, [], frames)).ok);
+    const response = await handleApi(new Request(`https://observe.test/external/operations?from=${fromMs}&to=${T}`), "/external/operations", service, intervalsManifest.service, intervalsManifest.nowMs);
+    const body = await response.json() as { frames?: { status: string; complete: boolean; gaps: string[] } };
+    assert.equal(body.frames?.complete, false);
+    assert.equal(body.frames?.status, "incomplete");
+    assert.ok(body.frames?.gaps.some(gap => /clock regression.*toMs backwards|toMs backwards.*clock regression/u.test(gap)), JSON.stringify(body.frames?.gaps));
   } finally { db.db.close(); }
 });

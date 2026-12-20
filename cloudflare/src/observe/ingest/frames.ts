@@ -2,6 +2,7 @@ import { MAX_DURATION_MS } from "./model.ts";
 import type { ExternalEventRecord, IntervalFrame, IntervalFrameRecord } from "./model.ts";
 
 const FRAME_BUCKET_MS = 300_000;
+const FRAME_MINUTE_MS = 60_000;
 
 export interface FrameEventEvidenceItem {
   readonly producerId: string | null;
@@ -154,12 +155,72 @@ function formatGap(fromMs: number, toMs: number): string {
   return `${new Date(fromMs).toISOString()}..${new Date(toMs).toISOString()}`;
 }
 
+function frameIntervalCounts(frame: IntervalFrame): { recorded: number; failed: number } {
+  let recorded = frame.overflow.count;
+  let failed = frame.overflow.failed;
+  for (const series of frame.series) {
+    recorded += series.count;
+    if (series.outcome !== SUCCESS_OUTCOME) failed += series.count;
+  }
+  return { recorded, failed };
+}
+
+function reconcileLifetimeTotals(producer: string, ordered: readonly IntervalFrameRecord[], gaps: string[]): void {
+  const first = ordered[0]?.frame;
+  if (first === undefined) return;
+  const firstCounts = frameIntervalCounts(first);
+  if (first.sequence === 1) {
+    let recorded = 0;
+    let failed = 0;
+    for (const record of ordered) {
+      const counts = frameIntervalCounts(record.frame);
+      recorded += counts.recorded;
+      failed += counts.failed;
+      if (record.frame.totals.recorded !== recorded || record.frame.totals.failed !== failed) {
+        gaps.push(`producer ${producer} lifetime totals do not reconcile with interval counts at sequence ${record.frame.sequence}: totals recorded ${record.frame.totals.recorded} vs interval counts ${recorded}, totals failed ${record.frame.totals.failed} vs interval counts ${failed}`);
+        return;
+      }
+    }
+    return;
+  }
+  if (first.totals.recorded < firstCounts.recorded || first.totals.failed < firstCounts.failed) {
+    gaps.push(`producer ${producer} lifetime totals do not reconcile with interval counts at sequence ${first.sequence}: totals recorded ${first.totals.recorded} vs interval counts ${firstCounts.recorded}, totals failed ${first.totals.failed} vs interval counts ${firstCounts.failed}`);
+    return;
+  }
+  for (let index = 1; index < ordered.length; index++) {
+    const previous = ordered[index - 1]!.frame;
+    const next = ordered[index]!.frame;
+    const counts = frameIntervalCounts(next);
+    if (next.sequence === previous.sequence + 1) {
+      const deltaRecorded = next.totals.recorded - previous.totals.recorded;
+      const deltaFailed = next.totals.failed - previous.totals.failed;
+      if (deltaRecorded !== counts.recorded || deltaFailed !== counts.failed) {
+        gaps.push(`producer ${producer} lifetime totals do not reconcile with interval counts at sequence ${next.sequence}: totals delta recorded ${deltaRecorded} vs interval counts ${counts.recorded}, totals delta failed ${deltaFailed} vs interval counts ${counts.failed}`);
+        return;
+      }
+    } else if (next.sequence > previous.sequence && (next.totals.recorded < previous.totals.recorded + counts.recorded || next.totals.failed < previous.totals.failed + counts.failed)) {
+      gaps.push(`producer ${producer} lifetime totals do not reconcile with interval counts at sequence ${next.sequence}: totals recorded ${next.totals.recorded} vs interval counts ${counts.recorded}, totals failed ${next.totals.failed} vs interval counts ${counts.failed}`);
+      return;
+    }
+  }
+}
+
+function addTemporalGap(producer: string, previous: IntervalFrame, next: IntervalFrame, location: string, gaps: string[]): void {
+  if (next.fromMs < previous.toMs) {
+    gaps.push(`producer ${producer} has a clock regression (toMs backwards) from ${new Date(previous.toMs).toISOString()} to ${new Date(next.fromMs).toISOString()} ${location}`);
+  } else if (next.fromMs > previous.toMs) {
+    gaps.push(`producer ${producer} has an uncovered interval ${formatGap(previous.toMs, next.fromMs)} ${location}`);
+  }
+}
+
 /**
  * Evaluates one comparison/read window from interval frames and event delivery evidence.
  *
- * A side is on the frame path when it has frames overlapping the window or events from a producer known to send
- * frames. It is complete only when every contributing lifetime has contiguous sequence and time coverage,
- * the frames cover the whole window, each count-bearing frame is wholly inside the window, and no frame overflowed.
+ * A side is on the frame path when it has frames overlapping the window, frames from a lifetime that spans or
+ * remains open at the window, or events from a producer known to send frames. It is complete only when every
+ * contributing lifetime has contiguous sequence and time coverage, cumulative totals reconcile with its interval
+ * counts, the frames cover the whole window, each count-bearing frame is wholly inside the window, and no frame
+ * overflowed.
  */
 export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
   const { frames, bounds, nowMs } = input;
@@ -170,7 +231,25 @@ export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
   const hasSampledOut = events.some(event => event.sampledOut);
   const legacyEvents = events.some(event => event.producerId === null || !producerIds.has(event.producerId));
   const frameEventProducers = new Set(events.flatMap(event => event.producerId !== null && producerIds.has(event.producerId) ? [event.producerId] : []));
-  const frameSide = overlapping.length > 0 || frameEventProducers.size > 0;
+
+  // Group all retained frames from this read by producer lifetime so gaps outside the overlapping slice are visible.
+  const lifetimes = new Map<string, IntervalFrameRecord[]>();
+  for (const record of frames) {
+    const group = lifetimes.get(record.frame.producer.id) ?? [];
+    group.push(record);
+    lifetimes.set(record.frame.producer.id, group);
+  }
+  const groups = [...lifetimes].map(([producer, group]) => {
+    const ordered = [...group].sort((left, right) => left.frame.sequence - right.frame.sequence);
+    const first = ordered[0]!.frame;
+    const last = ordered.at(-1)!.frame;
+    const overlaps = ordered.some(record => overlap(record.frame, bounds));
+    const endedBefore = last.final && last.toMs <= bounds.fromMs;
+    const relevant = overlaps || frameEventProducers.has(producer) || (first.fromMs < bounds.toMs && !endedBefore);
+    return { producer, ordered, relevant };
+  });
+  const relevantGroups = groups.filter(entry => entry.relevant);
+  const frameSide = overlapping.length > 0 || frameEventProducers.size > 0 || relevantGroups.length > 0;
   if (!frameSide) {
     if (hasSampledOut) {
       return {
@@ -184,14 +263,10 @@ export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
     };
   }
 
-  // Group all retained frames from this read by producer lifetime so sequence gaps before the window are visible.
-  const lifetimes = new Map<string, IntervalFrameRecord[]>();
-  for (const record of frames) {
-    const group = lifetimes.get(record.frame.producer.id) ?? [];
-    group.push(record);
-    lifetimes.set(record.frame.producer.id, group);
-  }
   const gaps: string[] = [];
+  if (bounds.fromMs % FRAME_MINUTE_MS !== 0 || bounds.toMs % FRAME_MINUTE_MS !== 0) {
+    gaps.push("window boundaries are not aligned to clock minutes; partial edge minutes cannot be read as complete");
+  }
   if (legacyEvents) gaps.push("events from producers without interval frames are mixed with frame producers");
   const overlappingProducers = new Set(overlapping.map(record => record.frame.producer.id));
   for (const producer of frameEventProducers) {
@@ -206,29 +281,37 @@ export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
 
   let overflow = false;
   const overflowTotals = { series: 0, count: 0, failed: 0 };
-  for (const [producer, group] of lifetimes) {
-    const relevant = group.some(record => overlap(record.frame, bounds));
-    if (!relevant) continue;
-    const ordered = [...group].sort((left, right) => left.frame.sequence - right.frame.sequence);
+  for (const { producer, ordered } of relevantGroups) {
+    let baseline: IntervalFrameRecord | undefined;
+    for (let index = ordered.length - 1; index >= 0; index--) {
+      if (ordered[index]!.frame.toMs <= bounds.fromMs) {
+        baseline = ordered[index];
+        break;
+      }
+    }
+    const selected = ordered.filter(record => record === baseline || overlap(record.frame, bounds));
     const startedAtMs = ordered[0]!.frame.producer.startedAtMs;
     if (ordered.some(record => record.frame.producer.startedAtMs !== startedAtMs)) gaps.push(`producer ${producer} reused its id with a different startedAtMs`);
-    for (let index = 1; index < ordered.length; index++) {
-      const previous = ordered[index - 1]!.frame;
-      const next = ordered[index]!.frame;
+    for (let index = 1; index < selected.length; index++) {
+      const previous = selected[index - 1]!.frame;
+      const next = selected[index]!.frame;
       if (next.sequence === previous.sequence + 1) {
-        if (next.fromMs !== previous.toMs) gaps.push(`producer ${producer} has an uncovered interval ${formatGap(previous.toMs, next.fromMs)} between sequences ${previous.sequence} and ${next.sequence}`);
+        addTemporalGap(producer, previous, next, `between sequences ${previous.sequence} and ${next.sequence}`, gaps);
       } else if (next.sequence > previous.sequence) {
-        for (let missing = previous.sequence + 1; missing < next.sequence; missing++) gaps.push(`producer ${producer} is missing sequence ${missing}`);
-        if (next.fromMs !== previous.toMs) gaps.push(`producer ${producer} has an uncovered interval ${formatGap(previous.toMs, next.fromMs)} before sequence ${next.sequence}`);
+        const from = previous.sequence + 1;
+        const to = next.sequence - 1;
+        gaps.push(from === to ? `producer ${producer} is missing sequence ${from}` : `producer ${producer} is missing sequences ${from}..${to}`);
+        addTemporalGap(producer, previous, next, `before sequence ${next.sequence}`, gaps);
       } else {
         gaps.push(`producer ${producer} has out-of-order sequences ${previous.sequence} and ${next.sequence}`);
       }
     }
-    const first = ordered[0]!.frame;
-    if (first.sequence !== 1 && first.fromMs > readFromMs && startedAtMs >= nowMs - RETENTION_MS) gaps.push(`producer ${producer} starts at sequence ${first.sequence} without sequence 1`);
+    const first = selected[0]?.frame;
+    if (first !== undefined && first.sequence !== 1 && first.fromMs > readFromMs && startedAtMs >= nowMs - RETENTION_MS) gaps.push(`producer ${producer} starts at sequence ${first.sequence} without sequence 1`);
     const last = ordered.at(-1)!.frame;
     if (last.toMs < bounds.toMs && !last.final) gaps.push(`producer ${producer} has no final frame after sequence ${last.sequence} at ${new Date(last.toMs).toISOString()}`);
-    for (const record of ordered) {
+    reconcileLifetimeTotals(producer, selected, gaps);
+    for (const record of selected) {
       const frame = record.frame;
       if (!overlap(frame, bounds)) continue;
       const frameOverflow = frame.overflow.series > 0 || frame.overflow.count > 0 || frame.overflow.failed > 0;
@@ -323,7 +406,7 @@ export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
   const status: FrameSideStatus = legacyEvents ? "mixed" : overflow ? "overflow" : complete ? "complete" : "incomplete";
   return {
     status, frameSide: true, complete, gaps, overlappingFrames: overlapping.length, containedFrames,
-    lifetimes: new Set(overlapping.map(record => record.frame.producer.id)).size, overflow, overflowTotals: overflow ? overflowTotals : null, operations,
+    lifetimes: relevantGroups.length, overflow, overflowTotals: overflow ? overflowTotals : null, operations,
     totals: { operations: totalOperations, successes: totalSuccesses, failures: totalFailures, durationMsSum: durationSum, durationMsMax: durationMax },
     firstAtMs, lastToMs
   };
@@ -345,7 +428,8 @@ export function frameCoverageSummary(evaluation: FrameSideEvaluation): FrameCove
     gaps: evaluation.gaps,
     frames: evaluation.overlappingFrames,
     lifetimes: evaluation.lifetimes,
-    totals: evaluation.overlappingFrames === 0 ? null : { operations: evaluation.totals.operations, successes: evaluation.totals.successes, failures: evaluation.totals.failures },
+    totals: evaluation.overlappingFrames === 0 || (!evaluation.complete && evaluation.totals.operations === 0 && evaluation.containedFrames === 0)
+      ? null : { operations: evaluation.totals.operations, successes: evaluation.totals.successes, failures: evaluation.totals.failures },
     overflow: evaluation.overflowTotals,
     operations,
     firstAtMs: evaluation.firstAtMs,

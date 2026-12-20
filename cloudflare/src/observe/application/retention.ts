@@ -1,6 +1,6 @@
 import { initializeMaintenance, MAINTENANCE_TABLE } from "../../core/export/maintenance.ts";
 import type { SqlStatements } from "../../core/sql.ts";
-import { CLEANUP_BATCH, EXTERNAL_EVENT_CAP, MAX_FUTURE_SKEW_MS, RETENTION_MS } from "../core/limits.ts";
+import { CLEANUP_BATCH, EXTERNAL_EVENT_CAP, INTERVAL_FRAME_CAP, MAX_FUTURE_SKEW_MS, RETENTION_MS } from "../core/limits.ts";
 import { APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, createApplicationProjection, createApplicationRollups, DROP_OLD_EVENT_SECOND, hasTable, MINUTE_MS, PROJECT_NEW_EVENT, ROLL_UP_NEW_EVENT, UNPROJECT_OLD_EVENT } from "./schema.ts";
 
 const RETENTION_TABLE = "observe_external_retention";
@@ -104,6 +104,50 @@ export function oldestMinuteRollupExpiryMs(db: SqlStatements): number | null {
     `SELECT MIN((SELECT MIN(bucket) FROM ${APPLICATION_ROLLUP_TABLE} r WHERE r.service = s.service AND r.resolution = ${MINUTE_MS})) AS at FROM ${RETENTION_TABLE} s`
   )[0]?.at ?? null;
   return oldest === null ? null : oldest + MINUTE_MS + RETENTION_MS + 1;
+}
+
+export function evictIntervalFrames(db: SqlStatements, nowMs: number): BoundedRemoval {
+  const limit = INTERVAL_FRAME_CAP.evictionsPerPass;
+  const receivedBy = nowMs - INTERVAL_FRAME_CAP.protectedMs;
+  let removed = 0;
+  const over = db.rows<{ service: string; frames: number; payload_bytes: number }>(
+    `SELECT service, COUNT(*) AS frames, COALESCE(SUM(LENGTH(CAST(payload AS BLOB))), 0) AS payload_bytes
+     FROM observe_interval_frames GROUP BY service HAVING frames > ? OR payload_bytes > ? ORDER BY service`,
+    INTERVAL_FRAME_CAP.rows, INTERVAL_FRAME_CAP.payloadBytes
+  );
+  for (const { service, frames, payload_bytes } of over) {
+    let excessRows = frames - INTERVAL_FRAME_CAP.rows;
+    let excessBytes = payload_bytes - INTERVAL_FRAME_CAP.payloadBytes;
+    if (excessRows <= 0 && excessBytes <= 0) continue;
+    const candidates = db.rows<{ producer_id: string; sequence: number; bytes: number }>(
+      `SELECT producer_id, sequence, LENGTH(CAST(payload AS BLOB)) AS bytes FROM observe_interval_frames
+       WHERE service = ? AND received_at <= ? ORDER BY to_ms, received_at, producer_id, sequence LIMIT ?`,
+      service, receivedBy, limit - removed
+    );
+    const chosen: [string, number][] = [];
+    for (const row of candidates) {
+      if (excessRows <= 0 && excessBytes <= 0) break;
+      chosen.push([row.producer_id, row.sequence]);
+      excessRows -= 1;
+      excessBytes -= row.bytes;
+    }
+    if (chosen.length > 0) {
+      db.run(
+        `DELETE FROM observe_interval_frames WHERE service = ? AND (producer_id, sequence) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))`,
+        service, JSON.stringify(chosen)
+      );
+      removed += chosen.length;
+    }
+    if (removed >= limit && (excessRows > 0 || excessBytes > 0)) return { removed, more: true };
+  }
+  return { removed, more: false };
+}
+
+export function nearIntervalFrameCap(db: SqlStatements): boolean {
+  return db.rows(
+    `SELECT service FROM observe_interval_frames GROUP BY service HAVING COUNT(*) > ? OR COALESCE(SUM(LENGTH(CAST(payload AS BLOB))), 0) > ? LIMIT 1`,
+    INTERVAL_FRAME_CAP.rows / 2, INTERVAL_FRAME_CAP.payloadBytes / 2
+  ).length > 0;
 }
 
 export function nearExternalCap(db: SqlStatements): boolean {
