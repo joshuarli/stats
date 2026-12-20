@@ -138,6 +138,25 @@ export interface IntervalFrameRecord {
   readonly frame: IntervalFrame;
 }
 
+/** A series reduced to what coverage and operation totals read; the histogram and work sums stay in the stored frame. */
+export type FrameSeriesDigest = Pick<FrameSeries, "operation" | "outcome" | "count" | "durationMsSum" | "durationMsMax"> & Partial<Pick<FrameSeries, "buckets" | "work">>;
+
+/** What coverage reads of a frame: its position, its lifetime totals and its series merged per operation and success. */
+export interface FrameDigest {
+  readonly producer: FrameProducer;
+  readonly sequence: number;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly final: boolean;
+  readonly totals: Pick<FrameTotals, "recorded" | "failed">;
+  readonly series: readonly FrameSeriesDigest[];
+  readonly overflow: FrameOverflow;
+}
+
+export interface FrameDigestRecord {
+  readonly frame: FrameDigest;
+}
+
 export interface ExternalBatch {
   readonly events: readonly ExternalEvent[];
   readonly intervals?: readonly IntervalFrame[];

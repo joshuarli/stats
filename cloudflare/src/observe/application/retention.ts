@@ -1,7 +1,7 @@
 import { initializeMaintenance, MAINTENANCE_TABLE } from "../../core/export/maintenance.ts";
 import type { SqlStatements } from "../../core/sql.ts";
 import { CLEANUP_BATCH, EXTERNAL_EVENT_CAP, INTERVAL_FRAME_CAP, MAX_FUTURE_SKEW_MS, RETENTION_MS } from "../core/limits.ts";
-import { APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, createApplicationProjection, createApplicationRollups, DROP_OLD_EVENT_SECOND, hasTable, MINUTE_MS, PROJECT_NEW_EVENT, ROLL_UP_NEW_EVENT, UNPROJECT_OLD_EVENT } from "./schema.ts";
+import { APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, createApplicationProjection, createApplicationRollups, createFrameDigests, DROP_OLD_EVENT_SECOND, hasTable, MINUTE_MS, PROJECT_NEW_EVENT, ROLL_UP_NEW_EVENT, UNPROJECT_OLD_EVENT } from "./schema.ts";
 
 const RETENTION_TABLE = "observe_external_retention";
 const REPLACED_TRIGGERS = ["observe_projection_insert", "observe_projection_delete", "observe_projection_update", "observe_rollup_insert", "observe_rollup_delete"];
@@ -16,6 +16,7 @@ export function upgradeApplicationState(db: SqlStatements): void {
   initializeMaintenance(db);
   createApplicationProjection(db);
   createApplicationRollups(db);
+  createFrameDigests(db);
   if (!hasTable(db, RETENTION_TABLE)) createRetention(db);
   db.run("DROP INDEX IF EXISTS observe_external_events_covering");
 }

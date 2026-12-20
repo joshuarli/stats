@@ -4,7 +4,8 @@ import type { ApplicationTotals } from "./telemetry.ts";
 
 export const APPLICATION_ROLLUP_TABLE = "observe_application_rollups";
 export const APPLICATION_SUMMARY_TABLE = "observe_application_projection";
-export const APPLICATION_SNAPSHOT_POLICY: SnapshotPolicy = { derivedTables: new Set([APPLICATION_SUMMARY_TABLE]) };
+export const FRAME_DIGEST_TABLE = "observe_frame_digests";
+export const APPLICATION_SNAPSHOT_POLICY: SnapshotPolicy = { derivedTables: new Set([APPLICATION_SUMMARY_TABLE, FRAME_DIGEST_TABLE]) };
 export const MINUTE_MS = 60_000;
 export const SECOND_MS = 1_000;
 const FIELDS = [
@@ -81,6 +82,39 @@ export function createApplicationRollups(db: SqlStatements): void {
   ) WITHOUT ROWID`);
   db.run(`INSERT INTO ${APPLICATION_ROLLUP_TABLE} (${ROLLUP_COLUMNS}) SELECT service, ${SECOND_MS}, ${bucket("event_at", SECOND_MS)}, operation IS NOT NULL, COALESCE(operation, ''), ${aggregateMeasures("v")} FROM (SELECT p.*, ${scalarMeasures("p")} FROM ${APPLICATION_SUMMARY_TABLE} p) v GROUP BY service, ${bucket("event_at", SECOND_MS)}, operation`);
   db.run(`INSERT INTO ${APPLICATION_ROLLUP_TABLE} (${ROLLUP_COLUMNS}) SELECT service, ${MINUTE_MS}, ${bucket("bucket", MINUTE_MS)}, operation_present, operation, ${aggregateMeasures("v")} FROM ${APPLICATION_ROLLUP_TABLE} v WHERE resolution = ${SECOND_MS} GROUP BY service, ${bucket("bucket", MINUTE_MS)}, operation_present, operation`);
+}
+
+const frameField = (row: string, path: string): string => `json_extract(${row}.payload, '${path}')`;
+
+/** What `observe_frame_digests.digest` holds, in this order: the header coverage compares and each operation's counts and durations merged by success. */
+export type FrameDigestTuple = readonly [
+  startedAtMs: number, final: 0 | 1, totalRecorded: number, totalFailed: number, overflowSeries: number, overflowCount: number, overflowFailed: number,
+  operations: readonly (readonly [operation: string, success: 0 | 1, count: number, durationMsSum: number, durationMsMax: number])[]
+];
+
+/** One frame's digest row; `row` names the frame row it reads: NEW in the insert trigger, the table itself in the backfill. */
+const frameDigest = (row: string): string => `SELECT ${row}.service, ${row}.from_ms, ${row}.producer_id, ${row}.sequence, ${row}.to_ms, json_array(
+  ${frameField(row, "$.producer.startedAtMs")}, ${frameField(row, "$.final")}, ${frameField(row, "$.totals.recorded")}, ${frameField(row, "$.totals.failed")},
+  ${frameField(row, "$.overflow.series")}, ${frameField(row, "$.overflow.count")}, ${frameField(row, "$.overflow.failed")},
+  json((SELECT json_group_array(json_array(operation, success, count, duration_ms_sum, duration_ms_max)) FROM (
+    SELECT json_extract(s.value, '$.operation') AS operation, json_extract(s.value, '$.outcome') = 'ok' AS success, SUM(json_extract(s.value, '$.count')) AS count,
+      SUM(json_extract(s.value, '$.durationMsSum')) AS duration_ms_sum, MAX(json_extract(s.value, '$.durationMsMax')) AS duration_ms_max
+    FROM json_each(${row}.payload, '$.series') s GROUP BY 1, 2))))`;
+const DIGEST_COLUMNS = "service, from_ms, producer_id, sequence, to_ms, digest";
+
+/**
+ * Keeps one narrow row per stored frame, in time order, so the aggregate read never parses a frame.
+ * Derived from the frame in the insert's own statement, and removed with it.
+ */
+export function createFrameDigests(db: SqlStatements): void {
+  if (hasTable(db, FRAME_DIGEST_TABLE)) return;
+  db.run(`CREATE TABLE ${FRAME_DIGEST_TABLE} (
+    service TEXT NOT NULL, from_ms INTEGER NOT NULL, producer_id TEXT NOT NULL, sequence INTEGER NOT NULL, to_ms INTEGER NOT NULL, digest TEXT NOT NULL,
+    PRIMARY KEY (service, from_ms, producer_id, sequence)
+  ) WITHOUT ROWID`);
+  db.run(`CREATE TRIGGER observe_frame_digest_insert AFTER INSERT ON observe_interval_frames BEGIN INSERT INTO ${FRAME_DIGEST_TABLE} (${DIGEST_COLUMNS}) ${frameDigest("NEW")}; END`);
+  db.run(`CREATE TRIGGER observe_frame_digest_delete AFTER DELETE ON observe_interval_frames BEGIN DELETE FROM ${FRAME_DIGEST_TABLE} WHERE service = OLD.service AND from_ms = OLD.from_ms AND producer_id = OLD.producer_id AND sequence = OLD.sequence; END`);
+  db.run(`INSERT INTO ${FRAME_DIGEST_TABLE} (${DIGEST_COLUMNS}) ${frameDigest("observe_interval_frames")} FROM observe_interval_frames`);
 }
 
 export function hasTable(db: SqlStatements, name: string): boolean {

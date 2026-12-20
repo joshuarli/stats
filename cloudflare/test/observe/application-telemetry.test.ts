@@ -76,11 +76,11 @@ await test("the summary and operations read open no raw event row or index", asy
     context.mock.method(db, "rows", (sql: string, ...values: SqlValue[]) => { queries.push({ sql, values }); return original(sql, ...values); });
     const filter = { fromMs: T0 - H + 1, toMs: T0 - 1 };
     assert.equal(summarizeExternalOperations(db, "stats", T0, filter).operations.length, 2);
-    assert.equal(queries.length, 4);
+    assert.equal(queries.length, 5);
     assert.equal(queries.filter(entry => entry.sql.includes("observe_event_evidence")).length, 1);
     assert.ok(!queries.some(entry => entry.sql.includes("observe_external_events")));
     readApplicationSummary(db, "stats", T0, filter);
-    assert.equal(queries.length, 6);
+    assert.equal(queries.length, 7);
     const raw = new Set(original<{ rootpage: number }>("SELECT rootpage FROM sqlite_master WHERE tbl_name = 'observe_external_events' AND rootpage > 0").map(row => row.rootpage));
     assert.equal(raw.size, 5);
     for (const { sql, values } of queries) {

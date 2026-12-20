@@ -1,9 +1,9 @@
 import type { SqlStatements } from "../../core/sql.ts";
 import { REMOVED_THROUGH } from "./retention.ts";
-import { aggregateMeasures, APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, measureColumns, MINUTE_MS, scalarMeasures, SECOND_MS } from "./schema.ts";
+import { aggregateMeasures, APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, FRAME_DIGEST_TABLE, measureColumns, MINUTE_MS, scalarMeasures, SECOND_MS } from "./schema.ts";
 import { RETENTION_MS } from "../core/limits.ts";
-import { eventWindow, OPEN_ISSUES, readIntervalFrames, type ExternalOperationsWindow, type ExternalOperationTotals } from "../core/store.ts";
-import { PROVENANCE, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type IntervalFrameRecord } from "../ingest/model.ts";
+import { eventWindow, OPEN_ISSUES, readFrameDigests, type ExternalOperationsWindow, type ExternalOperationTotals } from "../core/store.ts";
+import { PROVENANCE, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type FrameDigestRecord } from "../ingest/model.ts";
 import { evaluateFrameSide, frameCoverageSummary, type FrameEventEvidenceItem } from "../ingest/frames.ts";
 
 export interface ApplicationTotals {
@@ -127,24 +127,41 @@ function rollupIntervals({ fromMs, toMs }: RollupWindow, stepMs: number): readon
 const FRAME_EVENT_EVIDENCE = `SELECT producer_id AS producer, sampled_out AS sampled
   FROM observe_event_evidence WHERE service = ? AND last_event_at >= ? AND first_event_at < ? ORDER BY producer_id`;
 
-export function summarizeExternalOperations(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs"> = {}): ExternalOperationsWindow {
+/** Everything an operations read takes from the store, so the frame evaluation that follows needs none of it. */
+export interface ExternalOperationsRead {
+  readonly nowMs: number;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly operations: readonly ExternalOperationTotals[];
+  readonly frames: readonly FrameDigestRecord[];
+  readonly evidence: readonly FrameEventEvidenceItem[];
+}
+
+export function readExternalOperations(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs"> = {}): ExternalOperationsRead {
   const removedThrough = db.rows<{ removed_through: number }>(REMOVED_THROUGH, service)[0]?.removed_through ?? 0;
   const requested = eventWindow(nowMs, filter.fromMs, filter.toMs);
   let window = rollupWindow(nowMs, filter, removedThrough);
   const alignedFromMs = Math.ceil(requested.fromMs / MINUTE_MS) * MINUTE_MS;
   const alignedToMs = Math.floor(requested.toMs / MINUTE_MS) * MINUTE_MS;
-  let frames: readonly IntervalFrameRecord[] = readIntervalFrames(db, service, window.fromMs, window.toMs, true);
-  const hasRequestedOverlap = frames.some(record => record.frame.toMs > requested.fromMs && record.frame.fromMs < requested.toMs);
-  if (hasRequestedOverlap && alignedToMs > alignedFromMs) {
-    window = { fromMs: alignedFromMs, toMs: alignedToMs, unitMs: MINUTE_MS };
-    frames = readIntervalFrames(db, service, alignedFromMs, alignedToMs, true);
-  }
+  const hasRequestedOverlap = db.rows(`SELECT 1 FROM ${FRAME_DIGEST_TABLE} WHERE service = ? AND to_ms > ? AND from_ms < ? LIMIT 1`, service, requested.fromMs, requested.toMs).length > 0;
+  if (hasRequestedOverlap && alignedToMs > alignedFromMs) window = { fromMs: alignedFromMs, toMs: alignedToMs, unitMs: MINUTE_MS };
   const { fromMs, toMs } = window;
-  const operations = db.rows<ExternalOperationTotals>(OPERATIONS_SQL, JSON.stringify(rollupIntervals(window, toMs - fromMs)), service, service).map(row => ({ ...row }));
-  const evidence: FrameEventEvidenceItem[] = db.rows<{ producer: string; sampled: number }>(FRAME_EVENT_EVIDENCE, service, fromMs, toMs)
-    .map(row => ({ producerId: row.producer === "" ? null : row.producer, sampledOut: row.sampled === 1 }));
+  return {
+    nowMs, fromMs, toMs,
+    frames: readFrameDigests(db, service, fromMs, toMs, true),
+    operations: db.rows<ExternalOperationTotals>(OPERATIONS_SQL, JSON.stringify(rollupIntervals(window, toMs - fromMs)), service, service).map(row => ({ ...row })),
+    evidence: db.rows<{ producer: string; sampled: number }>(FRAME_EVENT_EVIDENCE, service, fromMs, toMs)
+      .map(row => ({ producerId: row.producer === "" ? null : row.producer, sampledOut: row.sampled === 1 }))
+  };
+}
+
+export function evaluateExternalOperations({ nowMs, fromMs, toMs, operations, frames, evidence }: ExternalOperationsRead): ExternalOperationsWindow {
   const evaluation = evaluateFrameSide({ frames, events: evidence, bounds: { fromMs, toMs }, readFromMs: fromMs, nowMs });
   return { fromMs, toMs, operations, ...(evaluation.status === "legacy" ? {} : { frames: frameCoverageSummary(evaluation) }) };
+}
+
+export function summarizeExternalOperations(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs"> = {}): ExternalOperationsWindow {
+  return evaluateExternalOperations(readExternalOperations(db, service, nowMs, filter));
 }
 
 function summarize(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs">, clock?: ReadClock): ApplicationSummary {

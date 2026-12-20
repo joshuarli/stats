@@ -1,5 +1,5 @@
 import { MAX_DURATION_MS } from "./model.ts";
-import type { ExternalEventRecord, IntervalFrame, IntervalFrameRecord } from "./model.ts";
+import type { ExternalEventRecord, FrameDigest, FrameDigestRecord } from "./model.ts";
 
 const FRAME_BUCKET_MS = 300_000;
 const FRAME_MINUTE_MS = 60_000;
@@ -80,7 +80,7 @@ export interface FrameCoverageSummary {
 }
 
 export interface FrameSideInput {
-  readonly frames: readonly IntervalFrameRecord[];
+  readonly frames: readonly FrameDigestRecord[];
   readonly events: readonly FrameEventEvidenceItem[];
   readonly bounds: { readonly fromMs: number; readonly toMs: number };
   readonly readFromMs?: number;
@@ -147,7 +147,7 @@ function emptyOperation(operation: string, firstAtMs: number, lastToMs: number):
   };
 }
 
-function overlap(frame: IntervalFrame, bounds: { fromMs: number; toMs: number }): boolean {
+function overlap(frame: FrameDigest, bounds: { fromMs: number; toMs: number }): boolean {
   return frame.toMs > bounds.fromMs && frame.fromMs < bounds.toMs;
 }
 
@@ -155,7 +155,7 @@ function formatGap(fromMs: number, toMs: number): string {
   return `${new Date(fromMs).toISOString()}..${new Date(toMs).toISOString()}`;
 }
 
-function frameIntervalCounts(frame: IntervalFrame): { recorded: number; failed: number } {
+function frameIntervalCounts(frame: FrameDigest): { recorded: number; failed: number } {
   let recorded = frame.overflow.count;
   let failed = frame.overflow.failed;
   for (const series of frame.series) {
@@ -165,7 +165,7 @@ function frameIntervalCounts(frame: IntervalFrame): { recorded: number; failed: 
   return { recorded, failed };
 }
 
-function reconcileLifetimeTotals(producer: string, ordered: readonly IntervalFrameRecord[], gaps: string[]): void {
+function reconcileLifetimeTotals(producer: string, ordered: readonly FrameDigestRecord[], gaps: string[]): void {
   const first = ordered[0]?.frame;
   if (first === undefined) return;
   const firstCounts = frameIntervalCounts(first);
@@ -205,7 +205,7 @@ function reconcileLifetimeTotals(producer: string, ordered: readonly IntervalFra
   }
 }
 
-function addTemporalGap(producer: string, previous: IntervalFrame, next: IntervalFrame, location: string, gaps: string[]): void {
+function addTemporalGap(producer: string, previous: FrameDigest, next: FrameDigest, location: string, gaps: string[]): void {
   if (next.fromMs < previous.toMs) {
     gaps.push(`producer ${producer} has a clock regression (toMs backwards) from ${new Date(previous.toMs).toISOString()} to ${new Date(next.fromMs).toISOString()} ${location}`);
   } else if (next.fromMs > previous.toMs) {
@@ -225,20 +225,19 @@ function addTemporalGap(producer: string, previous: IntervalFrame, next: Interva
 export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
   const { frames, bounds, nowMs } = input;
   const readFromMs = input.readFromMs ?? bounds.fromMs;
-  const producerIds = new Set(frames.map(record => record.frame.producer.id));
   const overlapping = frames.filter(record => overlap(record.frame, bounds));
-  const events = input.events;
-  const hasSampledOut = events.some(event => event.sampledOut);
-  const legacyEvents = events.some(event => event.producerId === null || !producerIds.has(event.producerId));
-  const frameEventProducers = new Set(events.flatMap(event => event.producerId !== null && producerIds.has(event.producerId) ? [event.producerId] : []));
 
   // Group all retained frames from this read by producer lifetime so gaps outside the overlapping slice are visible.
-  const lifetimes = new Map<string, IntervalFrameRecord[]>();
+  const lifetimes = new Map<string, FrameDigestRecord[]>();
   for (const record of frames) {
     const group = lifetimes.get(record.frame.producer.id) ?? [];
     group.push(record);
     lifetimes.set(record.frame.producer.id, group);
   }
+  const events = input.events;
+  const hasSampledOut = events.some(event => event.sampledOut);
+  const legacyEvents = events.some(event => event.producerId === null || !lifetimes.has(event.producerId));
+  const frameEventProducers = new Set(events.flatMap(event => event.producerId !== null && lifetimes.has(event.producerId) ? [event.producerId] : []));
   const groups = [...lifetimes].map(([producer, group]) => {
     const ordered = [...group].sort((left, right) => left.frame.sequence - right.frame.sequence);
     const first = ordered[0]!.frame;
@@ -268,9 +267,8 @@ export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
     gaps.push("window boundaries are not aligned to clock minutes; partial edge minutes cannot be read as complete");
   }
   if (legacyEvents) gaps.push("events from producers without interval frames are mixed with frame producers");
-  const overlappingProducers = new Set(overlapping.map(record => record.frame.producer.id));
   for (const producer of frameEventProducers) {
-    if (!overlappingProducers.has(producer)) gaps.push(`producer ${producer} sent events in this window but no frame covers it`);
+    if (!lifetimes.get(producer)!.some(record => overlap(record.frame, bounds))) gaps.push(`producer ${producer} sent events in this window but no frame covers it`);
   }
   if (hasSampledOut && overlapping.length === 0) {
     return {
@@ -282,7 +280,7 @@ export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
   let overflow = false;
   const overflowTotals = { series: 0, count: 0, failed: 0 };
   for (const { producer, ordered } of relevantGroups) {
-    let baseline: IntervalFrameRecord | undefined;
+    let baseline: FrameDigestRecord | undefined;
     for (let index = ordered.length - 1; index >= 0; index--) {
       if (ordered[index]!.frame.toMs <= bounds.fromMs) {
         baseline = ordered[index];
@@ -366,7 +364,7 @@ export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
       operation.lastToMs = Math.max(operation.lastToMs, frame.toMs);
       operation.durationMsSum += series.durationMsSum;
       operation.durationMsMax = Math.max(operation.durationMsMax, series.durationMsMax);
-      mergeHistogram(operation.histogram, series.buckets);
+      mergeHistogram(operation.histogram, series.buckets ?? []);
       const bucketAt = Math.floor(frame.fromMs / FRAME_BUCKET_MS) * FRAME_BUCKET_MS;
       const bucket = operation.buckets.get(bucketAt) ?? { successes: 0, failures: 0 };
       if (success) {
@@ -374,7 +372,7 @@ export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
         operation.successDurationMsSum += series.durationMsSum;
         operation.successDurationMsMax = Math.max(operation.successDurationMsMax, series.durationMsMax);
         bucket.successes += series.count;
-        for (const [key, work] of Object.entries(series.work)) {
+        for (const [key, work] of Object.entries(series.work ?? {})) {
           const present = work[0];
           const total = work[1];
           if (present === undefined || total === undefined) throw new RangeError("series work must be [present, total]");
@@ -399,8 +397,10 @@ export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
     totalOperations += frameOperations;
     totalSuccesses += frameSuccesses;
     totalFailures += frameFailures;
-    durationSum += frame.series.reduce((sum, series) => sum + series.durationMsSum, 0);
-    durationMax = Math.max(durationMax, ...frame.series.map(series => series.durationMsMax), 0);
+    for (const series of frame.series) {
+      durationSum += series.durationMsSum;
+      durationMax = Math.max(durationMax, series.durationMsMax);
+    }
   }
   const complete = gaps.length === 0 && !overflow;
   const status: FrameSideStatus = legacyEvents ? "mixed" : overflow ? "overflow" : complete ? "complete" : "incomplete";

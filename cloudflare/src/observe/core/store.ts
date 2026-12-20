@@ -2,6 +2,7 @@ import { CLEANUP_BATCH, HEALTH_BUCKET_MS, MAX_FUTURE_SKEW_MS, MAX_ISSUES, MAX_PA
 import { isFailedInvocation, NOTHING_UNSENT, OCCURRENCE_SOURCES, OTHER_ROUTE, OUTCOME_CLASSES, summaryTotals, type CountDelta, type Flush, type UnsentTally, type InvocationKind, type OccurrenceSource, type OutcomeEvent, type Preparation, type PreparedError, type PreparedInvocation, type RolloutPreparation, type Stage, type VersionLabel } from "./model.ts";
 import { formatFrames, readFrames, type StackFrame, type SymbolicatedFrame } from "./stack.ts";
 import { representativeFrame } from "./grouping.ts";
+import { FRAME_DIGEST_TABLE, type FrameDigestTuple } from "../application/schema.ts";
 import { evictExternalEvents, evictIntervalFrames, expireMinuteRollups, nearExternalCap, nearIntervalFrameCap, oldestMinuteRollupExpiryMs, REMOVED_THROUGH, upgradeApplicationState } from "../application/retention.ts";
 import { cleanupCounts, COUNT_STATEMENTS, upgradeCountEntriesView, countBucket, eventBucket, oldestCountExpiryMs, recordCounts, samplingHealth, countWindow, countedRoutes, versionRequests, type CountedRoute, type SamplingHealth, type SamplingSummary } from "./counts.ts";
 import { KEEP_ALL, type Sampling } from "./sampling.ts";
@@ -9,7 +10,7 @@ import { OPERATION_IDS, type OperationId, type OperationSummary } from "../produ
 import { cleanupProfile, PROFILE_STATEMENTS, recordProfile } from "./profile.ts";
 import { encodeEvent, encodeIntervalFrame } from "../ingest/codec.ts";
 import type { FrameCoverageSummary } from "../ingest/frames.ts";
-import { MAX_BATCHES_PER_WINDOW, PROVENANCE, RATE_LIMIT_WINDOW_MS, type ApplicationFailure, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type ExternalRead, type ExternalIngest, type IntervalFrame, type IntervalFrameRecord, type ReceivedEvent } from "../ingest/model.ts";
+import { MAX_BATCHES_PER_WINDOW, PROVENANCE, RATE_LIMIT_WINDOW_MS, type ApplicationFailure, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type ExternalRead, type ExternalIngest, type IntervalFrame, type FrameDigestRecord, type IntervalFrameRecord, type ReceivedEvent } from "../ingest/model.ts";
 import type { SqlStatements, SqlValue } from "../../core/sql.ts";
 
 const UTF8 = new TextEncoder();
@@ -800,18 +801,47 @@ export function readExternalEvents(db: SqlStatements, service: string, nowMs: nu
   };
 }
 
-export function readIntervalFrames(db: SqlStatements, service: string, fromMs: number, toMs: number, boundaries = false): readonly IntervalFrameRecord[] {
+/** The frames overlapping a window; with `boundaries`, also each lifetime's newest frame that ended before it. `table` holds a row for every frame. */
+function frameSelection(table: "observe_interval_frames" | typeof FRAME_DIGEST_TABLE, columns: string, service: string, fromMs: number, toMs: number, boundaries: boolean): { readonly query: string; readonly params: SqlValue[] } {
   const selector = boundaries
     ? `(to_ms > ? AND from_ms < ?)
-       OR (producer_id, sequence) IN (SELECT producer_id, MAX(sequence) FROM observe_interval_frames WHERE service = ? AND to_ms <= ? GROUP BY producer_id)`
+       OR (producer_id, sequence) IN (SELECT producer_id, MAX(sequence) FROM ${table} WHERE service = ? AND to_ms <= ? GROUP BY producer_id)`
     : "to_ms > ? AND from_ms < ?";
-  const params = boundaries ? [service, fromMs, toMs, service, fromMs] : [service, fromMs, toMs];
-  return db.rows<{ service: string; received_at: number; payload: string }>(
-    `SELECT service, received_at, payload FROM observe_interval_frames WHERE service = ? AND (${selector}) ORDER BY from_ms, producer_id, sequence`,
-    ...params
-  ).map(row => ({
+  return {
+    query: `SELECT ${columns} FROM ${table} WHERE service = ? AND (${selector}) ORDER BY from_ms, producer_id, sequence`,
+    params: boundaries ? [service, fromMs, toMs, service, fromMs] : [service, fromMs, toMs]
+  };
+}
+
+export function readIntervalFrames(db: SqlStatements, service: string, fromMs: number, toMs: number, boundaries = false): readonly IntervalFrameRecord[] {
+  const { query, params } = frameSelection("observe_interval_frames", "service, received_at, payload", service, fromMs, toMs, boundaries);
+  return db.rows<{ service: string; received_at: number; payload: string }>(query, ...params).map(row => ({
     service: row.service, receivedAtMs: row.received_at, provenance: PROVENANCE, frame: JSON.parse(row.payload) as IntervalFrame
   }));
+}
+
+interface FrameDigestRow {
+  readonly producer_id: string;
+  readonly sequence: number;
+  readonly from_ms: number;
+  readonly to_ms: number;
+  readonly digest: string;
+}
+
+/** The frames `readIntervalFrames` selects, reduced to what coverage and operation totals read, without parsing any stored frame. */
+export function readFrameDigests(db: SqlStatements, service: string, fromMs: number, toMs: number, boundaries = false): readonly FrameDigestRecord[] {
+  const { query, params } = frameSelection(FRAME_DIGEST_TABLE, "producer_id, sequence, from_ms, to_ms, digest", service, fromMs, toMs, boundaries);
+  return db.rows<FrameDigestRow>(query, ...params).map(row => {
+    const [startedAtMs, final, totalRecorded, totalFailed, overflowSeries, overflowCount, overflowFailed, operations] = JSON.parse(row.digest) as FrameDigestTuple;
+    return {
+      frame: {
+        producer: { id: row.producer_id, startedAtMs }, sequence: row.sequence, fromMs: row.from_ms, toMs: row.to_ms, final: final === 1,
+        totals: { recorded: totalRecorded, failed: totalFailed },
+        series: operations.map(([operation, success, count, durationMsSum, durationMsMax]) => ({ operation, outcome: success === 1 ? "ok" : "failed", count, durationMsSum, durationMsMax })),
+        overflow: { series: overflowSeries, count: overflowCount, failed: overflowFailed }
+      }
+    };
+  });
 }
 
 export interface ExternalOperationTotals {
