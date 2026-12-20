@@ -2,8 +2,9 @@ import type { SqlStatements } from "../../core/sql.ts";
 import { REMOVED_THROUGH } from "./retention.ts";
 import { aggregateMeasures, APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, measureColumns, MINUTE_MS, scalarMeasures, SECOND_MS } from "./schema.ts";
 import { RETENTION_MS } from "../core/limits.ts";
-import { eventWindow, OPEN_ISSUES, type ExternalOperationsWindow, type ExternalOperationTotals } from "../core/store.ts";
+import { eventWindow, OPEN_ISSUES, readIntervalFrames, type ExternalOperationsWindow, type ExternalOperationTotals } from "../core/store.ts";
 import { PROVENANCE, type ExternalEvent, type ExternalEventRecord, type ExternalFilter } from "../ingest/model.ts";
+import { evaluateFrameSide, frameCoverageSummary, type FrameEventEvidenceItem } from "../ingest/frames.ts";
 
 export interface ApplicationTotals {
   readonly events: number;
@@ -123,12 +124,21 @@ function rollupIntervals({ fromMs, toMs }: RollupWindow, stepMs: number): readon
   return intervals;
 }
 
+const FRAME_EVENT_EVIDENCE = `SELECT json_extract(payload, '$.delivery.id') AS producer,
+  CASE WHEN json_extract(payload, '$.delivery.id') IS NOT NULL AND json_extract(payload, '$.delivery.sampledOut') IS NOT NULL THEN 1 ELSE 0 END AS sampled,
+  COUNT(*) AS events
+  FROM observe_external_events WHERE service = ? AND event_at >= ? AND event_at < ? GROUP BY producer, sampled`;
+
 export function summarizeExternalOperations(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs"> = {}): ExternalOperationsWindow {
   const removedThrough = db.rows<{ removed_through: number }>(REMOVED_THROUGH, service)[0]?.removed_through ?? 0;
   const window = rollupWindow(nowMs, filter, removedThrough);
   const { fromMs, toMs } = window;
   const operations = db.rows<ExternalOperationTotals>(OPERATIONS_SQL, JSON.stringify(rollupIntervals(window, toMs - fromMs)), service, service).map(row => ({ ...row }));
-  return { fromMs, toMs, operations };
+  const frames = readIntervalFrames(db, service, fromMs, toMs);
+  const evidence: FrameEventEvidenceItem[] = db.rows<{ producer: string | null; sampled: number }>(FRAME_EVENT_EVIDENCE, service, fromMs, toMs)
+    .map(row => ({ producerId: row.producer, sampledOut: row.sampled === 1 }));
+  const evaluation = evaluateFrameSide({ frames, events: evidence, bounds: { fromMs, toMs }, readFromMs: fromMs, nowMs });
+  return { fromMs, toMs, operations, ...(evaluation.status === "legacy" ? {} : { frames: frameCoverageSummary(evaluation) }) };
 }
 
 function summarize(db: SqlStatements, service: string, nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs">, clock?: ReadClock): ApplicationSummary {

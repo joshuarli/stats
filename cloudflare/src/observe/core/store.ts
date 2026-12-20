@@ -7,8 +7,9 @@ import { cleanupCounts, COUNT_STATEMENTS, upgradeCountEntriesView, countBucket, 
 import { KEEP_ALL, type Sampling } from "./sampling.ts";
 import { OPERATION_IDS, type OperationId, type OperationSummary } from "../producer/channel.ts";
 import { cleanupProfile, PROFILE_STATEMENTS, recordProfile } from "./profile.ts";
-import { encodeEvent } from "../ingest/codec.ts";
-import { MAX_BATCHES_PER_WINDOW, PROVENANCE, RATE_LIMIT_WINDOW_MS, type ApplicationFailure, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type ExternalRead, type ExternalIngest, type ReceivedEvent } from "../ingest/model.ts";
+import { encodeEvent, encodeIntervalFrame } from "../ingest/codec.ts";
+import type { FrameCoverageSummary } from "../ingest/frames.ts";
+import { MAX_BATCHES_PER_WINDOW, PROVENANCE, RATE_LIMIT_WINDOW_MS, type ApplicationFailure, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type ExternalRead, type ExternalIngest, type IntervalFrame, type IntervalFrameRecord, type ReceivedEvent } from "../ingest/model.ts";
 import type { SqlStatements, SqlValue } from "../../core/sql.ts";
 
 export type IssueState = "open" | "resolved";
@@ -436,6 +437,19 @@ const STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS observe_external_events_time ON observe_external_events (service, event_at)",
   "CREATE INDEX IF NOT EXISTS observe_external_events_event_at ON observe_external_events (event_at)",
   "CREATE INDEX IF NOT EXISTS observe_external_events_received_at ON observe_external_events (received_at)",
+  `CREATE TABLE IF NOT EXISTS observe_interval_frames (
+    service TEXT NOT NULL,
+    producer_id TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    from_ms INTEGER NOT NULL,
+    to_ms INTEGER NOT NULL,
+    received_at INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (service, producer_id, sequence)
+  ) WITHOUT ROWID`,
+  "CREATE INDEX IF NOT EXISTS observe_interval_frames_time ON observe_interval_frames (service, from_ms, to_ms)",
+  "CREATE INDEX IF NOT EXISTS observe_interval_frames_to ON observe_interval_frames (to_ms)",
+  "CREATE INDEX IF NOT EXISTS observe_interval_frames_received_at ON observe_interval_frames (received_at)",
   `CREATE TABLE IF NOT EXISTS observe_ingest_windows (
     service TEXT NOT NULL,
     window_start INTEGER NOT NULL,
@@ -631,7 +645,7 @@ function eventIdentity(event: ExternalEvent): string {
   return encodeEvent(identity);
 }
 
-export function ingestExternal(db: SqlStatements, service: string, received: readonly ReceivedEvent[], nowMs: number): ExternalIngest {
+export function ingestExternal(db: SqlStatements, service: string, received: readonly ReceivedEvent[], nowMs: number, frames: readonly IntervalFrame[] = []): ExternalIngest {
   const windowStart = nowMs - (nowMs % RATE_LIMIT_WINDOW_MS);
   return db.transaction((): ExternalIngest => {
     const admission = db.rows<{ count: number | null; removed_through: number | null }>(
@@ -651,6 +665,26 @@ export function ingestExternal(db: SqlStatements, service: string, received: rea
       const previous = prior.get(event.eventId);
       if (previous !== undefined && eventIdentity(JSON.parse(previous) as ExternalEvent) !== eventIdentity(event)) return { ok: false, code: "event_conflict" };
     }
+    const storedFrames = frames.length === 0 ? [] : db.rows<{ producer_id: string; sequence: number; payload: string }>(
+      `SELECT producer_id, sequence, payload FROM observe_interval_frames WHERE service = ? AND (producer_id, sequence) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))`,
+      service, JSON.stringify(frames.map(frame => [frame.producer.id, frame.sequence]))
+    );
+    const priorFrames = new Map(storedFrames.map(row => [`${row.producer_id}\u0000${row.sequence}`, row.payload]));
+    const incomingFrames: { readonly frame: IntervalFrame; readonly payload: string }[] = [];
+    const seenFrames = new Map<string, string>();
+    let duplicateFrames = 0;
+    for (const frame of frames) {
+      const key = `${frame.producer.id}\u0000${frame.sequence}`;
+      const payload = encodeIntervalFrame(frame);
+      const previous = priorFrames.get(key) ?? seenFrames.get(key);
+      if (previous !== undefined) {
+        if (previous !== payload) return { ok: false, code: "event_conflict" };
+        duplicateFrames += 1;
+        continue;
+      }
+      seenFrames.set(key, payload);
+      incomingFrames.push({ frame, payload });
+    }
     const writtenBefore = db.rowsWritten();
     let accepted = 0;
     let duplicate = 0;
@@ -658,7 +692,7 @@ export function ingestExternal(db: SqlStatements, service: string, received: rea
     const incoming = received.filter(({ event }) => !prior.has(event.eventId));
     const removedThrough = admission?.removed_through ?? 0;
     if (incoming.some(({ event }) => event.atMs <= removedThrough)) return { ok: false, code: "expired_event" };
-    duplicate = received.length - incoming.length;
+    duplicate = received.length - incoming.length + duplicateFrames;
     // Workers SQLite limits statements to 100 bindings; each event uses six.
     const eventsPerStatement = 16;
     for (let offset = 0; offset < incoming.length; offset += eventsPerStatement) {
@@ -673,6 +707,16 @@ export function ingestExternal(db: SqlStatements, service: string, received: rea
         }
         accepted += 1;
       }
+    }
+    // Each frame row uses seven bindings; keep below the Workers SQLite limit of 100.
+    const framesPerStatement = 14;
+    for (let offset = 0; offset < incomingFrames.length; offset += framesPerStatement) {
+      const batch = incomingFrames.slice(offset, offset + framesPerStatement);
+      db.run(
+        `INSERT INTO observe_interval_frames (service, producer_id, sequence, from_ms, to_ms, received_at, payload) VALUES ${batch.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ")}`,
+        ...batch.flatMap(({ frame, payload }) => [service, frame.producer.id, frame.sequence, frame.fromMs, frame.toMs, nowMs, payload])
+      );
+      accepted += batch.length;
     }
     recordHealth(db, nowMs, capacity);
     recordWriteCost(db, nowMs, "ingest", accepted, db.rowsWritten() - writtenBefore);
@@ -693,7 +737,20 @@ export function readExternalEvents(db: SqlStatements, service: string, nowMs: nu
     provenance: PROVENANCE,
     event: JSON.parse(row.payload) as ExternalEvent
   }));
-  return { events, removedThroughMs: db.rows<{ removed_through: number }>(REMOVED_THROUGH, service)[0]?.removed_through || null };
+  const frames = readIntervalFrames(db, service, fromMs, toMs);
+  return {
+    events, removedThroughMs: db.rows<{ removed_through: number }>(REMOVED_THROUGH, service)[0]?.removed_through || null,
+    ...(frames.length === 0 ? {} : { frames })
+  };
+}
+
+export function readIntervalFrames(db: SqlStatements, service: string, fromMs: number, toMs: number): readonly IntervalFrameRecord[] {
+  return db.rows<{ service: string; received_at: number; payload: string }>(
+    "SELECT service, received_at, payload FROM observe_interval_frames WHERE service = ? AND to_ms > ? AND from_ms < ? ORDER BY from_ms, producer_id, sequence",
+    service, fromMs, toMs
+  ).map(row => ({
+    service: row.service, receivedAtMs: row.received_at, provenance: PROVENANCE, frame: JSON.parse(row.payload) as IntervalFrame
+  }));
 }
 
 export interface ExternalOperationTotals {
@@ -710,6 +767,7 @@ export interface ExternalOperationsWindow {
   readonly fromMs: number;
   readonly toMs: number;
   readonly operations: readonly ExternalOperationTotals[];
+  readonly frames?: FrameCoverageSummary;
 }
 
 function keptCount(invocation: PreparedInvocation, nowMs: number): CountDelta {
@@ -974,6 +1032,11 @@ export function cleanup(db: SqlStatements, nowMs: number): CleanupResult {
       "DELETE FROM observe_external_events WHERE (service, event_id) IN (SELECT service, event_id FROM observe_external_events WHERE received_at <= ? OR event_at <= ? LIMIT ?)",
       cutoff, cutoff, CLEANUP_BATCH
     );
+    const expiredFrames = count(db, "SELECT COUNT(*) AS n FROM (SELECT 1 FROM observe_interval_frames WHERE received_at <= ? OR to_ms <= ? LIMIT ?)", cutoff, cutoff, CLEANUP_BATCH + 1);
+    db.run(
+      "DELETE FROM observe_interval_frames WHERE (service, producer_id, sequence) IN (SELECT service, producer_id, sequence FROM observe_interval_frames WHERE received_at <= ? OR to_ms <= ? LIMIT ?)",
+      cutoff, cutoff, CLEANUP_BATCH
+    );
     const evictedExternal = evictExternalEvents(db, nowMs);
     const expiredRollups = expireMinuteRollups(db, cutoff);
     db.run("DELETE FROM observe_ingest_windows WHERE window_start < ?", nowMs - 2 * RATE_LIMIT_WINDOW_MS);
@@ -986,10 +1049,10 @@ export function cleanup(db: SqlStatements, nowMs: number): CleanupResult {
       ...Array.from({ length: Math.max(outcomeExcess, 0) }, (): HealthEvent => ({ counter: "evicted", reason: "outcomes", example: null }))
     ]);
     recordWriteCost(db, nowMs, "cleanup", Math.min(expiredInvocations, CLEANUP_BATCH) + evicted.invocations, db.rowsWritten() - writtenBefore);
-    const deleted = Math.min(expiredInvocations, CLEANUP_BATCH) + Math.min(expiredOccurrences, CLEANUP_BATCH) + Math.min(expiredExternal, CLEANUP_BATCH);
+    const deleted = Math.min(expiredInvocations, CLEANUP_BATCH) + Math.min(expiredOccurrences, CLEANUP_BATCH) + Math.min(expiredExternal, CLEANUP_BATCH) + Math.min(expiredFrames, CLEANUP_BATCH);
     return {
       deleted, evicted: evicted.invocations + evicted.occurrences + evictedExternal.removed,
-      more: expiredInvocations > CLEANUP_BATCH || expiredOccurrences > CLEANUP_BATCH || expiredExternal > CLEANUP_BATCH || evictedExternal.more || expiredRollups.more
+      more: expiredInvocations > CLEANUP_BATCH || expiredOccurrences > CLEANUP_BATCH || expiredExternal > CLEANUP_BATCH || expiredFrames > CLEANUP_BATCH || evictedExternal.more || expiredRollups.more
     };
   });
 }
@@ -1004,7 +1067,7 @@ function evict(db: SqlStatements): { readonly invocations: number; readonly occu
 
 export function nextCleanupAt(db: SqlStatements, nowMs: number, cleaned: CleanupResult): number | null {
   if (cleaned.more) return nowMs;
-  const oldest = db.rows<{ at: number | null }>("SELECT MIN(at) AS at FROM (SELECT MIN(observed_at) AS at FROM observe_invocations UNION ALL SELECT MIN(observed_at) FROM observe_occurrences UNION ALL SELECT MIN(event_at) FROM observe_external_events UNION ALL SELECT MIN(received_at) FROM observe_external_events)")[0]?.at ?? null;
+  const oldest = db.rows<{ at: number | null }>("SELECT MIN(at) AS at FROM (SELECT MIN(observed_at) AS at FROM observe_invocations UNION ALL SELECT MIN(observed_at) FROM observe_occurrences UNION ALL SELECT MIN(event_at) FROM observe_external_events UNION ALL SELECT MIN(received_at) FROM observe_external_events UNION ALL SELECT MIN(to_ms) FROM observe_interval_frames UNION ALL SELECT MIN(received_at) FROM observe_interval_frames)")[0]?.at ?? null;
   const flushed = db.rows<{ at: number | null }>("SELECT MIN(applied_at) AS at FROM observe_applied_flushes")[0]?.at ?? null;
   const expiries = [oldest === null ? null : oldest + RETENTION_MS, oldestCountExpiryMs(db), oldestMinuteRollupExpiryMs(db), flushed === null ? null : flushed + RETENTION_MS].filter(at => at !== null);
   const expiry = expiries.length === 0 ? null : Math.min(...expiries);

@@ -1,7 +1,7 @@
 import type { PlatformTelemetry } from "../../../../packages/platform-bridge/src/contract.ts";
 import { DurableObject } from "cloudflare:workers";
 import type { Artifact, ObservedRollout, OutcomeEvent, Preparation, VersionLabel } from "../core/model.ts";
-import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalRead } from "../ingest/model.ts";
+import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalRead, IntervalFrame } from "../ingest/model.ts";
 import { initializeStore, KEEP_ALL_COUNTING, type CountingPolicy, type Exploration, type IngestResult, type ObjectMethods, type IssueState, type IssueSummary, type Occurrence, type Page, type RolloutImpact, type RolloutResult, type StatsWindow, type TraceDetail, type TraceFilter, type TracePage, type WindowQuery, type ExternalOperationsWindow } from "../core/store.ts";
 import type { ProfileWindow } from "../core/profile.ts";
 import { createObserveService, type ArtifactOutcome, type MaintainedService, type ObserveService, type ServiceHealth } from "../core/service.ts";
@@ -82,9 +82,9 @@ export class ObservationStore extends DurableObject<ObserveEnv> implements Obser
   async trace(traceId: string): Promise<TraceDetail | null> { return this.service.trace(traceId); }
   async health(): Promise<ServiceHealth> { return this.service.health(); }
   async artifact(artifact: Artifact): Promise<ArtifactOutcome> { this.assertOpen(); return this.service.artifact(artifact); }
-  async ingestExternal(service: string, events: readonly ExternalEvent[]): Promise<ExternalIngest> {
+  async ingestExternal(service: string, events: readonly ExternalEvent[], frames?: readonly IntervalFrame[]): Promise<ExternalIngest> {
     this.assertOpen();
-    const result = await this.service.ingestExternal(service, events);
+    const result = await this.service.ingestExternal(service, events, frames);
     if (result.ok && result.accepted > 0 && await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + CLEANUP_INTERVAL_MS);
     return result;
   }

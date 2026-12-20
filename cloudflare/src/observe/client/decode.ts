@@ -464,6 +464,42 @@ function measure(value: unknown, what: string): number {
 
 export const MAX_EXTERNAL_OPERATIONS = 1000;
 
+function frameCoverage(value: unknown): NonNullable<ExternalOperationsWindow["frames"]> {
+  const fields = record(value, "external frame coverage");
+  const status = oneOf(fields["status"], ["legacy", "complete", "incomplete", "overflow", "sampled-unframed", "mixed"] as const, "external frame coverage status");
+  const overflow = fields["overflow"];
+  const totals = fields["totals"];
+  return {
+    status,
+    complete: bool(fields["complete"], "external frame coverage complete"),
+    gaps: list(fields["gaps"], 256, gap => text(gap, "external frame coverage gap", 1024), "external frame coverage gaps"),
+    frames: integer(fields["frames"], "external frame count"),
+    lifetimes: integer(fields["lifetimes"], "external frame lifetimes"),
+    totals: totals === null ? null : (() => {
+      const row = record(totals, "external frame totals");
+      return { operations: integer(row["operations"], "external frame operations"), successes: integer(row["successes"], "external frame successes"), failures: integer(row["failures"], "external frame failures") };
+    })(),
+    overflow: overflow === null ? null : (() => {
+      const row = record(overflow, "external frame overflow");
+      return { series: integer(row["series"], "external frame overflow series"), count: integer(row["count"], "external frame overflow count"), failed: integer(row["failed"], "external frame overflow failed") };
+    })(),
+    operations: list(fields["operations"], MAX_EXTERNAL_OPERATIONS, item => {
+      const row = record(item, "external frame operation");
+      return {
+        operation: text(row["operation"], "external frame operation name", 64),
+        events: integer(row["events"], "external frame operation events"),
+        failed: integer(row["failed"], "external frame operation failures"),
+        durationMsSum: measure(row["durationMsSum"], "external frame operation duration sum"),
+        durationMsMax: measure(row["durationMsMax"], "external frame operation duration max"),
+        firstAtMs: integer(row["firstAtMs"], "external frame operation first event"),
+        lastAtMs: integer(row["lastAtMs"], "external frame operation last event")
+      };
+    }, "external frame operations"),
+    firstAtMs: nullableInteger(fields["firstAtMs"], "external frame first"),
+    lastToMs: nullableInteger(fields["lastToMs"], "external frame last")
+  };
+}
+
 export function decodeExternalOperations(value: unknown): ExternalOperationsWindow {
   const fields = record(value, "external operations");
   return {
@@ -480,6 +516,7 @@ export function decodeExternalOperations(value: unknown): ExternalOperationsWind
         firstAtMs: integer(row["firstAtMs"], "external operation first event"),
         lastAtMs: integer(row["lastAtMs"], "external operation last event")
       };
-    }, "external operations")
+    }, "external operations"),
+    ...(fields["frames"] === undefined ? {} : { frames: frameCoverage(fields["frames"]) })
   };
 }

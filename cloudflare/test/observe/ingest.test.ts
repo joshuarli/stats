@@ -4,10 +4,12 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { RETENTION_MS } from "../../src/observe/core/limits.ts";
 import { createObserveService } from "../../src/observe/core/service.ts";
+import { CLEANUP_BATCH } from "../../src/observe/core/limits.ts";
 import { cleanup, ingestExternal as storeExternal, readExternalEvents } from "../../src/observe/core/store.ts";
 import { receiveEvents } from "../../src/observe/ingest/failures.ts";
-import { decodeBatch, encodeBatch } from "../../src/observe/ingest/codec.ts";
-import { MAX_BATCH_BYTES, MAX_BATCHES_PER_WINDOW, MAX_EVENTS, PROVENANCE, externalRead, type ExternalEvent, type ExternalIngest } from "../../src/observe/ingest/model.ts";
+import { decodeBatch, encodeBatch, encodeIntervalFrame } from "../../src/observe/ingest/codec.ts";
+import { histogramBucket, histogramPercentile, histogramUpperBound, mergeHistogram } from "../../src/observe/ingest/frames.ts";
+import { MAX_BATCH_BYTES, MAX_BATCHES_PER_WINDOW, MAX_EVENTS, PROVENANCE, externalRead, type ExternalEvent, type ExternalIngest, type IntervalFrame } from "../../src/observe/ingest/model.ts";
 import { handleApi } from "../../src/observe/http/api.ts";
 import { decodeIssues, decodeOccurrences } from "../../src/observe/client/decode.ts";
 import { database } from "./support.ts";
@@ -425,4 +427,237 @@ await test("diagnostics are bounded and malformed extensions use the invalid eve
   }
   assert.equal(decodeBatch(golden, options).ok, true);
   assert.equal(encodeBatch(valid.batch), golden);
+});
+
+interface IntervalsManifest {
+  readonly service: string;
+  readonly nowMs: number;
+  readonly histogram: { readonly edges: readonly { readonly ms: number; readonly bucket: number; readonly upperBoundMs: number }[] };
+  readonly scenarios: readonly { readonly name: string; readonly batch?: string; readonly steps: readonly { readonly batch?: string; readonly status: number; readonly accepted?: number; readonly duplicate?: number; readonly code?: string }[] }[];
+  readonly malformed: readonly { readonly name: string; readonly frame: unknown; readonly code: string }[];
+}
+
+const intervalsManifest = JSON.parse(readFileSync(join(FIXTURES, "intervals.json"), "utf8")) as IntervalsManifest;
+const intervalOptions = { service: intervalsManifest.service, nowMs: intervalsManifest.nowMs };
+
+function intervalBatchText(path: string): string {
+  return readFileSync(join(FIXTURES, path), "utf8");
+}
+
+function intervalBatch(path: string): readonly IntervalFrame[] {
+  const decoded = decodeBatch(intervalBatchText(path), intervalOptions);
+  if (!decoded.ok) throw new Error(`${path} did not decode: ${decoded.code}`);
+  return decoded.batch.intervals ?? [];
+}
+
+await test("the shared interval frames decode to their canonical golden bytes and match the log4/1 edges", () => {
+  for (const scenario of intervalsManifest.scenarios) {
+    for (const step of scenario.steps) {
+      const path = step.batch ?? scenario.batch;
+      assert.ok(path !== undefined, scenario.name);
+      const text = intervalBatchText(path);
+      const decoded = decodeBatch(text, intervalOptions);
+      assert.equal(decoded.ok, true, `${scenario.name}: ${path}`);
+      if (!decoded.ok) continue;
+      assert.equal(encodeBatch(decoded.batch), text, `${scenario.name}: ${path}`);
+      for (const frame of decoded.batch.intervals ?? []) {
+        const encoded = JSON.parse(encodeIntervalFrame(frame)) as { series: unknown[] };
+        const original = (JSON.parse(text) as { intervals: { producer: unknown; sequence: number; series: unknown[] }[] }).intervals.find(item => JSON.stringify(item.producer) === JSON.stringify(frame.producer) && item.sequence === frame.sequence);
+        assert.ok(original !== undefined);
+        assert.deepEqual(encoded.series, original.series);
+      }
+    }
+  }
+  for (const item of intervalsManifest.malformed) {
+    const result = decodeBatch(JSON.stringify({ events: [], intervals: [item.frame] }), intervalOptions);
+    assert.equal(result.ok, false, item.name);
+    if (!result.ok) assert.equal(result.code, item.code, item.name);
+  }
+  for (const edge of intervalsManifest.histogram.edges) {
+    assert.equal(histogramBucket(edge.ms), edge.bucket, `${edge.ms} ms bucket`);
+    assert.equal(histogramUpperBound(edge.bucket), edge.upperBoundMs, `bucket ${edge.bucket} upper bound`);
+  }
+  assert.throws(() => histogramBucket(-1), /durationMs/u);
+  assert.throws(() => histogramUpperBound(104), /bucket/u);
+});
+
+await test("log4/1 frames merge histograms by adding buckets and report percentile upper bounds", () => {
+  const histFrames = intervalBatch("intervals/histogram-edges.json");
+  const frame = histFrames[0]!;
+  const merged = new Map<number, number>();
+  mergeHistogram(merged, frame.series[0]!.buckets);
+  mergeHistogram(merged, [[20, 1], [4, 1]]);
+  assert.equal(merged.get(0), 1);
+  assert.equal(merged.get(4), 2);
+  assert.equal(merged.get(20), 2);
+  assert.equal(histogramPercentile(merged, 0.5), 14);
+  assert.equal(histogramPercentile(merged, 0.95), 80);
+  assert.equal(histogramPercentile(new Map(), 0.5), null);
+});
+
+await test("interval frame batches ingest idempotently, preserve canonical bytes, and reject conflicting frames without partial writes", async () => {
+  const db = database();
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  try {
+    const contiguousText = intervalBatchText("intervals/contiguous-lifetime.json");
+    const first = await handleApi(request(contiguousText), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.equal(first.status, 202, await first.clone().text());
+    assert.deepEqual(await first.json(), { accepted: 3, duplicate: 0 });
+    const replay = await handleApi(request(contiguousText), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.equal(replay.status, 200, await replay.clone().text());
+    assert.deepEqual(await replay.json(), { accepted: 0, duplicate: 3 });
+    const readWindow = await service.external(intervalsManifest.service, { fromMs: 1793966100000, toMs: 1793966280000 });
+    assert.deepEqual(readWindow.events, []);
+    assert.equal(readWindow.frames?.length, 3);
+    assert.deepEqual(readWindow.frames?.map(record => record.frame.sequence), [1, 2, 3]);
+    assert.equal(encodeIntervalFrame(readWindow.frames![0]!.frame), JSON.stringify((JSON.parse(contiguousText) as { intervals: unknown[] }).intervals[0]));
+
+    const conflictFirst = await handleApi(request(intervalBatchText("intervals/conflicting-frame.json")), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.equal(conflictFirst.status, 202);
+    assert.deepEqual(await conflictFirst.json(), { accepted: 1, duplicate: 0 });
+    const changed = await handleApi(request(intervalBatchText("intervals/conflicting-frame-changed.json")), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.equal(changed.status, 409);
+    assert.equal((await changed.json() as { error: { code: string } }).error.code, "event_conflict");
+    assert.equal(rowCount(db, "observe_interval_frames"), 4);
+
+    const missing = await handleApi(request(intervalBatchText("intervals/missing-sequence.json")), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.equal(missing.status, 202, await missing.clone().text());
+    assert.deepEqual(await missing.json(), { accepted: 2, duplicate: 0 });
+    const overflow = await handleApi(request(intervalBatchText("intervals/overflow.json")), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.equal(overflow.status, 202);
+    assert.deepEqual(await overflow.json(), { accepted: 1, duplicate: 0 });
+    const idle = await handleApi(request(intervalBatchText("intervals/empty-idle-frame.json")), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.equal(idle.status, 202);
+    assert.deepEqual(await idle.json(), { accepted: 1, duplicate: 0 });
+  } finally { db.db.close(); }
+});
+
+await test("events and frames of one batch commit in one transaction and a frame conflict stores no event", async () => {
+  const db = database();
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  try {
+    const frame = intervalBatch("intervals/duplicate-frame.json")[0]!;
+    const event = { ...manifest.base, eventId: "txn-event-00000000001", atMs: manifest.nowMs - 60_000 };
+    const body = JSON.stringify({ events: [event], intervals: [frame] });
+    let frameInserts = 0;
+    db.failOnRun = query => query.includes("INSERT INTO observe_interval_frames") && ++frameInserts === 1;
+    await assert.rejects(() => handleApi(request(body), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs), /injected write failure/u);
+    assert.equal(count(db), 0);
+    assert.equal(rowCount(db, "observe_interval_frames"), 0);
+    db.failOnRun = null;
+    const stored = await handleApi(request(body), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.equal(stored.status, 202, await stored.clone().text());
+    assert.deepEqual(await stored.json(), { accepted: 2, duplicate: 0 });
+    assert.equal(count(db), 1);
+    assert.equal(rowCount(db, "observe_interval_frames"), 1);
+
+    const conflictFrame = { ...frame, final: false, series: [] } as IntervalFrame;
+    const another = { ...manifest.base, eventId: "txn-event-00000000002", atMs: manifest.nowMs - 30_000 };
+    const conflict = await handleApi(request(JSON.stringify({ events: [another], intervals: [conflictFrame] })), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.equal(conflict.status, 409);
+    assert.equal(count(db), 1);
+    assert.equal(rowCount(db, "observe_interval_frames"), 1);
+  } finally { db.db.close(); }
+});
+
+await test("interval frames expire after seven days in the bounded cleanup pass", async () => {
+  const db = database();
+  try {
+    const base = intervalBatch("intervals/empty-idle-frame.json")[0]!;
+    const frames: IntervalFrame[] = Array.from({ length: CLEANUP_BATCH + 1 }, (_, index) => ({ ...base, sequence: index + 1 }));
+    const received = storeExternal(db, intervalsManifest.service, [], intervalsManifest.nowMs, frames);
+    assert.deepEqual(received, { ok: true, accepted: CLEANUP_BATCH + 1, duplicate: 0 });
+    const later = intervalsManifest.nowMs + RETENTION_MS + 1;
+    const first = cleanup(db, later);
+    assert.equal(first.deleted, CLEANUP_BATCH);
+    assert.equal(first.more, true);
+    assert.equal(rowCount(db, "observe_interval_frames"), 1);
+    const second = cleanup(db, later);
+    assert.equal(second.deleted, 1);
+    assert.equal(second.more, false);
+    assert.equal(rowCount(db, "observe_interval_frames"), 0);
+    assert.deepEqual(readExternalEvents(db, intervalsManifest.service, later), { events: [], removedThroughMs: null });
+  } finally { db.db.close(); }
+});
+
+await test("delivery.sampledOut is accepted, preserved canonically, and marks a sampling producer", () => {
+  const delivery = { id: "producer-sampled", sequence: 1, accepted: 1, dropped: 0, queued: 0, startedAtMs: manifest.nowMs - 60_000, atMs: manifest.nowMs, sampledOut: 7 };
+  const text = JSON.stringify({ events: [{ ...manifest.base, eventId: "sampled-event-000001", atMs: manifest.nowMs - 1_000, delivery }] });
+  const decoded = decodeBatch(text, options);
+  assert.ok(decoded.ok);
+  assert.equal(decoded.batch.events[0]?.delivery?.sampledOut, 7);
+  const canonical = encodeBatch(decoded.batch);
+  assert.ok(canonical.includes('"sampledOut":7'));
+  const again = decodeBatch(canonical, options);
+  assert.ok(again.ok);
+  assert.equal(again.batch.events[0]?.delivery?.sampledOut, 7);
+  assert.equal(encodeBatch(again.batch), canonical);
+  const invalid = decodeBatch(JSON.stringify({ events: [{ ...manifest.base, eventId: "sampled-event-000002", atMs: manifest.nowMs - 1_000, delivery: { ...delivery, sampledOut: -1 } }] }), options);
+  assert.equal(invalid.ok, false);
+});
+
+await test("observe application operations derive frame counts and report coverage gaps, overflow, and missing frames explicitly", async () => {
+  interface FrameResult {
+    readonly status: string;
+    readonly complete: boolean;
+    readonly gaps: string[];
+    readonly frames: number;
+    readonly totals: { operations: number; successes: number; failures: number } | null;
+    readonly overflow: { series: number; count: number; failed: number } | null;
+    readonly operations: { operation: string; events: number; failed: number; durationMsSum: number; durationMsMax: number }[];
+  }
+  const readScenario = async (file: string, fromMs: number, toMs: number) => {
+    const db = database();
+    const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+    try {
+      assert.ok((await service.ingestExternal(intervalsManifest.service, [], intervalBatch(file))).ok);
+      const response = await handleApi(new Request(`https://observe.test/external/operations?from=${fromMs}&to=${toMs}`), "/external/operations", service, intervalsManifest.service, intervalsManifest.nowMs);
+      assert.equal(response.status, 200, await response.clone().text());
+      return response.json() as Promise<{ operations: unknown[]; frames?: FrameResult }>;
+    } finally { db.db.close(); }
+  };
+  const complete = await readScenario("intervals/contiguous-lifetime.json", 1793966100000, 1793966280000);
+  assert.equal(complete.frames?.status, "complete");
+  assert.equal(complete.frames?.complete, true);
+  assert.equal(complete.frames?.frames, 3);
+  assert.deepEqual(complete.frames?.totals, { operations: 4, successes: 3, failures: 1 });
+  assert.deepEqual(complete.frames?.operations.map(row => [row.operation, row.events, row.failed, row.durationMsSum, row.durationMsMax]), [["note.save", 4, 1, 54, 30]]);
+  assert.deepEqual(complete.operations, []);
+
+  const missing = await readScenario("intervals/missing-sequence.json", 1793966220000, 1793966400000);
+  assert.equal(missing.frames?.status, "incomplete");
+  assert.equal(missing.frames?.complete, false);
+  assert.ok(missing.frames?.gaps.some(gap => /missing sequence 2/u.test(gap)));
+  assert.equal(missing.frames?.totals?.operations, 2);
+
+  const overflow = await readScenario("intervals/overflow.json", 1793966040000, 1793966100000);
+  assert.equal(overflow.frames?.status, "overflow");
+  assert.equal(overflow.frames?.complete, false);
+  assert.deepEqual(overflow.frames?.totals, { operations: 10, successes: 9, failures: 1 });
+  assert.deepEqual(overflow.frames?.overflow, { series: 2, count: 9, failed: 1 });
+  assert.deepEqual(overflow.frames?.operations, []);
+  assert.ok(overflow.frames?.gaps.some(gap => /overflowed 2 series, 9 operations, 1 failed/u.test(gap)));
+
+  const idle = await readScenario("intervals/empty-idle-frame.json", 1793966100000, 1793966400000);
+  assert.equal(idle.frames?.status, "complete");
+  assert.equal(idle.frames?.frames, 1);
+  assert.deepEqual(idle.frames?.totals, { operations: 0, successes: 0, failures: 0 });
+});
+
+await test("sampledOut events without frames are insufficient data rather than an empty legacy window", async () => {
+  const db = database();
+  const service = createObserveService(db, { now: () => manifest.nowMs, databaseBytes: () => 0 });
+  try {
+    const delivery = { id: "producer-sampled", sequence: 1, accepted: 1, dropped: 0, queued: 0, startedAtMs: manifest.nowMs - 300_000, atMs: manifest.nowMs - 60_000, sampledOut: 3 };
+    const event = { ...manifest.base, eventId: "sampled-only-00000001", atMs: manifest.nowMs - 60_000, delivery };
+    assert.ok((await ingestExternal(db, manifest.service, [event as unknown as ExternalEvent], manifest.nowMs)).ok);
+    const response = await handleApi(new Request(`https://observe.test/external/operations?from=${manifest.nowMs - 300_000}&to=${manifest.nowMs}`), "/external/operations", service, manifest.service, manifest.nowMs);
+    assert.equal(response.status, 200);
+    const body = await response.json() as { operations: unknown[]; frames?: { status: string; complete: boolean; gaps: string[]; totals: unknown; operations: unknown[] } };
+    assert.equal(body.frames?.status, "sampled-unframed");
+    assert.equal(body.frames?.complete, false);
+    assert.equal(body.frames?.totals, null);
+    assert.deepEqual(body.frames?.operations, []);
+    assert.ok(body.frames?.gaps.some(gap => /sampledOut events have no interval frames/u.test(gap)));
+  } finally { db.db.close(); }
 });

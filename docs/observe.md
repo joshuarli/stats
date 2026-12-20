@@ -145,6 +145,20 @@ production:
   raw row was removed by age or by the cap. Triggers keep it exact. An unknown
   event id at or below the floor is refused, so a replay of a removed event is
   never counted again. A retained id is still recognized as a duplicate.
+- **Interval frames.** A batch may carry producer interval frames beside its
+  events, identified by `(service, producer.id, sequence)`. Frames are stored
+  in `observe_interval_frames` with the canonical frame payload; the same
+  identity with the same canonical content is a duplicate and with different
+  content is `event_conflict`, rejecting the whole batch and storing none of
+  its events or frames. Events and frames of one batch commit in one
+  transaction and count together in the response's `accepted` and
+  `duplicate`. Frames expire after seven days by frame end time or receipt in
+  the bounded cleanup pass (`CLEANUP_BATCH` rows a pass, repeating while
+  `more` is true). The raw-event row and byte cap applies only to
+  `observe_external_events`; frames have no separate cap. Coverage reads and
+  comparisons require contiguous sequences and time covering the window, so a
+  missing sequence, uncovered interval, missing final frame, straddling count
+  frame or overflow is reported as incomplete, never as zero.
 - **Rollups.** Minute rollups keep every accepted event and expire seven days
   after their minute ends. Second rollups and the per-event projection go with
   their raw rows; they only split minutes that are still complete. Raw events
@@ -298,7 +312,8 @@ The constants are in `src/observe/core/limits.ts`.
   Workers logs keep invocation records only, and its traces are off.
 - No row older than 7 days is readable, whether or not cleanup has run.
 - Missing data is absent or unavailable, never zero. A trace with a missing
-  stage is shown as incomplete.
+  stage is shown as incomplete. An interval-frame window with gaps, overflow
+  or missing frames is shown as incomplete or insufficient data, never zero.
 - Removing or crashing `stats-observe` leaves every `stats` response
   byte-identical.
 
