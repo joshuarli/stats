@@ -471,6 +471,8 @@ const STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS observe_interval_frames_time ON observe_interval_frames (service, from_ms, to_ms)",
   "CREATE INDEX IF NOT EXISTS observe_interval_frames_to ON observe_interval_frames (to_ms)",
   "CREATE INDEX IF NOT EXISTS observe_interval_frames_received_at ON observe_interval_frames (received_at)",
+  // Partial so the planner uses it only for per-service queries: for the cross-service expiry OR it would otherwise scan it instead of seeking the received_at and to_ms indexes.
+  "CREATE INDEX IF NOT EXISTS observe_interval_frames_eviction ON observe_interval_frames (service, to_ms, received_at) WHERE service IS NOT NULL",
   `CREATE TABLE IF NOT EXISTS observe_event_evidence (
     service TEXT NOT NULL,
     producer_id TEXT NOT NULL,

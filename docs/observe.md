@@ -161,7 +161,9 @@ production:
   with reason `interval_frames`. That bound covers a flood of tiny frames: a
   service cannot retain more than the cap plus what its ingest rate admits
   during the 15-minute protection window. The 96 MiB bound compares the sum of
-  the stored payload sizes. The aggregate read
+  the stored payload sizes, and the pass picks its candidates from the
+  `observe_interval_frames_eviction` index in eviction order, so at the cap it
+  reads a few hundred index entries and no frame payload. The aggregate read
   never parses a stored frame: `observe_frame_digests` keeps one narrow
   derived row per frame, in time order: the lifetime header that coverage
   compares and each operation's counts and durations merged by success. A
