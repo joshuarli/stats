@@ -100,7 +100,7 @@ export default defineConfig({
       INSTALLATION: bindings.durableObject({ worker: WORKER_NAME, exportName: "Installation" }),
       METRICS: bindings.durableObject({ worker: WORKER_NAME, exportName: "MetricStore" }),
       ASSETS: bindings.assets(),
-      ANALYTICS_SQL: bindings.analytics(),
+      ANALYTICS_SQL: bindings.analyticsSql(),
       PROJECTS: bindings.text(PROJECTS_JSON),
       PROJECT_SOURCE: bindings.text("cloudflare"),
       WORKER_NAME: bindings.text(WORKER_NAME),
