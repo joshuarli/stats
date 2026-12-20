@@ -112,7 +112,7 @@ export function evictIntervalFrames(db: SqlStatements, nowMs: number): BoundedRe
   let removed = 0;
   const over = db.rows<{ service: string; frames: number; payload_bytes: number }>(
     `SELECT service, COUNT(*) AS frames, COALESCE(SUM(payload_bytes), 0) AS payload_bytes
-     FROM observe_interval_frames GROUP BY service HAVING frames > ? OR payload_bytes > ? ORDER BY service`,
+     FROM observe_interval_frames GROUP BY service HAVING frames > ? OR COALESCE(SUM(payload_bytes), 0) > ? ORDER BY service`,
     INTERVAL_FRAME_CAP.rows, INTERVAL_FRAME_CAP.payloadBytes
   );
   for (const { service, frames, payload_bytes } of over) {
