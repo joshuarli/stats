@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: laputa-systems/buildlib/setup@v0.15.0
+      - uses: laputa-systems/buildlib/setup@v0.16.1
         with:
           tools: jaq rg kache
           lock: .github/tools.lock.json
@@ -77,7 +77,7 @@ jobs:
         run: cd deploy/orange && pnpm install --frozen-lockfile
 
       - id: repomod-kache
-        uses: laputa-systems/buildlib/kache-restore@v0.15.0
+        uses: laputa-systems/buildlib/kache-restore@v0.16.1
         with:
           target: native
 
@@ -86,7 +86,7 @@ jobs:
           BASELINE_WORKTREE: ${{ github.workspace }}/.work/wt/baseline
         run: make test-ci
 
-      - uses: laputa-systems/buildlib/kache-save@v0.15.0
+      - uses: laputa-systems/buildlib/kache-save@v0.16.1
         with:
           key: ${{ steps.repomod-kache.outputs.key }}
           cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
