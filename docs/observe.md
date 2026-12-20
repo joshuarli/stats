@@ -169,7 +169,7 @@ production:
   compares and each operation's counts and durations merged by success. A
   trigger writes it in the frame's own insert and removes it with the frame,
   the upgrade rebuilds it from the stored frames, and snapshots leave it out and
-  rebuild it on import. Coverage reads and comparisons
+  rebuild it on import, and an import also accepts an export that lists it, such as one a rolled-back release took, ignoring its rows. An upgrade rebuilds it when the table or either trigger is missing. Coverage reads and comparisons
   require contiguous sequences and time covering the window for every
   contributing producer lifetime, cumulative lifetime totals that reconcile
   with the sum of interval counts, and no count frame straddling the window or

@@ -5,6 +5,7 @@ import type { ApplicationTotals } from "./telemetry.ts";
 export const APPLICATION_ROLLUP_TABLE = "observe_application_rollups";
 export const APPLICATION_SUMMARY_TABLE = "observe_application_projection";
 export const FRAME_DIGEST_TABLE = "observe_frame_digests";
+const FRAME_DIGEST_TRIGGERS = ["observe_frame_digest_insert", "observe_frame_digest_delete"] as const;
 export const APPLICATION_SNAPSHOT_POLICY: SnapshotPolicy = { derivedTables: new Set([APPLICATION_SUMMARY_TABLE, FRAME_DIGEST_TABLE]) };
 export const MINUTE_MS = 60_000;
 export const SECOND_MS = 1_000;
@@ -104,10 +105,13 @@ const DIGEST_COLUMNS = "service, from_ms, producer_id, sequence, to_ms, digest";
 
 /**
  * Keeps one narrow row per stored frame, in time order, so the aggregate read never parses a frame.
- * Derived from the frame in the insert's own statement, and removed with it.
+ * Derived from the frame in the insert's own statement, and removed with it. A missing table or trigger rebuilds all three, inside the upgrade transaction.
  */
 export function createFrameDigests(db: SqlStatements): void {
-  if (hasTable(db, FRAME_DIGEST_TABLE)) return;
+  const present = db.rows("SELECT 1 FROM sqlite_master WHERE name IN (?, ?, ?)", FRAME_DIGEST_TABLE, ...FRAME_DIGEST_TRIGGERS);
+  if (present.length === FRAME_DIGEST_TRIGGERS.length + 1) return;
+  for (const trigger of FRAME_DIGEST_TRIGGERS) db.run(`DROP TRIGGER IF EXISTS ${trigger}`);
+  db.run(`DROP TABLE IF EXISTS ${FRAME_DIGEST_TABLE}`);
   db.run(`CREATE TABLE ${FRAME_DIGEST_TABLE} (
     service TEXT NOT NULL, from_ms INTEGER NOT NULL, producer_id TEXT NOT NULL, sequence INTEGER NOT NULL, to_ms INTEGER NOT NULL, digest TEXT NOT NULL,
     PRIMARY KEY (service, from_ms, producer_id, sequence)

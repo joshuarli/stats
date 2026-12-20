@@ -53,7 +53,7 @@ interface ReadClock {
   issuesMs: number;
 }
 
-type SummaryInterval = readonly [resolution: 0 | typeof SECOND_MS | typeof MINUTE_MS, fromMs: number, toMs: number, bucketAtMs: number];
+export type SummaryInterval = readonly [resolution: 0 | typeof SECOND_MS | typeof MINUTE_MS, fromMs: number, toMs: number, bucketAtMs: number];
 const SUMMARY_RESOLUTIONS = [MINUTE_MS, SECOND_MS] as const;
 // SQLite-backed Durable Objects allow 100 bound parameters: https://developers.cloudflare.com/durable-objects/platform/limits/
 const RANGES = `ranges AS MATERIALIZED (
@@ -68,7 +68,7 @@ const SUMMARY_SQL = `SELECT * FROM (WITH ${RANGES}, events AS MATERIALIZED (${RA
     ), operations AS (
       SELECT 1 AS kind, NULL AS atMs, operation, ${aggregateMeasures("events")} FROM events GROUP BY operation ORDER BY events DESC, operation LIMIT 21
     ) SELECT * FROM buckets UNION ALL SELECT * FROM operations) ORDER BY kind, atMs, events DESC, operation`;
-const OPERATIONS_SQL = `SELECT * FROM (WITH ${RANGES} SELECT operation, ${aggregateMeasures("events", ["events", "failed", "durationMsSum", "durationMsMax", "firstAtMs", "lastAtMs"])} FROM (${RANGE_EVENTS}) events GROUP BY operation) ORDER BY events DESC, operation`;
+export const OPERATIONS_SQL = `SELECT * FROM (WITH ${RANGES} SELECT operation, ${aggregateMeasures("events", ["events", "failed", "durationMsSum", "durationMsMax", "firstAtMs", "lastAtMs"])} FROM (${RANGE_EVENTS}) events GROUP BY operation) ORDER BY events DESC, operation`;
 
 type SummaryRow = ApplicationTotals & (
   | { readonly kind: 0; readonly atMs: number; readonly operation: null }
@@ -96,21 +96,21 @@ function windowTotals(buckets: readonly ApplicationTotals[]): ApplicationTotals 
   return checked(total);
 }
 
-interface RollupWindow {
+export interface RollupWindow {
   readonly fromMs: number;
   readonly toMs: number;
   readonly unitMs: typeof SECOND_MS | typeof MINUTE_MS;
 }
 
 /** Only whole minutes outlive their raw rows, so a window that starts where rows were removed widens to the minutes that hold its edges. */
-function rollupWindow(nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs">, removedThrough: number): RollupWindow {
+export function rollupWindow(nowMs: number, filter: Pick<ExternalFilter, "fromMs" | "toMs">, removedThrough: number): RollupWindow {
   const { fromMs, toMs } = eventWindow(nowMs, filter.fromMs, filter.toMs);
   if (fromMs > removedThrough) return { fromMs, toMs, unitMs: SECOND_MS };
   const minuteOf = (atMs: number): number => Math.floor(atMs / MINUTE_MS) * MINUTE_MS;
   return { fromMs: minuteOf(fromMs), toMs: minuteOf(toMs) > removedThrough ? toMs : Math.ceil(toMs / MINUTE_MS) * MINUTE_MS, unitMs: MINUTE_MS };
 }
 
-function rollupIntervals({ fromMs, toMs }: RollupWindow, stepMs: number): readonly SummaryInterval[] {
+export function rollupIntervals({ fromMs, toMs }: RollupWindow, stepMs: number): readonly SummaryInterval[] {
   const intervals: SummaryInterval[] = [];
   const split = (lo: number, hi: number, level: number, atMs: number): void => {
     if (lo >= hi) return;
@@ -124,7 +124,7 @@ function rollupIntervals({ fromMs, toMs }: RollupWindow, stepMs: number): readon
   return intervals;
 }
 
-const FRAME_EVENT_EVIDENCE = `SELECT producer_id AS producer, sampled_out AS sampled
+export const FRAME_EVENT_EVIDENCE = `SELECT producer_id AS producer, sampled_out AS sampled
   FROM observe_event_evidence WHERE service = ? AND last_event_at >= ? AND first_event_at < ? ORDER BY producer_id`;
 
 /** Everything an operations read takes from the store, so the frame evaluation that follows needs none of it. */

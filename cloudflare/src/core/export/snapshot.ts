@@ -199,7 +199,7 @@ export function beginImport(sql: SqlDatabase, manifest: ObjectManifest, policy?:
     }
     const local = shapes(sql, policy);
     const names = local.map(shape => shape.name);
-    if (JSON.stringify(names) !== JSON.stringify(manifest.tables.map(table => table.name))) throw new SnapshotError("incompatible", "export tables do not match this object's tables");
+    if (JSON.stringify(names) !== JSON.stringify(manifest.tables.filter(table => !policy?.derivedTables.has(table.name)).map(table => table.name))) throw new SnapshotError("incompatible", "export tables do not match this object's tables");
     for (const shape of local) {
       const expected = manifest.tables.find(table => table.name === shape.name)!;
       if (!sameShape(expected, shape)) throw new SnapshotError("incompatible", `table ${shape.name} has a different definition`);
@@ -223,7 +223,7 @@ export function importProgress(sql: SqlDatabase): readonly ImportProgress[] {
   return sql.rows<{ table_name: string; rows: number }>(`SELECT table_name, rows FROM ${IMPORT_TABLE} ORDER BY table_name`).map(row => ({ table: row.table_name, rows: row.rows }));
 }
 
-export function importRows(sql: SqlDatabase, table: string, offset: number, rows: readonly (readonly SqlValue[])[]): ImportProgress {
+export function importRows(sql: SqlDatabase, table: string, offset: number, rows: readonly (readonly SqlValue[])[], policy?: SnapshotPolicy): ImportProgress {
   return sql.transaction(() => {
     if (maintenanceState(sql) !== "importing") throw new SnapshotError("maintenance", "no import is in progress");
     const progress = sql.rows<{ rows: number }>(`SELECT rows FROM ${IMPORT_TABLE} WHERE table_name = ?`, table)[0];
@@ -232,6 +232,10 @@ export function importRows(sql: SqlDatabase, table: string, offset: number, rows
     if (offset + rows.length <= progress.rows) return { table, rows: progress.rows };
     if (offset > progress.rows) throw new SnapshotError("conflict", `${table} has ${progress.rows} imported rows; a page at offset ${offset} would leave a gap`);
     const fresh = rows.slice(progress.rows - offset);
+    if (policy?.derivedTables.has(table)) {
+      sql.run(`UPDATE ${IMPORT_TABLE} SET rows = ? WHERE table_name = ?`, progress.rows + fresh.length, table);
+      return { table, rows: progress.rows + fresh.length };
+    }
     const shape = shapeOf(sql, table);
     const insert = `INSERT INTO ${quote(shape.name)} (${shape.columns.map(quote).join(", ")}) VALUES (${shape.columns.map(() => "?").join(", ")})`;
     for (const values of fresh) {
@@ -251,6 +255,7 @@ export function finishImport(sql: SqlDatabase, policy?: SnapshotPolicy): ObjectM
   if (stored === undefined) throw new SnapshotError("integrity", "the import has no manifest");
   const manifest = JSON.parse(stored.manifest) as ObjectManifest;
   for (const table of manifest.tables) {
+    if (policy?.derivedTables.has(table.name)) continue;
     const actual = digestTable(sql, shapeOf(sql, table.name, policy));
     if (actual.rows !== table.rows || actual.sha256 !== table.sha256) throw new SnapshotError("integrity", `${table.name} holds ${actual.rows} rows with digest ${actual.sha256.slice(0, 12)}, expected ${table.rows} with ${table.sha256.slice(0, 12)}`);
   }

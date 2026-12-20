@@ -79,7 +79,7 @@ export async function handleMaintenance(request: Request, path: string, object: 
     if (route === "import/rows" && request.method === "POST") {
       const value = await body(request, MAX_IMPORT_BODY_BYTES) as { table?: unknown; offset?: unknown; rows?: unknown };
       if (typeof value?.table !== "string" || typeof value.offset !== "number") throw new SnapshotError("invalid", "table and offset are required");
-      return json(importRows(sql, value.table, value.offset, rowsOf(value.rows)));
+      return json(importRows(sql, value.table, value.offset, rowsOf(value.rows), object.snapshotPolicy));
     }
     if (route === "import/finish" && request.method === "POST") {
       const manifest = finishImport(sql, object.snapshotPolicy);
