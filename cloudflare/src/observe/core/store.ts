@@ -1106,9 +1106,32 @@ function evict(db: SqlStatements): { readonly invocations: number; readonly occu
   return { invocations: Math.max(invocationExcess, 0), occurrences: Math.max(occurrenceExcess, 0) };
 }
 
+// workerd's SQLite allows at most five compound SELECT terms, so batch the timestamp sources.
+const OLDEST_SOURCES = [
+  "SELECT MIN(observed_at) AS at FROM observe_invocations",
+  "SELECT MIN(observed_at) AS at FROM observe_occurrences",
+  "SELECT MIN(event_at) AS at FROM observe_external_events",
+  "SELECT MIN(received_at) AS at FROM observe_external_events",
+  "SELECT MIN(to_ms) AS at FROM observe_interval_frames",
+  "SELECT MIN(received_at) AS at FROM observe_interval_frames",
+  "SELECT MIN(last_event_at) AS at FROM observe_event_evidence",
+  "SELECT MIN(last_received_at) AS at FROM observe_event_evidence"
+] as const;
+const OLDEST_BATCH = 5;
+
+function oldestAt(db: SqlStatements): number | null {
+  let oldest: number | null = null;
+  for (let index = 0; index < OLDEST_SOURCES.length; index += OLDEST_BATCH) {
+    const compound = OLDEST_SOURCES.slice(index, index + OLDEST_BATCH).join(" UNION ALL ");
+    const at = db.rows<{ at: number | null }>(`SELECT MIN(at) AS at FROM (${compound})`)[0]?.at ?? null;
+    if (at !== null && (oldest === null || at < oldest)) oldest = at;
+  }
+  return oldest;
+}
+
 export function nextCleanupAt(db: SqlStatements, nowMs: number, cleaned: CleanupResult): number | null {
   if (cleaned.more) return nowMs;
-  const oldest = db.rows<{ at: number | null }>("SELECT MIN(at) AS at FROM (SELECT MIN(observed_at) AS at FROM observe_invocations UNION ALL SELECT MIN(observed_at) FROM observe_occurrences UNION ALL SELECT MIN(event_at) FROM observe_external_events UNION ALL SELECT MIN(received_at) FROM observe_external_events UNION ALL SELECT MIN(to_ms) FROM observe_interval_frames UNION ALL SELECT MIN(received_at) FROM observe_interval_frames UNION ALL SELECT MIN(last_event_at) FROM observe_event_evidence UNION ALL SELECT MIN(last_received_at) FROM observe_event_evidence)")[0]?.at ?? null;
+  const oldest = oldestAt(db);
   const flushed = db.rows<{ at: number | null }>("SELECT MIN(applied_at) AS at FROM observe_applied_flushes")[0]?.at ?? null;
   const expiries = [oldest === null ? null : oldest + RETENTION_MS, oldestCountExpiryMs(db), oldestMinuteRollupExpiryMs(db), flushed === null ? null : flushed + RETENTION_MS].filter(at => at !== null);
   const expiry = expiries.length === 0 ? null : Math.min(...expiries);

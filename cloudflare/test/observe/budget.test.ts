@@ -14,11 +14,18 @@ let measurement: Measurement | null = null;
 
 async function measured(): Promise<{ readonly measurement: Measurement; readonly figures: MeasuredFigures }> {
   if (measurement === null) {
-    rig = await startRig();
-    measurement = await measure(rig, {
-      keepPerMillion: NANOSHOP_SAMPLING.keepPerMillion, flushIntervalMs: COUNT_FLUSH_INTERVAL_MS, steadyKeepPerMillion: 50_000,
-      steadyFailurePerMillion: 5_000, steadyDurationMs: 20 * 60_000, requestsPerSecond: 10
-    });
+    const started = await startRig();
+    rig = started;
+    try {
+      measurement = await measure(started, {
+        keepPerMillion: NANOSHOP_SAMPLING.keepPerMillion, flushIntervalMs: COUNT_FLUSH_INTERVAL_MS, steadyKeepPerMillion: 50_000,
+        steadyFailurePerMillion: 5_000, steadyDurationMs: 20 * 60_000, requestsPerSecond: 10
+      });
+    } catch (error) {
+      rig = null;
+      await started.dispose();
+      throw error;
+    }
   }
   return { measurement, figures: { ...measurement.figures, tailCpuMsPerEvent: CLOUDFLARE_TAIL_CPU_MS_PER_INVOCATION, storeBilledMsPerRequest: CLOUDFLARE_STORE_WALL_MS_PER_CALL } };
 }

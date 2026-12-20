@@ -173,24 +173,30 @@ export async function startRig(): Promise<Rig> {
     }] }),
     resourcePersistencePath: persist
   });
-  const worker = await mf.getWorker("stats-observe");
-  const startedAt = Math.ceil(Date.now() / COUNT_BUCKET_MS) * COUNT_BUCKET_MS + COUNT_BUCKET_MS;
-  const post = async <T>(path: string, body: unknown): Promise<T> => {
-    const response = await worker.fetch(`https://rig${path}`, { method: "POST", body: JSON.stringify(body) });
-    if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
-    return await response.json() as T;
-  };
-  await post("/advance", { to: startedAt });
-  return {
-    tail: async (entries, settleMs = 0) => { await post("/tail", { entries, settleMs }); },
-    advance: async to => { await post("/advance", { to }); },
-    meter: () => post<Meter>("/meter", {}),
-    alarm: async at => { await post("/alarm", { at }); },
-    evict: async () => { await post("/evict", {}); },
-    query: <T>(statement: string) => post<T[]>("/query", { statement }),
-    health: async () => await (await worker.fetch(`https://rig/${SERVICE}/health`)).json() as Health,
-    dispose: async () => { await mf.dispose(); rmSync(persist, { recursive: true, force: true }); }
-  };
+  const dispose = async () => { await mf.dispose(); rmSync(persist, { recursive: true, force: true }); };
+  try {
+    const worker = await mf.getWorker("stats-observe");
+    const startedAt = Math.ceil(Date.now() / COUNT_BUCKET_MS) * COUNT_BUCKET_MS + COUNT_BUCKET_MS;
+    const post = async <T>(path: string, body: unknown): Promise<T> => {
+      const response = await worker.fetch(`https://rig${path}`, { method: "POST", body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
+      return await response.json() as T;
+    };
+    await post("/advance", { to: startedAt });
+    return {
+      tail: async (entries, settleMs = 0) => { await post("/tail", { entries, settleMs }); },
+      advance: async to => { await post("/advance", { to }); },
+      meter: () => post<Meter>("/meter", {}),
+      alarm: async at => { await post("/alarm", { at }); },
+      evict: async () => { await post("/evict", {}); },
+      query: <T>(statement: string) => post<T[]>("/query", { statement }),
+      health: async () => await (await worker.fetch(`https://rig/${SERVICE}/health`)).json() as Health,
+      dispose
+    };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
 }
 
 export function random(seed: number): () => number {
