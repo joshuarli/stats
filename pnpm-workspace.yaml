@@ -3,6 +3,8 @@ packages:
   - cloudflare
   - packages/*
 scriptShell: /bin/sh
+overrides:
+  "ws@<8.23.0": 8.23.1
 allowBuilds:
   esbuild: true
   workerd: true
