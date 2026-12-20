@@ -603,10 +603,39 @@ event loop, such as SIG-1A's first eviction of `stuff`: 2.1 million events, a
 backlog that took 8,342 passes. Run it in the deploy window with the new release's bundle:
 
 ```sh
+du -sk /var/lib/stats-node/main; df -k /var/lib/stats-node   # preflight: free must exceed twice the data directory
 rc-service stats-node.main stop
 cp -a /var/lib/stats-node/main /var/lib/stats-node/pre-drain   # fresh backup, about 15 s for 3.8 GB
 doas -u stats-node env STATS_DATA_DIR=/var/lib/stats-node/main node /var/tmp/stats-drain/main.mjs drain
 ```
+
+The free space covers the backup, which is as large as the data directory,
+plus the drain's WAL (300 MB at its peak on the production copy) and SQLite's
+temporary files during the first open's migration. The drain does not shrink
+the file: it ends about 3.2 GB, 98% free pages that later writes reuse.
+
+**Interrupted drain.** Killing the drain (SIGKILL at a commit on the production
+copy) leaves a store that passes `pragma quick_check`; a rerun continues from the
+last commit. If the window closes before the drain finishes, either rerun it or
+start the new release on the partly drained store, whose bounded cleanup finishes
+the rest at the cost of the event-loop stalls the drain exists to avoid.
+
+**Restore instead.** To abandon the deploy, replace the data directory with the
+backup and start the previous release:
+
+```sh
+rc-service stats-node.main stop
+mv /var/lib/stats-node/main /var/lib/stats-node/failed-drain
+cp -a /var/lib/stats-node/pre-drain /var/lib/stats-node/main
+rc-service stats-node.main start
+```
+
+If `make stats-deploy` already activated the new release, run
+`iac rollback stats:production --yes` after the copy instead of starting the service.
+
+The backup is the pre-migration store, which only the previous release opens.
+A restore loses whatever was ingested after the stop: nothing, if the service
+stayed stopped.
 
 Then deploy as usual with `make stats-deploy`, which starts the service. Ingest
 is down from the stop until the new release listens. Producers queue at most
