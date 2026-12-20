@@ -1,6 +1,7 @@
 import { combineRollups, rollupPoints, serviceLevels, type NetPoint, type DiskPoint, type RollupPayload, type Series, type SummaryPoint } from "../aggregate.ts";
 import { MINUTE_MS } from "../limits.ts";
-import type { ExternalEventRecord, ExternalRead } from "../observe/ingest/model.ts";
+import type { ExternalEventRecord, ExternalRead, IntervalFrameRecord } from "../observe/ingest/model.ts";
+import { evaluateFrameSide, evidenceFromEvents, type FrameSideEvaluation } from "../observe/ingest/frames.ts";
 import { bucketRows, DEPLOYMENT_BUCKET_MS, gateDeployment, judge, presentMean, PROBE_MIN_PRESENT_SHARE, type Buckets, type ComparisonWindow, type DeploymentComparison, type MetricComparison, type MetricReasonCode, type MetricRow, type WindowBounds } from "./compare.ts";
 import type { Deployment } from "./model.ts";
 
@@ -90,8 +91,11 @@ export type ApplicationSuppressionCode = Extract<MetricReasonCode, "application-
 
 export type ApplicationTruncation = "read-limit" | "removed-events";
 
+const READ_FRAMES = new WeakMap<readonly ExternalEventRecord[], readonly IntervalFrameRecord[]>();
+
 /** Why a read from `fromMs` may lack events that were accepted, or null when it holds all of them. */
 export function applicationTruncation(read: ExternalRead, fromMs: number): ApplicationTruncation | null {
+  if (read.frames !== undefined) READ_FRAMES.set(read.events, read.frames);
   if (read.removedThroughMs !== null && fromMs <= read.removedThroughMs) return "removed-events";
   return read.events.length >= APPLICATION_EVENT_READ_LIMIT ? "read-limit" : null;
 }
@@ -223,6 +227,7 @@ export interface ServiceComparisonInput {
   readonly now: number;
   readonly truncated: boolean;
   readonly applicationEvents?: readonly ExternalEventRecord[];
+  readonly applicationFrames?: readonly IntervalFrameRecord[];
   readonly applicationTruncation?: ApplicationTruncation | null;
   readonly applicationProblem?: string | null;
 }
@@ -304,6 +309,77 @@ function summarizeWorkSide(events: readonly ExternalEventRecord[], bounds: Windo
       buckets: [...value.buckets.values()].sort((left, right) => left.atMs - right.atMs)
     }];
   }));
+}
+
+function summarizeFrameWorkSide(evaluation: FrameSideEvaluation, bounds: WindowBounds, cpuCores: number | null, ioBytesPerSec: number | null, coverage: WindowCoverage): Map<string, WorkSide> {
+  const byOperation = [...evaluation.operations.values()];
+  const successfulOperations = byOperation.filter(value => value.successes > 0);
+  const seconds = (bounds.toMs - bounds.fromMs) / 1000;
+  const minimumMinutes = (bounds.toMs - bounds.fromMs) / 60_000;
+  return new Map(byOperation.map(operation => {
+    const keys = [...operation.work].map(([key, count]) => {
+      const complete = operation.successes > 0 && count.present === operation.successes && count.total > 0;
+      const reasons: string[] = [];
+      if (operation.successes === 0) reasons.push("no successful events");
+      else if (count.present !== operation.successes) reasons.push(`the work counter is incomplete: ${count.present} of ${operation.successes} successful events reported ${key}`);
+      else if (count.total === 0) reasons.push(`no ${key} work units were reported`);
+      if (successfulOperations.length !== 1) reasons.push(`the service cgroup covers ${successfulOperations.length} operations`);
+      const gapped = coverage.completeness === "gaps-observed";
+      if (gapped) reasons.push(`${coverage.emptyBucketsWhileUp} of ${coverage.buckets} five-minute buckets had no application events while the service was up`);
+      if (cpuCores === null) reasons.push("the service cgroup reported no CPU level in this window");
+      if (ioBytesPerSec === null) reasons.push("the service cgroup reported no I/O level in this window");
+      return {
+        key, total: count.total, complete,
+        durationPerUnitMs: complete ? operation.successDurationMsSum / count.total : null,
+        cpuPerUnit: complete && !gapped && successfulOperations.length === 1 && cpuCores !== null ? cpuCores * seconds / count.total : null,
+        ioPerUnit: complete && !gapped && successfulOperations.length === 1 && ioBytesPerSec !== null ? ioBytesPerSec * seconds / count.total : null,
+        reason: reasons.length === 0 ? null : reasons.join("; ")
+      };
+    });
+    const total = operation.successes + operation.failures;
+    return [operation.operation, {
+      successes: operation.successes,
+      failures: operation.failures,
+      failureRate: total === 0 ? null : operation.failures / total * 100,
+      meanDurationMs: operation.successes === 0 ? null : operation.successDurationMsSum / operation.successes,
+      throughputPerMinute: minimumMinutes === 0 ? null : total / minimumMinutes,
+      work: keys.sort((left, right) => left.key.localeCompare(right.key)),
+      buckets: [...operation.buckets].map(([atMs, bucket]) => ({ atMs, successes: bucket.successes, failures: bucket.failures })).sort((left, right) => left.atMs - right.atMs)
+    }];
+  }));
+}
+
+function frameCoverageFor(evaluation: FrameSideEvaluation, bounds: WindowBounds): WindowCoverage {
+  const withEvents = new Set<number>();
+  for (const operation of evaluation.operations.values()) {
+    for (const [bucketAt, bucket] of operation.buckets) if (bucket.successes + bucket.failures > 0) withEvents.add(bucketAt);
+  }
+  let buckets = 0;
+  for (let at = bounds.fromMs; at < bounds.toMs; at += DEPLOYMENT_BUCKET_MS) buckets += 1;
+  return { buckets, bucketsWithEvents: withEvents.size, emptyBucketsWhileUp: 0, completeness: "complete", unrecorded: [] };
+}
+
+function frameSuppressionDetail(before: FrameSideEvaluation, after: FrameSideEvaluation, legacyBefore: WindowCoverage, legacyAfter: WindowCoverage): string {
+  const describe = (label: string, evaluation: FrameSideEvaluation, legacy: WindowCoverage): string | null => {
+    if (evaluation.complete) return null;
+    if (evaluation.status === "legacy") return `${label} legacy delivery coverage is not complete (${legacy.completeness})`;
+    const status = evaluation.status === "sampled-unframed" ? "sampledOut events without interval frames" : evaluation.status;
+    if (evaluation.overflow && evaluation.overflowTotals !== null) {
+      const totals = evaluation.overflowTotals;
+      return `${label} ${status}: overflowed ${totals.series} series, ${totals.count} operations, ${totals.failed} failed; exact total ${evaluation.totals.operations} operations, ${evaluation.totals.failures} failed; per-operation metrics withheld`;
+    }
+    const first = evaluation.gaps[0] ?? "interval frame coverage is not complete";
+    const more = evaluation.gaps.length > 1 ? ` (+${evaluation.gaps.length - 1} more)` : "";
+    return `${label} ${status}: ${first}${more}`;
+  };
+  const parts = [describe("before", before, legacyBefore), describe("after", after, legacyAfter)].filter((part): part is string => part !== null);
+  const detail = `Application telemetry is insufficient data: ${parts.join("; ")}`;
+  return detail.length <= 200 ? detail : `${detail.slice(0, 197)}...`;
+}
+
+function framesOf(input: ServiceComparisonInput): readonly IntervalFrameRecord[] | undefined {
+  if (input.applicationFrames !== undefined) return input.applicationFrames;
+  return input.applicationEvents === undefined ? undefined : READ_FRAMES.get(input.applicationEvents);
 }
 
 function serviceUp(buckets: Buckets, atMs: number): boolean {
@@ -410,7 +486,7 @@ function missingSourceDetail(subject: string, sides: readonly SideValues[], afte
   return open === null ? neither : `${subject} reported in neither window yet; ${open}`;
 }
 
-function sourceStatuses(input: ServiceComparisonInput, raw: readonly SideValues[], after: WindowBounds, suppression: ApplicationSuppression | null, metrics: readonly MetricComparison[], work: readonly WorkSummary[], coverage: ApplicationCoverage | null): SourceStatus[] {
+function sourceStatuses(input: ServiceComparisonInput, raw: readonly SideValues[], after: WindowBounds, suppression: ApplicationSuppression | null, metrics: readonly MetricComparison[], work: readonly WorkSummary[], coverage: ApplicationCoverage | null, frameSides: boolean): SourceStatus[] {
   const measured = (source: SourceName) => SERVICE_LEVEL_METRICS.filter(entry => entry.source === source && metrics.some(metric => metric.metric === entry.metric && metric.before !== null && metric.after !== null));
   const missing = (source: SourceName, subject: string, neither: string) => missingSourceDetail(subject, raw.filter(side => side.entry.source === source), after, input.now, neither);
   const hosts = `${input.hostIds.length} ${input.hostIds.length === 1 ? "host" : "hosts"}`;
@@ -425,7 +501,7 @@ function sourceStatuses(input: ServiceComparisonInput, raw: readonly SideValues[
       ? { source: "application" as const, status: "unavailable" as const, detail: "No application events were reported in either window." }
       : !applicationMeasured
         ? { source: "application" as const, status: "unavailable" as const, detail: "Per-work ratios are unavailable because the comparison windows are not comparable." }
-        : { source: "application" as const, status: "available" as const, detail: `${successes} successful events across ${work.length} ${work.length === 1 ? "operation" : "operations"}; per observed work, ${deliveryComplete ? "delivery reconciled for reported producers" : gaps ? "gaps seen" : "delivery completeness unproven"}` };
+        : { source: "application" as const, status: "available" as const, detail: `${successes} successful ${frameSides ? "operations" : "events"} across ${work.length} ${work.length === 1 ? "operation" : "operations"}; per observed work, ${deliveryComplete ? (frameSides ? "interval frame coverage complete for both windows" : "delivery reconciled for reported producers") : gaps ? "gaps seen" : "delivery completeness unproven"}` };
   return [
     measured("hosts").length > 0
       ? { source: "hosts", status: "available", detail: hosts }
@@ -442,11 +518,6 @@ function sourceStatuses(input: ServiceComparisonInput, raw: readonly SideValues[
           : { source: "probe", status: "unavailable", detail: `${missing("probe", "Probe results", "No probe results in both windows")}.` },
     application
   ];
-}
-
-function applicationSuppression(input: ServiceComparisonInput): ApplicationSuppression | null {
-  if (input.applicationProblem !== null && input.applicationProblem !== undefined) return { code: "application-unavailable", detail: `Application telemetry unavailable: ${input.applicationProblem}` };
-  return input.applicationTruncation == null ? null : { code: "application-truncated", detail: TRUNCATION_DETAIL[input.applicationTruncation] };
 }
 
 const EMPTY_WORK_SIDE: WorkSide = { successes: 0, failures: 0, failureRate: null, meanDurationMs: null, throughputPerMinute: null, work: [], buckets: [] };
@@ -472,11 +543,61 @@ export function compareServiceDeployment(input: ServiceComparisonInput): Service
   };
   const shown = raw.filter(({ entry }) => entry.source !== "cgroup" || usable.has(entry.metric));
   const chosen = [...shown.filter(({ entry }) => supersededBy(entry.metric) === undefined), ...shown.filter(({ entry }) => supersededBy(entry.metric) !== undefined)];
-  const suppression = applicationSuppression(input);
-  const events = suppression === null ? input.applicationEvents ?? [] : [];
-  const coverage: ApplicationCoverage = { before: windowCoverage(events, gate.before, buckets), after: windowCoverage(events, gate.after, buckets) };
-  const beforeWork = summarizeWorkSide(events, gate.before, read(gate.before, "service.cpu"), read(gate.before, "service.io"), coverage.before);
-  const afterWork = summarizeWorkSide(events, gate.after, read(gate.after, "service.cpu"), read(gate.after, "service.io"), coverage.after);
+  const allEvents = input.applicationEvents ?? [];
+  const legacyBefore = windowCoverage(allEvents, gate.before, buckets);
+  const legacyAfter = windowCoverage(allEvents, gate.after, buckets);
+  const readFromMs = Math.max(0, gate.before.fromMs - DEPLOYMENT_BUCKET_MS);
+  const sideEvidence = (bounds: WindowBounds) => evidenceFromEvents(allEvents.filter(record => record.event.atMs >= bounds.fromMs && record.event.atMs < bounds.toMs));
+  const beforeFrames = evaluateFrameSide({ frames: framesOf(input) ?? [], events: sideEvidence(gate.before), bounds: gate.before, readFromMs, nowMs: input.now });
+  const afterFrames = evaluateFrameSide({ frames: framesOf(input) ?? [], events: sideEvidence(gate.after), bounds: gate.after, readFromMs, nowMs: input.now });
+  const bothLegacy = beforeFrames.status === "legacy" && afterFrames.status === "legacy";
+  let suppression: ApplicationSuppression | null = null;
+  let mode: "legacy" | "frames" | "mixed" | "none" = "none";
+  if (input.applicationProblem !== null && input.applicationProblem !== undefined) {
+    suppression = { code: "application-unavailable", detail: `Application telemetry unavailable: ${input.applicationProblem}` };
+  } else if (bothLegacy) {
+    if (input.applicationTruncation != null) suppression = { code: "application-truncated", detail: TRUNCATION_DETAIL[input.applicationTruncation] };
+    else mode = "legacy";
+  } else if (beforeFrames.complete && afterFrames.complete) {
+    mode = "frames";
+  } else if (beforeFrames.status === "legacy" && afterFrames.complete) {
+    if (input.applicationTruncation != null) suppression = { code: "application-truncated", detail: TRUNCATION_DETAIL[input.applicationTruncation] };
+    else if (legacyBefore.completeness !== "complete") suppression = { code: "application-unavailable", detail: frameSuppressionDetail(beforeFrames, afterFrames, legacyBefore, legacyAfter) };
+    else mode = "mixed";
+  } else if (afterFrames.status === "legacy" && beforeFrames.complete) {
+    if (input.applicationTruncation != null) suppression = { code: "application-truncated", detail: TRUNCATION_DETAIL[input.applicationTruncation] };
+    else if (legacyAfter.completeness !== "complete") suppression = { code: "application-unavailable", detail: frameSuppressionDetail(beforeFrames, afterFrames, legacyBefore, legacyAfter) };
+    else mode = "mixed";
+  } else {
+    suppression = { code: "application-unavailable", detail: frameSuppressionDetail(beforeFrames, afterFrames, legacyBefore, legacyAfter) };
+  }
+  let coverage: ApplicationCoverage;
+  let beforeWork: Map<string, WorkSide>;
+  let afterWork: Map<string, WorkSide>;
+  if (mode === "legacy") {
+    coverage = { before: legacyBefore, after: legacyAfter };
+    beforeWork = summarizeWorkSide(allEvents, gate.before, read(gate.before, "service.cpu"), read(gate.before, "service.io"), coverage.before);
+    afterWork = summarizeWorkSide(allEvents, gate.after, read(gate.after, "service.cpu"), read(gate.after, "service.io"), coverage.after);
+  } else if (mode === "frames") {
+    coverage = { before: frameCoverageFor(beforeFrames, gate.before), after: frameCoverageFor(afterFrames, gate.after) };
+    beforeWork = summarizeFrameWorkSide(beforeFrames, gate.before, read(gate.before, "service.cpu"), read(gate.before, "service.io"), coverage.before);
+    afterWork = summarizeFrameWorkSide(afterFrames, gate.after, read(gate.after, "service.cpu"), read(gate.after, "service.io"), coverage.after);
+  } else if (mode === "mixed") {
+    const beforeCoverage = beforeFrames.status === "legacy" ? legacyBefore : frameCoverageFor(beforeFrames, gate.before);
+    const afterCoverage = afterFrames.status === "legacy" ? legacyAfter : frameCoverageFor(afterFrames, gate.after);
+    coverage = { before: beforeCoverage, after: afterCoverage };
+    beforeWork = beforeFrames.status === "legacy"
+      ? summarizeWorkSide(allEvents, gate.before, read(gate.before, "service.cpu"), read(gate.before, "service.io"), beforeCoverage)
+      : summarizeFrameWorkSide(beforeFrames, gate.before, read(gate.before, "service.cpu"), read(gate.before, "service.io"), beforeCoverage);
+    afterWork = afterFrames.status === "legacy"
+      ? summarizeWorkSide(allEvents, gate.after, read(gate.after, "service.cpu"), read(gate.after, "service.io"), afterCoverage)
+      : summarizeFrameWorkSide(afterFrames, gate.after, read(gate.after, "service.cpu"), read(gate.after, "service.io"), afterCoverage);
+  } else {
+    coverage = { before: windowCoverage([], gate.before, buckets), after: windowCoverage([], gate.after, buckets) };
+    beforeWork = new Map();
+    afterWork = new Map();
+  }
+  const frameSides = mode === "frames" || mode === "mixed";
   const operations = [...new Set([...beforeWork.keys(), ...afterWork.keys()])].sort();
   const work = operations.map((operation): WorkSummary => ({ operation, before: beforeWork.get(operation) ?? EMPTY_WORK_SIDE, after: afterWork.get(operation) ?? EMPTY_WORK_SIDE }));
   const workHasData = work.some(summary => summary.before.meanDurationMs !== null && summary.after.meanDurationMs !== null);
@@ -491,6 +612,7 @@ export function compareServiceDeployment(input: ServiceComparisonInput): Service
   const warnings = [
     ...gate.warnings,
     SERVICE_COMPARISON_CAVEAT,
+    ...(frameSides ? ["Application counts and work totals on interval-frame sides come from producer frames before detail sampling; completeness requires contiguous frames covering both windows without overflow."] : []),
     cgroupUsed
       ? "Host metrics include every process on the host; cgroup metrics cover only the processes in the service's unit. Heuristic signals, not significance tests or proof of causation."
       : "Host rollups include every process on the host, not only this service. Heuristic signals, not significance tests or proof of causation.",
@@ -500,7 +622,7 @@ export function compareServiceDeployment(input: ServiceComparisonInput): Service
   return {
     deploymentId: input.deployment.id, window: input.window, before: gate.before, after: gate.after, readyAtMs: gate.readyAtMs,
     beforeInvocations: null, afterInvocations: null, spec: gate.spec, reasons: gate.reasons, reasonCodes: gate.reasonCodes, deferredObjects: false,
-    analyticsInvocations: { before: [], after: [] }, warnings, metrics, hostIds: input.hostIds, sources: sourceStatuses(input, raw, gate.after, suppression, metrics, work, suppression === null ? coverage : null), work,
+    analyticsInvocations: { before: [], after: [] }, warnings, metrics, hostIds: input.hostIds, sources: sourceStatuses(input, raw, gate.after, suppression, metrics, work, suppression === null ? coverage : null, frameSides), work,
     applicationSuppression: suppression, applicationCoverage: suppression === null ? coverage : null
   };
 }

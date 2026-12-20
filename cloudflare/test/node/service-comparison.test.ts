@@ -431,3 +431,85 @@ await test("shutdown cancels and joins an active service probe before closing it
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+await test("a service comparison reads interval frames from the service store over the full window without an event limit", async () => {
+  const directory = scratchDirectory("frames-comparison");
+  const start = NOW_MS - 12 * HOUR;
+  let now = start;
+  const installation = openNodeInstallation({ path: `${directory}/stats.sqlite`, projects: "[]", clock: { now: () => now } });
+  try {
+    const host = await installation.core.createHost("framed");
+    assert.ok(host.ok);
+    const created = await installation.core.fetch(new Request("https://installation/admin/services", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ name: "framed", hostIds: [host.value.hostId], healthUrl: "https://framed.example.com/health" }) }));
+    assert.equal(created.status, 201);
+    const { deployToken } = await created.json() as { deployToken: string };
+    const markAt = async (markerId: string, atMs: number): Promise<string> => {
+      now = atMs;
+      const response = await installation.core.fetch(new Request("https://installation/services/framed/deployments", { method: "POST", headers: { ...JSON_HEADERS, Authorization: `Bearer ${deployToken}` }, body: JSON.stringify({ markerId, version: markerId, hostIds: [host.value.hostId] }) }));
+      assert.equal(response.status, 201);
+      return (await response.json() as { deployment: { id: string } }).deployment.id;
+    };
+    const store = installation.observe.forService("framed");
+    const report = async (bounds: { fromMs: number; toMs: number }, producerId: string, durationMs: number): Promise<void> => {
+      let recorded = 0;
+      let failed = 0;
+      for (let minute = 0; minute < 60; minute++) {
+        const fromMs = bounds.fromMs + minute * 60_000;
+        const toMs = fromMs + 60_000;
+        const failure = minute % 10 === 0;
+        recorded += 2 + (failure ? 1 : 0);
+        failed += failure ? 1 : 0;
+        const series = [
+          ...(failure ? [{ release: "r1", operation: "save", outcome: "error", count: 1, kept: 1, durationMsSum: 5, durationMsMax: 5, buckets: [[5 as number, 1 as number]], work: {} }] : []),
+          { release: "r1", operation: "save", outcome: "ok", count: 2, kept: 2, durationMsSum: 2 * durationMs, durationMsMax: durationMs, buckets: [[10, 2]] as [number, number][], work: { saves: [2, 2] } }
+        ];
+        now = toMs;
+        const result = await store.ingestExternal("framed", [], [{
+          schemaVersion: 1,
+          producer: { id: producerId, startedAtMs: bounds.fromMs },
+          sequence: minute + 1,
+          fromMs,
+          toMs,
+          final: minute === 59,
+          totals: { recorded, failed, invalid: 0, sampledOut: 0, eventsDropped: 0 },
+          series,
+          overflow: { series: 0, count: 0, failed: 0 }
+        }]);
+        assert.ok(result.ok);
+      }
+    };
+    const startAt = NOW_MS - 12 * HOUR;
+    await markAt("v1", startAt);
+    const evictedAtMs = startAt + 2 * HOUR, keptAtMs = startAt + 8 * HOUR;
+    const evicted = comparisonBounds(evictedAtMs, "1h"), kept = comparisonBounds(keptAtMs, "1h");
+    await report(evicted.before, "producer-before", 20);
+    const evictedId = await markAt("v2", evictedAtMs);
+    await report(evicted.after, "producer-after", 10);
+    await report(kept.before, "producer-kept-before", 20);
+    const keptId = await markAt("v3", keptAtMs);
+    await report(kept.after, "producer-kept-after", 10);
+    now = NOW_MS;
+    const compare = async (id: string): Promise<ServiceComparison> => {
+      const response = await installation.core.fetch(new Request(`https://installation/services/framed/deployments/${id}/comparison?window=1h`));
+      assert.equal(response.status, 200);
+      return await response.json() as ServiceComparison;
+    };
+    for (const id of [evictedId, keptId]) {
+      const result = await compare(id);
+      assert.equal(result.applicationSuppression, null);
+      assert.equal(result.applicationCoverage?.before.completeness, "complete");
+      assert.equal(result.applicationCoverage?.after.completeness, "complete");
+      assert.equal(result.work[0]?.before.successes, 120);
+      assert.equal(result.work[0]?.after.successes, 120);
+      assert.equal(result.work[0]?.after.meanDurationMs, 10);
+      assert.equal(metric(result, "application.save.saves.duration").verdict, "improved");
+      assert.equal(metric(result, "application.save.failure").verdict, "unchanged");
+      assert.equal(result.sources.find(source => source.source === "application")?.status, "available");
+      assert.match(result.sources.find(source => source.source === "application")?.detail ?? "", /interval frame coverage complete/u);
+      assert.ok(result.warnings.some(warning => /interval-frame sides/u.test(warning)));
+    }
+  } finally {
+    await installation.shutdown();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
