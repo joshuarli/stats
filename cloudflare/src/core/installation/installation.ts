@@ -34,7 +34,8 @@ import { migrate, retentionDelayMs, UPSERT_ROLLUP } from "./schema.ts";
 import { authenticateDeployToken, authenticateIngestToken, createService, deleteService, listServices, listServicesWithDeployments, MARKERS_LISTED, MAX_MARKER_BODY_BYTES, MAX_SERVICE_BODY_BYTES, purgeServiceDeployments, readService, readServiceDeployments, recordMarker, rotateServiceDeployToken, rotateServiceIngestToken, serviceProbeOwner, updateService } from "./services.ts";
 import { hostServiceResources, resourceWindow } from "./service-resources.ts";
 import { healthWindow, serviceHealthHistory } from "./service-health.ts";
-import { applicationTruncation, compareServiceDeployment, SERVICE_PROBE_NAME, type MinuteRollup } from "../../deployments/service-compare.ts";
+import { applicationTruncation, compareServiceDeployment, type MinuteRollup } from "../../deployments/service-compare.ts";
+import { SERVICE_PROBE_NAME } from "../../deployments/service-metrics.ts";
 import type { ProbeFetch } from "../../projects/probes.ts";
 import { probeService } from "../../projects/service-probes.ts";
 
