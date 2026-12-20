@@ -111,7 +111,7 @@ export function evictIntervalFrames(db: SqlStatements, nowMs: number): BoundedRe
   const receivedBy = nowMs - INTERVAL_FRAME_CAP.protectedMs;
   let removed = 0;
   const over = db.rows<{ service: string; frames: number; payload_bytes: number }>(
-    `SELECT service, COUNT(*) AS frames, COALESCE(SUM(LENGTH(CAST(payload AS BLOB))), 0) AS payload_bytes
+    `SELECT service, COUNT(*) AS frames, COALESCE(SUM(payload_bytes), 0) AS payload_bytes
      FROM observe_interval_frames GROUP BY service HAVING frames > ? OR payload_bytes > ? ORDER BY service`,
     INTERVAL_FRAME_CAP.rows, INTERVAL_FRAME_CAP.payloadBytes
   );
@@ -120,7 +120,7 @@ export function evictIntervalFrames(db: SqlStatements, nowMs: number): BoundedRe
     let excessBytes = payload_bytes - INTERVAL_FRAME_CAP.payloadBytes;
     if (excessRows <= 0 && excessBytes <= 0) continue;
     const candidates = db.rows<{ producer_id: string; sequence: number; bytes: number }>(
-      `SELECT producer_id, sequence, LENGTH(CAST(payload AS BLOB)) AS bytes FROM observe_interval_frames
+      `SELECT producer_id, sequence, payload_bytes AS bytes FROM observe_interval_frames
        WHERE service = ? AND received_at <= ? ORDER BY to_ms, received_at, producer_id, sequence LIMIT ?`,
       service, receivedBy, limit - removed
     );
@@ -145,7 +145,7 @@ export function evictIntervalFrames(db: SqlStatements, nowMs: number): BoundedRe
 
 export function nearIntervalFrameCap(db: SqlStatements): boolean {
   return db.rows(
-    `SELECT service FROM observe_interval_frames GROUP BY service HAVING COUNT(*) > ? OR COALESCE(SUM(LENGTH(CAST(payload AS BLOB))), 0) > ? LIMIT 1`,
+    `SELECT service FROM observe_interval_frames GROUP BY service HAVING COUNT(*) > ? OR COALESCE(SUM(payload_bytes), 0) > ? LIMIT 1`,
     INTERVAL_FRAME_CAP.rows / 2, INTERVAL_FRAME_CAP.payloadBytes / 2
   ).length > 0;
 }

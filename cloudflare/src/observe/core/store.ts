@@ -12,6 +12,8 @@ import type { FrameCoverageSummary } from "../ingest/frames.ts";
 import { MAX_BATCHES_PER_WINDOW, PROVENANCE, RATE_LIMIT_WINDOW_MS, type ApplicationFailure, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type ExternalRead, type ExternalIngest, type IntervalFrame, type IntervalFrameRecord, type ReceivedEvent } from "../ingest/model.ts";
 import type { SqlStatements, SqlValue } from "../../core/sql.ts";
 
+const UTF8 = new TextEncoder();
+
 export type IssueState = "open" | "resolved";
 
 export interface IngestResult {
@@ -445,8 +447,10 @@ const STATEMENTS = [
     to_ms INTEGER NOT NULL,
     received_at INTEGER NOT NULL,
     payload TEXT NOT NULL,
+    payload_bytes INTEGER NOT NULL,
     PRIMARY KEY (service, producer_id, sequence)
   ) WITHOUT ROWID`,
+  "CREATE INDEX IF NOT EXISTS observe_interval_frames_size ON observe_interval_frames (service, payload_bytes)",
   "CREATE INDEX IF NOT EXISTS observe_interval_frames_time ON observe_interval_frames (service, from_ms, to_ms)",
   "CREATE INDEX IF NOT EXISTS observe_interval_frames_to ON observe_interval_frames (to_ms)",
   "CREATE INDEX IF NOT EXISTS observe_interval_frames_received_at ON observe_interval_frames (received_at)",
@@ -744,13 +748,13 @@ export function ingestExternal(db: SqlStatements, service: string, received: rea
         accepted += 1;
       }
     }
-    // Each frame row uses seven bindings; keep below the Workers SQLite limit of 100.
-    const framesPerStatement = 14;
+    // Each frame row uses eight bindings; keep below the Workers SQLite limit of 100.
+    const framesPerStatement = 12;
     for (let offset = 0; offset < incomingFrames.length; offset += framesPerStatement) {
       const batch = incomingFrames.slice(offset, offset + framesPerStatement);
       db.run(
-        `INSERT INTO observe_interval_frames (service, producer_id, sequence, from_ms, to_ms, received_at, payload) VALUES ${batch.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ")}`,
-        ...batch.flatMap(({ frame, payload }) => [service, frame.producer.id, frame.sequence, frame.fromMs, frame.toMs, nowMs, payload])
+        `INSERT INTO observe_interval_frames (service, producer_id, sequence, from_ms, to_ms, received_at, payload, payload_bytes) VALUES ${batch.map(() => "(?, ?, ?, ?, ?, ?, ?, ?)").join(", ")}`,
+        ...batch.flatMap(({ frame, payload }) => [service, frame.producer.id, frame.sequence, frame.fromMs, frame.toMs, nowMs, payload, UTF8.encode(payload).byteLength])
       );
       accepted += batch.length;
     }
