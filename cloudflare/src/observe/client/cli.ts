@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import { decodeExploration, decodeHealth, decodeImpact, decodeIssues, decodeOccurrences, decodeTrace, decodeTraces, type ObserveHealth } from "./decode.ts";
+import type { TraceSpan } from "../core/store.ts";
 import type { InvocationSummary, IssueState } from "../core/store.ts";
 import { routeShift } from "./impact.ts";
 
@@ -107,6 +108,10 @@ function windowQuery(value: string | undefined, now: number): URLSearchParams {
   return new URLSearchParams({ from: String(now - span), to: String(now) });
 }
 
+function traceSpanLines(spans: readonly TraceSpan[]): string[] {
+  return spans.map(span => `span ${span.operation} release=${span.release} span=${span.spanId} parent=${span.parentSpanId ?? "none"} outcome=${span.outcome} ${ms(span.durationMs)}${span.missingParent ? "  missing parent" : ""}`);
+}
+
 function waterfall(invocations: readonly InvocationSummary[]): string[] {
   const origin = Math.min(...invocations.map(invocation => invocation.atMs));
   const span = Math.max(1, ...invocations.map(invocation => invocation.atMs - origin + invocation.wallMs));
@@ -155,7 +160,7 @@ async function run(command: string, positional: readonly string[], values: Recor
     case "trace": {
       const id = argument("32-hex trace id", /^[0-9a-f]{32}$/u);
       const trace = await call(context, `/traces/${id}`, value => decodeTrace(value, id));
-      return print(trace, () => [...waterfall(trace.invocations), ...trace.occurrences.map(occurrence => `error ${occurrence.name}${occurrence.operation === null ? "" : ` [${occurrence.operation}]`} at ${occurrence.frames[0] === undefined ? "no stack" : `${occurrence.frames[0].fn ?? "?"} (${occurrence.frames[0].file}:${occurrence.frames[0].line})`}`)]);
+      return print(trace, () => [...waterfall(trace.invocations), ...traceSpanLines(trace.spans), ...trace.occurrences.map(occurrence => `error ${occurrence.name}${occurrence.operation === null ? "" : ` [${occurrence.operation}]`} at ${occurrence.frames[0] === undefined ? "no stack" : `${occurrence.frames[0].fn ?? "?"} (${occurrence.frames[0].file}:${occurrence.frames[0].line})`}`)]);
     }
     case "issues": {
       const query = new URLSearchParams({ state: string("state") ?? "open", limit: "100" });

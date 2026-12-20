@@ -11,6 +11,8 @@ pub struct WireTrace {
     pub trace_id: String,
     #[deser(rename = "spanId")]
     pub span_id: String,
+    #[deser(default, skip_serializing_if = Option::is_none, rename = "parentSpanId")]
+    pub parent_span_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +177,16 @@ mod tests {
         let golden = include_str!("../../../fixtures/observe-ingest/golden-delivery.json");
         let batch = decode_batch(golden).unwrap();
         assert_eq!(batch.events[1].delivery.as_ref().unwrap().sequence, 2);
+        assert_eq!(encode_batch(&batch).unwrap(), golden.trim().as_bytes());
+    }
+
+    #[test]
+    fn the_parent_span_golden_frame_round_trips_with_the_optional_field() {
+        let golden = include_str!("../../../fixtures/observe-ingest/golden-parent.json");
+        let batch = decode_batch(golden).unwrap();
+        assert_eq!(batch.events.len(), 2);
+        assert_eq!(batch.events[0].trace.as_ref().unwrap().parent_span_id.as_deref(), Some("fedcba9876543210"));
+        assert_eq!(batch.events[1].trace.as_ref().unwrap().parent_span_id, None);
         assert_eq!(encode_batch(&batch).unwrap(), golden.trim().as_bytes());
     }
 

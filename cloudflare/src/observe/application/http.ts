@@ -1,6 +1,19 @@
+import { parseTraceparent } from "../../../../packages/producer/src/index.ts";
 import { APPLICATION_EVENTS_SERVICE, postApplicationEvent, type ApplicationEventSinkOptions } from "./sink.ts";
 import { APPLICATION_SUMMARY_PATH, readTimings } from "./timing.ts";
 import { UI_JOURNEY_PATH } from "./journey.ts";
+
+export interface RequestSpan {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly parentSpanId?: string;
+}
+
+function randomHex(bytes: number): string {
+  const values = crypto.getRandomValues(new Uint8Array(bytes));
+  if (values.every(value => value === 0)) values[bytes - 1] = 1;
+  return Array.from(values, value => value.toString(16).padStart(2, "0")).join("");
+}
 
 function requestOperation(request: Request): string {
   const path = new URL(request.url).pathname;
@@ -24,7 +37,7 @@ function requestOperation(request: Request): string {
 }
 
 /** Records response-header wall time using bounded route labels, without URLs, bodies or credentials. */
-export async function captureApplicationRequest(request: Request, run: () => Promise<Response>, options: ApplicationEventSinkOptions & { readonly monotonic: () => number }): Promise<Response> {
+export async function captureApplicationRequest(request: Request, run: () => Promise<Response>, options: ApplicationEventSinkOptions & { readonly monotonic: () => number; readonly onRequestSpan?: (span: RequestSpan) => void }): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (path === "/health" || path === UI_JOURNEY_PATH || (path.startsWith("/ingest/observe/") || path.startsWith("/ingest/metrics/"))) return run();
   const started = options.monotonic();
@@ -32,8 +45,13 @@ export async function captureApplicationRequest(request: Request, run: () => Pro
   let status = 500;
   let cancelled = false;
   let work: Record<string, number> = {};
-  const parent = /^00-([a-f0-9]{32})-([a-f0-9]{16})-[a-f0-9]{2}$/u.exec(request.headers.get("traceparent") ?? "");
-  const trace = parent !== null && !/^0+$/u.test(parent[1]!) && !/^0+$/u.test(parent[2]!) ? { traceId: parent[1]!, spanId: parent[2]! } : undefined;
+  const parent = parseTraceparent(request.headers.get("traceparent") ?? "");
+  const trace: RequestSpan = {
+    traceId: parent?.traceId ?? randomHex(16),
+    spanId: randomHex(8),
+    ...(parent === null ? {} : { parentSpanId: parent.parentSpanId })
+  };
+  options.onRequestSpan?.(trace);
   try {
     let response = await run();
     status = response.status;
@@ -53,6 +71,6 @@ export async function captureApplicationRequest(request: Request, run: () => Pro
     throw error;
   } finally {
     const durationMs = Math.min(86_400_000, Math.max(0, Math.round(options.monotonic() - started)));
-    postApplicationEvent({ schemaVersion: 1, eventId: crypto.randomUUID(), atMs, operation: requestOperation(request), outcome: cancelled ? "cancelled" : status >= 500 ? "error" : "ok", durationMs, work: cancelled ? {} : { http_status: status, ...work }, release: options.release, service: options.service ?? APPLICATION_EVENTS_SERVICE, ...(trace === undefined ? {} : { trace }) }, options);
+    postApplicationEvent({ schemaVersion: 1, eventId: crypto.randomUUID(), atMs, operation: requestOperation(request), outcome: cancelled ? "cancelled" : status >= 500 ? "error" : "ok", durationMs, work: cancelled ? {} : { http_status: status, ...work }, release: options.release, service: options.service ?? APPLICATION_EVENTS_SERVICE, trace }, options);
   }
 }

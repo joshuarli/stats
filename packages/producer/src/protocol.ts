@@ -21,6 +21,7 @@ export const SUCCESS_OUTCOME = "ok";
 export interface Trace {
   readonly traceId: string;
   readonly spanId: string;
+  readonly parentSpanId?: string;
 }
 
 export interface EventError {
@@ -93,7 +94,7 @@ function plainEvent(event: OperationEvent): Record<string, unknown> {
     service: event.service,
     ...(event.instance === undefined ? {} : { instance: event.instance }),
     ...(event.host === undefined ? {} : { host: event.host }),
-    ...(event.trace === undefined ? {} : { trace: { traceId: event.trace.traceId, spanId: event.trace.spanId } }),
+    ...(event.trace === undefined ? {} : { trace: { traceId: event.trace.traceId, spanId: event.trace.spanId, ...(event.trace.parentSpanId === undefined ? {} : { parentSpanId: event.trace.parentSpanId }) } }),
     ...(event.error === undefined ? {} : { error: { code: event.error.code } }),
     ...(event.diagnostics === undefined ? {} : { diagnostics: boundedDiagnostics(event.diagnostics) })
   };

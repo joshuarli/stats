@@ -151,11 +151,26 @@ export interface TraceSummary extends InvocationSummary {
   readonly objectCpuMs: number;
 }
 
+export interface TraceSpan {
+  readonly eventId: string;
+  readonly service: string;
+  readonly release: string;
+  readonly operation: string;
+  readonly outcome: string;
+  readonly durationMs: number;
+  readonly atMs: number;
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly parentSpanId: string | null;
+  readonly missingParent: boolean;
+}
+
 export interface TraceDetail {
   readonly traceId: string;
   readonly rootPresent: boolean;
   readonly truncated: boolean;
   readonly invocations: readonly InvocationSummary[];
+  readonly spans: readonly TraceSpan[];
   readonly occurrences: readonly Occurrence[];
   readonly sampling?: SamplingSummary;
 }
@@ -439,6 +454,7 @@ const STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS observe_external_events_time ON observe_external_events (service, event_at)",
   "CREATE INDEX IF NOT EXISTS observe_external_events_event_at ON observe_external_events (event_at)",
   "CREATE INDEX IF NOT EXISTS observe_external_events_received_at ON observe_external_events (received_at)",
+  "CREATE INDEX IF NOT EXISTS observe_external_events_trace ON observe_external_events (json_extract(payload, '$.trace.traceId')) WHERE json_extract(payload, '$.trace.traceId') IS NOT NULL",
   `CREATE TABLE IF NOT EXISTS observe_interval_frames (
     service TEXT NOT NULL,
     producer_id TEXT NOT NULL,
@@ -1513,13 +1529,40 @@ export function readTrace(db: SqlStatements, nowMs: number, traceId: string): Tr
     `SELECT ${INVOCATION_COLUMNS} FROM observe_invocations WHERE trace_id = ? AND observed_at > ? ORDER BY stage = 'object', event_at, key LIMIT ?`,
     traceId, cutoff, MAX_TRACE_INVOCATIONS + 1
   );
-  if (rows.length === 0) return null;
-  const invocations = rows.slice(0, MAX_TRACE_INVOCATIONS).map(invocationSummary);
   const occurrences = db.rows<OccurrenceRow>(
     `SELECT ${OCCURRENCE_COLUMNS} FROM observe_occurrences WHERE trace_id = ? AND observed_at > ? AND propagated = 0 ORDER BY observed_at, id`,
     traceId, cutoff
   ).map(occurrence);
-  return { traceId, rootPresent: invocations.some(invocation => invocation.stage === "worker"), truncated: rows.length > MAX_TRACE_INVOCATIONS, invocations, occurrences };
+  const spanRows = db.rows<{ event_id: string; service: string; payload: string }>(
+    `SELECT event_id, service, payload FROM observe_external_events
+     WHERE json_extract(payload, '$.trace.traceId') = ? AND event_at > ? ORDER BY event_at, event_id`,
+    traceId, cutoff
+  );
+  const spans: Omit<TraceSpan, "missingParent">[] = [];
+  for (const row of spanRows) {
+    let event: Partial<ExternalEvent>;
+    try { event = JSON.parse(row.payload) as Partial<ExternalEvent>; } catch { continue; }
+    const trace = event.trace;
+    if (trace === undefined || trace.traceId !== traceId || typeof trace.spanId !== "string" || !/^[0-9a-f]{16}$/u.test(trace.spanId)) continue;
+    const parent = trace.parentSpanId ?? null;
+    spans.push({
+      eventId: row.event_id,
+      service: row.service,
+      release: typeof event.release === "string" ? event.release : "",
+      operation: typeof event.operation === "string" ? event.operation : "",
+      outcome: typeof event.outcome === "string" ? event.outcome : "",
+      durationMs: typeof event.durationMs === "number" ? event.durationMs : 0,
+      atMs: typeof event.atMs === "number" ? event.atMs : 0,
+      traceId,
+      spanId: trace.spanId,
+      parentSpanId: typeof parent === "string" ? parent : null
+    });
+  }
+  if (rows.length === 0 && spans.length === 0 && occurrences.length === 0) return null;
+  const invocations = rows.slice(0, MAX_TRACE_INVOCATIONS).map(invocationSummary);
+  const known = new Set<string>([...invocations.map(invocation => invocation.key), ...spans.map(span => span.spanId)]);
+  const detailedSpans = spans.map(span => ({ ...span, missingParent: span.parentSpanId !== null && !known.has(span.parentSpanId) }));
+  return { traceId, rootPresent: invocations.some(invocation => invocation.stage === "worker"), truncated: rows.length > MAX_TRACE_INVOCATIONS, invocations, spans: detailedSpans, occurrences };
 }
 
 /** Takes the retention cutoff as its one parameter. */

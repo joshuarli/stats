@@ -65,8 +65,11 @@ software. Use the same string for both.
   telemetry attempt's idempotency key, unique within the service.
 - `deployment.id` is a UUID derived from SHA-256 of the service name and
   `markerId`, so the same marker always names the same deployment.
-- An optional `trace` is `{ traceId, spanId }`: a non-zero 32-character
-  lowercase hex trace id and a non-zero 16-character lowercase hex span id.
+- An optional `trace` is `{ traceId, spanId, parentSpanId? }`: a non-zero
+  32-character lowercase hex trace id, a non-zero 16-character lowercase hex
+  span id, and an optional non-zero 16-character lowercase hex parent span id
+  that must differ from `spanId`. An absent `parentSpanId` means a root or
+  unknown parent; older producers that omit it keep working.
 - A retry reuses its `markerId` or `eventId`. A new attempt uses a new id.
   Elapsed time is never an attempt identity.
 
@@ -136,7 +139,7 @@ whole batch:
 | `service` | The path's service, `^[a-z][a-z0-9-]{0,31}$`. |
 | `instance` | Optional, `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`. |
 | `host` | Optional, `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`. |
-| `trace` | Optional `{ traceId, spanId }`: a non-zero 32-character lowercase hex `traceId` and a non-zero 16-character lowercase hex `spanId`. |
+| `trace` | Optional `{ traceId, spanId, parentSpanId? }`: a non-zero 32-character lowercase hex `traceId`, a non-zero 16-character lowercase hex `spanId`, and an optional non-zero 16-character lowercase hex `parentSpanId` distinct from `spanId`. Unknown fields and invalid values reject the batch as `invalid_trace`. |
 | `error` | Optional `{ code }`, only when `outcome` is not `ok`. `code` matches `^[a-z][a-z0-9_.-]{0,63}$` and has no other fields. |
 
 ### 5a. Interval frames
@@ -162,6 +165,26 @@ percentile is the bucket upper bound and is never an average. Frames merge by
 adding bucket counts. The canonical wire shape and the log4/1 edges are fixed
 by `fixtures/observe-ingest/intervals.json` and `fixtures/observe-ingest/intervals/`.
 A restart starts a new producer id and lifetime at sequence 1.
+
+### Trace context
+
+- The TypeScript `@stats/producer` and Rust `stats-producer` packages expose a
+  minimal W3C trace-context helper. Parsing accepts version `00` only and
+  returns `traceId`, parent span id and trace flags; formatting writes a new
+  child span with the flags unchanged. All-zero ids, uppercase or malformed
+  input, version `01` or `ff`, and extra fields are rejected. `tracestate` is
+  ignored. Neither package installs automatic HTTP or fetch instrumentation or
+  depends on OpenTelemetry. The shared vectors are in
+  `fixtures/observe-ingest/trace-context.json`.
+- The receiver keeps the parent span id inside each stored application event
+  and exposes application spans, including each span's service, release, span id
+  and parent span id, in the trace detail read and CLI trace view. A span whose
+  parent id is not present in the trace is reported as missing a parent; it is
+  never dropped or re-parented. A span without a parent id is a root or unknown
+  parent, not a missing parent.
+- Both producers make the same success sampling decision for the same trace id
+  and rate; failures remain retained. The shared vectors are in
+  `fixtures/observe-ingest/sampling.json`.
 
 Idempotency and storage:
 
@@ -263,6 +286,8 @@ Grouping:
   is `ok`. `fixtures/observe-ingest/golden-error.json` is the canonical frame
   both producers reproduce byte for byte.
 
+The parent-span frame is in `fixtures/observe-ingest/golden-parent.json`; the
+original golden frames stay byte-identical for events without `parentSpanId`.
 The golden frame and the malformed corpus are in `fixtures/observe-ingest/`.
 JSON object order is not significant for event frames; the golden file is the
 canonical encoder output of the TypeScript and Rust producers. The

@@ -1,0 +1,148 @@
+{
+  "parse": [
+    {
+      "input": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+      "result": {
+        "traceId": "0123456789abcdef0123456789abcdef",
+        "parentSpanId": "0123456789abcdef",
+        "traceFlags": "01"
+      }
+    },
+    {
+      "input": "00-fedcba9876543210fedcba9876543210-fedcba9876543210-00",
+      "result": {
+        "traceId": "fedcba9876543210fedcba9876543210",
+        "parentSpanId": "fedcba9876543210",
+        "traceFlags": "00"
+      }
+    },
+    {
+      "input": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-ff",
+      "result": {
+        "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "parentSpanId": "bbbbbbbbbbbbbbbb",
+        "traceFlags": "ff"
+      }
+    },
+    {
+      "input": "01-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+      "result": null
+    },
+    {
+      "input": "ff-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+      "result": null
+    },
+    {
+      "input": "00-00000000000000000000000000000000-0123456789abcdef-01",
+      "result": null
+    },
+    {
+      "input": "00-0123456789abcdef0123456789abcdef-0000000000000000-01",
+      "result": null
+    },
+    {
+      "input": "00-0123456789ABCDEF0123456789abcdef-0123456789abcdef-01",
+      "result": null
+    },
+    {
+      "input": "00-0123456789abcdef0123456789abcdef-0123456789ABCDEF-01",
+      "result": null
+    },
+    {
+      "input": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-0A",
+      "result": null
+    },
+    {
+      "input": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-1",
+      "result": null
+    },
+    {
+      "input": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01-extra",
+      "result": null
+    },
+    {
+      "input": "00-0123456789abcdef0123456789abcdef-0123456789abcdef",
+      "result": null
+    },
+    {
+      "input": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01\n",
+      "result": null
+    },
+    {
+      "input": " 00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+      "result": null
+    },
+    {
+      "input": "00-0123456789abcdef0123456789abcde-0123456789abcdef-01",
+      "result": null
+    },
+    {
+      "input": "00-0123456789abcdef0123456789abcdef-0123456789abcde-01",
+      "result": null
+    },
+    {
+      "input": "00-0123456789abcdeg0123456789abcdef-0123456789abcdef-01",
+      "result": null
+    },
+    {
+      "input": "",
+      "result": null
+    }
+  ],
+  "format": [
+    {
+      "traceId": "0123456789abcdef0123456789abcdef",
+      "spanId": "0123456789abcdef",
+      "traceFlags": "01",
+      "result": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
+    },
+    {
+      "traceId": "fedcba9876543210fedcba9876543210",
+      "spanId": "fedcba9876543210",
+      "traceFlags": "00",
+      "result": "00-fedcba9876543210fedcba9876543210-fedcba9876543210-00"
+    },
+    {
+      "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "spanId": "bbbbbbbbbbbbbbbb",
+      "traceFlags": "ff",
+      "result": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-ff"
+    },
+    {
+      "traceId": "00000000000000000000000000000000",
+      "spanId": "bbbbbbbbbbbbbbbb",
+      "traceFlags": "01",
+      "result": null
+    },
+    {
+      "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "spanId": "0000000000000000",
+      "traceFlags": "01",
+      "result": null
+    },
+    {
+      "traceId": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "spanId": "bbbbbbbbbbbbbbbb",
+      "traceFlags": "01",
+      "result": null
+    },
+    {
+      "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "spanId": "BBBBBBBBBBBBBBBB",
+      "traceFlags": "01",
+      "result": null
+    },
+    {
+      "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "spanId": "bbbbbbbbbbbbbbbb",
+      "traceFlags": "0A",
+      "result": null
+    },
+    {
+      "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "spanId": "bbbbbbbbbbbbbbbb",
+      "traceFlags": "1",
+      "result": null
+    }
+  ]
+}

@@ -18,7 +18,8 @@ const utf8 = new TextEncoder();
 
 const EVENT_KEYS = ["delivery", "schemaVersion", "eventId", "atMs", "operation", "outcome", "durationMs", "work", "release", "service", "instance", "host", "trace", "error", "diagnostics"] as const;
 const REQUIRED_KEYS = ["schemaVersion", "eventId", "atMs", "operation", "outcome", "durationMs", "work", "release", "service"] as const;
-const TRACE_KEYS = ["traceId", "spanId"] as const;
+const TRACE_KEYS = ["traceId", "spanId", "parentSpanId"] as const;
+const TRACE_REQUIRED_KEYS = ["traceId", "spanId"] as const;
 const ERROR_KEYS = ["code"] as const;
 
 export interface DecodeOptions {
@@ -45,9 +46,13 @@ function workOf(value: unknown): Readonly<Record<string, number>> | null {
 }
 
 function traceOf(value: unknown): ExternalTrace | null {
-  if (!isRecord(value) || Object.keys(value).length !== TRACE_KEYS.length || !TRACE_KEYS.every(key => key in value)) return null;
-  const { traceId, spanId } = value;
-  return typeof traceId === "string" && TRACE_ID.test(traceId) && typeof spanId === "string" && SPAN_ID.test(spanId) ? { traceId, spanId } : null;
+  if (!isRecord(value)) return null;
+  if (Object.keys(value).some(key => !(TRACE_KEYS as readonly string[]).includes(key))) return null;
+  if (!TRACE_REQUIRED_KEYS.every(key => key in value)) return null;
+  const { traceId, spanId, parentSpanId } = value;
+  if (typeof traceId !== "string" || !TRACE_ID.test(traceId) || typeof spanId !== "string" || !SPAN_ID.test(spanId)) return null;
+  if (parentSpanId !== undefined && (typeof parentSpanId !== "string" || !SPAN_ID.test(parentSpanId) || parentSpanId === spanId)) return null;
+  return { traceId, spanId, ...(parentSpanId === undefined ? {} : { parentSpanId: parentSpanId as string }) };
 }
 
 function errorOf(value: unknown): ExternalError | null {
@@ -252,7 +257,7 @@ function eventOf(value: unknown, options: DecodeOptions, seen: Set<string>): Ext
   const host = value["host"];
   if (host !== undefined && (typeof host !== "string" || !HOST.test(host))) return fail("invalid_host", "host must be 1-128 letters, digits, or ._:- starting with a letter or digit");
   const trace = value["trace"];
-  if (trace !== undefined && traceOf(trace) === null) return fail("invalid_trace", "trace must hold a nonzero 32-hex traceId and 16-hex spanId");
+  if (trace !== undefined && traceOf(trace) === null) return fail("invalid_trace", "trace must hold a nonzero 32-hex traceId, 16-hex spanId and optional distinct 16-hex parentSpanId");
   const raised = value["error"];
   const error = raised === undefined ? undefined : errorOf(raised);
   if (error === null) return fail("invalid_error", "error must be exactly { code } with 1-64 lowercase letters, digits, or _.- starting with a letter");
@@ -341,7 +346,7 @@ function plainEvent(event: ExternalEvent): Record<string, unknown> {
     service: event.service,
     ...(event.instance === undefined ? {} : { instance: event.instance }),
     ...(event.host === undefined ? {} : { host: event.host }),
-    ...(event.trace === undefined ? {} : { trace: { traceId: event.trace.traceId, spanId: event.trace.spanId } }),
+    ...(event.trace === undefined ? {} : { trace: { traceId: event.trace.traceId, spanId: event.trace.spanId, ...(event.trace.parentSpanId === undefined ? {} : { parentSpanId: event.trace.parentSpanId }) } }),
     ...(event.error === undefined ? {} : { error: { code: event.error.code } }),
     ...(event.diagnostics === undefined ? {} : { diagnostics: event.diagnostics })
   };

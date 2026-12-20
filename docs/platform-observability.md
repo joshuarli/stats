@@ -144,8 +144,18 @@ binding call and result materialization; it is not database CPU time. See the
 ## Node runtime
 
 Node application operation events share a trace ID with their request invocation
-and have distinct span IDs. The application event schema does not carry an
-explicit parent span ID. Node SQLite cannot measure rows read, so Node operation
+and have distinct span IDs. The HTTP request event always gets a fresh span ID
+and records the incoming W3C `traceparent` parent id as `parentSpanId`; invalid
+or absent incoming trace context starts a fresh trace with no parent. Stats'
+own operation and response-body events carry the request span as
+`parentSpanId` when the request span is at hand, and otherwise remain roots.
+The trace detail read and CLI trace view expose application spans with their
+service, release, span id and nullable parent span id; a span whose parent is
+not present in the trace is reported as missing a parent, never dropped or
+re-parented. Both producer packages provide a minimal W3C trace-context
+version-00 parse/format helper with flags passed through unchanged, without
+automatic fetch instrumentation, OpenTelemetry, or `tracestate` handling.
+Node SQLite cannot measure rows read, so Node operation
 events omit that work field.
 
 With `APPLICATION_EVENTS_RELEASE` configured, Node records response-header

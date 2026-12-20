@@ -1,0 +1,53 @@
+{
+  "operation": "sample.probe",
+  "rates": [
+    {
+      "rate": 0,
+      "cases": [
+        { "traceId": "11111111111111111111111111111111", "outcome": "ok", "keep": false },
+        { "traceId": "44444444444444444444444444444444", "outcome": "ok", "keep": false },
+        { "traceId": "99999999999999999999999999999999", "outcome": "ok", "keep": false },
+        { "traceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "outcome": "error", "errorCode": "db.timeout", "keep": true }
+      ]
+    },
+    {
+      "rate": 0.25,
+      "cases": [
+        { "traceId": "44444444444444444444444444444444", "outcome": "ok", "keep": true },
+        { "traceId": "55555555555555555555555555555555", "outcome": "ok", "keep": true },
+        { "traceId": "0123456789abcdef0123456789abcdef", "outcome": "ok", "keep": false },
+        { "traceId": "99999999999999999999999999999999", "outcome": "ok", "keep": false },
+        { "traceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "outcome": "error", "errorCode": "db.timeout", "keep": true }
+      ]
+    },
+    {
+      "rate": 0.5,
+      "cases": [
+        { "traceId": "11111111111111111111111111111111", "outcome": "ok", "keep": true },
+        { "traceId": "22222222222222222222222222222222", "outcome": "ok", "keep": true },
+        { "traceId": "77777777777777777777777777777777", "outcome": "ok", "keep": true },
+        { "traceId": "0123456789abcdef0123456789abcdef", "outcome": "ok", "keep": false },
+        { "traceId": "99999999999999999999999999999999", "outcome": "ok", "keep": false },
+        { "traceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "outcome": "error", "errorCode": "db.timeout", "keep": true }
+      ]
+    },
+    {
+      "rate": 0.75,
+      "cases": [
+        { "traceId": "33333333333333333333333333333333", "outcome": "ok", "keep": true },
+        { "traceId": "66666666666666666666666666666666", "outcome": "ok", "keep": true },
+        { "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "outcome": "ok", "keep": true },
+        { "traceId": "99999999999999999999999999999999", "outcome": "ok", "keep": false },
+        { "traceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "outcome": "error", "errorCode": "db.timeout", "keep": true }
+      ]
+    },
+    {
+      "rate": 1,
+      "cases": [
+        { "traceId": "0123456789abcdef0123456789abcdef", "outcome": "ok", "keep": true },
+        { "traceId": "99999999999999999999999999999999", "outcome": "ok", "keep": true },
+        { "traceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "outcome": "error", "errorCode": "db.timeout", "keep": true }
+      ]
+    }
+  ]
+}

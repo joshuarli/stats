@@ -82,7 +82,7 @@ await test("the summary and operations read open no raw event row or index", asy
     readApplicationSummary(db, "stats", T0, filter);
     assert.equal(queries.length, 6);
     const raw = new Set(original<{ rootpage: number }>("SELECT rootpage FROM sqlite_master WHERE tbl_name = 'observe_external_events' AND rootpage > 0").map(row => row.rootpage));
-    assert.equal(raw.size, 4);
+    assert.equal(raw.size, 5);
     for (const { sql, values } of queries) {
       const code = db.db.prepare(`EXPLAIN ${sql}`).all(...values) as { opcode: string; p2: number }[];
       assert.ok(!code.some(op => op.opcode === "OpenRead" && raw.has(op.p2)), sql);
