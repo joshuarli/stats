@@ -507,6 +507,42 @@ await test("frame comparison accepts a restart at sequence 1 and rejects missing
   assert.equal(overflowVerify.document.payload?.target.before, null);
 });
 
+await test("frame lifecycle states distinguish restart, clean shutdown, missing final, clock regression and mismatched totals", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const beforePop = windowPopulation(bounds.before, "before-producer", 20, { split: true });
+  const afterPop = windowPopulation(bounds.after, "after-producer", 10);
+  const clean = withApplicationFrames([...beforePop.frames, ...afterPop.frames], []);
+  assert.equal(clean.applicationSuppression, null);
+  assert.equal(clean.applicationCoverage?.before.completeness, "complete");
+  assert.equal(clean.applicationCoverage?.after.completeness, "complete");
+
+  const gapFrom = bounds.before.toMs + 5 * 60_000;
+  const lostFrame: IntervalFrame = {
+    schemaVersion: 1, producer: { id: "producer-lost", startedAtMs: gapFrom }, sequence: 1, fromMs: gapFrom, toMs: gapFrom + 60_000, final: false,
+    totals: { recorded: 1, failed: 0, invalid: 0, sampledOut: 0, eventsDropped: 0 },
+    series: [{ release: "1.0.0", operation: "note.save", outcome: "ok", count: 1, kept: 1, durationMsSum: 5, durationMsMax: 5, buckets: [[histogramBucket(5), 1]], work: {} }],
+    overflow: { series: 0, count: 0, failed: 0 }
+  };
+  const lost = withApplicationFrames([...beforePop.frames, ...afterPop.frames, { service: "web", receivedAtMs: gapFrom + 60_000, provenance: "application", frame: lostFrame }], []);
+  assert.equal(lost.applicationSuppression?.code, "application-unavailable");
+  assert.match(lost.applicationSuppression?.detail ?? "", /producer-lost.*no final frame/u);
+  assert.deepEqual(lost.work, []);
+
+  const regressed = afterPop.frames.map((record, index) => index === 1
+    ? { ...record, frame: { ...record.frame, fromMs: bounds.after.fromMs - 60_000, toMs: bounds.after.fromMs } }
+    : record);
+  const backward = withApplicationFrames([...beforePop.frames, ...regressed], []);
+  assert.equal(backward.applicationSuppression?.code, "application-unavailable");
+  assert.match(backward.applicationSuppression?.detail ?? "", /clock regression.*toMs backwards/u);
+
+  const mismatched = afterPop.frames.map((record, index) => index === afterPop.frames.length - 1
+    ? { ...record, frame: { ...record.frame, totals: { ...record.frame.totals, recorded: record.frame.totals.recorded + 1 } } }
+    : record);
+  const badTotals = withApplicationFrames([...beforePop.frames, ...mismatched], []);
+  assert.equal(badTotals.applicationSuppression?.code, "application-unavailable");
+  assert.match(badTotals.applicationSuppression?.detail ?? "", /lifetime totals.*reconcile/u);
+});
+
 await test("sampledOut events without interval frames are insufficient data on the comparison path", async () => {
   const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
   const sampled = (window: { readonly fromMs: number; readonly toMs: number }, prefix: string, durationMs: number) => workEvents(window, "note.save", durationMs, { saves: 1 }, prefix).map((record, index) => ({

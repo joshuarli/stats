@@ -154,14 +154,25 @@ production:
   transaction and count together in the response's `accepted` and
   `duplicate`. Frames expire after seven days by frame end time or receipt in
   the bounded cleanup pass (`CLEANUP_BATCH` rows a pass, repeating while
-  `more` is true). The raw-event row and byte cap applies only to
-  `observe_external_events`; frames have no separate cap. Coverage reads and
-  comparisons require contiguous sequences and time covering the window, so a
-  missing sequence, uncovered interval, missing final frame, straddling count
-  frame or overflow is reported as incomplete, never as zero. In the same
-  transaction as an event batch, Stats upserts one small row per service and
-  producer id in `observe_event_evidence` with whether any event carried
-  `delivery.sampledOut` and the `event_at` and receipt range it covers.
+  `more` is true) and are capped per service at 50,000 rows or 96 MiB of
+  stored payload, matching the raw-event cap. The cleanup pass evicts the
+  oldest frames beyond the cap first, never one received in the last 15
+  minutes, in bounded passes; evictions appear in store health as `evicted`
+  with reason `interval_frames`. That bound covers a flood of tiny frames: a
+  service cannot retain more than the cap plus what its ingest rate admits
+  during the 15-minute protection window. Coverage reads and comparisons
+  require contiguous sequences and time covering the window for every
+  contributing producer lifetime, cumulative lifetime totals that reconcile
+  with the sum of interval counts, and no count frame straddling the window or
+  overflowing. Missing sequence runs are reported as `from..to` ranges per
+  producer lifetime, a producer restart is a new lifetime at sequence 1, a
+  missing final frame is incomplete after the lifetime's last frame, a
+  backwards producer interval is a clock regression, and any incomplete
+  window is reported as incomplete with unknown totals withheld, never as
+  zero. In the same transaction as an event batch, Stats upserts one small row
+  per service and producer id in `observe_event_evidence` with whether any
+  event carried `delivery.sampledOut` and the `event_at` and receipt range it
+  covers.
   Operations reads check that row instead of opening raw event rows or
   payloads; the row expires after seven days with the same receipt or event
   time bound inside the bounded cleanup pass.
