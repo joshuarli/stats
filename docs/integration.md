@@ -6,6 +6,10 @@ surface it in the commit body with `!`.
 
 The producer versions this contract targets are listed at the end.
 
+To onboard a service or investigate one from this evidence, follow the `stats` agent skill
+([`.agents/skills/stats/SKILL.md`](../.agents/skills/stats/SKILL.md)). `statsctl init --service NAME
+--language typescript|rust` prints its onboarding steps, and the skill records the local verification loop.
+
 ## 1. Service identity
 
 A service is the join key across deployment markers, application telemetry, and
