@@ -588,6 +588,32 @@ configuration; an interrupted deploy is settled by the next `iac deploy` or
 `iac rollback`. Keep the existing SQLite data and verify guest-local and
 canonical health.
 
+#### Draining observation stores offline
+
+`main.mjs drain` opens every observation store under `STATS_DATA_DIR`, runs
+cleanup until no store reports more work, and exits with one
+`observe_drained` line per run. It holds the stores' exclusive locks, so it
+refuses to run while the server is up (`STATS_DATA_DIR ... is in use`). It
+commits every 50 passes with `synchronous = NORMAL` and checkpoints after each
+commit. An interrupted drain keeps what it committed and the next run continues.
+The server keeps `synchronous = FULL`.
+
+Use it when a release would otherwise start with a large cleanup backlog on the
+event loop, such as SIG-1A's first eviction of `stuff`: 2.1 million events, a
+backlog that took 8,342 passes. Run it in the deploy window with the new release's bundle:
+
+```sh
+rc-service stats-node.main stop
+cp -a /var/lib/stats-node/main /var/lib/stats-node/pre-drain   # fresh backup, about 15 s for 3.8 GB
+doas -u stats-node env STATS_DATA_DIR=/var/lib/stats-node/main node /var/tmp/stats-drain/main.mjs drain
+```
+
+Then deploy as usual with `make stats-deploy`, which starts the service. Ingest
+is down from the stop until the new release listens. Producers queue at most
+256 events and drop the oldest past that, reporting the drop in their delivery
+counters. At `stuff`'s average of about 3.6 events a second, each minute of
+downtime loses about 220 of its events once its queue is full.
+
 `make stats-deploy-check` is the read-only form: `iac status stats:production` prints the
 live release, its health, the rollback target and recent activations. A restart takes about
 one second to readiness (ten cycles measured 0.66–1.03 s). The Cloudflare

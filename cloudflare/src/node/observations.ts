@@ -3,21 +3,23 @@ import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Clock } from "../core/ports.ts";
-import type { SqlValue } from "../core/sql.ts";
+import type { SqlStatements, SqlValue } from "../core/sql.ts";
 import { GROUPING_VERSION } from "../observe/core/grouping.ts";
 import { createObserveService, type MaintainedService } from "../observe/core/service.ts";
 import { initializeStore } from "../observe/core/store.ts";
 import { SERVICE_SLUG, type ExternalEvent, type IntervalFrame } from "../observe/ingest/model.ts";
 import { TimerScheduler } from "./ports.ts";
-import { configureSqlite, scheduleCheckpoint } from "./sqlite-policy.ts";
+import { checkpointSqlite, configureSqlite, scheduleCheckpoint } from "./sqlite-policy.ts";
 import type { NodeRuntime } from "./runtime.ts";
 import { nodeSqlScopes } from "./sql.ts";
 
 const MAX_OPEN_STORES = 256;
 const MAINTENANCE_MS = 3_600_000;
+const DRAIN_PASSES_PER_COMMIT = 50;
+const DRAIN_CACHE_SIZE = -65_536;
 
 export class NodeObservations {
-  private readonly stores = new Map<string, { db: DatabaseSync; service: MaintainedService; stopCheckpoint: () => void }>();
+  private readonly stores = new Map<string, { db: DatabaseSync; sql: SqlStatements; service: MaintainedService; stopCheckpoint: () => void }>();
   private readonly scheduler: TimerScheduler;
   private readonly directory: string;
 
@@ -70,7 +72,7 @@ export class NodeObservations {
         externalOperations: (service, filter) => { requireOwner(service); return maintained.externalOperations(name, filter); }
       };
       const stopCheckpoint = scheduleCheckpoint(db, result => this.runtime?.checkpoint(`observe:${name}`, result));
-      this.stores.set(name, { db, service, stopCheckpoint });
+      this.stores.set(name, { db, sql, service, stopCheckpoint });
       void this.scheduler.at(this.clock.now());
       return service;
     } catch (error) {
@@ -111,6 +113,30 @@ export class NodeObservations {
       target.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  drain(): { service: string; passes: number; deleted: number; evicted: number }[] {
+    const report = [];
+    for (const [name, { db, sql, service }] of this.stores) {
+      let passes = 0, deleted = 0, evicted = 0, more = true;
+      const cache = Number(db.prepare("PRAGMA cache_size").get()!["cache_size"]);
+      db.exec(`PRAGMA synchronous = NORMAL; PRAGMA cache_size = ${DRAIN_CACHE_SIZE}`);
+      try {
+        while (more) {
+          sql.transaction(() => {
+            for (let pass = 0; pass < DRAIN_PASSES_PER_COMMIT && more; pass++) {
+              const { cleaned } = service.cleanup();
+              passes += 1; deleted += cleaned.deleted; evicted += cleaned.evicted; more = cleaned.more;
+            }
+          });
+          checkpointSqlite(db);
+        }
+      } finally {
+        db.exec(`PRAGMA synchronous = FULL; PRAGMA cache_size = ${cache}`);
+      }
+      report.push({ service: name, passes, deleted, evicted });
+    }
+    return report;
   }
 
   private maintain(): void {

@@ -3,11 +3,12 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { DatabaseInUseError, drainNodeObservations } from "../../src/node/installation.ts";
 import { NodeObservations } from "../../src/node/observations.ts";
 import { nodeSqlScopes } from "../../src/node/sql.ts";
 import { createObserveService } from "../../src/observe/core/service.ts";
 import { initializeStore } from "../../src/observe/core/store.ts";
-import { RETENTION_MS } from "../../src/observe/core/limits.ts";
+import { CLEANUP_BATCH, RETENTION_MS } from "../../src/observe/core/limits.ts";
 import type { ExternalEvent } from "../../src/observe/ingest/model.ts";
 import { scratchDirectory } from "./support.ts";
 
@@ -59,6 +60,32 @@ await test("service stores isolate derived state and artifacts, preserve resolut
   } finally {
     registry.close();
     legacy.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+await test("drain empties a store's backlog while the server is stopped and refuses a running one", async () => {
+  const directory = scratchDirectory("observe-drain");
+  const path = join(directory, "stats.sqlite");
+  const legacy = new DatabaseSync(path);
+  initializeStore(nodeSqlScopes(legacy).open());
+  let now = T;
+  const registry = new NodeObservations(legacy, path, { now: () => now });
+  const alpha = registry.forService("alpha");
+  for (let batch = 0; batch < 20; batch++) {
+    await alpha.ingestExternal("alpha", Array.from({ length: 128 }, (_, i): ExternalEvent => ({ schemaVersion: 1, eventId: `e-${batch}-${i}`, atMs: T, operation: "save", outcome: "ok", durationMs: 1, work: {}, release: "r1", service: "alpha" })));
+  }
+  registry.close();
+  legacy.close();
+  now += RETENTION_MS + 1;
+  try {
+    assert.throws(() => { const holder = new DatabaseSync(path); holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; COMMIT"); try { drainNodeObservations(path, { now: () => now }); } finally { holder.close(); } }, DatabaseInUseError);
+    const [report] = drainNodeObservations(path, { now: () => now });
+    assert.deepEqual(report, { service: "alpha", passes: 2, deleted: 2_560 - CLEANUP_BATCH, evicted: 0 }, "opening the stores runs one batch");
+    const store = new DatabaseSync(join(`${path}.observe`, "alpha.sqlite"));
+    assert.equal(store.prepare("SELECT COUNT(*) AS n FROM observe_external_events").get()!["n"], 0);
+    store.close();
+  } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });

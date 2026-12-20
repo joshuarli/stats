@@ -22,6 +22,10 @@ export class NodeConfigError extends Error {
   override readonly name = "NodeConfigError";
 }
 
+export function nodeDatabasePath(env: Readonly<Record<string, string | undefined>>): string {
+  return join(dataDirectory(env["STATS_DATA_DIR"]), DATABASE_FILE);
+}
+
 function dataDirectory(value: string | undefined): string {
   if (value === undefined || value === "") throw new NodeConfigError("STATS_DATA_DIR is required");
   const directory = resolve(value);
@@ -83,7 +87,7 @@ export function nodeConfig(env: Readonly<Record<string, string | undefined>>): N
   return {
     sourceCommit: sourceCommit ?? null,
     auth: auth(env),
-    databasePath: join(dataDirectory(env["STATS_DATA_DIR"]), DATABASE_FILE),
+    databasePath: nodeDatabasePath(env),
     listen: listen(env["STATS_LISTEN"])
   };
 }
