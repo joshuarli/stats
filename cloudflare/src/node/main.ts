@@ -8,8 +8,8 @@ import { CATALOG_VERSION } from "../metrics/catalog.ts";
 import { MetricStore } from "../metrics/store.ts";
 import { handleMetricRequest } from "../metrics/http.ts";
 import { BUILT_ASSETS, openAssets } from "./assets.ts";
-import { nodeConfig, NodeConfigError, type Listen } from "./config.ts";
-import { DatabaseInUseError, openNodeInstallation, type NodeInstallation } from "./installation.ts";
+import { nodeConfig, NodeConfigError, nodeDatabasePath, type Listen } from "./config.ts";
+import { DatabaseInUseError, drainNodeObservations, openNodeInstallation, type NodeInstallation } from "./installation.ts";
 import { NodeRuntime } from "./runtime.ts";
 import { createStatsServer, observeHandler } from "./server.ts";
 import { listenOnSocket } from "./socket.ts";
@@ -121,8 +121,22 @@ async function main(): Promise<void> {
   process.once("SIGINT", stop);
 }
 
+function drain(): void {
+  const path = nodeDatabasePath(process.env);
+  const started = performance.now();
+  let stores: ReturnType<typeof drainNodeObservations>;
+  try {
+    stores = drainNodeObservations(path);
+  } catch (error) {
+    if (error instanceof DatabaseInUseError) throw new NodeConfigError(`STATS_DATA_DIR ${dirname(path)} is in use by another server`);
+    throw error;
+  }
+  console.log(JSON.stringify({ event: "observe_drained", ms: Math.round(performance.now() - started), stores }));
+}
+
 try {
-  await main();
+  if (process.argv[2] === "drain") drain();
+  else await main();
 } catch (error) {
   if (!(error instanceof NodeConfigError)) throw error;
   console.error(`stats: ${error.message}`);

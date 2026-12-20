@@ -26,6 +26,18 @@ function lockExclusively(db: DatabaseSync): void {
   }
 }
 
+export function drainNodeObservations(path: string, clock: Clock = systemClock): ReturnType<NodeObservations["drain"]> {
+  const db = new DatabaseSync(path);
+  lockExclusively(db);
+  try {
+    initializeStore(nodeSqlScopes(db).open());
+    const observe = new NodeObservations(db, path, clock);
+    try { return observe.drain(); } finally { observe.close(); }
+  } finally {
+    db.close();
+  }
+}
+
 export interface NodeInstallationOptions {
   readonly runtime?: NodeRuntime | undefined;
   readonly release?: string | undefined;
