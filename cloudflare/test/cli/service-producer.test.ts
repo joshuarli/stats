@@ -5,7 +5,7 @@ import { fakeOrigin, runCli, sendJson } from "./support.ts";
 const HOST = `h_${"a".repeat(32)}`;
 const registered = (name: string) => ({ name, hostIds: [HOST], healthUrl: null, unit: null, createdAtMs: 1_700_000_000_000 });
 const PRODUCERS: Record<string, unknown> = {
-  current: { producers: [{ name: "@stats/producer", version: "0.4.0", firstSeenAtMs: 1_700_000_100_000, lastSeenAtMs: 1_700_000_200_000 }, { name: "@stats/producer", version: "0.3.0", firstSeenAtMs: 1_699_000_000_000, lastSeenAtMs: 1_700_000_050_000 }] },
+  current: { producers: [{ name: "@stats/producer", version: "0.4.0", lastSeenAtMs: 1_700_000_200_000 }, { name: "@stats/producer", version: "0.3.0", lastSeenAtMs: 1_700_000_050_000 }] },
   older: { producers: [] }
 };
 

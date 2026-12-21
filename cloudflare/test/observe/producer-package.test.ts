@@ -62,6 +62,15 @@ await test("a malformed producer package rejects the whole batch as invalid_prod
   assert.deepEqual(unknown.ok ? null : unknown.code, "invalid_batch");
 });
 
+await test("a batch with events, producer and intervals decodes and re-encodes to the shared bytes", () => {
+  const text = readFileSync(join(FIXTURES, "golden-producer-intervals.json"), "utf8").trim();
+  const decoded = decodeBatch(text, OPTIONS);
+  assert.ok(decoded.ok, decoded.ok ? "" : decoded.message);
+  assert.deepEqual(decoded.batch.producer, { name: "stats-producer", version: "0.4.0" });
+  assert.equal(decoded.batch.intervals?.length, 3);
+  assert.equal(encodeBatch(decoded.batch), text);
+});
+
 await test("the receiver stores each producer package once per service and reads it back, unknown for older producers", async () => {
   let now = NOW_MS;
   const db = database();
@@ -75,7 +84,7 @@ await test("the receiver stores each producer package once per service and reads
 
   const first = await handleApi(post(body({ name: "stats-producer", version: "0.3.0" }, "first-1")), BATCH_PATH, store, SERVICE, now);
   assert.equal(first.status, 202, await first.clone().text());
-  assert.deepEqual(await read(SERVICE), { producers: [{ name: "stats-producer", version: "0.3.0", firstSeenAtMs: NOW_MS, lastSeenAtMs: NOW_MS }] });
+  assert.deepEqual(await read(SERVICE), { producers: [{ name: "stats-producer", version: "0.3.0", lastSeenAtMs: NOW_MS }] });
 
   now += 60_000;
   await handleApi(post(body({ name: "stats-producer", version: "0.3.0" }, "first-2")), BATCH_PATH, store, SERVICE, now);
@@ -83,7 +92,7 @@ await test("the receiver stores each producer package once per service and reads
 
   now += 5 * 60_000;
   await handleApi(post(body({ name: "stats-producer", version: "0.3.0" }, "first-3")), BATCH_PATH, store, SERVICE, now);
-  assert.deepEqual((await read(SERVICE)).producers, [{ name: "stats-producer", version: "0.3.0", firstSeenAtMs: NOW_MS, lastSeenAtMs: now }]);
+  assert.deepEqual((await read(SERVICE)).producers, [{ name: "stats-producer", version: "0.3.0", lastSeenAtMs: now }]);
 
   now += 1000;
   await handleApi(post(body({ name: "stats-producer", version: "0.4.0" }, "second-1")), BATCH_PATH, store, SERVICE, now);
@@ -96,6 +105,15 @@ await test("the receiver stores each producer package once per service and reads
 
   const extra = await handleApi(new Request("https://observe.test/external/producers?x=1"), "/external/producers", store, SERVICE, now);
   assert.equal(extra.status, 400);
+});
+
+await test("versions last seen in the same window order the higher version first", async () => {
+  const store = createObserveService(database(), { now: () => NOW_MS, databaseBytes: () => 0 });
+  for (const version of ["0.10.0", "0.9.0", "0.10.0-rc.1", "0.9.10"]) {
+    const response = await handleApi(post(body({ name: "stats-producer", version }, `tie-${version}`)), BATCH_PATH, store, SERVICE, NOW_MS);
+    assert.equal(response.status, 202);
+  }
+  assert.deepEqual((await store.externalProducers(SERVICE)).producers.map(item => item.version), ["0.10.0", "0.10.0-rc.1", "0.9.10", "0.9.0"]);
 });
 
 await test("producer packages expire with retention and one service keeps at most sixteen", async () => {

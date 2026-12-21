@@ -529,7 +529,7 @@ export function decodeExternalProducers(value: unknown): ExternalProducers {
       const name = text(row["name"], "external producer name", 64);
       const version = text(row["version"], "external producer version", 64);
       if (!PRODUCER_PACKAGE_NAME.test(name) || !PRODUCER_PACKAGE_VERSION.test(version)) fail("external producer identity");
-      return { name, version, firstSeenAtMs: integer(row["firstSeenAtMs"], "external producer first seen"), lastSeenAtMs: integer(row["lastSeenAtMs"], "external producer last seen") };
+      return { name, version, lastSeenAtMs: integer(row["lastSeenAtMs"], "external producer last seen") };
     }, "external producers")
   };
 }

@@ -160,7 +160,7 @@ await test("service inspect reads the service and its newest marker", async () =
     assert.deepEqual(payload.service, service);
     assert.deepEqual(payload.latest, { markerId: "v-1.2.3", deploymentId: deployment.id, version: "1.2.3", atMs: deployment.atMs, message: "release", hostIds: [HOST_A] });
     assert.equal(payload.markers, 1);
-    assert.deepEqual(payload.cgroup.map(host => [host.hostId, host.state]), [[HOST_A, "no_sample"], [HOST_B, "no_sample"]]);
+    assert.deepEqual(payload.cgroup.map(host => [host.hostId, host.state]), [[HOST_A, "no_usage_read"], [HOST_B, "no_usage_read"]]);
     assert.deepEqual(seen.map(item => item.url.split("?")[0]!).sort(), ["/api/observe/web/external/producers", `/api/v1/hosts/${HOST_A}/latest`, `/api/v1/hosts/${HOST_A}/services`, `/api/v1/hosts/${HOST_B}/latest`, `/api/v1/hosts/${HOST_B}/services`, "/api/v1/services/web", "/api/v1/services/web/deployments"]);
     assert.ok(seen.every(item => item.headers["cf-access-token"] === undefined));
 

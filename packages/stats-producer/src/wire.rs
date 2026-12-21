@@ -185,6 +185,15 @@ mod tests {
     }
 
     #[test]
+    fn events_producer_and_intervals_encode_in_that_order_byte_for_byte() {
+        let golden = include_str!("../../../fixtures/observe-ingest/golden-producer-intervals.json");
+        let batch = decode_batch(golden).unwrap();
+        assert!(batch.producer.is_some());
+        assert_eq!(batch.intervals.as_ref().map(Vec::len), Some(3));
+        assert_eq!(encode_batch(&batch).unwrap(), golden.trim().as_bytes());
+    }
+
+    #[test]
     fn the_producer_field_adds_exactly_the_bytes_the_batch_budget_reserves() {
         let batch = WireBatch { producer: Some(WireProducer::current()), ..decode_batch(GOLDEN).unwrap() };
         let text = String::from_utf8(encode_batch(&batch).unwrap()).unwrap();

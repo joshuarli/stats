@@ -38,7 +38,7 @@ await test("services usage groups services under their hosts, busiest host first
     assert.match(lines[0]!, /^services by host over 1h ending /u);
     assert.match(lines[2]!, /^batch-1\s+2 services\s+2\.30\s+2 MiB$/u);
     assert.match(lines[3]!, /^\s+batch\s+2\.00\s+3\.00\s+100%\s+1 MiB$/u);
-    assert.match(lines.at(-1)!, /^\s+idle\s+no cgroup: host sample unreadable$/u);
+    assert.match(lines.at(-1)!, /^\s+idle\s+no cgroup: no host assigned$/u);
   } finally {
     await origin.close();
   }

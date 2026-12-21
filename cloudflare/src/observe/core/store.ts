@@ -488,7 +488,6 @@ const STATEMENTS = [
     service TEXT NOT NULL,
     name TEXT NOT NULL,
     version TEXT NOT NULL,
-    first_seen_at INTEGER NOT NULL,
     last_seen_at INTEGER NOT NULL,
     PRIMARY KEY (service, name, version)
   ) WITHOUT ROWID`,
@@ -719,25 +718,43 @@ const MAX_PRODUCER_VERSIONS = 16;
 
 function recordProducer(db: SqlStatements, service: string, producer: ProducerPackage, nowMs: number): void {
   db.run(
-    `INSERT INTO observe_external_producers (service, name, version, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO observe_external_producers (service, name, version, last_seen_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (service, name, version) DO UPDATE SET last_seen_at = excluded.last_seen_at WHERE excluded.last_seen_at - last_seen_at >= ?`,
-    service, producer.name, producer.version, nowMs, nowMs, PRODUCER_SEEN_GRANULARITY_MS
+    service, producer.name, producer.version, nowMs, PRODUCER_SEEN_GRANULARITY_MS
   );
   db.run(
     `DELETE FROM observe_external_producers WHERE service = ? AND (name, version) NOT IN
-       (SELECT name, version FROM observe_external_producers WHERE service = ? ORDER BY last_seen_at DESC, name, version LIMIT ?)`,
+       (SELECT name, version FROM observe_external_producers WHERE service = ? ORDER BY last_seen_at DESC, version DESC, name LIMIT ?)`,
     service, service, MAX_PRODUCER_VERSIONS
   );
 }
 
-/** The packages that sent batches within retention, newest first. An empty list means none did, which older producers never state. */
+function versionParts(version: string): { readonly numbers: readonly number[]; readonly prerelease: string } {
+  const [core = "", ...prerelease] = version.split("+")[0]!.split("-");
+  return { numbers: core.split(".").map(part => Number.parseInt(part, 10) || 0), prerelease: prerelease.join("-") };
+}
+
+/** Orders dotted versions numerically, with a prerelease below its release; positive when `a` is the higher. */
+function compareVersions(a: string, b: string): number {
+  const left = versionParts(a);
+  const right = versionParts(b);
+  for (let index = 0; index < Math.max(left.numbers.length, right.numbers.length); index += 1) {
+    const difference = (left.numbers[index] ?? 0) - (right.numbers[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  if (left.prerelease === right.prerelease) return 0;
+  if (left.prerelease === "") return 1;
+  if (right.prerelease === "") return -1;
+  return left.prerelease < right.prerelease ? -1 : 1;
+}
+
+/** The packages that sent batches within retention, newest first; versions last seen in the same window put the higher one first. An empty list means none did, which older producers never state. */
 export function readExternalProducers(db: SqlStatements, service: string, nowMs: number): ExternalProducers {
-  return {
-    producers: db.rows<{ name: string; version: string; first_seen_at: number; last_seen_at: number }>(
-      "SELECT name, version, first_seen_at, last_seen_at FROM observe_external_producers WHERE service = ? AND last_seen_at > ? ORDER BY last_seen_at DESC, name, version",
-      service, nowMs - RETENTION_MS
-    ).map(row => ({ name: row.name, version: row.version, firstSeenAtMs: row.first_seen_at, lastSeenAtMs: row.last_seen_at }))
-  };
+  const producers = db.rows<{ name: string; version: string; last_seen_at: number }>(
+    "SELECT name, version, last_seen_at FROM observe_external_producers WHERE service = ? AND last_seen_at > ?",
+    service, nowMs - RETENTION_MS
+  ).map(row => ({ name: row.name, version: row.version, lastSeenAtMs: row.last_seen_at }));
+  return { producers: producers.sort((a, b) => b.lastSeenAtMs - a.lastSeenAtMs || compareVersions(b.version, a.version) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
 }
 
 export function ingestExternal(db: SqlStatements, service: string, received: readonly ReceivedEvent[], nowMs: number, frames: readonly IntervalFrame[] = [], producer?: ProducerPackage): ExternalIngest {

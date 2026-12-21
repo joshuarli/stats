@@ -61,7 +61,7 @@ export const servicesUsageCommand = defineCommand<ServicesUsagePayload>({
   targets: ["orange", "node"],
   options: { window: { type: "string", placeholder: "RANGE", default: "1h", description: `window ending now: ${RANGES.join(", ")}` } },
   examples: ["statsctl services usage", "statsctl services usage --window 24h --json"],
-  limitations: ["Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.", "The reason comes from each host's newest sample, so it describes the host now, not throughout the window."],
+  limitations: ["Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.", "The reason comes from each host's newest sample, so it describes the host as of that sample, not throughout the window; a sample older than the online window gives no reason."],
   async run(context) {
     const window = windowOf(context.option("window"));
     const toMs = context.now();
@@ -85,7 +85,7 @@ export const servicesUsageCommand = defineCommand<ServicesUsagePayload>({
           ...group,
           services: group.services.map(({ points: _points, hostId: _hostId, ...row }) => ({
             ...row,
-            cgroup: cgroupStatus({ service: row.service, unit: units.get(row.service) ?? null, reported: row.reported, report: group.hostId === null ? null : reports.get(group.hostId) ?? null })
+            cgroup: cgroupStatus({ service: row.service, unit: units.get(row.service) ?? null, reported: row.reported, host: group.hostId === null ? null : { report: reports.get(group.hostId) ?? null }, nowMs: toMs })
           }))
         }))
       }

@@ -166,7 +166,6 @@ export interface ProducerPackage {
 }
 
 export interface ProducerPackageRecord extends ProducerPackage {
-  readonly firstSeenAtMs: number;
   readonly lastSeenAtMs: number;
 }
 

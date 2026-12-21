@@ -13,7 +13,7 @@ import { computeDelta, parseDelta } from "../../delta.ts";
 import { sinceBootVolume, type HostVolume } from "../../host-volume.ts";
 import { combineRollups, downsample, historyQuery, kindValue, kindsValue, pointsFromRows, rollupPoints, rollupFromRaw, type HistoryPoints, type HistoryQuery, type RawRow, type RollupPayload } from "../../aggregate.ts";
 import { encodeHostBundle, encodeHostHistory, encodeProjectBundle, encodeProjectHistory, hostHistoryColumns, type HostHistory, type HostHistoryColumns } from "../../history-frame.ts";
-import { HOUR_MS, HOUR_RETENTION_MS, MAX_BODY_BYTES, MAX_POINTS, MINUTE_MS, MINUTE_RETENTION_MS, PROJECT_SETTLE_MS, RAW_HISTORY_SPAN_MS, RAW_RETENTION_MS, RAW_STEP_MS, RANGE_MS, type HistoryKind, type RangeKey } from "../../limits.ts";
+import { HOUR_MS, HOUR_RETENTION_MS, MAX_BODY_BYTES, MAX_POINTS, MINUTE_MS, MINUTE_RETENTION_MS, ONLINE_WINDOW_MS, PROJECT_SETTLE_MS, RAW_HISTORY_SPAN_MS, RAW_RETENTION_MS, RAW_STEP_MS, RANGE_MS, type HistoryKind, type RangeKey } from "../../limits.ts";
 import type { ErrorCode } from "../../codes.ts";
 import { parseProjects, type ProjectConfig } from "../../projects/config.ts";
 import { windowStartMs } from "../../projects/metrics.ts";
@@ -39,7 +39,6 @@ import { SERVICE_PROBE_NAME } from "../../deployments/service-metrics.ts";
 import type { ProbeFetch } from "../../projects/probes.ts";
 import { probeService } from "../../projects/service-probes.ts";
 
-const ONLINE_WINDOW_MS = 45_000;
 export const WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_WINDOW = 6;
 

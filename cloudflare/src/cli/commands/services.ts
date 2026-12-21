@@ -103,7 +103,7 @@ export interface ServiceCreatePayload extends Service {
 }
 
 export interface ServiceHostCgroup extends CgroupStatus {
-  readonly hostId: string;
+  readonly hostId: string | null;
 }
 
 /** The producer package a service's telemetry came from. Unknown when no batch within retention named one, as older producers never do, or when the read failed. */
@@ -197,13 +197,14 @@ export async function readHostCgroupReport(context: CommandContext, hostId: stri
 async function readServiceCgroups(context: CommandContext, service: Service): Promise<ServiceHostCgroup[]> {
   const toMs = context.now();
   const fromMs = toMs - RANGE_MS["7d"];
+  if (service.hostIds.length === 0) return [{ hostId: null, ...cgroupStatus({ service: service.name, unit: service.unit, reported: false, host: null, nowMs: toMs }) }];
   return await Promise.all(service.hostIds.map(async hostId => {
     const [report, resources] = await Promise.all([
       readHostCgroupReport(context, hostId),
       bestEffort(context, context.http.getJson(`/api/v1/hosts/${hostId}/services?fromMs=${fromMs}&toMs=${toMs}`, decodeHostServiceResources))
     ]);
-    const reported = resources?.kind === "ok" && resources.value.services.some(item => item.name === service.name);
-    return { hostId, ...cgroupStatus({ service: service.name, unit: service.unit, reported, report: resources?.kind === "ok" ? report : null }) };
+    const reported = resources?.kind === "ok" ? resources.value.services.some(item => item.name === service.name) : null;
+    return { hostId, ...cgroupStatus({ service: service.name, unit: service.unit, reported, host: { report }, nowMs: toMs }) };
   }));
 }
 
@@ -510,13 +511,13 @@ export const serviceInspectCommand = defineCommand<ServiceInspectPayload>({
   description: [
     "Reads the service and its marker history, then prints the hosts, health URL, unit, creation time, and the newest marker with its version and deployment id.",
     "Also names the producer package and version that sent the service's newest telemetry batch, or says it is unknown for a producer that predates producer versions.",
-    "Also says, for each host, whether the service reported cgroup usage in the last 7 days and, when it did not, why: not listed by the host agent, listed but unreadable, an invalid registered unit, or not applicable because the host has no cgroup hierarchy."
+    "Also says, for each host, whether the service reported cgroup usage in the last 7 days and, when it did not, why: not listed by the host agent, listed but unreadable, an invalid registered unit, no host assigned, a host sample that is stale or unreadable, or not applicable because the host has no cgroup hierarchy."
   ],
   access: "read",
   targets: ["orange", "node"],
   options: { service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" } },
   examples: ["statsctl service inspect --service stats-node", "statsctl service inspect --service stats-node --json"],
-  limitations: ["Marker history is kept for 30 days; a service whose last deploy is older shows no latest marker.", "The cgroup reason comes from each host's newest sample; a host whose sample cannot be read says so."],
+  limitations: ["Marker history is kept for 30 days; a service whose last deploy is older shows no latest marker.", "The cgroup reason comes from each host's newest sample as of its arrival time; a sample older than the online window, or one that cannot be read, gives no reason and says so."],
   async run(context) {
     const name = requireService(context);
     const [service, history] = await Promise.all([readServiceConfig(context, name), readServiceHistory(context, name)]);
@@ -529,7 +530,7 @@ export const serviceInspectCommand = defineCommand<ServiceInspectPayload>({
       ...table([
         ["hosts", service.hostIds.join(" ")],
         ["unit", service.unit ?? "-"],
-        ...cgroup.map(host => [`cgroup ${host.hostId}`, `${CGROUP_LABEL[host.state]}: ${host.detail}`]),
+        ...cgroup.map(host => [`cgroup ${host.hostId ?? "(no host)"}`, `${CGROUP_LABEL[host.state]}: ${host.detail}`]),
         ["health url", service.healthUrl ?? "-"],
         ["health", service.health?.status === "down" ? `down: ${service.health.reason ?? "health check failed"}` : service.health?.status ?? (service.healthUrl === null ? "missing" : "unprobed")],
         ["producer", producer.state === "reported" ? `${producer.name} ${producer.version}, last batch ${timeText(producer.lastSeenAtMs ?? 0)}${producer.versions.length > 1 ? `; also seen: ${producer.versions.slice(1).map(item => `${item.name} ${item.version}`).join(", ")}` : ""}` : `unknown: ${producer.detail}`],

@@ -125,9 +125,9 @@ the batch. `name` matches `^[A-Za-z@][A-Za-z0-9@._/-]{0,63}$` and `version` matc
 `^[0-9][A-Za-z0-9._+-]{0,63}$`. Both shipped producers send it with their own package name
 (`@stats/producer` or `stats-producer`) and version from 0.4.0. A frame's `producer` (5a) is
 a different thing: it identifies a process lifetime, not a package. The receiver keeps, per service,
-each distinct package name and version with its first and last time seen (the last time moves at most
+each distinct package name and version with its last time seen (the time moves at most
 every 5 minutes, so a steady producer adds no write to most batches), for 7 days and at most 16
-versions. A producer that omits the field is accepted unchanged and reads as unknown. `statsctl
+versions. Versions last seen in the same window list the higher version first. A producer that omits the field is accepted unchanged and reads as unknown. `statsctl
 service inspect` prints the newest package and any other version seen, and `GET
 /api/observe/<service>/external/producers` returns them newest first. A malformed `producer` rejects
 the whole batch as `invalid_producer`.
