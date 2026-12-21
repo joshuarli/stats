@@ -1,7 +1,7 @@
 import type { SqlStatements } from "../../core/sql.ts";
 import { REMOVED_THROUGH } from "./retention.ts";
 import { aggregateMeasures, APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE, FRAME_DIGEST_TABLE, measureColumns, MINUTE_MS, scalarMeasures, SECOND_MS } from "./schema.ts";
-import { RETENTION_MS } from "../core/limits.ts";
+import { MAX_SUMMARY_BUCKETS, RETENTION_MS } from "../core/limits.ts";
 import { eventWindow, OPEN_ISSUES, readFrameDigests, type ExternalOperationsWindow, type ExternalOperationTotals } from "../core/store.ts";
 import { PROVENANCE, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type FrameDigestRecord } from "../ingest/model.ts";
 import { evaluateFrameSide, frameCoverageSummary, type FrameEventEvidenceItem } from "../ingest/frames.ts";
@@ -170,7 +170,7 @@ function summarize(db: SqlStatements, service: string, nowMs: number, filter: Pi
   if (clock !== undefined) clock.issuesMs = clock.now() - issuesStarted!;
   const window = rollupWindow(nowMs, filter, state?.removedThrough ?? 0);
   const { fromMs, toMs, unitMs } = window;
-  const stepMs = Math.max(unitMs, Math.ceil((toMs - fromMs) / 120 / unitMs) * unitMs);
+  const stepMs = Math.max(MINUTE_MS, Math.ceil((toMs - fromMs) / MAX_SUMMARY_BUCKETS / unitMs) * unitMs);
   // OpenOrange 1.0.2 treats a leading WITH as a write turn. Keep SELECT first until its read classifier supports CTEs.
   const queryStarted = clock?.now();
   const rows = db.rows<SummaryRow>(

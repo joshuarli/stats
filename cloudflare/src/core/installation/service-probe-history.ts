@@ -21,32 +21,36 @@ export interface ServiceProbeTransitions {
   readonly service: string;
   readonly retentionMs: number;
   readonly limit: number;
-  /** Newest first. The oldest row is the first state seen, not a change from an earlier one. */
+  /** Newest first. The oldest row is the oldest kept: the state in force at the start of the kept history, not necessarily a change. */
   readonly transitions: readonly ProbeTransition[];
 }
 
 type Entered = Pick<ServiceProbeResult, "status" | "httpStatus" | "reason" | "atMs">;
 
-/** Records `result` when its status, HTTP status or reason differs from the last recorded state, or when none is recorded yet. */
+/**
+ * Records `result` when its status, HTTP status or reason differs from the last recorded state, or when none is recorded yet.
+ * A clock that steps back onto the time of an existing row keeps that earlier row.
+ */
 export function recordProbeTransition(sql: SqlDatabase, service: string, result: Entered): void {
   const last = sql.rows<{ status: ProbeTransitionStatus; http_status: number | null; reason: string | null }>(
-    "SELECT status, http_status, reason FROM service_probe_transitions WHERE service = ? ORDER BY at_ms DESC LIMIT 1", service
+    "SELECT status, http_status, reason FROM service_probe_transitions WHERE service = ? ORDER BY rowid DESC LIMIT 1", service
   )[0];
   if (last?.status === result.status && last.http_status === result.httpStatus && last.reason === result.reason) return;
-  sql.run("INSERT OR REPLACE INTO service_probe_transitions (service, at_ms, status, http_status, reason) VALUES (?, ?, ?, ?, ?)", service, result.atMs, result.status, result.httpStatus, result.reason);
+  sql.run("INSERT OR IGNORE INTO service_probe_transitions (service, at_ms, status, http_status, reason) VALUES (?, ?, ?, ?, ?)", service, result.atMs, result.status, result.httpStatus, result.reason);
   sql.run(
     "DELETE FROM service_probe_transitions WHERE service = ? AND at_ms NOT IN (SELECT at_ms FROM service_probe_transitions WHERE service = ? ORDER BY at_ms DESC LIMIT ?)",
     service, service, MAX_PROBE_TRANSITIONS
   );
 }
 
-/** Drops transitions older than retention but keeps each service's newest, which says what state it has been in since. */
+/** Drops transitions older than retention but keeps each service's newest row at or before the cutoff, which is the state in force when the retained window starts. */
 export function purgeProbeTransitions(sql: SqlDatabase, now: number): void {
+  const cutoff = now - PROBE_TRANSITION_RETENTION_MS;
   sql.run(
     `DELETE FROM service_probe_transitions WHERE rowid IN (
        SELECT t.rowid FROM service_probe_transitions t
-       WHERE t.at_ms < ? AND t.at_ms < (SELECT MAX(u.at_ms) FROM service_probe_transitions u WHERE u.service = t.service) LIMIT ?)`,
-    now - PROBE_TRANSITION_RETENTION_MS, PURGE_BATCH
+       WHERE t.at_ms < ? AND t.at_ms < (SELECT MAX(u.at_ms) FROM service_probe_transitions u WHERE u.service = t.service AND u.at_ms <= ?) LIMIT ?)`,
+    cutoff, cutoff, PURGE_BATCH
   );
 }
 

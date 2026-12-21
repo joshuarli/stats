@@ -116,7 +116,7 @@ statsctl service check --service NAME --json
 ```
 
    `--from` (inclusive) and `--to` (exclusive) take epoch milliseconds or ISO 8601 UTC ending in `Z`, need each
-   other, exclude `--window`, and are refused when `--from` is older than the 7-day retention or `--to` is in the
+   other, exclude `--window`, are narrowed to whole minutes (`--from` up, `--to` down), and are refused when `--from` is older than the 7-day retention or `--to` is in the
    future. `payload.buckets` lists only the non-empty buckets (`atMs`, `events`, `failed`, `cancelled`, `status5xx`) for one
    `stepMs`; a longer window has at most 120 buckets, so wider `stepMs`. `service check` `transitions` lists the newest 200 probe state
    changes of the last 7 days, starting at the first probe after the upgrade. A missing bucket is a minute with no delivered event,

@@ -165,13 +165,27 @@ void test("probe state changes are kept with their HTTP status and reason, bound
     purgeProbeTransitions(sql, times[0]! + PROBE_TRANSITION_RETENTION_MS);
     assert.equal(((await (await read()).json()) as ServiceProbeTransitions).transitions.length, 4);
     purgeProbeTransitions(sql, times[2]! + PROBE_TRANSITION_RETENTION_MS + 1);
-    assert.deepEqual(((await (await read()).json()) as ServiceProbeTransitions).transitions.map(item => item.atMs), [times[5], times[4]]);
+    assert.deepEqual(((await (await read()).json()) as ServiceProbeTransitions).transitions.map(item => item.atMs), [times[5], times[4], times[2]]);
     purgeProbeTransitions(sql, times[5]! + 30 * PROBE_TRANSITION_RETENTION_MS);
     assert.deepEqual(((await (await read()).json()) as ServiceProbeTransitions).transitions.map(item => item.atMs), [times[5]]);
 
     for (let index = 0; index < MAX_PROBE_TRANSITIONS + 5; index += 1) recordProbeTransition(sql, "flap", { status: index % 2 === 0 ? "down" : "ok", httpStatus: null, reason: null, atMs: 1000 + index });
     assert.equal(harness.db.prepare("SELECT COUNT(*) AS n FROM service_probe_transitions WHERE service = 'flap'").get()!["n"], MAX_PROBE_TRANSITIONS);
     assert.equal(harness.db.prepare("SELECT MIN(at_ms) AS at FROM service_probe_transitions WHERE service = 'flap'").get()!["at"], 1005);
+
+    const DAY = 86_400_000;
+    recordProbeTransition(sql, "stale", { status: "down", httpStatus: 503, reason: "http 503", atMs: 10 * DAY });
+    recordProbeTransition(sql, "stale", { status: "ok", httpStatus: 200, reason: null, atMs: 16 * DAY });
+    purgeProbeTransitions(sql, 17 * DAY + 1);
+    assert.deepEqual(harness.db.prepare("SELECT at_ms, status FROM service_probe_transitions WHERE service = 'stale' ORDER BY at_ms").all().map(row => [row["at_ms"], row["status"]]), [[10 * DAY, "down"], [16 * DAY, "ok"]], "the state in force at the cutoff outlives it");
+    purgeProbeTransitions(sql, 26 * DAY + 1);
+    assert.deepEqual(harness.db.prepare("SELECT at_ms FROM service_probe_transitions WHERE service = 'stale'").all().map(row => row["at_ms"]), [16 * DAY]);
+
+    recordProbeTransition(sql, "skew", { status: "down", httpStatus: null, reason: null, atMs: 5000 });
+    recordProbeTransition(sql, "skew", { status: "ok", httpStatus: 200, reason: null, atMs: 6000 });
+    recordProbeTransition(sql, "skew", { status: "down", httpStatus: null, reason: null, atMs: 5500 });
+    recordProbeTransition(sql, "skew", { status: "ok", httpStatus: 200, reason: null, atMs: 5500 });
+    assert.deepEqual(harness.db.prepare("SELECT at_ms, status FROM service_probe_transitions WHERE service = 'skew' ORDER BY at_ms").all().map(row => [row["at_ms"], row["status"]]), [[5000, "down"], [5500, "down"], [6000, "ok"]], "a clock step back adds rows and never overwrites one");
 
     assert.equal((await harness.core.fetch(new Request("https://installation/admin/services/web", { method: "PATCH", body: JSON.stringify({ healthUrl: "https://web.example/changed" }) }))).status, 200);
     assert.deepEqual(((await (await read()).json()) as ServiceProbeTransitions).transitions, []);

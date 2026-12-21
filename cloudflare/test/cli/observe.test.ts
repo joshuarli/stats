@@ -394,6 +394,18 @@ await test("observe application reads an exact --from/--to window with minute bu
     await refuse(["--to", iso(toMs)], /--from.*--to/u);
     await refuse(["--from", iso(fromMs), "--to", iso(toMs), "--window", "1h"], /--window.*--from|--from.*--window/u);
     await refuse(["--from", "yesterday", "--to", iso(toMs)], /epoch milliseconds or an ISO 8601 UTC time/u);
+    await refuse(["--from", "2026-02-30T10:00:00Z", "--to", iso(toMs)], /epoch milliseconds or an ISO 8601 UTC time/u);
+    await refuse(["--from", "2026-12-20T24:00:00Z", "--to", iso(toMs)], /epoch milliseconds or an ISO 8601 UTC time/u);
+    await refuse(["--from", String(toMs - 59_000), "--to", String(toMs - 1_000)], /at least one whole minute/u);
     assert.equal(origin.seen.length, seen);
+
+    const unaligned = await run(origin, ["observe", "application", "--service", "stuff", "--from", String(fromMs - 59_000), "--to", String(toMs + 59_000 - 60_000)]);
+    assert.equal(unaligned.code, EXIT.ok, unaligned.stdout + unaligned.stderr);
+    const narrowed = JSON.parse(unaligned.stdout) as { windows: unknown; payload: { buckets: { fromMs: number; toMs: number } } };
+    assert.deepEqual(narrowed.windows, [{ fromMs, toMs: toMs - 60_000 }]);
+    assert.deepEqual([narrowed.payload.buckets.fromMs, narrowed.payload.buckets.toMs], [fromMs, toMs - 60_000]);
+
+    const withSeconds = await run(origin, ["observe", "application", "--service", "stuff", "--from", iso(fromMs).replace(".000Z", "Z"), "--to", iso(toMs).replace(":00.000Z", "Z")]);
+    assert.equal(withSeconds.code, EXIT.ok, withSeconds.stdout + withSeconds.stderr);
   });
 });

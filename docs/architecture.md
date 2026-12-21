@@ -589,9 +589,9 @@ Each bar has `probes`, `up` and `meanMs`; a bar with no probe result has
 changes, newest first, with no query parameters. A row (`atMs`, `status`,
 `httpStatus`, `reason`) is written when a probe's status, HTTP status or
 reason differs from the last row, or when the service has none. Rows are kept
-for 7 days and at most 200 per service; each service's newest row is kept however
-old, because it says what state the service has been in since. The oldest row is
-the first state seen, not a change. Changing a service's health URL or deleting
+for 7 days and at most 200 per service; each service's newest row at or before
+the 7-day cutoff is kept, because it says what state the service was in when the
+retained window starts. The oldest row is the oldest kept, not necessarily a change. Changing a service's health URL or deleting
 it clears them. They start when the server first records a probe after it gained
 the table. The table (`service_probe_transitions`, schema version 12) joins the
 installation export, so an export from an earlier release does not import into

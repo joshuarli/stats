@@ -1,5 +1,6 @@
 export const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+export const MAX_SUMMARY_BUCKETS = 120;
 
 export const MAX_ERRORS_PER_INVOCATION = 4;
 export const MAX_FRAMES_PER_ERROR = 32;

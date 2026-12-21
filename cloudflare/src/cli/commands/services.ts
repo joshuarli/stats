@@ -654,7 +654,7 @@ function probeHistoryLines(history: ServiceProbeTransitions | null): string[] {
   const shown = history.transitions.slice(0, TEXT_ROWS);
   return [
     "probe history, newest first (a row is written when the status, HTTP status or reason changes):",
-    ...table(shown.map(item => [timeText(item.atMs), item.status, item.httpStatus === null ? "-" : String(item.httpStatus), item.reason ?? "-", item === oldest ? "first state seen" : ""])).map(line => `  ${line.trimEnd()}`),
+    ...table(shown.map(item => [timeText(item.atMs), item.status, item.httpStatus === null ? "-" : String(item.httpStatus), item.reason ?? "-", item === oldest ? "oldest kept" : ""])).map(line => `  ${line.trimEnd()}`),
     ...(history.transitions.length > shown.length ? [`  ${history.transitions.length - shown.length} older rows omitted; use --json`] : [])
   ];
 }

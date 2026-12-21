@@ -336,5 +336,6 @@ await test("an exact two-hour window reads one-minute buckets with exact bounds,
     assert.deepEqual(summary.buckets.filter(bucket => bucket.failed > 0).map(bucket => [bucket.atMs, bucket.events, bucket.failed, bucket.status5xx]), [30, 31, 32, 33].map(minute => [fromMs + minute * M, 2, 2, 2]));
     assert.equal(summary.totals?.events, 20);
     assert.equal(summary.totals?.failed, 8);
+    for (const [hours, stepMs] of [[1, M], [2, M], [3, 90_000], [6, 180_000]] as const) assert.equal(readApplicationSummary(db, "stats", T0, { fromMs: toMs - hours * H, toMs }).stepMs, stepMs, `${hours} h`);
   } finally { db.db.close(); }
 });

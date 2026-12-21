@@ -4,6 +4,7 @@ import { SERVICE_NAME } from "../../protocol.ts";
 import type { ApplicationBuckets } from "../../observe/client/decode.ts";
 import type { Exploration, ExternalOperationTotals, IssueSummary, LagTotals, Page, RolloutImpact, RouteStats, StatsWindow, TracePage } from "../../observe/core/store.ts";
 import { OPERATION_BUCKET_MS, RETENTION_MS } from "../../observe/core/limits.ts";
+import { MINUTE_MS } from "../../limits.ts";
 import { POLICIES } from "../../observe/core/policies.ts";
 import { observeWindowPath } from "../verify/gather.ts";
 import { VERSION, type Stage } from "../../observe/core/model.ts";
@@ -40,12 +41,23 @@ function trailingWindow(context: CommandContext): Window & { readonly span: stri
 const EXACT_TIME = /^(?:[0-9]{1,15}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,3})?)?Z)$/u;
 
 function exactTime(value: string, flag: string): number {
-  const atMs = EXACT_TIME.test(value) ? (/^[0-9]+$/u.test(value) ? Number(value) : Date.parse(value)) : Number.NaN;
+  const atMs = EXACT_TIME.test(value) ? (/^[0-9]+$/u.test(value) ? Number(value) : isoTime(value)) : Number.NaN;
   if (!Number.isSafeInteger(atMs)) throw usageError(`--${flag} must be epoch milliseconds or an ISO 8601 UTC time ending in Z`);
   return atMs;
 }
 
-/** An exact [from, to) window inside observe retention, or the trailing window when neither bound is given. */
+function isoTime(value: string): number {
+  const parts = /^(.{16})(?::([0-9]{2})(?:\.([0-9]{1,3}))?)?Z$/u.exec(value);
+  const atMs = Date.parse(value);
+  const canonical = `${parts?.[1]}:${parts?.[2] ?? "00"}.${(parts?.[3] ?? "").padEnd(3, "0")}Z`;
+  return Number.isNaN(atMs) || new Date(atMs).toISOString() !== canonical ? Number.NaN : atMs;
+}
+
+/**
+ * An exact window inside observe retention, or the trailing window when neither bound is given.
+ * An exact window is narrowed to whole minutes (--from rounds up, --to rounds down), so the operation totals and
+ * the buckets cover the same minutes; the payload reports the narrowed window.
+ */
 function applicationWindow(context: CommandContext): Window & { readonly span: string | null } {
   const from = context.option("from");
   const to = context.option("to");
@@ -57,7 +69,10 @@ function applicationWindow(context: CommandContext): Window & { readonly span: s
   if (toMs > nowMs) throw usageError(`--to is in the future; events with a future time are rejected at ingest (now is ${new Date(nowMs).toISOString()})`);
   const earliestMs = nowMs - RETENTION_MS;
   if (fromMs < earliestMs) throw usageError(`--from is beyond the 7-day observe retention; the earliest start is ${new Date(earliestMs).toISOString()}`);
-  return { fromMs, toMs, span: null };
+  const wholeFromMs = Math.ceil(fromMs / MINUTE_MS) * MINUTE_MS;
+  const wholeToMs = Math.floor(toMs / MINUTE_MS) * MINUTE_MS;
+  if (wholeFromMs >= wholeToMs) throw usageError("--from and --to must span at least one whole minute");
+  return { fromMs: wholeFromMs, toMs: wholeToMs, span: null };
 }
 
 export async function read<T>(context: CommandContext, service: string, path: string, decode: (value: unknown) => T): Promise<T> {
@@ -460,7 +475,8 @@ export const observeApplicationCommand = defineCommand<ApplicationPayload>({
   limitations: [
     "Observe retention is 7 days; --from earlier than that, or --to in the future, is refused.",
     "The window is half-open [from, to). Without --from and --to it ends now; events with a future time are rejected at ingest.",
-    "buckets lists the non-empty buckets of the window, at most 120: a two-hour window gives one-minute buckets, a longer one wider buckets, and stepMs says which. A minute older than the raw events is read from rollups, so the window can widen to whole minutes.",
+    "--from rounds up and --to rounds down to whole minutes, and the payload reports that window; a window with no whole minute is refused.",
+    "buckets lists the non-empty buckets of the window, at most 120: a window of up to two hours gives one-minute buckets, a longer one wider buckets, and stepMs says which.",
     `Text shows the top ${TEXT_ROWS} operations by event count.`
   ],
   async run(context) {
@@ -473,6 +489,7 @@ export const observeApplicationCommand = defineCommand<ApplicationPayload>({
       read(context, name, `/external/operations?${query}`, decodeExternalOperations),
       read(context, name, `/external/telemetry/summary?${query}`, decodeApplicationBuckets)
     ]);
+    if (span.span === null && (buckets.fromMs !== totals.fromMs || buckets.toMs !== totals.toMs)) throw transportError("contract", `the totals cover [${totals.fromMs}, ${totals.toMs}) but the buckets cover [${buckets.fromMs}, ${buckets.toMs})`);
     return { project: name, windows: [{ fromMs: totals.fromMs, toMs: totals.toMs }], payload: { span: span.span, fromMs: totals.fromMs, toMs: totals.toMs, source: "application", buckets, operations: totals.operations, ...(totals.frames === undefined ? {} : { frames: totals.frames }) } };
   },
   render(payload) {

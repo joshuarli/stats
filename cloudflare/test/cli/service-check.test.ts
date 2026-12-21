@@ -120,7 +120,7 @@ await test("service check lists the probe's state changes newest first, and says
     const text = await runCli(["service", "check", "--service", "web", "--origin", target.origin], {});
     assert.match(text.stdout, /probe history, newest first/u);
     assert.match(text.stdout, /2023-11-14T22:15:00\.000Z\s+down\s+503\s+http 503/u);
-    assert.match(text.stdout, /2023-11-14T22:13:20\.000Z\s+ok\s+200\s+-\s+first state seen/u);
+    assert.match(text.stdout, /2023-11-14T22:13:20\.000Z\s+ok\s+200\s+-\s+oldest kept/u);
 
     target.transitions = { service: "web", retentionMs: 604_800_000, limit: 200, transitions: [] };
     assert.match((await runCli(["service", "check", "--service", "web", "--origin", target.origin], {})).stdout, /probe history: no state recorded yet/u);
