@@ -333,6 +333,75 @@ SIG-4 input, the gaps this outage exposed:
 5. **Silence versus failure.** Report per-lifetime heartbeat gaps against the expected rate, so that a 12-minute hole or a drop to a floor of 55 a minute reads as a delivery or edge gap, not idleness. An edge failure (1027, 530) never reaches the producer. Stuff's external probe (STUF-228) is the only signal for those, and it must not depend on the edge it watches.
 6. **Exact past windows in statsctl.** `observe application --from/--to`, with buckets (STA-157).
 
+#### Stuff producer 0.3.0 adoption: measured (2026-12-21)
+
+Read-only measurement against production `stats-node-5ca0b420ddce` (unchanged since 2026-12-20 23:00; the self-frames change in #112 is not deployed, so the receiver-side change is Stuff's alone). Stuff `native-68e5ae93bcec` (producer 0.3.0: native interval frames, 1% `registry.request` success sampling, failures first 5 a minute per operation and code then 1 in 100, `stuff.native.runtime` every 5 minutes) deployed 00:41:45 UTC, marker 00:44:49. Before is the full-detail 0.2 producer. Windows: **B1h** 23:05–00:05 and **A1h** 01:45–02:45 (same receiver release, the only fair pair for CPU and I/O); **B2h** 22:30–00:30 (minus the 23:00–23:05 receiver deploy and the 00:10–00:13 tunnel outage for per-minute means) and **A2h** 00:45–02:45. Sources: the exact-window application reads (`/api/observe/stuff/external/operations`, `.../telemetry/summary`, `.../external`), the host agent's per-minute cgroup series (`/api/v1/hosts/HOST/services?fromMs&toMs`) and raw host history for eth0 and `vda`, plus read-only guest samples of the receiver cgroup every 5 minutes from 01:20 to 02:45. Other services' ingest was constant across the windows (discover and discover-preview 122 and 120 events an hour before and after), and Stuff was about 97% of all stored application events before.
+
+| Measure (per minute unless stated) | Before | After | Change |
+| --- | --- | --- | --- |
+| Stuff stored events, B1h to A1h | 230.0 | 4.1 | -98.2% |
+| Stuff stored events, B2h to A2h (120 min totals 32,792 and 596) | 273 | 4.97 | -98.2% |
+| Exact `registry.request` from frames, A2h (A1h) | not available | 436.7 (349.9) | stored share of exact: 524 of 52,405 (1.00%); A1h 210 of 20,995 (1.00%) |
+| Frames received, A2h | 0 | 1.81 (217 frames, 142,432 B, mean 656 B) | about 20 B/s |
+| Failures, stored and exact | 0 | 0 | the failure rule was not exercised: no failure occurred in any measured window |
+| Receiver service CPU, mean (p95), B1h to A1h | 8.23 (15.4) millicores | 4.02 (6.95) | -51% |
+| Receiver service CPU, B2h to A2h | 8.95 | 4.47 | -50% |
+| Receiver cgroup writes, B1h to A1h | 200 KB/s | 42 KB/s | -79%; guest sample cgroup `io.stat` 41.5 KB/s, 2.3 write ops/s over 01:20–02:45 |
+| Guest `vda` writes, B1h to A1h | 267 KB/s, 23.8 writes/s | 56 KB/s, 6.3 writes/s | -79% and -74% |
+| Guest eth0 receive, B1h to A1h | 9.01 KB/s, 16.2 packets/s | 1.43 KB/s, 4.8 packets/s | -84% and -70% |
+| Guest eth0 transmit | 3.05 KB/s | 0.85 KB/s | -72% (A2h 1.97 includes this investigation's reads) |
+
+Same clock hours on earlier days (older receiver release, so context only): 12-20 00:45–02:45 stored 340 events a minute, CPU 11.5 millicores, writes 442 KB/s, eth0 receive 8.85 KB/s; 12-19 00:45–02:45 stored 273 a minute. A2h's exact 437 requests a minute is at least that traffic, so the fall is not lower load.
+
+- **Writes are the win; CPU is small.** The saved 158 KB/s is about 13.6 GB a day of guest writes, or about 42 KB for each stored event removed (WAL commits with `synchronous=FULL`, indexes and rollups). The CPU saving is 4 millicores. Within the before period a per-minute regression of receiver CPU on Stuff events a minute has slope 0.0069 millicores per event a minute with R² 0.20 (n=87), which explains about 1.9 of the 4.2 millicores seen; the rest is coincident but not isolated. Treat the CPU split as unproven.
+- **File sizes show nothing.** `stats.sqlite` stayed 525,205,504 B and the Stuff observe store 3,432,316,928 B through the whole sample; the WAL stayed 0.75–1.07 MB. Growth is capped by retention, so only write counters measure the change.
+- **Rows by table are not measured.** The receiver holds its databases with `locking_mode=EXCLUSIVE`, the guest has no `sqlite3`, and a copy would add the I/O being measured. From counts: event rows 230 to 4.1 a minute, frame rows 0 to 1.81, and each frame adds two digest and eviction-index rows (#110), so about 230 rows become about 9.5, -96%.
+- **Network attribution is inferred, not logged.** The guest counter covers every inbound request, and the receiver does not log ingest sizes. Stuff's payload accounts for only part: 230 events a minute at 385 B is 1.5 KB/s, and 0.05 KB/s after (4.1 events at 434 B plus frames). The rest of the 7.6 KB/s fall is probably per-request overhead, since the 0.2 producer sent many small batches. No other source changed, so I attribute the fall to Stuff, but this is an estimate.
+- **Forecast against measurement.** Forecast: about 28,000 raw events a week from 2.17 million. Stored in the 7 days to 2026-12-21 00:40: 2,355,684 (2,326,642 `registry.request`, 118,864 of them failed in the 12-19 outage). Measured sampling is 1.00% of exact requests. Scaling A2h to the week's mean traffic gives about 27,000 sampled requests plus 6,048 runtime events (3 instances, every 5 minutes), about 33,000 a week (-98.6%); the 28,000 forecast falls out if the 0.2 baseline is taken as complete. It is not: see the next point. This is a projection from 2 hours at 1.6 times the weekly mean traffic, not a week of data.
+- **The 0.2 baseline was lossy.** The old producers dropped events in their own queue. Reader 8090 dropped 1,627 of 8,309 recorded (19.6%) between 00:00 and 00:16, 24.4% over its lifetime; the publisher 41.7% and reader 8092 12.3%. After adoption the exact count drops nothing; one event was dropped (`eventsDropped` 1 of 54,374 recorded on reader 8090). Stored-event savings therefore understate the true request volume before.
+
+**Three-instance coverage (A2h: status `complete`, no gaps, 3 lifetimes).** Producer ids map to instances through the `instance` field of `stuff.native.runtime` events:
+
+| Producer | Instance | Started | Frames, A2h (sequences) | Recorded (lifetime) |
+| --- | --- | --- | --- | --- |
+| `d84090dd` | native-reader-8090 | 00:41:34 | 120 (5..124), contiguous | 54,374; 52,405 requests in A2h, 98.96% sampled out |
+| `f6ae4413` | native-publisher-8094 | 00:41:59 | 49 (2..50), contiguous | 25; runtime events only |
+| `c51eaa96` | native-reader-8092 | 00:46:39 | 48 (1..48), contiguous | 24; runtime events only |
+
+All three report from one start each, no restart and no final frame yet (none has shut down). Reader 8090 serves all registry traffic; the publisher and reader 8092 recorded no `registry.request` in A2h, so they are covered but carry no Stuff request detail. Reader 8092 started 5 minutes after the others, which fits a rolling deploy.
+
+**"No final frame after sequence 1".** A producer rolls a frame when it records something, and an idle interval is sent as one long empty frame only when the next record arrives or the 5-minute runtime event fires (received 45–49 s after its end). Between records the receiver has no frame for the tail of the window, and `evaluateFrameSide` reports `producer ID has no final frame after sequence N at TIME` when the last frame ends before the window does (`evaluateFrameSide` in `frames.ts`). A producer that has just started shows N=1 (reader 8092 at 00:46:39: sequence 1 covered 00:46:39–00:47:00, and sequence 2 did not exist until the runtime event). It is a read-timing effect, not a lost frame: A2h and A1h read after 02:52 are complete. A window's end therefore needs at least 5 minutes of settle time, which the 1-hour verify rule already gives.
+
+**Root sampling propagation: not exercised, and not satisfied by the producers.**
+
+- Stuff passes no trace. `recordOperation` and `recordSample` build no `trace`, nothing in `crates/stuff-worker` reads or writes `traceparent`, and 0 of 2,995 retained events (00:30–01:19) and 0 of 5,000 in the last hour carry one. Without a trace id the producer keeps every 100th success per process (a counter), so the reader and publisher decide independently. In the production trace read (`/api/observe/stuff/traces`) there are none. Nothing forwards context across the reader to publisher hop either, and the publisher recorded no request operation in the window, so there is no pair to inspect in production.
+- No service sends trace context into Stuff or Stuff into another. Across all eight services in the last hour only `stats` carries traces (90 of 90 events, 3 with a parent), all its own, and `/api/observe/stats/traces/ID` returns them as one whole trace with `missingParent` false.
+- Offline with the vendored Stuff producer (200,000 requests, a root and a child producer, fake sink): as deployed (no trace) 2,000 and 2,000 kept, 0 traces whole; trace passed with equal 1% policies, 1,963 of 1,963 whole; child at 5% keeps 10,038 against 1,991 and only 19.8% of kept traces are whole (8,047 child spans have no kept root, which the receiver reports as missing a parent); child at 0.1% keeps 196, 1,759 roots have no child. Exact counts were 200,000 on both sides in every case. The keep decision is a hash of the trace id against the local rate, so same id plus same rate agrees, but a downstream policy that differs does not inherit the root's decision. The open item from #109, "downstream services honor the propagated root sampling decision when their local policies differ", is therefore false today. Follow-up: carry the root's keep decision (the W3C `sampled` flag) in the producer API, and have Stuff's reader parse or create `traceparent`, forward it to the publisher and pass `trace`.
+
+**Sampling-independent verification.** `statsctl verify --service stuff --deployment latest` with a scratch copy of `bench/policies/service-example.json` (metric `application.duration`, operation `registry.request`) returned `insufficient-data` (exit 5) at 02:53. The side is on the frame path: after-window application evidence comes from frames (exact counts), not from the 1% events, so a sampling-rate change cannot move it. It is unavailable for two reasons, one not in the producers:
+
+1. The before side is legacy and incomplete: `gaps-observed`, because of the 0.2 queue drops above. It cannot be repaired.
+2. The after side fails with `producer d84090dd... starts at sequence 9 without sequence 1`. This looks like a verifier defect. `service-compare.ts:492` gives both sides `readFromMs` = before start minus 5 minutes, and `frames.ts:308` tests the first selected frame, which for a window that begins after the producer started is the baseline frame (here sequence 9). A deployment whose producers start at the deploy can then never pass a frame verify unless the window starts inside the first frame. The check should look at the lifetime's first retained frame, not the first selected one. By code reading only; I did not reproduce it offline.
+
+So the verify path cannot yet certify the 0.3.0 release by exact counts. The exact-window `/operations` read does (A2h and A1h `complete`; A2h mean 16.3 ms from exact sums against 16.2 ms from the 1% sample).
+
+Anomaly for Stuff, not explained: `stuff.native.runtime` CPU rose after the deploy at the same request rate (reader 8090 857 to 1,518 ms a minute at about 550 requests a minute; reader 8092 88 to 385 ms at 120). The release changed more than the producer and the event changed from 1-minute to 5-minute with renamed maxima fields, so I do not attribute it to the producer. It is worth a paired read from the Stuff host's own CPU history.
+
+Commands (scratch under `.work/tmp/adoption`, read-only, `STATS_URL=https://stats.17166969.xyz`; `FROM` and `TO` epoch ms):
+
+```sh
+curl -fsS "$STATS_URL/api/observe/stuff/external/operations?from=FROM&to=TO"
+curl -fsS "$STATS_URL/api/observe/stuff/external/telemetry/summary?from=FROM&to=TO"
+curl -fsS "$STATS_URL/api/observe/stuff/external?from=FROM&to=TO&limit=5000"
+curl -fsS "$STATS_URL/api/v1/hosts/HOST/services?fromMs=FROM&toMs=TO"
+curl -fsS "$STATS_URL/api/v1/hosts/HOST/history?from=FROM&to=TO&kinds=summary,disks,nets,filesystems,block&volume=1"
+statsctl verify --service stuff --deployment latest --policy .work/tmp/adoption/stuff-verify-policy.json --json
+```
+
+Guest samples came from one read-only `sh -s` over the guest's `/sys/fs/cgroup/openrc.stats-node.main` (`cpu.stat`, `io.stat`, `memory.current`), `/proc/PID/io`, `/proc/net/dev`, `/proc/diskstats` and `stat` on the database files.
+
+What this does not prove: a week of steady state, any failure-path behavior (no failures occurred), query responsiveness, producer overhead on the Stuff host, a CPU split between Stuff and other load, or the per-table rows written.
+
 ### Budgets and proof
 
 Reuse existing FF-2 deterministic self-observation count gates and the existing
