@@ -304,7 +304,7 @@ export function evaluateFrameSide(input: FrameSideInput): FrameSideEvaluation {
         gaps.push(`producer ${producer} has out-of-order sequences ${previous.sequence} and ${next.sequence}`);
       }
     }
-    const first = selected[0]?.frame;
+    const first = ordered[0]?.frame;
     if (first !== undefined && first.sequence !== 1 && first.fromMs > readFromMs && startedAtMs >= nowMs - RETENTION_MS) gaps.push(`producer ${producer} starts at sequence ${first.sequence} without sequence 1`);
     const last = ordered.at(-1)!.frame;
     if (last.toMs < bounds.toMs && !last.final) gaps.push(`producer ${producer} has no final frame after sequence ${last.sequence} at ${new Date(last.toMs).toISOString()}`);
