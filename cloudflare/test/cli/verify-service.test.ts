@@ -507,6 +507,20 @@ await test("frame comparison accepts a restart at sequence 1 and rejects missing
   assert.equal(overflowVerify.document.payload?.target.before, null);
 });
 
+await test("frame comparison accepts a producer that started before the after window and still rejects a lost start", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const beforePop = windowPopulation(bounds.before, "before-producer", 20);
+  const afterPop = windowPopulation({ fromMs: bounds.after.fromMs - 10 * 60_000, toMs: bounds.after.toMs }, "after-producer", 10);
+  const started = withApplicationFrames([...beforePop.frames, ...afterPop.frames], []);
+  assert.equal(started.applicationSuppression, null, started.applicationSuppression?.detail);
+  assert.equal(started.applicationCoverage?.after.completeness, "complete");
+  assert.equal(started.work[0]?.after.successes, 120);
+
+  const lostStart = withApplicationFrames([...beforePop.frames, ...afterPop.frames.filter(record => record.frame.sequence > 3)], []);
+  assert.equal(lostStart.applicationSuppression?.code, "application-unavailable");
+  assert.match(lostStart.applicationSuppression?.detail ?? "", /after-producer starts at sequence 4 without sequence 1/u);
+});
+
 await test("frame lifecycle states distinguish restart, clean shutdown, missing final, clock regression and mismatched totals", async () => {
   const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
   const beforePop = windowPopulation(bounds.before, "before-producer", 20, { split: true });

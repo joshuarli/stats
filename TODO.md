@@ -91,15 +91,6 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** none
 - **Effort:** M
 
-### STA-158 · P2 · Frame verify rejects a producer that started before the read window
-
-- **Area:** Verification · Frames
-- **Where:** cloudflare/src (service-compare.ts:492, frames.ts:308)
-- **Problem:** On 2026-12-21, `statsctl verify --service stuff --deployment latest` failed the after side with "producer d84090dd... starts at sequence 9 without sequence 1". Both sides read from the before window's start minus 5 minutes, and the check tests the first selected frame, which for a window that starts after the producer did is a later frame. A deployment whose producers start at the deploy can then never pass a frame verify unless the window starts inside the first frame. Found by code reading in #113; not reproduced offline.
-- **Recommendation:** Reproduce with a fixture lifetime whose first frame precedes the window, then check continuity from the lifetime's first retained frame instead of the first selected one. Acceptance: the fixture passes and a real gap still fails; `verify --service stuff` no longer reports the false start.
-- **Fix with:** root-cause
-- **Effort:** S
-
 ### STA-159 · P3 · Producers do not carry the root's sampling decision across services
 
 - **Area:** Producers · Tracing
