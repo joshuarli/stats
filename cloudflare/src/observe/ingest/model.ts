@@ -25,6 +25,8 @@ export const WORK_KEY = /^[a-z][a-z0-9_]{0,31}$/u;
 export const TRACE_ID = /^(?!0{32})[0-9a-f]{32}$/u;
 export const SPAN_ID = /^(?!0{16})[0-9a-f]{16}$/u;
 export const ERROR_CODE = /^[a-z][a-z0-9_.-]{0,63}$/u;
+export const PRODUCER_PACKAGE_NAME = /^[A-Za-z@][A-Za-z0-9@._/-]{0,63}$/u;
+export const PRODUCER_PACKAGE_VERSION = /^[0-9][A-Za-z0-9._+-]{0,63}$/u;
 export const SUCCESS_OUTCOME = "ok";
 
 export interface ExternalTrace {
@@ -157,9 +159,25 @@ export interface FrameDigestRecord {
   readonly frame: FrameDigest;
 }
 
+/** The package that built a batch, as its own name and version; frame producers identify a process lifetime instead. */
+export interface ProducerPackage {
+  readonly name: string;
+  readonly version: string;
+}
+
+export interface ProducerPackageRecord extends ProducerPackage {
+  readonly firstSeenAtMs: number;
+  readonly lastSeenAtMs: number;
+}
+
+export interface ExternalProducers {
+  readonly producers: readonly ProducerPackageRecord[];
+}
+
 export interface ExternalBatch {
   readonly events: readonly ExternalEvent[];
   readonly intervals?: readonly IntervalFrame[];
+  readonly producer?: ProducerPackage;
 }
 
 export interface ExternalEventRecord {

@@ -36,7 +36,7 @@ function legacyDatabase() {
     setFence(sql, true);
     const manifest = exportManifest(sql, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
     const canonical = manifest.tables.filter(table => !ACCUMULATED_TABLES.has(table.name));
-    assert.equal(canonical.length, 18);
+    assert.equal(canonical.length, 19);
     const legacy = wrap(new DatabaseSync(":memory:"));
     for (const table of canonical) legacy.run(table.sql);
     return legacy;
@@ -162,7 +162,7 @@ await test("snapshot import rebuilds the projection, keeps rollups whose raw row
     for (const sql of [from, to]) initializeMaintenance(sql);
     setFence(from, true);
     const manifest = exportManifest(from, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
-    assert.equal(manifest.tables.length, 20);
+    assert.equal(manifest.tables.length, 21);
     beginImport(to, manifest, APPLICATION_SNAPSHOT_POLICY);
     for (const table of manifest.tables) {
       const page = exportPage(from, table.name, null, 2000, APPLICATION_SNAPSHOT_POLICY);

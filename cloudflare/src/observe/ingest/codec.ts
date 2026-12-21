@@ -3,8 +3,8 @@ import { parseStack } from "../core/stack.ts";
 import { MAX_FUTURE_SKEW_MS, RETENTION_MS } from "../core/limits.ts";
 import {
   ERROR_CODE, EVENT_ID, FRAME_IDLE_MS, FRAME_MINUTE_MS, HOST, INGEST_SCHEMA_VERSION, INSTANCE, MAX_DURATION_MS, MAX_EVENTS, MAX_FRAME_SERIES, MAX_FRAME_SERIES_BYTES,
-  MAX_HISTOGRAM_BUCKET, MAX_WORK_MEASUREMENTS, MAX_WORK_VALUE, OPERATION, OUTCOME, RELEASE, SERVICE_SLUG, SPAN_ID, SUCCESS_OUTCOME, TRACE_ID, WORK_KEY,
-  type ProducerDelivery, type ExternalBatch, type ExternalDecode, type ExternalDecodeCode, type ExternalError, type ExternalEvent, type ExternalTrace,
+  MAX_HISTOGRAM_BUCKET, MAX_WORK_MEASUREMENTS, MAX_WORK_VALUE, OPERATION, OUTCOME, PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, RELEASE, SERVICE_SLUG, SPAN_ID, SUCCESS_OUTCOME, TRACE_ID, WORK_KEY,
+  type ProducerPackage, type ProducerDelivery, type ExternalBatch, type ExternalDecode, type ExternalDecodeCode, type ExternalError, type ExternalEvent, type ExternalTrace,
   type FrameOverflow, type FrameProducer, type FrameSeries, type FrameSeriesWork, type FrameTotals, type IntervalFrame
 } from "./model.ts";
 
@@ -108,6 +108,12 @@ function frameProducerOf(value: unknown, options: DecodeOptions): FrameProducer 
   if (typeof id !== "string" || !EVENT_ID.test(id)) return fail("invalid_producer", "producer.id must be 1-64 letters, digits, or ._:- starting with a letter or digit");
   if (!isCount(startedAtMs, 1) || startedAtMs > options.nowMs + MAX_FUTURE_SKEW_MS) return fail("invalid_producer", "producer.startedAtMs must be a positive integer no more than five minutes in the future");
   return { id, startedAtMs };
+}
+
+function producerPackageOf(value: unknown): ProducerPackage | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2 || !("name" in value) || !("version" in value)) return null;
+  const { name, version } = value;
+  return typeof name === "string" && PRODUCER_PACKAGE_NAME.test(name) && typeof version === "string" && PRODUCER_PACKAGE_VERSION.test(version) ? { name, version } : null;
 }
 
 function frameTotalsOf(value: unknown): FrameTotals | null {
@@ -289,7 +295,7 @@ function eventOf(value: unknown, options: DecodeOptions, seen: Set<string>): Ext
 export function decodeBatchValue(value: unknown, options: DecodeOptions): ExternalDecode {
   if (!isRecord(value)) return fail("invalid_batch", "body must be an object with events");
   const keys = Object.keys(value);
-  if (keys.some(key => key !== "events" && key !== "intervals")) return fail("invalid_batch", "body must be an object with only events and intervals");
+  if (keys.some(key => key !== "events" && key !== "intervals" && key !== "producer")) return fail("invalid_batch", "body must be an object with only events, intervals and producer");
   if (!("events" in value)) return fail("invalid_batch", "body is missing events");
   const raw = value["events"];
   if (!Array.isArray(raw)) return fail("invalid_batch", "events must be an array");
@@ -297,6 +303,8 @@ export function decodeBatchValue(value: unknown, options: DecodeOptions): Extern
   const rawIntervals = value["intervals"];
   if (rawIntervals !== undefined && (!Array.isArray(rawIntervals) || rawIntervals.length === 0)) return fail("invalid_intervals", "intervals must be a non-empty array when present");
   if (raw.length === 0 && rawIntervals === undefined) return fail("invalid_batch", "events must be a non-empty array when intervals is absent");
+  const producer = value["producer"] === undefined ? undefined : producerPackageOf(value["producer"]);
+  if (producer === null) return fail("invalid_producer", "producer must be exactly { name, version } with a package name and a version starting with a digit");
   const seen = new Set<string>();
   const events: ExternalEvent[] = [];
   for (const item of raw) {
@@ -312,7 +320,7 @@ export function decodeBatchValue(value: unknown, options: DecodeOptions): Extern
       intervals.push(frame);
     }
   }
-  return { ok: true, batch: { events, ...(rawIntervals === undefined ? {} : { intervals }) } };
+  return { ok: true, batch: { events, ...(rawIntervals === undefined ? {} : { intervals }), ...(producer === undefined ? {} : { producer }) } };
 }
 
 export function decodeBatch(text: string, options: DecodeOptions): ExternalDecode {
@@ -392,5 +400,5 @@ export function encodeIntervalFrame(frame: IntervalFrame): string {
 
 export function encodeBatch(batch: ExternalBatch): string {
   const intervals = batch.intervals;
-  return JSON.stringify({ events: batch.events.map(plainEvent), ...(intervals === undefined || intervals.length === 0 ? {} : { intervals: intervals.map(plainFrame) }) });
+  return JSON.stringify({ events: batch.events.map(plainEvent), ...(batch.producer === undefined ? {} : { producer: { name: batch.producer.name, version: batch.producer.version } }), ...(intervals === undefined || intervals.length === 0 ? {} : { intervals: intervals.map(plainFrame) }) });
 }

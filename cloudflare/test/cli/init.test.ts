@@ -19,7 +19,7 @@ await test("init prints the six onboarding steps for a named service and languag
   try {
     const run = await runCli(["init", "--service", "shop", "--language", "typescript"], { STATS_URL: origin.origin });
     assert.equal(run.code, 0, run.stderr);
-    for (const needle of ["service create --name shop", "pnpm add @stats/producer@0.3.0", "frames: true", "local-node.ts", "deploy mark --service shop", "verify --service shop"]) assert.ok(run.stdout.includes(needle), needle);
+    for (const needle of ["service create --name shop", "pnpm add @stats/producer@0.4.0", "frames: true", "local-node.ts", "deploy mark --service shop", "verify --service shop"]) assert.ok(run.stdout.includes(needle), needle);
     assert.equal(origin.connections(), 0, "init opened a socket");
     assert.deepEqual(origin.seen, []);
   } finally {
@@ -31,7 +31,7 @@ await test("init follows the workload: frames and sampling advice, no Worker for
   const long = await init(["--service", "shop", "--language", "rust"]);
   assert.equal(long.frames, true);
   assert.deepEqual(long.steps.map(step => step.id), ["register", "install", "configure", "verify-locally", "deploy", "verify"]);
-  assert.match(long.steps[1]!.commands[0]!, /^cargo add stats-producer@0\.3\.0 --registry mycrates$/u);
+  assert.match(long.steps[1]!.commands[0]!, /^cargo add stats-producer@0\.4\.0 --registry mycrates$/u);
   assert.match(long.steps[2]!.snippet ?? "", /config\.frames = true/u);
   const worker = await init(["--service", "shop", "--language", "typescript", "--workload", "worker"]);
   assert.equal(worker.frames, false);

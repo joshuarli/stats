@@ -118,3 +118,23 @@ await test("an interrupted legacy import rolls back and resumes without duplicat
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+await test("producer packages stay in the store that received them and only its owner reads them", async () => {
+  const directory = scratchDirectory("observe-producers");
+  const path = join(directory, "stats.sqlite");
+  const legacy = new DatabaseSync(path);
+  initializeStore(nodeSqlScopes(legacy).open());
+  const registry = new NodeObservations(legacy, path, { now: () => T });
+  try {
+    const alpha = registry.forService("alpha"), beta = registry.forService("beta");
+    await alpha.ingestExternal("alpha", [event("alpha")], undefined, { name: "stats-producer", version: "0.4.0" });
+    await beta.ingestExternal("beta", [event("beta")]);
+    assert.deepEqual((await alpha.externalProducers("alpha")).producers, [{ name: "stats-producer", version: "0.4.0", firstSeenAtMs: T, lastSeenAtMs: T }]);
+    assert.deepEqual(await beta.externalProducers("beta"), { producers: [] });
+    assert.throws(() => alpha.externalProducers("beta"), RangeError);
+  } finally {
+    registry.close();
+    legacy.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

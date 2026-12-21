@@ -67,7 +67,7 @@ The caller must keep `flush()` alive through its runtime's background-task API.
 Call `shutdown()` before process exit to flush the queue and stop the flush
 timer.
 
-Version 0.3.0.
+Version 0.4.0. Every batch carries `producer: { name: "@stats/producer", version }` so Stats can report which package version a service runs; deploy a receiver that accepts the field before upgrading a producer.
 
 ## Interval frames
 

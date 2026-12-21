@@ -1,5 +1,5 @@
 import {
-  encodeBatch, encodeEvent, ERROR_CODE, EVENT_ID, HOST, INSTANCE, MAX_BATCH_BYTES, MAX_DURATION_MS, MAX_EVENTS, OPERATION, OUTCOME, RELEASE, SERVICE, SUCCESS_OUTCOME, TRACE_ID, SPAN_ID,
+  encodeBatch, encodeEvent, ERROR_CODE, EVENT_ID, HOST, INSTANCE, MAX_BATCH_BYTES, MAX_DURATION_MS, MAX_EVENTS, OPERATION, OUTCOME, PRODUCER_FIELD_BYTES, RELEASE, SERVICE, SUCCESS_OUTCOME, TRACE_ID, SPAN_ID,
   boundedDiagnostics, workOf, type Diagnostics, type OperationEvent, type Trace
 } from "./protocol.ts";
 import {
@@ -7,7 +7,7 @@ import {
 } from "./frames.ts";
 
 export type { Diagnostics, EventError, OperationEvent, Trace } from "./protocol.ts";
-export { MAX_BATCH_BYTES, MAX_EVENTS, SCHEMA_VERSION } from "./protocol.ts";
+export { MAX_BATCH_BYTES, MAX_EVENTS, PRODUCER_PACKAGE, SCHEMA_VERSION } from "./protocol.ts";
 export { formatTraceparent, parseTraceparent, type TraceParent } from "./trace-context.ts";
 
 /** Whether a success with this trace ID is kept at `rate`: the decision `sample` makes, so a caller can give a related event the same fate. */
@@ -358,7 +358,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
   function takeBatch(boundary: number, frameBoundary: number): { events: OperationEvent[]; frames: BuiltFrame[] } | null {
     const events: OperationEvent[] = [];
     const frames: BuiltFrame[] = [];
-    let size = 13; // {"events":[]}
+    let size = 13 + PRODUCER_FIELD_BYTES; // {"events":[]} and the producer field
     while (frameQueue.length > 0 && frameQueue[0]!.sequence <= frameBoundary) {
       const next = frameQueue[0]!;
       const added = next.size + (frames.length === 0 ? 15 : 1);
@@ -445,9 +445,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
   }
 
   function encodeBody(batch: { events: readonly OperationEvent[]; frames: readonly BuiltFrame[] }): string {
-    const eventsJson = encodeBatch(batch.events);
-    if (batch.frames.length === 0) return eventsJson;
-    return `${eventsJson.slice(0, -1)},"intervals":[${batch.frames.map(frame => frame.json).join(",")}]}`;
+    return encodeBatch(batch.events, batch.frames.map(frame => frame.json));
   }
 
   async function send(batch: { events: OperationEvent[]; frames: BuiltFrame[] }): Promise<void> {
