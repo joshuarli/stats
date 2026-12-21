@@ -15,7 +15,7 @@ function randomHex(bytes: number): string {
   return Array.from(values, value => value.toString(16).padStart(2, "0")).join("");
 }
 
-function requestOperation(request: Request): string {
+export function requestOperation(request: Request): string {
   const path = new URL(request.url).pathname;
   const route = path === "/ingest/v2/batches" ? "host-ingest"
     : /^\/ingest\/services\/[^/]+\/deployments$/u.test(path) ? "deploy-mark"

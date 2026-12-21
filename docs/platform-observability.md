@@ -169,14 +169,19 @@ journeys use the same bounded, authenticated admission as the Worker.
 
 The Node receiver's own producer (`SELF_TELEMETRY` in `cloudflare/src/node/application.ts`)
 sends producer 0.3.0 interval frames and keeps 2% of successful detail for its
-repetitive operations: `installation.request`, `http.response.body`, the
+repetitive operations: `installation.request`, the
 polled reads `http.get.hosts`, `.services`, `.service-deployments` and
 `.application-summary`, and the `OPERATION_IDS` (`host.history`,
 `cleanup.retention`, `deployments.poll` and the rest). They share one rate because
 a trace shares one decision, so a kept trace is whole. Frames hold the exact
-counts, latency and work. Operator requests (admin, observe reads, browser
-journeys) keep all detail, and failures keep the producer's per-minute cap
-(5 a minute per operation and code, then 1 in 100). Telemetry ingest is still not
+counts, latency and work. A response body is not sampled by name: it is
+recorded when its request span was kept (the same trace decision, `traceSampled`
+in the producer), always for a failed request, a cancelled body and an operator
+request, so it follows its parent. A body that is not recorded is counted in no
+frame, as a quiet polled read's body never was. Operator requests (admin, observe
+reads) keep their request span, but their operations and `installation.request`
+follow the group rate. Failures keep the producer's per-minute cap (5 a minute
+per operation and code, then 1 in 100). Telemetry ingest is still not
 observed. Worker isolates send no frames: the Worker adapter has no
 self-producer, and an isolate is a separate producer lifetime. The producer and
 the receiver that stores its frames are one release, so a rollback never leaves

@@ -89,7 +89,7 @@ tests.
 
 Set per-operation success rates with `sample: { "note.save": 0.1 }`; operations
 without a configured rate keep all details. There is no universal default rate.
-Counts, durations, outcomes, histograms and work are aggregated before sampling
+`traceSampled(traceId, rate)` returns the same decision for a trace ID, so a caller can give a related event the same fate. Counts, durations, outcomes, histograms and work are aggregated before sampling
 and never depend on the rate. Success decisions hash the trace ID when present
 so one trace shares a fate, otherwise every Nth event is kept. Failures ignore
 the success rate: each operation and error code keeps its first 5 a minute and

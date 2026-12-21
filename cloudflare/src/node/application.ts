@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
-import { createBindingProducer, parseTraceparent, type ProducerStats, type Trace } from "../../../packages/producer/src/index.ts";
+import { createBindingProducer, parseTraceparent, traceSampled, type ProducerStats, type Trace } from "../../../packages/producer/src/index.ts";
 import type { OperationSink } from "../operations.ts";
 import { OPERATION_IDS, type OperationSummary } from "../observe/producer/channel.ts";
-import { captureApplicationRequest } from "../observe/application/http.ts";
+import { captureApplicationRequest, requestOperation } from "../observe/application/http.ts";
 import type { BrowserJourney } from "../observe/application/journey.ts";
 import { postApplicationEvent, toApplicationEvent, type ApplicationEventSinkOptions } from "../observe/application/sink.ts";
 import { RELEASE } from "../observe/ingest/model.ts";
@@ -20,6 +20,9 @@ interface RequestContext {
   invoked: boolean;
   active: boolean;
   quiet: boolean;
+  failed: boolean;
+  /** The `http.<method>.<route>` operation of the request span, which decides the rate its trace is sampled at. */
+  operation: string | undefined;
 }
 
 /** What the receiver's own producer sends beyond detail events: interval frames, and the success rate of each sampled operation. */
@@ -30,12 +33,13 @@ export interface SelfTelemetryPolicy {
 
 /**
  * Successful detail for these repetitive operations is kept for 2% of traces; frames hold their exact counts, latency and work.
- * A trace shares one decision, so every operation of a request, its maintenance passes and its response body carries one rate: a kept trace is whole.
- * Operator-initiated requests (admin, observe reads, journeys) and every failure keep their detail; failures follow the producer's per-minute cap.
+ * A trace shares one decision, so the request span, its operations and its maintenance passes carry one rate and a kept trace is whole.
+ * Operator-initiated requests (admin, observe reads) keep their request span and every failure keeps its detail, within the producer's per-minute cap.
+ * A response body is not sampled by name: it is recorded when its request span was kept, so it follows its parent, and a sampled-out body is not counted in any frame.
  */
 export const SELF_SAMPLE_RATE = 0.02;
 const SAMPLED_OPERATIONS = [
-  ...OPERATION_IDS, "installation.request", "http.response.body",
+  ...OPERATION_IDS, "installation.request",
   "http.get.hosts", "http.get.services", "http.get.service-deployments", "http.get.application-summary"
 ] as const;
 export const SELF_TELEMETRY: SelfTelemetryPolicy = {
@@ -61,6 +65,7 @@ export class NodeApplicationEvents {
   private readonly context = new AsyncLocalStorage<RequestContext | null>();
   private readonly producer: ReturnType<typeof createBindingProducer>;
   private readonly options: ApplicationEventSinkOptions;
+  private readonly sample: Readonly<Record<string, number>>;
   private droppedOperations = 0;
   private admitted = 0;
   private queueHigh = 0;
@@ -68,6 +73,7 @@ export class NodeApplicationEvents {
 
   constructor(observe: NodeObservations, release: string, policy: SelfTelemetryPolicy = SELF_TELEMETRY) {
     if (!RELEASE.test(release)) throw new NodeConfigError("APPLICATION_EVENTS_RELEASE is invalid");
+    this.sample = policy.sample;
     this.producer = createBindingProducer({
       service: "stats", release, frames: policy.frames, sample: policy.sample, queueLimit: 128, batchSize: 64, flushIntervalMs: 1000, timeoutMs: 5000, maxRetries: 1, maxRetryAfterMs: 1000,
       postBatch: (body, signal) => handleApi(new Request("https://observe/ingest/observe/v1/batches", { method: "POST", headers: { "content-type": "application/json" }, body, signal }), "/ingest/observe/v1/batches", observe.forService("stats"), "stats")
@@ -106,6 +112,8 @@ export class NodeApplicationEvents {
   capture(request: Request, run: () => Promise<Response>): Promise<Response> {
     return this.run(request, async () => {
       if (excluded(request) || new URL(request.url).pathname === "/api/v1/ui-journeys") return run();
+      const own = this.context.getStore();
+      if (own !== undefined && own !== null) own.operation = requestOperation(request);
       const response = await captureApplicationRequest(request, run, {
         ...this.options,
         monotonic: () => performance.now(),
@@ -134,8 +142,9 @@ export class NodeApplicationEvents {
     const context = this.responseContexts.get(response);
     if (context === undefined) return undefined;
     const started = performance.now();
+    const rate = this.sample[context.operation ?? ""] ?? 1;
     return cancelled => {
-      if (!cancelled && context.quiet) return;
+      if (!cancelled && (context.quiet || (!context.failed && !traceSampled(context.traceId, rate)))) return;
       this.record({ atMs: Date.now(), operation: "http.response.body", outcome: cancelled ? "cancelled" : "ok",
         durationMs: Math.min(86_400_000, Math.max(0, Math.round(performance.now() - started))),
         work: { http_status: response.status }, trace: this.trace(context.traceId, context.requestSpanId) });
@@ -144,7 +153,7 @@ export class NodeApplicationEvents {
 
   async run(request: Request, run: () => Promise<Response>): Promise<Response> {
     if (excluded(request)) return this.context.run(null, run);
-    const context: RequestContext = { traceId: traceId(request), requestSpanId: undefined, atMs: Date.now(), started: performance.now(), operations: [], invoked: false, active: true, quiet: false };
+    const context: RequestContext = { traceId: traceId(request), requestSpanId: undefined, atMs: Date.now(), started: performance.now(), operations: [], invoked: false, active: true, quiet: false, failed: false, operation: undefined };
     return this.context.run(context, async () => {
       let outcome = "error";
       try {
@@ -153,6 +162,7 @@ export class NodeApplicationEvents {
         return response;
       } finally {
         context.active = false;
+        context.failed = outcome === "error";
         context.quiet = outcome === "ok" && context.invoked && context.operations.length === 0;
         if (!context.quiet && (context.invoked || context.operations.length > 0)) this.recordInvocation(context.traceId, context.atMs, Math.min(86_400_000, Math.max(0, Math.round(performance.now() - context.started))), outcome, context.requestSpanId);
         for (const summary of context.operations) this.recordOperation(context.traceId, summary, outcome, context.requestSpanId);
