@@ -27,8 +27,8 @@ whose relative paths start in `cloudflare/`). `statsctl help workflow` and each 
   credentials or resolve issues from an investigation. Tokens live in 0600 credential files, never in argv,
   logs or chat.
 - **Know the origin.** `statsctl` defaults to production. For local work always set `STATS_URL` first.
-  Do not read production data for onboarding. Check the roadmap Status before reading `stuff` application
-  events: that read is held until offline-drain deployment.
+  Do not read production data for onboarding. The `curl` reads below need `STATS_URL` set to the origin
+  (production is `https://stats.17166969.xyz`, reachable only on the tailnet).
 - **Absence of events is not absence of faults.** Producers sample detail, drop under pressure and restart.
   Trust `payload.frames` (exact counts and `gaps`), the producer's `stats().dropped`/`lastError`, host
   freshness and the health probe. Exit 5 is pending or insufficient data, never a pass.
@@ -107,7 +107,17 @@ statsctl observe application --service NAME --window 1h --json
 ```
 
    Look for failed counts by operation, a down probe, a stale host or incomplete `frames`.
-2. **Read evidence** for the suspect operation. Issues carry first and last release; occurrences and events carry
+2. **Bound the incident in time.** `observe application` windows end now. To find the first and last failing
+   minute of an older incident, read the rollups for an exact window of two hours or less, which returns one bucket a minute:
+
+```sh
+curl -fsS "$STATS_URL/api/observe/NAME/external/telemetry/summary?from=FROM_MS&to=TO_MS"
+```
+
+   Each of `buckets` holds `events` and `failed` for one `stepMs`; a longer window has at most 120 buckets. A
+   missing bucket is a minute with no delivered event, not a minute without faults: compare it with host freshness
+   and with an operation the service sends on a timer (Stuff's `stuff.native.runtime`) before calling it idle.
+3. **Read evidence** for the suspect operation. Issues carry first and last release; occurrences and events carry
    trace ids; hosts and rollouts come from the registry:
 
 ```sh
@@ -119,13 +129,17 @@ statsctl service deployments --service NAME --json
 ```
 
    The Cloudflare-project reads (`observe issues`, `traces`, `routes`, `rollouts`) exit 2 on a Node origin.
-3. **Locate the owning revision.** Join the issue's `firstVersion` to the marker with that `version`
+   Raw events are capped at 50,000 per service and occurrences at 20,000 per service, so for a busy service they
+   cover only the last hours. An issue's `occurrences` and `firstAtMs` count retained rows: take the true count
+   and onset from the rollups in step 2.
+4. **Locate the owning revision.** Join the issue's `firstVersion` to the marker with that `version`
    ([correlation](../../../docs/integration.md#9-deployment-to-observation-correlation)), then `git log` or
    `git bisect` the service repository between that marker and the previous one. A regression needs both
-   windows covered by frames; otherwise say so.
-4. **Reproduce locally** with the offline stack above and the failing input. Write the failing test first in the
+   windows covered by frames; otherwise say so. If that release served the same operation cleanly before the
+   onset, the failure is not release-owned: look for a host boot, restart or edge change at the onset instead.
+5. **Reproduce locally** with the offline stack above and the failing input. Write the failing test first in the
    service's repository, then fix.
-5. **Deploy** through the service's authorized workflow, record the marker, and run
+6. **Deploy** through the service's authorized workflow, record the marker, and run
    `statsctl verify --service NAME --deployment latest --policy POLICY.json --json`. Service verification has no
    `--wait`: rerun it after the window settles. Report the verdict, its sample sizes and any pending or unavailable
    source; do not call pending a fix.
