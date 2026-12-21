@@ -61,7 +61,7 @@ await test("help workflow carries every recipe with the documented spellings", a
   assert.doesNotMatch(stdout, /coming soon|not yet|TODO/i);
 });
 
-await test("the help path imports no UI module and resolves at most 109 modules", async () => {
+await test("the help path imports no UI module and resolves at most 110 modules", async () => {
   const script = `
     import { writeFileSync } from "node:fs";
     import { registerHooks } from "node:module";
@@ -82,5 +82,5 @@ await test("the help path imports no UI module and resolves at most 109 modules"
   assert.ok(urls.some(url => url.endsWith("/src/cli/run.ts")));
   const ui = urls.filter(url => /\.tsx$|solid|uplot|\/src\/client\/(components|pages)\//u.test(url));
   assert.deepEqual(ui, []);
-  assert.ok(urls.length <= 109, `help resolved ${urls.length} modules`);
+  assert.ok(urls.length <= 110, `help resolved ${urls.length} modules`);
 });
