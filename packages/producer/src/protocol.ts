@@ -18,6 +18,11 @@ export const SPAN_ID = /^(?!0{16})[0-9a-f]{16}$/u;
 export const ERROR_CODE = /^[a-z][a-z0-9_.-]{0,63}$/u;
 export const SUCCESS_OUTCOME = "ok";
 
+/** Names this package in every batch; `version` must equal package.json, which a test enforces. */
+export const PRODUCER_PACKAGE = { name: "@stats/producer", version: "0.4.0" } as const;
+const PRODUCER_FIELD = `,"producer":${JSON.stringify(PRODUCER_PACKAGE)}`;
+export const PRODUCER_FIELD_BYTES = PRODUCER_FIELD.length;
+
 export interface Trace {
   readonly traceId: string;
   readonly spanId: string;
@@ -104,6 +109,7 @@ export function encodeEvent(event: OperationEvent): string {
   return JSON.stringify(plainEvent(event));
 }
 
-export function encodeBatch(events: readonly OperationEvent[]): string {
-  return JSON.stringify({ events: events.map(plainEvent) });
+export function encodeBatch(events: readonly OperationEvent[], intervalsJson: readonly string[] = []): string {
+  const body = JSON.stringify({ events: events.map(plainEvent) }).slice(0, -1);
+  return `${body}${PRODUCER_FIELD}${intervalsJson.length === 0 ? "" : `,"intervals":[${intervalsJson.join(",")}]`}}`;
 }

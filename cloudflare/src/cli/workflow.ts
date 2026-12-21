@@ -12,6 +12,8 @@ All times are UTC. A window is half-open: [fromMs, toMs).
    pnpm --dir cloudflare -s statsctl services usage --window 1h --json
    services usage groups services by host, busiest host first, with each service's mean and
    peak cgroup CPU, latest memory, and CPU share of the busiest service on any host.
+   A service with no cgroup data carries a cgroup state that says why, and
+   service inspect adds its producer package version or unknown.
 
 2. Find a bottleneck and drill into it
    pnpm --dir cloudflare -s statsctl cost --project stats --window 1h --json

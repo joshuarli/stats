@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { createProducer, type ProducerConfig } from "../../../packages/producer/src/index.ts";
+import { createProducer, MAX_BATCH_BYTES, PRODUCER_PACKAGE, type ProducerConfig } from "../../../packages/producer/src/index.ts";
+import { encodeBatch as encodeProducerBatch } from "../../../packages/producer/src/protocol.ts";
 import { decodeBatch, encodeBatch } from "../../src/observe/ingest/codec.ts";
 
 const FIXTURES = resolve(import.meta.dirname, "../../../fixtures/observe-ingest");
@@ -62,6 +63,32 @@ const noSleep = () => Promise.resolve();
 
 await test("the queue cap rejects a bound above 256 events", () => {
   assert.throws(() => createProducer(configure("http://127.0.0.1:9", { queueLimit: 257 })), /integer from 1 to 256/u);
+});
+
+await test("every batch names the producer package and version that match package.json, with and without frames", async () => {
+  const manifest = JSON.parse(readFileSync(join(FIXTURES, "manifest.json"), "utf8")) as { nowMs: number };
+  const published = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../packages/producer/package.json"), "utf8")) as { name: string; version: string };
+  const server = await serve((_request, _index, response) => json(response, { accepted: 1, duplicate: 0 }));
+  try {
+    for (const frames of [false, true]) {
+      const producer = createProducer(configure(server.endpoint, { frames, batchSize: 1, now: () => manifest.nowMs, sleep: noSleep }));
+      producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: `package-${frames}` });
+      await producer.shutdown();
+    }
+    for (const { body } of server.received) {
+      const sent = decodeBatch(body, { service: SERVICE, nowMs: manifest.nowMs });
+      assert.ok(sent.ok, body);
+      assert.deepEqual(sent.batch.producer, { name: published.name, version: published.version });
+      assert.deepEqual(PRODUCER_PACKAGE, { name: published.name, version: published.version });
+      assert.ok(new TextEncoder().encode(body).length <= MAX_BATCH_BYTES);
+    }
+    const framed = server.received.filter(({ body }) => body.includes('"intervals":'));
+    assert.ok(framed.length > 0);
+    assert.ok(framed.every(({ body }) => body.indexOf('"producer":') < body.indexOf('"intervals":')));
+    assert.ok(server.received.length > framed.length);
+  } finally {
+    await server.close();
+  }
 });
 
 await test("an unconfigured producer is a no-op with no network activity", async () => {
@@ -500,6 +527,12 @@ function combinedIntervals(bodies: readonly string[]): string {
   return `[${parts.join(",")}]`;
 }
 
+await test("the producer body pins events, producer and intervals in that order byte for byte, apart from the package name", () => {
+  const fixture = readFileSync(join(FIXTURES, "golden-producer-intervals.json"), "utf8").trim();
+  const { events } = JSON.parse(fixture) as { events: Parameters<typeof encodeProducerBatch>[0] };
+  assert.equal(encodeProducerBatch(events, [intervalsText(fixture).slice(1, -1)]), fixture.replace('"name":"stats-producer"', `"name":"${PRODUCER_PACKAGE.name}"`));
+});
+
 function fixtureIntervals(path: string): string {
   return intervalsText(readFileSync(join(FIXTURES, path), "utf8").trim());
 }
@@ -652,7 +685,7 @@ await test("aggregate frame counts, durations, buckets and work are identical at
   }
 });
 
-await test("with frames and sampling disabled the wire body matches 0.2 with no intervals or sampledOut", async () => {
+await test("with frames and sampling disabled the wire body matches 0.2 plus the producer package, with no intervals or sampledOut", async () => {
   const bodies: string[] = [];
   let current = 1793966100000;
   const producer = createProducer(configure("http://127.0.0.1:9", {
@@ -667,7 +700,7 @@ await test("with frames and sampling disabled the wire body matches 0.2 with no 
   current = 1793966160000;
   await producer.shutdown();
   assert.equal(bodies.length, 1);
-  assert.deepEqual(Object.keys(JSON.parse(bodies[0]!) as Record<string, unknown>), ["events"]);
+  assert.deepEqual(Object.keys(JSON.parse(bodies[0]!) as Record<string, unknown>), ["events", "producer"]);
   assert.ok(!bodies[0]!.includes('"intervals"'));
   assert.ok(!bodies[0]!.includes('"sampledOut"'));
 });

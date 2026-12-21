@@ -2,7 +2,7 @@ import { usageError } from "../exit.ts";
 import { defineCommand } from "../registry.ts";
 import { PROJECT_ID } from "./deployments.ts";
 
-export const PRODUCER_VERSION = "0.3.0";
+export const PRODUCER_VERSION = "0.4.0";
 const LANGUAGES = ["typescript", "rust"] as const;
 const WORKLOADS = ["long-lived", "short-lived", "worker"] as const;
 type Language = typeof LANGUAGES[number];

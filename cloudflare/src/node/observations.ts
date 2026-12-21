@@ -7,7 +7,7 @@ import type { SqlStatements, SqlValue } from "../core/sql.ts";
 import { GROUPING_VERSION } from "../observe/core/grouping.ts";
 import { createObserveService, type MaintainedService } from "../observe/core/service.ts";
 import { initializeStore } from "../observe/core/store.ts";
-import { SERVICE_SLUG, type ExternalEvent, type IntervalFrame } from "../observe/ingest/model.ts";
+import { SERVICE_SLUG, type ExternalEvent, type IntervalFrame, type ProducerPackage } from "../observe/ingest/model.ts";
 import { TimerScheduler } from "./ports.ts";
 import { checkpointSqlite, configureSqlite, scheduleCheckpoint } from "./sqlite-policy.ts";
 import type { NodeRuntime } from "./runtime.ts";
@@ -67,7 +67,8 @@ export class NodeObservations {
       const requireOwner = (service: string): void => { if (service !== name) throw new RangeError("observation service does not own this store"); };
       const service: MaintainedService = {
         ...maintained,
-        ingestExternal: (service, events, frames?: readonly IntervalFrame[]) => { requireOwner(service); return maintained.ingestExternal(name, events, frames); },
+        ingestExternal: (service, events, frames?: readonly IntervalFrame[], producer?: ProducerPackage) => { requireOwner(service); return maintained.ingestExternal(name, events, frames, producer); },
+        externalProducers: service => { requireOwner(service); return maintained.externalProducers(name); },
         external: (service, filter) => { requireOwner(service); return maintained.external(name, filter); },
         externalOperations: (service, filter) => { requireOwner(service); return maintained.externalOperations(name, filter); }
       };

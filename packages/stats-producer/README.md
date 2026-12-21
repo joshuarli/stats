@@ -66,7 +66,7 @@ disabled: it opens no connection and `record` is a no-op.
 `Producer` is `Send + Sync`; share it behind an `Arc` when several threads
 record events.
 
-Version 0.3.0.
+Version 0.4.0. Every batch carries `producer: { name: "stats-producer", version }` so Stats can report which package version a service runs; deploy a receiver that accepts the field before upgrading a producer.
 
 ## Interval frames
 

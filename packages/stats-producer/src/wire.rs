@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 pub const MAX_BATCH_BYTES: usize = 64 * 1024;
 pub const MAX_EVENTS: usize = 128;
 pub const MAX_ACK_BYTES: usize = 4096;
+pub const PRODUCER_NAME: &str = "stats-producer";
+pub const PRODUCER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireTrace {
@@ -122,8 +124,28 @@ pub struct WireFrame {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireProducer {
+    pub name: String,
+    pub version: String,
+}
+
+impl WireProducer {
+    pub fn current() -> Self {
+        Self { name: PRODUCER_NAME.to_owned(), version: PRODUCER_VERSION.to_owned() }
+    }
+
+    /// Bytes the field adds to a batch body: `,"producer":` and the object.
+    pub fn body_bytes() -> usize {
+        const KEY: usize = 12;
+        KEY + PRODUCER_NAME.len() + PRODUCER_VERSION.len() + r#"{"name":"","version":""}"#.len()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireBatch {
     pub events: Vec<WireEvent>,
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub producer: Option<WireProducer>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub intervals: Option<Vec<WireFrame>>,
 }
@@ -152,6 +174,32 @@ mod tests {
     use super::*;
 
     const GOLDEN: &str = include_str!("../../../fixtures/observe-ingest/golden.json");
+
+    #[test]
+    fn the_producer_field_matches_the_shared_fixture_and_is_optional() {
+        let golden = include_str!("../../../fixtures/observe-ingest/golden-producer.json");
+        let batch = decode_batch(golden).unwrap();
+        assert_eq!(batch.producer, Some(WireProducer { name: "stats-producer".to_owned(), version: "0.4.0".to_owned() }));
+        assert_eq!(encode_batch(&batch).unwrap(), golden.trim().as_bytes());
+        assert_eq!(decode_batch(GOLDEN).unwrap().producer, None);
+    }
+
+    #[test]
+    fn events_producer_and_intervals_encode_in_that_order_byte_for_byte() {
+        let golden = include_str!("../../../fixtures/observe-ingest/golden-producer-intervals.json");
+        let batch = decode_batch(golden).unwrap();
+        assert!(batch.producer.is_some());
+        assert_eq!(batch.intervals.as_ref().map(Vec::len), Some(3));
+        assert_eq!(encode_batch(&batch).unwrap(), golden.trim().as_bytes());
+    }
+
+    #[test]
+    fn the_producer_field_adds_exactly_the_bytes_the_batch_budget_reserves() {
+        let batch = WireBatch { producer: Some(WireProducer::current()), ..decode_batch(GOLDEN).unwrap() };
+        let text = String::from_utf8(encode_batch(&batch).unwrap()).unwrap();
+        assert!(text.ends_with(&format!(r#","producer":{{"name":"stats-producer","version":"{PRODUCER_VERSION}"}}}}"#)), "{text}");
+        assert_eq!(text.len() - GOLDEN.trim().len(), WireProducer::body_bytes());
+    }
 
     #[test]
     fn the_golden_frame_round_trips_through_the_wire_types() {
@@ -208,10 +256,10 @@ mod tests {
             trace: None,
             error: None,
         };
-        let text = String::from_utf8(encode_batch(&WireBatch { events: vec![event.clone()], intervals: None }).unwrap()).unwrap();
+        let text = String::from_utf8(encode_batch(&WireBatch { events: vec![event.clone()], intervals: None, producer: None }).unwrap()).unwrap();
         assert_eq!(text, r#"{"events":[{"schemaVersion":1,"eventId":"event-1","atMs":1,"operation":"note.save","outcome":"ok","durationMs":1,"work":{"a":2,"z":1},"release":"r1","service":"tansu"}]}"#);
         event.work.clear();
-        let text = String::from_utf8(encode_batch(&WireBatch { events: vec![event], intervals: None }).unwrap()).unwrap();
+        let text = String::from_utf8(encode_batch(&WireBatch { events: vec![event], intervals: None, producer: None }).unwrap()).unwrap();
         assert!(text.ends_with(r#""work":{},"release":"r1","service":"tansu"}]}"#));
     }
 

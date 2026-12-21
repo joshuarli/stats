@@ -476,7 +476,7 @@ that the rollout recomputes on the guest.
 The application export is the recovery contract; it does not depend on the
 Engine's directories.
 
-A logical export of an observation store holds 18 tables. It omits only
+A logical export of an observation store holds 21 tables. It omits only
 `observe_application_projection`, which a fresh import clears and the insert
 trigger rebuilds; resuming an import retains work from acknowledged pages. It
 includes `observe_application_rollups` and `observe_external_retention`, because
@@ -488,6 +488,13 @@ fingerprint and imports only into such a release. Take one before the first star
 of a newer release: it is the way back to the earlier state. The earlier release
 also opens a migrated store, but it enforces neither the cap nor the removal
 floor, so a replay of a removed event is counted again.
+
+The producer-package table `observe_external_producers` joined the export after
+that, so an export from a release before it has a 20-table fingerprint and
+imports only into such a release; an import needs the exact table list, so a
+newer release refuses it as incompatible. Take an export before the first start
+of the newer release: it is the way back to the earlier state. The table holds
+only the producer versions seen in the last 7 days and refills from new batches.
 
 ```sh
 pnpm --dir cloudflare -s statsctl backup fence --state fenced

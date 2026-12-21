@@ -62,8 +62,8 @@ await test("a fresh service is registered, instrumented and read back through bo
 
     const usage = await runCli(["services", "usage", "--window", "1h", "--json"], env);
     assert.equal(usage.code, 0, usage.stderr);
-    const rows = (JSON.parse(usage.stdout) as Envelope<{ hosts: { services: { service: string; reported: boolean }[] }[] }>).payload.hosts.flatMap(host => host.services);
-    assert.deepEqual(rows, [{ service: "shop", reported: false, cpuMeanCores: null, cpuPeakCores: null, memoryBytes: null, cpuShareOfBusiest: null }], "no cgroup data stays null, never zero");
+    const rows = (JSON.parse(usage.stdout) as Envelope<{ hosts: { services: { service: string; reported: boolean; cgroup: { state: string; detail: string } }[] }[] }>).payload.hosts.flatMap(host => host.services);
+    assert.deepEqual(rows, [{ service: "shop", reported: false, cgroup: { state: "not_listed", detail: "the host agent lists no services; register a unit and add {\"name\":\"shop\",\"unit\":UNIT} to the agent's services" }, cpuMeanCores: null, cpuPeakCores: null, memoryBytes: null, cpuShareOfBusiest: null }], "no cgroup data stays null, never zero, and says why");
 
     const policy = join(scratch, "policy.json");
     writeFileSync(policy, JSON.stringify({ schema: "statsctl-policy/1", id: "shop-cpu", hypothesis: "The release uses at least 10% less host CPU.", service: "shop", metric: "host.cpu", direction: "decrease", minChangePercent: 10, floor: 2, window: "1h" }));

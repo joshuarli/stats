@@ -156,11 +156,12 @@ await test("service inspect reads the service and its newest marker", async () =
   try {
     const run = await runCli(["service", "inspect", "--service", "web", "--origin", origin.origin, "--json"], {});
     assert.equal(run.code, 0, run.stdout + run.stderr);
-    const payload = (JSON.parse(run.stdout) as { payload: { service: unknown; latest: Record<string, unknown>; markers: number } }).payload;
+    const payload = (JSON.parse(run.stdout) as { payload: { service: unknown; latest: Record<string, unknown>; markers: number; cgroup: { hostId: string; state: string }[] } }).payload;
     assert.deepEqual(payload.service, service);
     assert.deepEqual(payload.latest, { markerId: "v-1.2.3", deploymentId: deployment.id, version: "1.2.3", atMs: deployment.atMs, message: "release", hostIds: [HOST_A] });
     assert.equal(payload.markers, 1);
-    assert.deepEqual(seen.map(item => item.url).sort(), ["/api/v1/services/web", "/api/v1/services/web/deployments"]);
+    assert.deepEqual(payload.cgroup.map(host => [host.hostId, host.state]), [[HOST_A, "no_usage_read"], [HOST_B, "no_usage_read"]]);
+    assert.deepEqual(seen.map(item => item.url.split("?")[0]!).sort(), ["/api/observe/web/external/producers", `/api/v1/hosts/${HOST_A}/latest`, `/api/v1/hosts/${HOST_A}/services`, `/api/v1/hosts/${HOST_B}/latest`, `/api/v1/hosts/${HOST_B}/services`, "/api/v1/services/web", "/api/v1/services/web/deployments"]);
     assert.ok(seen.every(item => item.headers["cf-access-token"] === undefined));
 
     const text = await runCli(["service", "inspect", "--service", "web", "--origin", origin.origin], {});

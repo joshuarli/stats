@@ -7,13 +7,13 @@ import { representativeFrame, sha256Hex } from "./grouping.ts";
 import { RETENTION_MS } from "./limits.ts";
 import { createSymbolicator } from "./symbolicate.ts";
 import {
-  cleanup, decodeFlush, eventWindow, explore, health, objectMethods, ingest, ingestExternal, issueOccurrences, latestFrames, listIssues, listTraces, nextCleanupAt, readArtifact, readExternalEvents, readIssue, readTrace, recordArtifact, recordRollouts, rolloutImpact, setIssueState, statsWindow,
+  cleanup, decodeFlush, eventWindow, explore, health, objectMethods, ingest, ingestExternal, readExternalProducers, issueOccurrences, latestFrames, listIssues, listTraces, nextCleanupAt, readArtifact, readExternalEvents, readIssue, readTrace, recordArtifact, recordRollouts, rolloutImpact, setIssueState, statsWindow,
   KEEP_ALL_COUNTING, type ArtifactResult, type CleanupResult, type CountingPolicy, type Exploration, type Health, type IngestResult, type ObjectMethods, type IssueState, type IssueSummary, type Occurrence, type Page, type RolloutImpact,
   type RolloutResult, type RouteStats, type StatsWindow, type TraceDetail, type TraceFilter, type TracePage, type WindowQuery, type ExternalOperationsWindow
 } from "./store.ts";
 import { profileWindow, type ProfileWindow } from "./profile.ts";
 import { receiveEvents } from "../ingest/failures.ts";
-import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalRead, IntervalFrame } from "../ingest/model.ts";
+import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalProducers, ExternalRead, IntervalFrame, ProducerPackage } from "../ingest/model.ts";
 import type { SqlStatements } from "../../core/sql.ts";
 import { evaluateExternalOperations, readApplicationSummaryTimed, readApplicationTelemetry, readExternalOperations, type ApplicationSummaryRead, type ApplicationTelemetry } from "../application/telemetry.ts";
 
@@ -36,8 +36,9 @@ export interface ObserveService {
   window(query: WindowQuery): Promise<StatsWindow>;
   profile(filter: { readonly fromMs?: number; readonly toMs?: number }): Promise<ProfileWindow>;
   artifact(artifact: Artifact): Promise<ArtifactOutcome>;
-  ingestExternal(service: string, events: readonly ExternalEvent[], frames?: readonly IntervalFrame[]): Promise<ExternalIngest>;
+  ingestExternal(service: string, events: readonly ExternalEvent[], frames?: readonly IntervalFrame[], producer?: ProducerPackage): Promise<ExternalIngest>;
   external(service: string, filter: ExternalFilter): Promise<ExternalRead>;
+  externalProducers(service: string): Promise<ExternalProducers>;
   externalOperations(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ExternalOperationsWindow>;
   applicationTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationTelemetry>;
   platformTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<PlatformTelemetry>;
@@ -136,8 +137,9 @@ export function createObserveService(db: SqlStatements, clock: ServiceClock, pol
       if (problem !== null) return { problem };
       return { result: recordArtifact(db, { ...artifact, digest: await sha256Hex(artifact.map) }, clock.now()) };
     },
-    ingestExternal: async (service, events, frames = []) => ingestExternal(db, service, await receiveEvents(service, events), clock.now(), frames),
+    ingestExternal: async (service, events, frames = [], producer) => ingestExternal(db, service, await receiveEvents(service, events), clock.now(), frames, producer),
     external: async (service, filter) => readExternalEvents(db, service, clock.now(), filter),
+    externalProducers: async service => readExternalProducers(db, service, clock.now()),
     externalOperations: async (service, filter) => {
       const read = readExternalOperations(db, service, clock.now(), filter);
       // The read took one consistent snapshot; evaluating it needs none of the store, so the loop serves other work between the two halves.

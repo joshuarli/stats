@@ -165,7 +165,10 @@ over its devices, and sends them as the `services` group
 | `libpod-<id>.scope` (Podman), `machine-<name>.scope` (machined) | `machine.slice/<unit>` |
 | `a-b.slice` (a slice, or a container started with `--cgroup-parent=/a.slice/a-b.slice` under Docker's cgroupfs driver) | `a.slice/a-b.slice`, one level per `-`; counters include every cgroup below it |
 
-A unit whose cgroup does not exist is sent as unavailable, never zero; a
+The `unit` registered with `statsctl service create --unit` is display metadata: a host
+reports only the services in its own agent `services` list, matched to the registered service
+by `name`. `statsctl services usage` and `service inspect` say which of these applies when a
+service has no cgroup data. A unit whose cgroup does not exist is sent as unavailable, never zero; a
 memory or io controller that is not enabled for it leaves those values
 absent. With no cgroup v2 hierarchy, including on macOS, the whole group is
 unavailable. A container scope carries the container id, so a recreated

@@ -10,7 +10,7 @@ import { OPERATION_IDS, type OperationId, type OperationSummary } from "../produ
 import { cleanupProfile, PROFILE_STATEMENTS, recordProfile } from "./profile.ts";
 import { encodeEvent, encodeIntervalFrame } from "../ingest/codec.ts";
 import type { FrameCoverageSummary } from "../ingest/frames.ts";
-import { MAX_BATCHES_PER_WINDOW, PROVENANCE, RATE_LIMIT_WINDOW_MS, type ApplicationFailure, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type ExternalRead, type ExternalIngest, type IntervalFrame, type FrameDigestRecord, type IntervalFrameRecord, type ReceivedEvent } from "../ingest/model.ts";
+import { MAX_BATCHES_PER_WINDOW, PROVENANCE, RATE_LIMIT_WINDOW_MS, type ApplicationFailure, type ExternalEvent, type ExternalEventRecord, type ExternalFilter, type ExternalRead, type ExternalIngest, type ExternalProducers, type ProducerPackage, type IntervalFrame, type FrameDigestRecord, type IntervalFrameRecord, type ReceivedEvent } from "../ingest/model.ts";
 import type { SqlStatements, SqlValue } from "../../core/sql.ts";
 
 const UTF8 = new TextEncoder();
@@ -484,6 +484,13 @@ const STATEMENTS = [
   ) WITHOUT ROWID`,
   "CREATE INDEX IF NOT EXISTS observe_event_evidence_time ON observe_event_evidence (service, last_event_at)",
   "CREATE INDEX IF NOT EXISTS observe_event_evidence_received_at ON observe_event_evidence (last_received_at)",
+  `CREATE TABLE IF NOT EXISTS observe_external_producers (
+    service TEXT NOT NULL,
+    name TEXT NOT NULL,
+    version TEXT NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    PRIMARY KEY (service, name, version)
+  ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS observe_ingest_windows (
     service TEXT NOT NULL,
     window_start INTEGER NOT NULL,
@@ -704,7 +711,53 @@ function eventIdentity(event: ExternalEvent): string {
   return encodeEvent(identity);
 }
 
-export function ingestExternal(db: SqlStatements, service: string, received: readonly ReceivedEvent[], nowMs: number, frames: readonly IntervalFrame[] = []): ExternalIngest {
+/** A producer package's last-seen time moves at most this often, so a steady producer adds no write to most batches. */
+const PRODUCER_SEEN_GRANULARITY_MS = 5 * 60_000;
+/** Distinct package versions kept per service; the oldest go first. */
+const MAX_PRODUCER_VERSIONS = 16;
+
+function recordProducer(db: SqlStatements, service: string, producer: ProducerPackage, nowMs: number): void {
+  db.run(
+    `INSERT INTO observe_external_producers (service, name, version, last_seen_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (service, name, version) DO UPDATE SET last_seen_at = excluded.last_seen_at WHERE excluded.last_seen_at - last_seen_at >= ?`,
+    service, producer.name, producer.version, nowMs, PRODUCER_SEEN_GRANULARITY_MS
+  );
+  db.run(
+    `DELETE FROM observe_external_producers WHERE service = ? AND (name, version) NOT IN
+       (SELECT name, version FROM observe_external_producers WHERE service = ? ORDER BY last_seen_at DESC, version DESC, name LIMIT ?)`,
+    service, service, MAX_PRODUCER_VERSIONS
+  );
+}
+
+function versionParts(version: string): { readonly numbers: readonly number[]; readonly prerelease: string } {
+  const [core = "", ...prerelease] = version.split("+")[0]!.split("-");
+  return { numbers: core.split(".").map(part => Number.parseInt(part, 10) || 0), prerelease: prerelease.join("-") };
+}
+
+/** Orders dotted versions numerically, with a prerelease below its release; positive when `a` is the higher. */
+function compareVersions(a: string, b: string): number {
+  const left = versionParts(a);
+  const right = versionParts(b);
+  for (let index = 0; index < Math.max(left.numbers.length, right.numbers.length); index += 1) {
+    const difference = (left.numbers[index] ?? 0) - (right.numbers[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  if (left.prerelease === right.prerelease) return 0;
+  if (left.prerelease === "") return 1;
+  if (right.prerelease === "") return -1;
+  return left.prerelease < right.prerelease ? -1 : 1;
+}
+
+/** The packages that sent batches within retention, newest first; versions last seen in the same window put the higher one first. An empty list means none did, which older producers never state. */
+export function readExternalProducers(db: SqlStatements, service: string, nowMs: number): ExternalProducers {
+  const producers = db.rows<{ name: string; version: string; last_seen_at: number }>(
+    "SELECT name, version, last_seen_at FROM observe_external_producers WHERE service = ? AND last_seen_at > ?",
+    service, nowMs - RETENTION_MS
+  ).map(row => ({ name: row.name, version: row.version, lastSeenAtMs: row.last_seen_at }));
+  return { producers: producers.sort((a, b) => b.lastSeenAtMs - a.lastSeenAtMs || compareVersions(b.version, a.version) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
+}
+
+export function ingestExternal(db: SqlStatements, service: string, received: readonly ReceivedEvent[], nowMs: number, frames: readonly IntervalFrame[] = [], producer?: ProducerPackage): ExternalIngest {
   const windowStart = nowMs - (nowMs % RATE_LIMIT_WINDOW_MS);
   return db.transaction((): ExternalIngest => {
     const admission = db.rows<{ count: number | null; removed_through: number | null }>(
@@ -777,6 +830,7 @@ export function ingestExternal(db: SqlStatements, service: string, received: rea
       );
       accepted += batch.length;
     }
+    if (producer !== undefined) recordProducer(db, service, producer, nowMs);
     recordHealth(db, nowMs, capacity);
     recordWriteCost(db, nowMs, "ingest", accepted, db.rowsWritten() - writtenBefore);
     return { ok: true, accepted, duplicate };
@@ -1139,6 +1193,7 @@ export function cleanup(db: SqlStatements, nowMs: number): CleanupResult {
     const evictedFrames = evictIntervalFrames(db, nowMs);
     const expiredRollups = expireMinuteRollups(db, cutoff);
     db.run("DELETE FROM observe_ingest_windows WHERE window_start < ?", nowMs - 2 * RATE_LIMIT_WINDOW_MS);
+    db.run("DELETE FROM observe_external_producers WHERE last_seen_at <= ?", cutoff);
     const evicted = evict(db);
     if (evictedExternal.removed > 0) recordHealthTallies(db, nowMs, [{ counter: "evicted", reason: "external_events", example: null, count: evictedExternal.removed }]);
     if (evictedFrames.removed > 0) recordHealthTallies(db, nowMs, [{ counter: "evicted", reason: "interval_frames", example: null, count: evictedFrames.removed }]);

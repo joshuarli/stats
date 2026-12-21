@@ -16,7 +16,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub use trace_context::{format_traceparent, parse_traceparent, TraceParent};
 pub use wire::{MAX_BATCH_BYTES, MAX_EVENTS};
-use wire::{decode_ack, encode_batch, WireBatch, WireDelivery, WireError, WireEvent, WireTrace, MAX_ACK_BYTES};
+use wire::{decode_ack, encode_batch, WireBatch, WireDelivery, WireError, WireEvent, WireProducer, WireTrace, MAX_ACK_BYTES};
 
 const MAX_DURATION_MS: u64 = 86_400_000;
 const MAX_WORK_VALUE: u64 = 1_000_000_000_000;
@@ -664,7 +664,7 @@ fn run(inner: Arc<Inner>) {
 fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
     let mut events = Vec::new();
     let mut frames = Vec::new();
-    let mut size: usize = 13; // {"events":[]}
+    let mut size: usize = 13 + WireProducer::body_bytes(); // {"events":[]} and the producer field
     if inner.config.frames {
         while let Some(front) = state.frame_queue.front() {
             let added = front.size.saturating_add(if frames.is_empty() { 15 } else { 1 });
@@ -727,7 +727,7 @@ fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
             delivery.sampled_out = if inner.sampling_enabled { Some(sampled_out) } else { None };
         }
     }
-    WireBatch { events, intervals: if frames.is_empty() { None } else { Some(frames) } }
+    WireBatch { events, intervals: if frames.is_empty() { None } else { Some(frames) }, producer: Some(WireProducer::current()) }
 }
 
 fn send_batch(client: &Client, inner: &Inner, config: &Config, batch: &WireBatch) -> Result<(), String> {

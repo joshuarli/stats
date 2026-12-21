@@ -198,7 +198,7 @@ export async function handleApi(request: Request, path: string, store: ObserveSe
       if (body === null) return failure(413, "too_large", `batch exceeds ${MAX_BATCH_BYTES} bytes`);
       const decoded = decodeBatch(body, { service, nowMs });
       if (!decoded.ok) return failure(400, decoded.code, decoded.message);
-      const result = await store.ingestExternal(service, decoded.batch.events, decoded.batch.intervals);
+      const result = await store.ingestExternal(service, decoded.batch.events, decoded.batch.intervals, decoded.batch.producer);
       if (!result.ok) {
         switch (result.code) {
           case "rate_limited": return failure(429, result.code, "too many batches in this minute");
@@ -280,6 +280,10 @@ export async function handleApi(request: Request, path: string, store: ObserveSe
       const response = json(result.data);
       response.headers.set("Server-Timing", `app-store;dur=${storeMs.toFixed(3)}, app-query;dur=${result.queryMs.toFixed(3)}, app-issues;dur=${result.issuesMs.toFixed(3)}, app-read;dur=${result.readMs.toFixed(3)}, app-encode;dur=${(performance.now() - encoding).toFixed(3)}`);
       return response;
+    }
+    if (path === "/external/producers") {
+      params(url, []);
+      return json(await store.externalProducers(service));
     }
     if (path === "/external/operations") {
       const values = params(url, ["from", "to"]);

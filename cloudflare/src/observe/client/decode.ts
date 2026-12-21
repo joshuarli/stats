@@ -5,6 +5,7 @@ import type { OriginalPosition, SymbolicatedFrame } from "../core/stack.ts";
 import { MAX_LABEL_BYTES } from "../core/limits.ts";
 import { OCCURRENCE_SOURCES, OPERATION, OUTCOME_CLASSES, type InvocationKind, type Stage, type SummaryTotals } from "../core/model.ts";
 import { OPERATION_IDS } from "../producer/channel.ts";
+import { PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, type ExternalProducers } from "../ingest/model.ts";
 
 export interface ObserveHealth extends Health {
   readonly databaseBytes: number;
@@ -515,6 +516,21 @@ function frameCoverage(value: unknown): NonNullable<ExternalOperationsWindow["fr
     }, "external frame operations"),
     firstAtMs: nullableInteger(fields["firstAtMs"], "external frame first"),
     lastToMs: nullableInteger(fields["lastToMs"], "external frame last")
+  };
+}
+
+const MAX_PRODUCER_RECORDS = 16;
+
+export function decodeExternalProducers(value: unknown): ExternalProducers {
+  const fields = record(value, "external producers");
+  return {
+    producers: list(fields["producers"], MAX_PRODUCER_RECORDS, item => {
+      const row = record(item, "external producer");
+      const name = text(row["name"], "external producer name", 64);
+      const version = text(row["version"], "external producer version", 64);
+      if (!PRODUCER_PACKAGE_NAME.test(name) || !PRODUCER_PACKAGE_VERSION.test(version)) fail("external producer identity");
+      return { name, version, lastSeenAtMs: integer(row["lastSeenAtMs"], "external producer last seen") };
+    }, "external producers")
   };
 }
 

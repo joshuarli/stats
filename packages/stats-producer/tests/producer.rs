@@ -112,6 +112,7 @@ fn sends_a_batch_and_reads_the_ack() {
     assert!(headers.contains("content-type: application/json"), "{headers}");
     assert!(body.contains(r#""operation":"note.save""#), "{body}");
     assert!(body.contains(r#""operation":"note.search""#), "{body}");
+    assert!(body.contains(&format!(r#"],"producer":{{"name":"stats-producer","version":"{}"}}}}"#, env!("CARGO_PKG_VERSION"))), "{body}");
     let stats = producer.stats();
     assert_eq!(stats.sent, 2);
     assert_eq!(stats.batches, 1);
@@ -262,7 +263,7 @@ fn an_error_code_is_sent_after_the_other_fields() {
     let (_, event_body) = body.split_once(r#","schemaVersion":"#).unwrap();
     assert_eq!(
         format!(r#"{{"events":[{{"schemaVersion":{event_body}"#),
-        r#"{"events":[{"schemaVersion":1,"eventId":"e1","atMs":1,"operation":"note.save","outcome":"error","durationMs":1,"work":{},"release":"9df651c1a2b3","service":"tansu","trace":{"traceId":"0123456789abcdef0123456789abcdef","spanId":"0123456789abcdef"},"error":{"code":"db.timeout"}}]}"#
+        format!(r#"{{"events":[{{"schemaVersion":1,"eventId":"e1","atMs":1,"operation":"note.save","outcome":"error","durationMs":1,"work":{{}},"release":"9df651c1a2b3","service":"tansu","trace":{{"traceId":"0123456789abcdef0123456789abcdef","spanId":"0123456789abcdef"}},"error":{{"code":"db.timeout"}}}}],"producer":{{"name":"stats-producer","version":"{}"}}}}"#, env!("CARGO_PKG_VERSION"))
     );
     producer.shutdown().unwrap();
 }

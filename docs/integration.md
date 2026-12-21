@@ -118,8 +118,19 @@ Send one JSON object to `POST /ingest/observe/v1/:service/batches` with
 The route is versioned in the path; every event also carries
 `schemaVersion: 1`.
 
-The body is `{ "events": [...], "intervals": [...] }`. `events` is required and
+The body is `{ "events": [...], "producer": {...}, "intervals": [...] }`. `events` is required and
 holds 0 to 128 events; it may be empty only when `intervals` is present.
+`producer` is optional and is exactly `{ name, version }`: the producer package that built
+the batch. `name` matches `^[A-Za-z@][A-Za-z0-9@._/-]{0,63}$` and `version` matches
+`^[0-9][A-Za-z0-9._+-]{0,63}$`. Both shipped producers send it with their own package name
+(`@stats/producer` or `stats-producer`) and version from 0.4.0. A frame's `producer` (5a) is
+a different thing: it identifies a process lifetime, not a package. The receiver keeps, per service,
+each distinct package name and version with its last time seen (the time moves at most
+every 5 minutes, so a steady producer adds no write to most batches), for 7 days and at most 16
+versions. Versions last seen in the same window list the higher version first. A producer that omits the field is accepted unchanged and reads as unknown. `statsctl
+service inspect` prints the newest package and any other version seen, and `GET
+/api/observe/<service>/external/producers` returns them newest first. A malformed `producer` rejects
+the whole batch as `invalid_producer`.
 `intervals`, when present, is a non-empty array of frames (section 5a). Events
 and frames of one batch commit in one transaction and count together in the
 response. Each event has exactly these fields; an unknown field rejects the
@@ -221,9 +232,9 @@ Caps and rejection:
   `invalid_service`, `invalid_instance`, `invalid_host`, `invalid_trace`,
   `invalid_error`, `invalid_intervals`, `invalid_interval`, `invalid_producer`,
   `invalid_sequence`, `invalid_totals`, `invalid_series`, `invalid_histogram`,
-  `invalid_overflow`, or `interval_too_large`. `invalid_error` covers an `error`
+  `invalid_overflow`, or `interval_too_large`. `invalid_producer` also covers a malformed batch-level `producer`. `invalid_error` covers an `error`
   that is not exactly `{ code }`, a code outside its pattern, and an `error` on
-  an `ok` event. `invalid_batch` covers unknown body keys, a missing `events`
+  an `ok` event. `invalid_batch` covers body keys other than `events`, `intervals` and `producer`, a missing `events`
   array and an empty `events` without `intervals`; `invalid_intervals` covers a
   present but empty or non-array `intervals`.
 - A service may send at most 120 batches in a fixed 60-second window; the next
@@ -394,7 +405,9 @@ Telemetry must never fail or block the application operation that produced it.
   `intervals` whole, so deploy the receiver before enabling frames and turn
   frames off before rolling the receiver back. Frames keep seven days.
 - Deploy the compatible observation decoder before upgrading producers. Earlier
-  decoders reject the additive `delivery` field. Existing events without that
+  decoders reject the additive `delivery` field, and a receiver older than the
+  producer-package field rejects every batch of a 0.4.0 producer whole, so deploy the
+  receiver first and do not roll it back below that release while 0.4.0 producers run. Existing events without that
   field remain readable with unproven coverage. The shared
   `fixtures/observe-ingest/golden-delivery.json` fixes the wire representation.
 - `flush()` and `shutdown()` drain within their bounds and do not throw for a
@@ -549,6 +562,8 @@ Both 0.2.0 packages are published. To publish a new version, use
 `make publish-producer` and `make publish-producer-crate` with the native Stuff
 CLI and protected publishing-service credentials. Pulls are public; publishing
 uses the private tailnet endpoint. The versions above define this contract.
+The sources are at 0.4.0, which adds the batch `producer` package field (section 5);
+0.4.0 is not published, so publish it before a consumer adopts it.
 
 ## Infrastructure metrics
 
