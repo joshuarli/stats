@@ -1,5 +1,5 @@
 Prefix: STA
-Next: 158
+Next: 160
 
 Production measurements quoted below are dated evidence, not a fresh account audit. Work in other repositories and owner acceptance remain open unless explicitly verified.
 
@@ -88,6 +88,24 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Where:** agent/src/config.rs (`ServiceConfig`, `resolve_services`); [Stuff guest unit inventory](https://github.com/laputa-systems/stuff/blob/9e4cfa3d377c0a1db0e7506b04057f91b42f8ad2/docs/evidence/native-host-observation-20261205.md)
 - **Problem:** The Stuff guest runs `stuff-native.reader-a`, `stuff-native.reader-b` and `stuff-native.publisher` as separate OpenRC units. Stats records a separate resource series for each. The agent maps each configured service to one cgroup, so it cannot report those three units as a single series.
 - **Recommendation:** Use a shared parent cgroup or support multiple units per service.
+- **Fix with:** none
+- **Effort:** M
+
+### STA-158 · P2 · Frame verify rejects a producer that started before the read window
+
+- **Area:** Verification · Frames
+- **Where:** cloudflare/src (service-compare.ts:492, frames.ts:308)
+- **Problem:** On 2026-12-21, `statsctl verify --service stuff --deployment latest` failed the after side with "producer d84090dd... starts at sequence 9 without sequence 1". Both sides read from the before window's start minus 5 minutes, and the check tests the first selected frame, which for a window that starts after the producer did is a later frame. A deployment whose producers start at the deploy can then never pass a frame verify unless the window starts inside the first frame. Found by code reading in #113; not reproduced offline.
+- **Recommendation:** Reproduce with a fixture lifetime whose first frame precedes the window, then check continuity from the lifetime's first retained frame instead of the first selected one. Acceptance: the fixture passes and a real gap still fails; `verify --service stuff` no longer reports the false start.
+- **Fix with:** root-cause
+- **Effort:** S
+
+### STA-159 · P3 · Producers do not carry the root's sampling decision across services
+
+- **Area:** Producers · Tracing
+- **Where:** producer package (sampling, trace API); Stuff reader to publisher hop (laputa-systems/stuff crates/stuff-worker)
+- **Problem:** The keep decision is a hash of the trace id against each service's own rate. Same id and same rate agree, but a downstream service with a different rate does not inherit the root's decision: offline with a child at 5%, only 19.8% of kept traces were whole (#113). Stuff passes no trace context at all, so each process samples by counter. The #109 item "downstream services honor the propagated root sampling decision" is false today.
+- **Recommendation:** Carry the root's keep decision (the W3C `sampled` flag) in the producer API and honor it downstream; then have Stuff's reader parse or create `traceparent`, forward it to the publisher and pass `trace`. Acceptance: the offline two-producer test keeps whole traces at unequal rates.
 - **Fix with:** none
 - **Effort:** M
 
