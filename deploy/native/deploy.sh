@@ -54,14 +54,18 @@ EOF
   fi
 
   stopped=
-  # Starts the receiver again after a step that failed once it was stopped, unless iac left an interrupted run, which only iac settle may resolve.
-  recover() {
-    if ! read_status || [ "$(field -r '.in_progress == null')" != true ]; then
-      echo "rollback: ERROR: $1. iac status is unreadable or reports an interrupted run, so the receiver was not restarted: run iac settle stats:production, then rerun this command or start it with: sh deploy/native/guest-ssh.sh 'rc-service stats-node.main start'" >&2
-    elif [ "$(field -r '.healthy')" = true ]; then
-      echo "rollback: ERROR: $1. iac reports the receiver healthy on $(field -r '.release // empty'); rerun this command once the cause is fixed." >&2
-    elif guest 'rc-service stats-node.main start'; then
-      echo "rollback: ERROR: $1. stats-node.main was started again on $(field -r '.release // empty'); rerun this command once the cause is fixed." >&2
+  # Starts the receiver again after a step failed once it was stopped. Starting a running service is a no-op, so the only thing that prevents it is an interrupted iac run, which only iac settle may resolve.
+  # `$2` is "iac" when iac rollback ran and may have left one: iac status then waits on the readiness probe, so say so first. The earlier status read showed none, and the drop never involves iac.
+  restart() {
+    if [ "${2:-}" = iac ]; then
+      echo 'rollback: checking iac status (up to ~5 min); do not interrupt, the receiver is stopped until this finishes.' >&2
+      if ! read_status || [ "$(field -r '.in_progress == null')" != true ]; then
+        echo "rollback: ERROR: $1. iac status is unreadable or reports an interrupted run, so the receiver was not restarted: run iac settle stats:production, then rerun this command or start it with: sh deploy/native/guest-ssh.sh 'rc-service stats-node.main start'" >&2
+        return
+      fi
+    fi
+    if guest 'rc-service stats-node.main start'; then
+      echo "rollback: ERROR: $1. stats-node.main was started again; rerun this command once the cause is fixed." >&2
     else
       echo "rollback: ERROR: $1, and starting stats-node.main failed: run sh deploy/native/guest-ssh.sh 'rc-service stats-node.main start'" >&2
     fi
@@ -74,14 +78,14 @@ EOF
     guest 'rc-service stats-node.main stop' || { echo 'rollback: ERROR: stats-node.main did not stop; nothing was dropped and iac rollback did not run.' >&2; exit 1; }
     stopped=1
     if ! guest "doas -u stats-node env STATS_DATA_DIR=$guest_data_dir node --input-type=module -" < deploy/native/drop-frame-digests.mjs; then
-      recover 'the digests were not dropped, so iac rollback did not run'
+      restart 'the digests were not dropped, so iac rollback did not run'
       exit 1
     fi
   fi
   rollback_status=0
   "$iac" rollback stats:production "$target" --yes || rollback_status=$?
   if [ "$rollback_status" -ne 0 ]; then
-    if [ -n "$stopped" ]; then recover "iac rollback exited $rollback_status"; else echo "rollback: ERROR: iac rollback exited $rollback_status; the stores were not changed." >&2; fi
+    if [ -n "$stopped" ]; then restart "iac rollback exited $rollback_status" iac; else echo "rollback: ERROR: iac rollback exited $rollback_status; the stores were not changed." >&2; fi
     exit "$rollback_status"
   fi
   exit 0

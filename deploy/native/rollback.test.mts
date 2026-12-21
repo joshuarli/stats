@@ -244,20 +244,21 @@ test("a refusal by iac after the digests were dropped restarts the receiver and 
   assert.equal(result.status, 4);
   assert.deepEqual(calls.slice(-4), [ROLLBACK_CALL, STATUS_CALL, "guest rc-service", "rc-service [stats-node.main] [start]"]);
   assert.match(result.stderr, /iac rollback exited 4/u);
+  assert.match(result.stderr, /checking iac status \(up to ~5 min\)/u);
   assert.match(result.stderr, /started again/u);
   for (const store of stores) assert.deepEqual(objects(store), []);
 });
 
-test("after a refusal the receiver is not restarted when iac reports an interrupted run or a healthy receiver", async t => {
+test("after a refusal by iac the receiver is checked first and restarted even when iac calls it healthy, but not with an interrupted run", async t => {
   const interrupted = await rollback(t, { failRollback: 4, statusAfter: status({ healthy: false, in_progress: { run: "r1", steps: ["stopped"] } }) });
   assert.equal(interrupted.result.status, 4);
   assert.equal(interrupted.calls.some(line => line === "rc-service [stats-node.main] [start]"), false);
+  assert.match(interrupted.result.stderr, /checking iac status \(up to ~5 min\)/u);
   assert.match(interrupted.result.stderr, /interrupted run/u);
   assert.match(interrupted.result.stderr, /iac settle stats:production/u);
   const healthy = await rollback(t, { failRollback: 4, statusAfter: status() });
   assert.equal(healthy.result.status, 4);
-  assert.equal(healthy.calls.some(line => line === "rc-service [stats-node.main] [start]"), false);
-  assert.match(healthy.result.stderr, /reports the receiver healthy/u);
+  assert.equal(healthy.calls.at(-1), "rc-service [stats-node.main] [start]");
 });
 
 test("a refusal by iac for a release that keeps digests never touches the receiver", async t => {
@@ -268,12 +269,12 @@ test("a refusal by iac for a release that keeps digests never touches the receiv
   for (const store of stores) assert.deepEqual(objects(store), DIGEST_OBJECTS);
 });
 
-test("a store that stays in use stops the rollback before iac rolls back and starts the receiver again", async t => {
+test("a store that stays in use stops the rollback before iac rolls back and starts the receiver again without reading iac status", async t => {
   const { result, calls, stores } = await rollback(t, { hold: true });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /is in use; stop the server first/u);
   assert.match(result.stderr, /iac rollback did not run/u);
   assert.equal(calls.some(line => line.startsWith("iac [rollback]")), false);
-  assert.deepEqual(calls.slice(-4), ["guest drop", STATUS_CALL, "guest rc-service", "rc-service [stats-node.main] [start]"]);
+  assert.deepEqual(calls.slice(-3), ["guest drop", "guest rc-service", "rc-service [stats-node.main] [start]"]);
   for (const store of stores) assert.deepEqual(objects(store), DIGEST_OBJECTS);
 });
