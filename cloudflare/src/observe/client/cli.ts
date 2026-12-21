@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { decodeExploration, decodeHealth, decodeImpact, decodeIssues, decodeOccurrences, decodeTrace, decodeTraces, type ObserveHealth } from "./decode.ts";
 import type { TraceSpan } from "../core/store.ts";
 import type { InvocationSummary, IssueState } from "../core/store.ts";
-import { routeShift } from "./impact.ts";
+import { ISSUE_COUNT_NOTE, issueCountText, routeShift } from "./impact.ts";
 
 const USAGE = `usage: observe <command> [options]
 
@@ -166,7 +166,7 @@ async function run(command: string, positional: readonly string[], values: Recor
       const query = new URLSearchParams({ state: string("state") ?? "open", limit: "100" });
       if (string("introduced-in") !== undefined) query.set("introducedIn", string("introduced-in")!);
       const issues = await call(context, `/issues?${query}`, decodeIssues);
-      return print(issues.items, () => table([["fingerprint", "issue", "count", "last seen", "since"], ...issues.items.map(issue => [issue.fingerprint, `${issue.name}${issue.operation === null ? "" : ` [${issue.operation}]`} ${issue.frame ?? ""}`, String(issue.occurrences), new Date(issue.lastAtMs).toISOString(), issue.firstVersionLabel ?? issue.firstVersion?.slice(0, 8) ?? "-"])], new Set([2])));
+      return print(issues.items, () => [...table([["fingerprint", "issue", "count", "retained", "first seen", "last seen", "since"], ...issues.items.map(issue => [issue.fingerprint, `${issue.name}${issue.operation === null ? "" : ` [${issue.operation}]`} ${issue.frame ?? ""}`, issueCountText(issue), String(issue.retainedOccurrences), new Date(issue.firstAtMs).toISOString(), new Date(issue.lastAtMs).toISOString(), issue.firstVersionLabel ?? issue.firstVersion?.slice(0, 8) ?? "-"])], new Set([2, 3])), ...(issues.items.some(issue => !issue.countExact) ? [ISSUE_COUNT_NOTE] : [])]);
     }
     case "issue": {
       const id = argument("64-hex fingerprint", /^[0-9a-f]{64}$/u);

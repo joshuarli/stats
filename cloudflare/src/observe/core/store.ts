@@ -44,7 +44,12 @@ export interface IssueSummary {
   readonly operation: string | null;
   readonly frame: string | null;
   readonly state: IssueState;
+  /** Every occurrence counted since the issue was first seen, whether or not its row is still retained. */
   readonly occurrences: number;
+  /** How many of those occurrences are still retained and readable. */
+  readonly retainedOccurrences: number;
+  /** False for an issue that predates its counters: they start from the occurrences retained at that time, so they are lower bounds. */
+  readonly countExact: boolean;
   readonly firstAtMs: number;
   readonly lastAtMs: number;
   readonly lastVersion: string | null;
@@ -518,6 +523,10 @@ export function initializeStore(db: SqlStatements): void {
     upgradeOccurrenceSources(db);
     if (!db.rows<{ name: string }>("PRAGMA table_info(observe_issues)").some(column => column.name === "resolved_at")) {
       db.run("ALTER TABLE observe_issues ADD COLUMN resolved_at INTEGER");
+    }
+    if (!db.rows<{ name: string }>("PRAGMA table_info(observe_issues)").some(column => column.name === "occurrence_total")) {
+      for (const column of ["occurrence_total INTEGER", "first_seen_at INTEGER", "last_seen_at INTEGER", "counts_exact INTEGER NOT NULL DEFAULT 0"]) db.run(`ALTER TABLE observe_issues ADD COLUMN ${column}`);
+      db.run(`UPDATE observe_issues SET occurrence_total = ${RETAINED_TOTAL}, first_seen_at = ${RETAINED_FIRST}, last_seen_at = ${RETAINED_LAST}`);
     }
     if (db.rows<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'observe_health'").length > 0) {
       for (const counter of HEALTH_COUNTERS) {
@@ -1072,6 +1081,8 @@ function insertOccurrence(db: SqlStatements, invocation: PreparedInvocation, err
     error.source, error.operation, error.name, error.message, formatFrames(error.frames)
   );
   if (traceId !== null && hasStack) {
+    const absorbed = db.rows<{ fingerprint: string; n: number }>(`SELECT fingerprint, COUNT(*) AS n FROM observe_occurrences WHERE ${sameError} AND has_stack = 0 AND propagated = 0 AND source <> 'application' GROUP BY fingerprint`, traceId, error.name, error.message, cutoff);
+    for (const { fingerprint, n } of absorbed) db.run("UPDATE observe_issues SET occurrence_total = MAX(occurrence_total - ?, 0) WHERE fingerprint = ? AND occurrence_total IS NOT NULL", n, fingerprint);
     db.run(`UPDATE observe_occurrences SET propagated = 1 WHERE ${sameError} AND has_stack = 0 AND propagated = 0 AND source <> 'application'`, traceId, error.name, error.message, cutoff);
   }
   if (propagated) return true;
@@ -1085,14 +1096,34 @@ interface IssueGroup {
   readonly frame: string | null;
 }
 
+const RETAINED = "FROM observe_occurrences o WHERE o.fingerprint = observe_issues.fingerprint AND o.propagated = 0";
+const RETAINED_TOTAL = `(SELECT COUNT(*) ${RETAINED})`;
+const RETAINED_FIRST = `(SELECT MIN(o.observed_at) ${RETAINED})`;
+const RETAINED_LAST = `(SELECT MAX(o.observed_at) ${RETAINED})`;
+
+/**
+ * Issue counters live on the issue row, so eviction and expiry of occurrences never lower them. An issue first seen before the counters
+ * existed, or copied without them, takes its starting values from the occurrences still retained and stays marked inexact.
+ */
 function upsertIssue(db: SqlStatements, group: IssueGroup, observedAt: number): boolean {
   const issue = db.rows<{ state: IssueState; state_at: number }>("SELECT state, state_at FROM observe_issues WHERE fingerprint = ?", group.fingerprint)[0];
   if (issue === undefined) {
     const count = db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM observe_issues")[0]?.n ?? 0;
     if (count >= MAX_ISSUES) return false;
-    db.run("INSERT INTO observe_issues (fingerprint, name, operation, frame, state, state_at) VALUES (?, ?, ?, ?, 'open', ?)", group.fingerprint, group.name, group.operation, group.frame, observedAt);
+    db.run(
+      "INSERT INTO observe_issues (fingerprint, name, operation, frame, state, state_at, occurrence_total, first_seen_at, last_seen_at, counts_exact) VALUES (?, ?, ?, ?, 'open', ?, 1, ?, ?, 1)",
+      group.fingerprint, group.name, group.operation, group.frame, observedAt, observedAt, observedAt
+    );
     return true;
   }
+  db.run(
+    `UPDATE observe_issues SET
+       occurrence_total = CASE WHEN occurrence_total IS NULL THEN ${RETAINED_TOTAL} ELSE occurrence_total + 1 END,
+       first_seen_at = MIN(COALESCE(first_seen_at, ${RETAINED_FIRST}, ?), ?),
+       last_seen_at = MAX(COALESCE(last_seen_at, ${RETAINED_LAST}, ?), ?)
+     WHERE fingerprint = ?`,
+    observedAt, observedAt, observedAt, observedAt, group.fingerprint
+  );
   if (issue.state === "resolved" && observedAt > issue.state_at) {
     db.run("UPDATE observe_issues SET state = 'open', state_at = ? WHERE fingerprint = ?", observedAt, group.fingerprint);
   }
@@ -1280,7 +1311,7 @@ function page<T>(rows: readonly T[], size: number, cursorOf: (row: T) => string)
 
 interface IssueRow {
   fingerprint: string; name: string; operation: string | null; frame: string | null; state: IssueState;
-  occurrences: number; first_at: number; last_at: number; last_version: string | null; versions: number; first_version: string | null; first_version_label: string | null;
+  occurrences: number; retained: number; exact: number; first_at: number; last_at: number; last_version: string | null; versions: number; first_version: string | null; first_version_label: string | null;
 }
 
 export function listIssues(db: SqlStatements, nowMs: number, filter: { readonly state?: IssueState; readonly introducedIn?: string; readonly fingerprint?: string; readonly cursor?: string; readonly limit?: number } = {}): Page<IssueSummary> {
@@ -1288,14 +1319,15 @@ export function listIssues(db: SqlStatements, nowMs: number, filter: { readonly 
   const size = pageSize(filter.limit);
   const cursor = parseCursor(filter.cursor);
   const rows = db.rows<IssueRow>(
-    `SELECT i.fingerprint, i.name, i.operation, i.frame, i.state, COUNT(*) AS occurrences, MIN(o.observed_at) AS first_at, MAX(o.observed_at) AS last_at,
+    `SELECT i.fingerprint, i.name, i.operation, i.frame, i.state, COALESCE(i.occurrence_total, COUNT(*)) AS occurrences, COUNT(*) AS retained, i.counts_exact AS exact,
+       COALESCE(i.first_seen_at, MIN(o.observed_at)) AS first_at, COALESCE(i.last_seen_at, MAX(o.observed_at)) AS last_at,
        COUNT(DISTINCT o.version) AS versions,
        (SELECT l.version FROM observe_occurrences l WHERE l.fingerprint = i.fingerprint AND l.propagated = 0 AND l.observed_at > ? ORDER BY l.observed_at DESC, l.id DESC LIMIT 1) AS last_version,
        (SELECT f.version FROM observe_occurrences f WHERE f.fingerprint = i.fingerprint AND f.propagated = 0 AND f.observed_at > ? ORDER BY f.observed_at, f.id LIMIT 1) AS first_version
      FROM observe_issues i JOIN observe_occurrences o ON o.fingerprint = i.fingerprint AND o.propagated = 0 AND o.observed_at > ?
      WHERE (? IS NULL OR i.state = ?) AND (? IS NULL OR i.fingerprint = ?)
      GROUP BY i.fingerprint
-     HAVING (? IS NULL OR first_version = ?) AND (? IS NULL OR MAX(o.observed_at) < ? OR (MAX(o.observed_at) = ? AND i.fingerprint < ?))
+     HAVING (? IS NULL OR first_version = ?) AND (? IS NULL OR last_at < ? OR (last_at = ? AND i.fingerprint < ?))
      ORDER BY last_at DESC, i.fingerprint DESC LIMIT ?`,
     cutoff, cutoff, cutoff, filter.state ?? null, filter.state ?? null, filter.fingerprint ?? null, filter.fingerprint ?? null, filter.introducedIn ?? null, filter.introducedIn ?? null,
     cursor?.at ?? null, cursor?.at ?? null, cursor?.at ?? null, cursor?.key ?? null, size + 1
@@ -1303,7 +1335,7 @@ export function listIssues(db: SqlStatements, nowMs: number, filter: { readonly 
   const labels = versionLabels(db, rows.map(row => row.first_version));
   const issues = rows.map(row => ({
     fingerprint: row.fingerprint, name: row.name, operation: row.operation, frame: row.frame, state: row.state,
-    occurrences: row.occurrences, firstAtMs: row.first_at, lastAtMs: row.last_at, lastVersion: row.last_version, versions: row.versions,
+    occurrences: row.occurrences, retainedOccurrences: row.retained, countExact: row.exact === 1, firstAtMs: row.first_at, lastAtMs: row.last_at, lastVersion: row.last_version, versions: row.versions,
     firstVersion: row.first_version, firstVersionLabel: row.first_version === null ? null : labels.get(row.first_version) ?? null
   }));
   return page(issues, size, issue => `${issue.lastAtMs}.${issue.fingerprint}`);

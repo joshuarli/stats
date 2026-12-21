@@ -5,7 +5,7 @@ import { prepareInvocation, prepareRollout, type MessagePolicy, type ObservedErr
 import { receiveEvents } from "../../src/observe/ingest/failures.ts";
 import { cleanup, DURATION_EDGES, explore, health, objectMethods, ingest, ingestExternal, initializeStore, issueOccurrences, listIssues, listTraces, nextCleanupAt, readIssue, readTrace, recordRollouts, rolloutImpact, setIssueState } from "../../src/observe/core/store.ts";
 import type { SqlStatements } from "../../src/core/sql.ts";
-import { MAX_ISSUES, MAX_RETAINED_INVOCATIONS, RETENTION_MS } from "../../src/observe/core/limits.ts";
+import { MAX_ISSUES, MAX_RETAINED_INVOCATIONS, MAX_RETAINED_OCCURRENCES, RETENTION_MS } from "../../src/observe/core/limits.ts";
 
 const M = 60_000;
 import { BUNDLE_STACK, D, DO_STACK, H, OBJECT, T0, database, object, synthetic, traceId, worker, wrap } from "./support.ts";
@@ -167,6 +167,7 @@ void test("an object's uncaught error seen by its caller counts once, in either 
     const issues = listIssues(db, NOW).items;
     assert.equal(issues.length, 1, order);
     assert.equal(issues[0]!.occurrences, 1, order);
+    assert.equal(db.rows<{ total: number }>("SELECT SUM(occurrence_total) AS total FROM observe_issues")[0]!.total, 1, order);
     assert.equal(issues[0]!.frame, "failB (src/index.ts:15)", order);
     const trace = readTrace(db, NOW, traceId(1))!;
     assert.equal(trace.occurrences.length, 1, order);
@@ -190,14 +191,56 @@ void test("a resolved issue reopens on a new occurrence after resolution, not on
   assert.equal(listIssues(db, NOW + 2 * H, { state: "resolved" }).items.length, 0);
 });
 
-void test("issue counts and first seen describe only retained occurrences", async () => {
+void test("issue counts and first seen cover the issue's life, and retained occurrences are reported beside them", async () => {
   const db = database();
   ingest(db, await prepare(worker(1, { errors: [caught] })), NOW);
   ingest(db, await prepare(worker(2, { eventAtMs: T0 + 3 * D, errors: [caught] })), T0 + 3 * D);
   const at = T0 + RETENTION_MS + H;
   const issue = listIssues(db, at).items[0]!;
-  assert.equal(issue.occurrences, 1);
-  assert.equal(issue.firstAtMs, T0 + 3 * D);
+  assert.equal(issue.occurrences, 2);
+  assert.equal(issue.retainedOccurrences, 1);
+  assert.equal(issue.countExact, true);
+  assert.equal(issue.firstAtMs, T0);
+  assert.equal(issue.lastAtMs, T0 + 3 * D);
+});
+
+void test("an issue past the occurrence cap keeps its exact count and onset while the oldest occurrences are evicted", async () => {
+  const db = database();
+  const batches = Math.ceil((MAX_RETAINED_OCCURRENCES + 1500) / 500);
+  for (let batch = 0; batch < batches; batch += 1) {
+    ingest(db, await prepare(...Array.from({ length: 500 }, (_, n) => worker(batch * 500 + n, { eventAtMs: NOW + batch * 1000, errors: [caught] }))), NOW + batch * 1000);
+  }
+  const lastAt = NOW + (batches - 1) * 1000;
+  for (let evicted = 1; evicted > 0;) evicted = cleanup(db, lastAt).evicted;
+  assert.equal(db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM observe_occurrences")[0]!.n, MAX_RETAINED_OCCURRENCES);
+  const issue = listIssues(db, lastAt).items[0]!;
+  assert.equal(issue.occurrences, batches * 500);
+  assert.equal(issue.retainedOccurrences, MAX_RETAINED_OCCURRENCES);
+  assert.equal(issue.countExact, true);
+  assert.equal(issue.firstAtMs, NOW);
+  assert.equal(issue.lastAtMs, lastAt);
+  assert.equal(readIssue(db, lastAt, issue.fingerprint)!.occurrences, batches * 500);
+});
+
+void test("an issue that predates its counters takes them from retained occurrences and stays marked inexact", async () => {
+  const db = database();
+  for (let n = 1; n <= 3; n += 1) ingest(db, await prepare(worker(n, { eventAtMs: NOW + n * 1000, errors: [caught] })), NOW + n * 1000);
+  for (const column of ["occurrence_total", "first_seen_at", "last_seen_at", "counts_exact"]) db.run(`ALTER TABLE observe_issues DROP COLUMN ${column}`);
+  initializeStore(db);
+  const upgraded = listIssues(db, NOW + 10_000).items[0]!;
+  assert.deepEqual([upgraded.occurrences, upgraded.retainedOccurrences, upgraded.countExact, upgraded.firstAtMs, upgraded.lastAtMs], [3, 3, false, NOW + 1000, NOW + 3000]);
+  ingest(db, await prepare(worker(4, { eventAtMs: NOW + 4000, errors: [caught] })), NOW + 4000);
+  const after = listIssues(db, NOW + 10_000).items[0]!;
+  assert.deepEqual([after.occurrences, after.retainedOccurrences, after.countExact, after.firstAtMs, after.lastAtMs], [4, 4, false, NOW + 1000, NOW + 4000]);
+
+  const copied = database();
+  for (let n = 1; n <= 2; n += 1) ingest(copied, await prepare(worker(n, { eventAtMs: NOW + n * 1000, errors: [caught] })), NOW + n * 1000);
+  copied.run("UPDATE observe_issues SET occurrence_total = NULL, first_seen_at = NULL, last_seen_at = NULL, counts_exact = 0");
+  const bare = listIssues(copied, NOW + 10_000).items[0]!;
+  assert.deepEqual([bare.occurrences, bare.countExact, bare.firstAtMs, bare.lastAtMs], [2, false, NOW + 1000, NOW + 2000]);
+  ingest(copied, await prepare(worker(3, { eventAtMs: NOW + 3000, errors: [caught] })), NOW + 3000);
+  const counted = listIssues(copied, NOW + 10_000).items[0]!;
+  assert.deepEqual([counted.occurrences, counted.countExact, counted.firstAtMs, counted.lastAtMs], [3, false, NOW + 1000, NOW + 3000]);
 });
 
 void test("trace pages are deterministic across equal timestamps, and bad cursors fail", async () => {
