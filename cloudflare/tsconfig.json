@@ -31,6 +31,7 @@
     "observe-worker/cloudflare.config.ts",
     "observe-worker/vite.config.ts",
     "vite.config.ts",
+    "vite.assets.config.ts",
     ".cloudflare/types"
   ],
   "exclude": [

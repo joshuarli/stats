@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -90,8 +90,9 @@ function productionDeploy(extra: Record<string, string> = {}) {
     writeFileSync(path, `#!/bin/sh\n${LOG_FUNCTION}${body}\n`, { mode: 0o755 });
   };
   try {
-    for (const path of [join(tree, "deploy/native"), join(tree, "cloudflare/.cloudflare/output/v0/workers/default/assets"), join(tree, ".work/tmp"), bin, join(iacRoot, "bin")]) mkdirSync(path, { recursive: true });
-    writeFileSync(join(tree, "cloudflare/.cloudflare/output/v0/workers/default/assets/index.html"), "index\n");
+    for (const path of [join(tree, "deploy/native"), join(tree, "cloudflare/.cloudflare/native-assets/assets"), join(tree, ".work/tmp"), bin, join(iacRoot, "bin")]) mkdirSync(path, { recursive: true });
+    writeFileSync(join(tree, "cloudflare/.cloudflare/native-assets/index.html"), "index\n");
+    writeFileSync(join(tree, "cloudflare/.cloudflare/native-assets/assets/app.js"), "app\n");
     writeFileSync(join(tree, "deploy/native/deploy.sh"), readFileSync(join(root, "deploy/native/deploy.sh"), "utf8"));
     writeFileSync(log, "");
     stub(join(bin, "git"), [
@@ -106,23 +107,20 @@ function productionDeploy(extra: Record<string, string> = {}) {
     stub(join(bin, "pnpm"), [
       'log pnpm "$@"',
       'case "$*" in',
+      '  *build:native*)',
+      '    mkdir -p "$STUB_ROOT/.work/tmp/node-bundle"',
+      '    printf \'bundle\\n\' > "$STUB_ROOT/.work/tmp/node-bundle/main.mjs" ;;',
       '  *"statsctl deploy mark"*)',
       '    if [ -n "${STUB_FAIL_MARKER:-}" ]; then echo "simulated marker failure" >&2; exit "$STUB_FAIL_MARKER"; fi ;;',
       'esac',
-    ].join("\n"));
-    stub(join(bin, "node"), [
-      'log node "$@"',
-      'if [ "${1:-}" = scripts/bundle-node.mjs ]; then',
-      '  mkdir -p "$STUB_ROOT/.work/tmp/node-bundle"',
-      '  printf \'bundle\\n\' > "$STUB_ROOT/.work/tmp/node-bundle/main.mjs"',
-      'fi',
     ].join("\n"));
     stub(join(iacRoot, "bin/iac"), [
       'log iac "$@"',
       'case "$1" in',
       '  package)',
       '    out=; prev=',
-      '    for arg; do [ "$prev" = --out ] && out=$arg; prev=$arg; done',
+      '    tree=; for arg; do [ "$prev" = --out ] && out=$arg; [ "$prev" = --tree ] && tree=$arg; prev=$arg; done',
+      '    (cd "$tree" && find . -type f | sort) > "$STUB_LOG.tree"',
       '    mkdir -p "$out" ;;',
       '  deploy)',
       '    if [ -n "${STUB_FAIL_DEPLOY:-}" ]; then echo "simulated deploy failure" >&2; exit "$STUB_FAIL_DEPLOY"; fi ;;',
@@ -145,24 +143,30 @@ function productionDeploy(extra: Record<string, string> = {}) {
     });
     const calls = readFileSync(log, "utf8").trim().split("\n").filter(Boolean);
     const leftovers = readdirSync(join(tree, ".work/tmp")).filter(name => name.startsWith("native-release"));
-    return { result, calls, leftovers };
+    const packaged = existsSync(`${log}.tree`) ? readFileSync(`${log}.tree`, "utf8").trim().split("\n") : [];
+    return { result, calls, leftovers, packaged };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
 test("production deploy records one deployment marker for the activated release after iac deploy", () => {
-  const { result, calls, leftovers } = productionDeploy();
+  const { result, calls, leftovers, packaged } = productionDeploy();
   assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(packaged, [
+    "./REVISION",
+    "./cloudflare/.cloudflare/output/v0/workers/default/assets/assets/app.js",
+    "./cloudflare/.cloudflare/output/v0/workers/default/assets/index.html",
+    "./cloudflare/src/node/main.mjs",
+  ]);
   assert.equal(result.stderr, "");
   assert.deepEqual(leftovers, []);
-  assert.equal(calls[0], "pnpm [--dir] [cloudflare] [build]");
-  assert.equal(calls[1], "node [scripts/bundle-node.mjs]");
-  assert.match(calls[2]!, /^iac \[package\] \[stats:production\] \[--tree\] .* \[--revision\] \[0123456789abcdef0123456789abcdef01234567\] \[--executable\] \[cloudflare\/src\/node\/main\.mjs\]$/u);
-  assert.match(calls[3]!, /^iac \[deploy\] \[stats:production\] \[--artifact\] .* \[--yes\]$/u);
+  assert.equal(calls[0], "pnpm [--dir] [cloudflare] [build:native]");
+  assert.match(calls[1]!, /^iac \[package\] \[stats:production\] \[--tree\] .* \[--revision\] \[0123456789abcdef0123456789abcdef01234567\] \[--executable\] \[cloudflare\/src\/node\/main\.mjs\]$/u);
+  assert.match(calls[2]!, /^iac \[deploy\] \[stats:production\] \[--artifact\] .* \[--yes\]$/u);
   assert.equal(calls.filter(line => line.includes("statsctl] [deploy] [mark]")).length, 1);
   assert.ok(calls.findIndex(line => line.includes("iac [deploy] [stats:production]")) < calls.findIndex(line => line.includes("statsctl] [deploy] [mark]")));
-  assert.equal(calls[4], `pnpm [--dir] [cloudflare] [-s] [statsctl] [deploy] [mark] [--service] [stats] [--version] [stats-node-${SHA12}] [--message] [iac deploy ${SHA12}] [--marker-id] [production:threadripper:2026-12-20T12:34:56Z-${SHA8}] [--token-file] [${TOKEN_FILE}]`);
+  assert.equal(calls[3], `pnpm [--dir] [cloudflare] [-s] [statsctl] [deploy] [mark] [--service] [stats] [--version] [stats-node-${SHA12}] [--message] [iac deploy ${SHA12}] [--marker-id] [production:threadripper:2026-12-20T12:34:56Z-${SHA8}] [--token-file] [${TOKEN_FILE}]`);
 });
 
 test("a marker failure is loud and leaves the healthy activation in place", () => {
