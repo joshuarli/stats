@@ -1,8 +1,9 @@
 import { ISSUE_COUNT_NOTE, issueCountText } from "../../observe/client/impact.ts";
-import { decodeExploration, decodeExternalOperations, decodeImpact, decodeIssues, decodeStatsWindow, decodeTraces } from "../../observe/client/decode.ts";
+import { decodeApplicationBuckets, decodeExploration, decodeExternalOperations, decodeImpact, decodeIssues, decodeStatsWindow, decodeTraces } from "../../observe/client/decode.ts";
 import { SERVICE_NAME } from "../../protocol.ts";
+import type { ApplicationBuckets } from "../../observe/client/decode.ts";
 import type { Exploration, ExternalOperationTotals, IssueSummary, LagTotals, Page, RolloutImpact, RouteStats, StatsWindow, TracePage } from "../../observe/core/store.ts";
-import { OPERATION_BUCKET_MS } from "../../observe/core/limits.ts";
+import { OPERATION_BUCKET_MS, RETENTION_MS } from "../../observe/core/limits.ts";
 import { POLICIES } from "../../observe/core/policies.ts";
 import { observeWindowPath } from "../verify/gather.ts";
 import { VERSION, type Stage } from "../../observe/core/model.ts";
@@ -34,6 +35,29 @@ function trailingWindow(context: CommandContext): Window & { readonly span: stri
   if (length === undefined) throw usageError("--window must be 1h, 6h, 24h, or 7d");
   const toMs = context.now();
   return { fromMs: toMs - length, toMs, span };
+}
+
+const EXACT_TIME = /^(?:[0-9]{1,15}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,3})?)?Z)$/u;
+
+function exactTime(value: string, flag: string): number {
+  const atMs = EXACT_TIME.test(value) ? (/^[0-9]+$/u.test(value) ? Number(value) : Date.parse(value)) : Number.NaN;
+  if (!Number.isSafeInteger(atMs)) throw usageError(`--${flag} must be epoch milliseconds or an ISO 8601 UTC time ending in Z`);
+  return atMs;
+}
+
+/** An exact [from, to) window inside observe retention, or the trailing window when neither bound is given. */
+function applicationWindow(context: CommandContext): Window & { readonly span: string | null } {
+  const from = context.option("from");
+  const to = context.option("to");
+  if (from === undefined || to === undefined) return trailingWindow(context);
+  const fromMs = exactTime(from, "from");
+  const toMs = exactTime(to, "to");
+  const nowMs = context.now();
+  if (fromMs >= toMs) throw usageError("--from must be before --to");
+  if (toMs > nowMs) throw usageError(`--to is in the future; events with a future time are rejected at ingest (now is ${new Date(nowMs).toISOString()})`);
+  const earliestMs = nowMs - RETENTION_MS;
+  if (fromMs < earliestMs) throw usageError(`--from is beyond the 7-day observe retention; the earliest start is ${new Date(earliestMs).toISOString()}`);
+  return { fromMs, toMs, span: null };
 }
 
 export async function read<T>(context: CommandContext, service: string, path: string, decode: (value: unknown) => T): Promise<T> {
@@ -404,10 +428,13 @@ function renderFrameApplication(lines: string[], frames: FrameCoverageSummary): 
 }
 
 export interface ApplicationPayload {
-  readonly span: string;
+  /** The trailing window's name, or null for an exact --from/--to window. */
+  readonly span: string | null;
   readonly fromMs: number;
   readonly toMs: number;
   readonly source: "application";
+  /** Non-empty buckets of the window (at most 120, so wider windows get wider buckets); empty ones are not listed. */
+  readonly buckets: ApplicationBuckets;
   readonly operations: readonly ExternalOperationTotals[];
   readonly frames?: FrameCoverageSummary;
 }
@@ -423,25 +450,34 @@ export const observeApplicationCommand = defineCommand<ApplicationPayload>({
   targets: ["orange", "node"],
   options: {
     service: { type: "string", placeholder: "NAME", required: true, description: "the service that reports application telemetry, for example tansu or niceforge-forge" },
-    window
+    window: { type: "string", placeholder: "SPAN", description: "trailing window ending now, one of 1h, 6h, 24h, 7d (default 24h); UTC, half-open [from, to)" },
+    from: { type: "string", placeholder: "TIME", description: "exact window start, epoch milliseconds or ISO 8601 UTC ending in Z (inclusive); needs --to" },
+    to: { type: "string", placeholder: "TIME", description: "exact window end, epoch milliseconds or ISO 8601 UTC ending in Z (exclusive); needs --from" }
   },
-  examples: ["statsctl observe application --service tansu --window 24h --json"],
+  exclusive: [["window", "from"]],
+  together: [["from", "to"]],
+  examples: ["statsctl observe application --service tansu --window 24h --json", "statsctl observe application --service stuff --from 2026-12-19T20:00:00Z --to 2026-12-19T22:00:00Z --json"],
   limitations: [
-    "Observe retention is 7 days.",
-    "The window is half-open [from, to) and ends now; events with a future time are rejected at ingest.",
+    "Observe retention is 7 days; --from earlier than that, or --to in the future, is refused.",
+    "The window is half-open [from, to). Without --from and --to it ends now; events with a future time are rejected at ingest.",
+    "buckets lists the non-empty buckets of the window, at most 120: a two-hour window gives one-minute buckets, a longer one wider buckets, and stepMs says which. A minute older than the raw events is read from rollups, so the window can widen to whole minutes.",
     `Text shows the top ${TEXT_ROWS} operations by event count.`
   ],
   async run(context) {
     const name = context.option("service");
     if (name === undefined) throw usageError("missing required option --service");
     if (!SERVICE_NAME.test(name)) throw usageError("--service must be 1-32 lowercase letters, digits, or hyphens, starting with a letter");
-    const span = trailingWindow(context);
-    const totals = await read(context, name, `/external/operations?${new URLSearchParams({ from: String(span.fromMs), to: String(span.toMs) })}`, decodeExternalOperations);
-    return { project: name, windows: [{ fromMs: totals.fromMs, toMs: totals.toMs }], payload: { span: span.span, fromMs: totals.fromMs, toMs: totals.toMs, source: "application", operations: totals.operations, ...(totals.frames === undefined ? {} : { frames: totals.frames }) } };
+    const span = applicationWindow(context);
+    const query = new URLSearchParams({ from: String(span.fromMs), to: String(span.toMs) });
+    const [totals, buckets] = await Promise.all([
+      read(context, name, `/external/operations?${query}`, decodeExternalOperations),
+      read(context, name, `/external/telemetry/summary?${query}`, decodeApplicationBuckets)
+    ]);
+    return { project: name, windows: [{ fromMs: totals.fromMs, toMs: totals.toMs }], payload: { span: span.span, fromMs: totals.fromMs, toMs: totals.toMs, source: "application", buckets, operations: totals.operations, ...(totals.frames === undefined ? {} : { frames: totals.frames }) } };
   },
   render(payload) {
-    const lines = [`observe application, last ${payload.span}: [${timeText(payload.fromMs)}, ${timeText(payload.toMs)})`];
-    if (payload.frames !== undefined) return renderFrameApplication(lines, payload.frames);
+    const lines = [`observe application, ${payload.span === null ? "window" : `last ${payload.span}`}: [${timeText(payload.fromMs)}, ${timeText(payload.toMs)})`];
+    if (payload.frames !== undefined) return [...renderFrameApplication(lines, payload.frames), ...bucketLines(payload.buckets)];
     if (payload.operations.length === 0) return [...lines, "no application events in this window"];
     return [...lines, ...table([
       ["operation", "events", "failed", "failed %", "mean", "max", "last"],
@@ -449,6 +485,24 @@ export const observeApplicationCommand = defineCommand<ApplicationPayload>({
         row.operation, String(row.events), String(row.failed), `${((row.failed / row.events) * 100).toFixed(1)}%`,
         ms(Math.round(row.durationMsSum / row.events)), ms(Math.round(row.durationMsMax)), timeText(row.lastAtMs)
       ])
-    ]), ...omitted(payload.operations.length)];
+    ]), ...omitted(payload.operations.length), ...bucketLines(payload.buckets)];
   }
 });
+
+function stepText(stepMs: number): string {
+  return stepMs % 60_000 === 0 ? `${stepMs / 60_000} min` : `${stepMs / 1000} s`;
+}
+
+function bucketLines({ stepMs, items }: ApplicationBuckets): string[] {
+  const failing = items.filter(bucket => bucket.failed > 0);
+  const lines = [`buckets of ${stepText(stepMs)}: ${items.length} with events, ${failing.length} with failures`];
+  const first = failing[0];
+  const last = failing.at(-1);
+  if (first === undefined || last === undefined) return lines;
+  lines.push(`first failing bucket ${timeText(first.atMs)}, last ${timeText(last.atMs)}`);
+  lines.push(...table([
+    ["bucket", "events", "failed", "cancelled", "5xx"],
+    ...failing.slice(0, TEXT_ROWS).map(bucket => [timeText(bucket.atMs), String(bucket.events), String(bucket.failed), String(bucket.cancelled), String(bucket.status5xx)])
+  ]), ...(failing.length > TEXT_ROWS ? [`${failing.length - TEXT_ROWS} more failing buckets; use --json`] : []));
+  return lines;
+}

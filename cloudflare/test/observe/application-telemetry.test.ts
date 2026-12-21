@@ -314,3 +314,27 @@ await test("an application issue keeps its exact count and onset after its occur
     assert.deepEqual([issue!.occurrences, issue!.retainedOccurrences, issue!.countExact, issue!.firstAtMs, issue!.lastAtMs], [3, 1, true, T0 - H, T0 - H + 2]);
   } finally { db.db.close(); }
 });
+
+await test("an exact two-hour window reads one-minute buckets with exact bounds, half-open at both ends", async () => {
+  const db = database();
+  try {
+    const M = 60_000;
+    const fromMs = T0 - 3 * H;
+    const toMs = fromMs + 2 * H;
+    const failing = new Set([30, 31, 32, 33]);
+    const minutes = [-1, 0, 1, 2, 29, 30, 31, 32, 33, 34, 119, 120];
+    const at = (minute: number) => fromMs + minute * M + (minute === -1 || minute === 120 ? 0 : 17_000);
+    const events: ExternalEvent[] = minutes.flatMap(minute => [0, 1].map(copy => ({
+      schemaVersion: 1, eventId: `m${minute}-${copy}`, atMs: minute === -1 ? fromMs - 1 : at(minute) + copy, operation: "publish",
+      outcome: failing.has(minute) ? "error" : "ok", durationMs: 5, work: failing.has(minute) ? { http_status: 503 } : {}, release: "r", service: "stats"
+    })));
+    ingestExternal(db, "stats", await receiveEvents("stats", events), T0);
+    const summary = readApplicationSummary(db, "stats", T0, { fromMs, toMs });
+    assert.deepEqual([summary.fromMs, summary.toMs, summary.stepMs], [fromMs, toMs, M]);
+    const expected = [0, 1, 2, 29, 30, 31, 32, 33, 34, 119];
+    assert.deepEqual(summary.buckets.map(bucket => bucket.atMs), expected.map(minute => fromMs + minute * M));
+    assert.deepEqual(summary.buckets.filter(bucket => bucket.failed > 0).map(bucket => [bucket.atMs, bucket.events, bucket.failed, bucket.status5xx]), [30, 31, 32, 33].map(minute => [fromMs + minute * M, 2, 2, 2]));
+    assert.equal(summary.totals?.events, 20);
+    assert.equal(summary.totals?.failed, 8);
+  } finally { db.db.close(); }
+});
