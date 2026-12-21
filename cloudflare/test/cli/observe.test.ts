@@ -113,6 +113,23 @@ await test("traces keep the next cursor in json", async () => {
   });
 });
 
+await test("observe issues prints the lifetime count, retained rows and onset, and marks a lower bound", async () => {
+  const exact = { ...issue, occurrences: 118_862, retainedOccurrences: 20_000, countExact: true, firstAtMs: Date.UTC(2026, 11, 19, 20, 16), lastAtMs: Date.UTC(2026, 11, 19, 22, 0) };
+  const bare = { ...issue, fingerprint: "c".repeat(64), occurrences: 5, retainedOccurrences: 5, countExact: false };
+  await withOrigin((_, response) => { sendJson(response, { items: [exact, bare], next: null }); }, async origin => {
+    const result = await run(origin, ["observe", "issues", "--project", "stats"], false);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /count\s+retained\s+first seen\s+last seen/u);
+    assert.match(result.stdout, /\b118862\s+20000\s+2026-12-19T20:16:00\.000Z/u);
+    assert.match(result.stdout, />=5\s+5\s/u);
+    assert.match(result.stdout, /^>= marks an issue first seen before exact counters/mu);
+  });
+  await withOrigin((_, response) => { sendJson(response, { items: [issue], next: null }); }, async origin => {
+    const read = JSON.parse((await run(origin, ["observe", "issues", "--project", "stats", "--json"])).stdout) as { payload: { issues: { items: { occurrences: number; retainedOccurrences: number; countExact: boolean }[] } } };
+    assert.deepEqual(read.payload.issues.items[0], { ...issue, retainedOccurrences: 3, countExact: false });
+  });
+});
+
 await test("an observe response that does not decode exits 4", async () => {
   await withOrigin((_, response) => { sendJson(response, { items: "nope", next: null }); }, async origin => {
     const result = await run(origin, ["observe", "issues", "--project", "stats"]);

@@ -1,4 +1,11 @@
-import type { RouteComparison } from "../core/store.ts";
+import type { IssueSummary, RouteComparison } from "../core/store.ts";
+
+/** An issue's lifetime count; a lower bound is marked `>=` when the issue predates exact counters. */
+export function issueCountText(issue: Pick<IssueSummary, "occurrences" | "countExact">): string {
+  return issue.countExact ? String(issue.occurrences) : `>=${issue.occurrences}`;
+}
+
+export const ISSUE_COUNT_NOTE = ">= marks an issue first seen before exact counters; its count starts from the occurrences retained then";
 
 export interface RouteSide {
   readonly requests: number;
