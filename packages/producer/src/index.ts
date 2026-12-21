@@ -10,6 +10,18 @@ export type { Diagnostics, EventError, OperationEvent, Trace } from "./protocol.
 export { MAX_BATCH_BYTES, MAX_EVENTS, SCHEMA_VERSION } from "./protocol.ts";
 export { formatTraceparent, parseTraceparent, type TraceParent } from "./trace-context.ts";
 
+/** Whether a success with this trace ID is kept at `rate`: the decision `sample` makes, so a caller can give a related event the same fate. */
+export function traceSampled(traceId: string, rate: number): boolean {
+  if (rate >= 1) return true;
+  if (rate <= 0) return false;
+  let hash = 2166136261;
+  for (let index = 0; index < traceId.length; index += 1) {
+    hash ^= traceId.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash / 4294967296 < rate;
+}
+
 const MAX_ACK_BYTES = 4096;
 const DEFAULT_QUEUE_LIMIT = 256;
 const MAX_QUEUE_LIMIT = 256;
@@ -307,19 +319,10 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     (frameTimer as unknown as { unref?: () => void }).unref?.();
   }
 
-  function traceFraction(traceId: string): number {
-    let hash = 2166136261;
-    for (let index = 0; index < traceId.length; index += 1) {
-      hash ^= traceId.charCodeAt(index);
-      hash = Math.imul(hash, 16777619) >>> 0;
-    }
-    return hash / 4294967296;
-  }
-
   function keepSuccess(operation: string, traceId: string | undefined, rate: number): boolean {
     if (rate >= 1) return true;
     if (rate <= 0) return false;
-    if (traceId !== undefined) return traceFraction(traceId) < rate;
+    if (traceId !== undefined) return traceSampled(traceId, rate);
     const every = Math.max(1, Math.round(1 / rate));
     const seen = (successSeen.get(operation) ?? 0) + 1;
     successSeen.set(operation, seen);

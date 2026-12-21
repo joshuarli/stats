@@ -19,7 +19,7 @@ dev-doctor: node-ready
 bench-dev: work-ready node-ready
 	TMPDIR='$(CURDIR)/.work/tmp' node cloudflare/bench/dev-loop.ts $(BENCH_ARGS)
 
-.PHONY: test-ci dev orange-dev orange-ready orange-pilot orange-test native-test work-ready node-ready fixtures fixtures-write ingest-bench smoke-local reset-local integration-local integration-producer bench-local profile-local profile-test observe-bundle agent-e2e node-e2e agent-test agent-build agent-build-macos add-host add-host-check cloudflare-test dashboard-test dashboard-bench lint worker-check worker-bundle observe-sourcemap stats-deploy stats-deploy-check worker-test deploy deploy-hosts push-hosts smoke-deployed release release-artifacts build-statsctl publish-producer publish-producer-crate test check preview
+.PHONY: test-ci dev orange-dev orange-ready orange-pilot orange-test native-test work-ready node-ready fixtures fixtures-write ingest-bench smoke-local reset-local integration-local integration-producer bench-local profile-local profile-test observe-bundle agent-e2e node-e2e agent-test agent-build agent-build-macos add-host add-host-check cloudflare-test dashboard-test dashboard-bench lint worker-check worker-bundle observe-sourcemap stats-deploy stats-deploy-check stats-rollback worker-test deploy deploy-hosts push-hosts smoke-deployed release release-artifacts build-statsctl publish-producer publish-producer-crate test check preview
 work-ready:
 	@set -eu; \
 	exclude="$$(git rev-parse --git-path info/exclude)"; \
@@ -123,6 +123,9 @@ stats-deploy-check: work-ready node-ready
 
 stats-deploy: work-ready node-ready
 	$(NATIVE_DEPLOY)
+
+stats-rollback: work-ready node-ready
+	$(NATIVE_DEPLOY) --rollback $(RELEASE)
 
 observe-sourcemap: node-ready
 	@test -n '$(VERSION)' || { echo 'VERSION is the stats Worker version ID' >&2; exit 1; }

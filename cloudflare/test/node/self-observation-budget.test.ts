@@ -11,7 +11,7 @@ import { openAssets } from "../../src/node/assets.ts";
 import { openNodeInstallation } from "../../src/node/installation.ts";
 import { NodeRuntime } from "../../src/node/runtime.ts";
 import { createStatsServer, observeHandler } from "../../src/node/server.ts";
-import { fixtureSource, scratchDirectory } from "./support.ts";
+import { FULL_DETAIL, fixtureSource, scratchDirectory } from "./support.ts";
 
 /**
  * The self-observation budget of docs/roadmap.md#self-observation-cost-budget, per unit of work. Counts, not timings:
@@ -23,7 +23,9 @@ const BUDGET = {
   runtimeTick: { transactions: 1, rows: 2, executions: 3, payloadBytes: 2000 },
   apiRead: { events: 1, rows: 3, transactions: 1 },
   failedRead: { events: 2 },
-  cancelledRead: { events: 2 }
+  cancelledRead: { events: 2 },
+  /** The shipped SELF_TELEMETRY policy over 100 polled reads and a shutdown: detail events and frames written to the observation stores. Measured 3; the unsampled polls cost 100. */
+  sampledPolls: { reads: 100, rows: 10 }
 } as const;
 
 const counter = installSqlCounter();
@@ -42,7 +44,7 @@ await test("self-observation stays within its budget per unit of work", async ()
   let nowMs = arrivalMs(1);
   let metrics: MetricStore | undefined;
   const runtime = new NodeRuntime(() => metrics!, 3_600_000);
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", runtime, clock: { now: () => nowMs } });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", telemetry: FULL_DETAIL, runtime, clock: { now: () => nowMs } });
   metrics = new MetricStore(join(directory, "metrics.sqlite"), runtime.database("metrics:infra", join(directory, "metrics.sqlite")));
   const application = installation.application!;
   const server = createStatsServer({ installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets: await openAssets(assets), transport: "tcp", application, runtime });
@@ -120,6 +122,28 @@ await test("self-observation stays within its budget per unit of work", async ()
     runtime.stop();
     await installation.shutdown();
     metrics?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+await test("the shipped self-telemetry policy keeps the observation rows of 100 polled reads within its budget", async () => {
+  const directory = scratchDirectory("node-self-observation-sampled");
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123" });
+  const application = installation.application!;
+  try {
+    await application.flush();
+    const before = counter.counts(observeFile).rows;
+    for (let read = 1; read <= BUDGET.sampledPolls.reads; read += 1) {
+      const traceparent = `00-${read.toString(16).padStart(32, "0")}-${"b".repeat(16)}-01`;
+      const response = await application.capture(new Request("https://stats/api/v1/hosts", { headers: { traceparent } }), async () => new Response("[]"));
+      application.bodyCompletion(response)!(false);
+    }
+    await application.shutdown();
+    const rows = counter.counts(observeFile).rows - before;
+    assert.ok(rows >= 1, "nothing was stored, so the measurement proves nothing");
+    assert.ok(rows <= BUDGET.sampledPolls.rows, `sampled polls rows ${rows}`);
+  } finally {
+    await installation.shutdown().catch(() => undefined);
     rmSync(directory, { recursive: true, force: true });
   }
 });
