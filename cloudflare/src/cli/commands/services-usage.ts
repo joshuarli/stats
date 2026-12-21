@@ -1,11 +1,13 @@
 import { bytes } from "../../client/format.ts";
 import { placeServices, type HostPlacements } from "../../core/installation/service-placement.ts";
+import { CGROUP_LABEL, cgroupStatus, type CgroupStatus } from "../../core/installation/service-cgroup.ts";
 import { HOST_ID } from "../../core/installation/services.ts";
 import { decodeHostServiceResources } from "../../core/installation/service-resources-model.ts";
 import { decodeServices } from "../../deployments/service-decode.ts";
 import { RANGE_MS, RANGES, type RangeKey } from "../../limits.ts";
 import { transportError, usageError } from "../exit.ts";
 import { defineCommand } from "../registry.ts";
+import { readHostCgroupReport } from "./services.ts";
 import { table, timeText } from "../text.ts";
 
 export interface ServicesUsagePayload {
@@ -22,6 +24,7 @@ interface HostUsage extends Omit<HostPlacements, "services"> {
 interface ServiceUsageRow {
   readonly service: string;
   readonly reported: boolean;
+  readonly cgroup: CgroupStatus;
   readonly cpuMeanCores: number | null;
   readonly cpuPeakCores: number | null;
   readonly memoryBytes: number | null;
@@ -51,13 +54,14 @@ export const servicesUsageCommand = defineCommand<ServicesUsagePayload>({
   summary: "group services by host and rank their CPU and memory over a window",
   description: [
     "Places every service under each host it is assigned to, busiest host first and busiest service first within a host, as the dashboard's Services page does.",
-    "CPU is the window's mean cgroup CPU in cores, peak its highest sample, and memory the latest reading. Share compares each service's mean CPU with the busiest service on any host."
+    "CPU is the window's mean cgroup CPU in cores, peak its highest sample, and memory the latest reading. Share compares each service's mean CPU with the busiest service on any host.",
+    "A service without cgroup data carries a cgroup state saying why: not listed by the host agent, listed but unreadable, an invalid registered unit, or not applicable because the host has no cgroup hierarchy."
   ],
   access: "read",
   targets: ["orange", "node"],
   options: { window: { type: "string", placeholder: "RANGE", default: "1h", description: `window ending now: ${RANGES.join(", ")}` } },
   examples: ["statsctl services usage", "statsctl services usage --window 24h --json"],
-  limitations: ["Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero."],
+  limitations: ["Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.", "The reason comes from each host's newest sample, so it describes the host now, not throughout the window."],
   async run(context) {
     const window = windowOf(context.option("window"));
     const toMs = context.now();
@@ -71,11 +75,19 @@ export const servicesUsageCommand = defineCommand<ServicesUsagePayload>({
       if (fetched.kind !== "ok") throw transportError("contract", `host ${hostId} service resources answered not-modified to an unconditional request`);
       return fetched.value;
     }));
+    const reports = new Map(await Promise.all(hostIds.map(async hostId => [hostId, await readHostCgroupReport(context, hostId)] as const)));
+    const units = new Map(services.value.map(service => [service.name, service.unit]));
     const groups = placeServices(services.value, resources, hostId => hosts.value.get(hostId) ?? hostId);
     return {
       payload: {
         window, fromMs, toMs,
-        hosts: groups.map(group => ({ ...group, services: group.services.map(({ points: _points, hostId: _hostId, ...row }) => row) }))
+        hosts: groups.map(group => ({
+          ...group,
+          services: group.services.map(({ points: _points, hostId: _hostId, ...row }) => ({
+            ...row,
+            cgroup: cgroupStatus({ service: row.service, unit: units.get(row.service) ?? null, reported: row.reported, report: group.hostId === null ? null : reports.get(group.hostId) ?? null })
+          }))
+        }))
       }
     };
   },
@@ -85,7 +97,7 @@ export const servicesUsageCommand = defineCommand<ServicesUsagePayload>({
     for (const host of hosts) {
       rows.push([host.name, `${host.services.length} ${host.services.length === 1 ? "service" : "services"}`, cores(host.cpuMeanCores), "", "", host.memoryBytes === null ? "-" : bytes(host.memoryBytes)]);
       for (const service of host.services) {
-        rows.push(["", service.service, ...(service.reported ? [cores(service.cpuMeanCores), cores(service.cpuPeakCores), service.cpuShareOfBusiest === null ? "-" : `${Math.round(service.cpuShareOfBusiest * 100)}%`, service.memoryBytes === null ? "-" : bytes(service.memoryBytes)] : ["no cgroup data", "", "", ""])]);
+        rows.push(["", service.service, ...(service.reported ? [cores(service.cpuMeanCores), cores(service.cpuPeakCores), service.cpuShareOfBusiest === null ? "-" : `${Math.round(service.cpuShareOfBusiest * 100)}%`, service.memoryBytes === null ? "-" : bytes(service.memoryBytes)] : [`no cgroup: ${CGROUP_LABEL[service.cgroup.state]}`, "", "", ""])]);
       }
     }
     return [`services by host over ${window} ending ${timeText(toMs)}; cpu in cores, share of the busiest service`, ...table(rows)];

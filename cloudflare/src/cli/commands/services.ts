@@ -4,6 +4,11 @@ import type { Deployment } from "../../deployments/model.ts";
 import { credentialFileExists, credentialToken, prepareCredentialWrite, readCredentialJson, writeCredentialJson } from "../credential-file.ts";
 import { authError, CommandError, EXIT, transportError, usageError } from "../exit.ts";
 import { REQUEST_TIMEOUT_MS } from "../http.ts";
+import { CGROUP_LABEL, cgroupStatus, decodeHostCgroupReport, type CgroupStatus, type HostCgroupReport } from "../../core/installation/service-cgroup.ts";
+import { decodeHostServiceResources } from "../../core/installation/service-resources-model.ts";
+import { RANGE_MS } from "../../limits.ts";
+import { decodeExternalProducers } from "../../observe/client/decode.ts";
+import type { ProducerPackageRecord } from "../../observe/ingest/model.ts";
 import { defineCommand, type CommandContext } from "../registry.ts";
 import { table, timeText } from "../text.ts";
 import { newestFirst, PROJECT_ID, TEXT_ROWS } from "./deployments.ts";
@@ -97,10 +102,26 @@ export interface ServiceCreatePayload extends Service {
   readonly credentialFile: string;
 }
 
+export interface ServiceHostCgroup extends CgroupStatus {
+  readonly hostId: string;
+}
+
+/** The producer package a service's telemetry came from. Unknown when no batch within retention named one, as older producers never do, or when the read failed. */
+export interface ServiceProducer {
+  readonly state: "reported" | "unknown";
+  readonly name: string | null;
+  readonly version: string | null;
+  readonly lastSeenAtMs: number | null;
+  readonly versions: readonly ProducerPackageRecord[];
+  readonly detail: string;
+}
+
 export interface ServiceInspectPayload {
   readonly service: Service;
   readonly latest: LatestServiceMarker | null;
   readonly markers: number;
+  readonly cgroup: readonly ServiceHostCgroup[];
+  readonly producer: ServiceProducer;
 }
 
 export interface ServiceRotatePayload {
@@ -155,6 +176,44 @@ async function readServiceConfig(context: CommandContext, name: string): Promise
   if (fetched.kind !== "ok") throw transportError("contract", `${path} answered not-modified to an unconditional request`);
   if (fetched.value.name !== name) throw transportError("contract", `${path} described service ${fetched.value.name}`);
   return fetched.value;
+}
+
+/** A diagnostic read: a failed one reads as null so the command still answers, but an interrupt still stops it. */
+async function bestEffort<T>(context: CommandContext, read: Promise<T>): Promise<T | null> {
+  try {
+    return await read;
+  } catch (error) {
+    if (context.signal.aborted) throw error;
+    return null;
+  }
+}
+
+/** The host agent's newest sample, or null when it cannot be read: a reason for a missing cgroup is diagnosis, not a reason to fail the command. */
+export async function readHostCgroupReport(context: CommandContext, hostId: string): Promise<HostCgroupReport | null> {
+  const latest = await bestEffort(context, context.http.getJson(`/api/v1/hosts/${hostId}/latest`, decodeHostCgroupReport));
+  return latest?.kind === "ok" ? latest.value : null;
+}
+
+async function readServiceCgroups(context: CommandContext, service: Service): Promise<ServiceHostCgroup[]> {
+  const toMs = context.now();
+  const fromMs = toMs - RANGE_MS["7d"];
+  return await Promise.all(service.hostIds.map(async hostId => {
+    const [report, resources] = await Promise.all([
+      readHostCgroupReport(context, hostId),
+      bestEffort(context, context.http.getJson(`/api/v1/hosts/${hostId}/services?fromMs=${fromMs}&toMs=${toMs}`, decodeHostServiceResources))
+    ]);
+    const reported = resources?.kind === "ok" && resources.value.services.some(item => item.name === service.name);
+    return { hostId, ...cgroupStatus({ service: service.name, unit: service.unit, reported, report: resources?.kind === "ok" ? report : null }) };
+  }));
+}
+
+async function readServiceProducer(context: CommandContext, name: string): Promise<ServiceProducer> {
+  const unknown = (detail: string): ServiceProducer => ({ state: "unknown", name: null, version: null, lastSeenAtMs: null, versions: [], detail });
+  const fetched = await bestEffort(context, context.http.getJson(`/api/observe/${name}/external/producers`, decodeExternalProducers));
+  if (fetched === null || fetched.kind !== "ok") return unknown("the origin did not answer the producer read, so the version is unknown");
+  const [newest] = fetched.value.producers;
+  if (newest === undefined) return unknown("no batch in the last 7 days named its producer; the producer predates producer versions or sent nothing");
+  return { state: "reported", name: newest.name, version: newest.version, lastSeenAtMs: newest.lastSeenAtMs, versions: fetched.value.producers, detail: "the newest producer package seen in a batch" };
 }
 
 async function readServiceHistory(context: CommandContext, name: string): Promise<ServiceDeploymentHistory> {
@@ -448,25 +507,32 @@ export const serviceUpdateCommand = defineCommand<Service>({
 export const serviceInspectCommand = defineCommand<ServiceInspectPayload>({
   name: "service inspect",
   summary: "show one service's configuration and latest deployment marker",
-  description: ["Reads the service and its marker history, then prints the hosts, health URL, unit, creation time, and the newest marker with its version and deployment id."],
+  description: [
+    "Reads the service and its marker history, then prints the hosts, health URL, unit, creation time, and the newest marker with its version and deployment id.",
+    "Also names the producer package and version that sent the service's newest telemetry batch, or says it is unknown for a producer that predates producer versions.",
+    "Also says, for each host, whether the service reported cgroup usage in the last 7 days and, when it did not, why: not listed by the host agent, listed but unreadable, an invalid registered unit, or not applicable because the host has no cgroup hierarchy."
+  ],
   access: "read",
   targets: ["orange", "node"],
   options: { service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" } },
   examples: ["statsctl service inspect --service stats-node", "statsctl service inspect --service stats-node --json"],
-  limitations: ["Marker history is kept for 30 days; a service whose last deploy is older shows no latest marker."],
+  limitations: ["Marker history is kept for 30 days; a service whose last deploy is older shows no latest marker.", "The cgroup reason comes from each host's newest sample; a host whose sample cannot be read says so."],
   async run(context) {
     const name = requireService(context);
     const [service, history] = await Promise.all([readServiceConfig(context, name), readServiceHistory(context, name)]);
-    return { payload: { service, latest: latestServiceMarker(history), markers: history.markers.length }, exit: service.health?.status === "down" || service.health?.status === "missing" || service.healthUrl === null ? EXIT.regressed : EXIT.ok };
+    const [cgroup, producer] = await Promise.all([readServiceCgroups(context, service), readServiceProducer(context, name)]);
+    return { payload: { service, latest: latestServiceMarker(history), markers: history.markers.length, cgroup, producer }, exit: service.health?.status === "down" || service.health?.status === "missing" || service.healthUrl === null ? EXIT.regressed : EXIT.ok };
   },
-  render({ service, latest, markers }) {
+  render({ service, latest, markers, cgroup, producer }) {
     const lines = [
       `service ${service.name}`,
       ...table([
         ["hosts", service.hostIds.join(" ")],
         ["unit", service.unit ?? "-"],
+        ...cgroup.map(host => [`cgroup ${host.hostId}`, `${CGROUP_LABEL[host.state]}: ${host.detail}`]),
         ["health url", service.healthUrl ?? "-"],
         ["health", service.health?.status === "down" ? `down: ${service.health.reason ?? "health check failed"}` : service.health?.status ?? (service.healthUrl === null ? "missing" : "unprobed")],
+        ["producer", producer.state === "reported" ? `${producer.name} ${producer.version}, last batch ${timeText(producer.lastSeenAtMs ?? 0)}${producer.versions.length > 1 ? `; also seen: ${producer.versions.slice(1).map(item => `${item.name} ${item.version}`).join(", ")}` : ""}` : `unknown: ${producer.detail}`],
         ["created", timeText(service.createdAtMs)],
         ["markers", String(markers)]
       ])
