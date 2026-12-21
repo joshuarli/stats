@@ -167,6 +167,21 @@ stores no event. Failures, cancelled bodies and described operations such as
 `host.history` keep their `installation.request` and body events. Browser
 journeys use the same bounded, authenticated admission as the Worker.
 
+The Node receiver's own producer (`SELF_TELEMETRY` in `cloudflare/src/node/application.ts`)
+sends producer 0.3.0 interval frames and keeps 2% of successful detail for its
+repetitive operations: `installation.request`, `http.response.body`, the
+polled reads `http.get.hosts`, `.services`, `.service-deployments` and
+`.application-summary`, and the `OPERATION_IDS` (`host.history`,
+`cleanup.retention`, `deployments.poll` and the rest). They share one rate because
+a trace shares one decision, so a kept trace is whole. Frames hold the exact
+counts, latency and work. Operator requests (admin, observe reads, browser
+journeys) keep all detail, and failures keep the producer's per-minute cap
+(5 a minute per operation and code, then 1 in 100). Telemetry ingest is still not
+observed. Worker isolates send no frames: the Worker adapter has no
+self-producer, and an isolate is a separate producer lifetime. The producer and
+the receiver that stores its frames are one release, so a rollback never leaves
+one sending frames to a receiver that rejects them.
+
 Node samples process CPU, memory, event-loop delay and utilization, garbage
 collection, request and stream activity, response bytes, application delivery,
 and SQLite timings every 10 seconds. MetricStore retains samples for up to 24

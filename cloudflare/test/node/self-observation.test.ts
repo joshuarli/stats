@@ -7,14 +7,14 @@ import { openAssets } from "../../src/node/assets.ts";
 import { openNodeInstallation } from "../../src/node/installation.ts";
 import { createStatsServer, observeHandler } from "../../src/node/server.ts";
 import { OBSERVE_SERVICE, rebasedBatch } from "../support/observe-ingest.ts";
-import { scratchDirectory } from "./support.ts";
+import { FULL_DETAIL, scratchDirectory } from "./support.ts";
 
 await test("Node records request operations with linked trace context without observing telemetry ingest", async () => {
   const directory = scratchDirectory("node-self-observation");
   const assets = join(directory, "assets");
   mkdirSync(assets);
   writeFileSync(join(assets, "index.html"), "stats");
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123" });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", telemetry: FULL_DETAIL });
   const server = createStatsServer({ installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets: await openAssets(assets), transport: "tcp", application: installation.application });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -78,7 +78,7 @@ await test("Node records request operations with linked trace context without ob
 
 await test("Node stores one event for a successful polled read and still records failures, cancellations and other operations", async () => {
   const directory = scratchDirectory("node-self-observation-polls");
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123" });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", telemetry: FULL_DETAIL });
   const application = installation.application!;
   const seen = new Set<string>();
   const fresh = async (): Promise<string[]> => {
@@ -127,7 +127,7 @@ await test("Node stores one event for a successful polled read and still records
 
 await test("Node captures response completion separately and accepts bounded same-origin browser journeys", async () => {
   const directory = scratchDirectory("node-http-observation");
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123" });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", telemetry: FULL_DETAIL });
   let finishBody: (() => void) | undefined;
   let reportCancel: (() => void) | undefined;
   const cancelled = new Promise<void>(resolve => { reportCancel = resolve; });

@@ -15,6 +15,8 @@ export const FIXTURES = resolve(ROOT, "../fixtures/v2");
 export const SCRATCH = resolve(ROOT, "../.work/tmp");
 export const NOW_MS = 1_793_510_415_000;
 export const DAY_MS = 86_400_000;
+/** The receiver's own producer without frames or sampling, for tests that count detail events. */
+export const FULL_DETAIL = { frames: false, sample: {} } as const;
 
 export interface ManifestBatch {
   readonly name: string;

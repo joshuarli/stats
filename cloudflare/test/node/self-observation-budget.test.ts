@@ -11,7 +11,7 @@ import { openAssets } from "../../src/node/assets.ts";
 import { openNodeInstallation } from "../../src/node/installation.ts";
 import { NodeRuntime } from "../../src/node/runtime.ts";
 import { createStatsServer, observeHandler } from "../../src/node/server.ts";
-import { fixtureSource, scratchDirectory } from "./support.ts";
+import { FULL_DETAIL, fixtureSource, scratchDirectory } from "./support.ts";
 
 /**
  * The self-observation budget of docs/roadmap.md#self-observation-cost-budget, per unit of work. Counts, not timings:
@@ -42,7 +42,7 @@ await test("self-observation stays within its budget per unit of work", async ()
   let nowMs = arrivalMs(1);
   let metrics: MetricStore | undefined;
   const runtime = new NodeRuntime(() => metrics!, 3_600_000);
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", runtime, clock: { now: () => nowMs } });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", telemetry: FULL_DETAIL, runtime, clock: { now: () => nowMs } });
   metrics = new MetricStore(join(directory, "metrics.sqlite"), runtime.database("metrics:infra", join(directory, "metrics.sqlite")));
   const application = installation.application!;
   const server = createStatsServer({ installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets: await openAssets(assets), transport: "tcp", application, runtime });

@@ -6,7 +6,7 @@ import { NodeObservations } from "./observations.ts";
 import { initializeStore } from "../observe/core/store.ts";
 import type { NodeRuntime } from "./runtime.ts";
 import { configureSqlite, scheduleCheckpoint } from "./sqlite-policy.ts";
-import { NodeApplicationEvents } from "./application.ts";
+import { NodeApplicationEvents, type SelfTelemetryPolicy } from "./application.ts";
 import { systemClock, TimerScheduler } from "./ports.ts";
 import type { ProbeFetch } from "../projects/probes.ts";
 import { scheduleServiceProbes } from "./probes.ts";
@@ -41,6 +41,7 @@ export function drainNodeObservations(path: string, clock: Clock = systemClock):
 export interface NodeInstallationOptions {
   readonly runtime?: NodeRuntime | undefined;
   readonly release?: string | undefined;
+  readonly telemetry?: SelfTelemetryPolicy;
   readonly path: string;
   readonly projects: string;
   readonly clock?: Clock;
@@ -72,7 +73,7 @@ export function openNodeInstallation(options: NodeInstallationOptions): NodeInst
     const sql = nodeSqlScopes(db, options.runtime?.database("installation", options.path));
     initializeStore(sql.open());
     observe = new NodeObservations(db, options.path, clock, options.runtime);
-    const application = options.release === undefined ? undefined : new NodeApplicationEvents(observe, options.release);
+    const application = options.release === undefined ? undefined : new NodeApplicationEvents(observe, options.release, options.telemetry);
     options.runtime?.attachApplication(application);
     core = new InstallationCore(
       {

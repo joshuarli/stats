@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { createBindingProducer, parseTraceparent, type ProducerStats, type Trace } from "../../../packages/producer/src/index.ts";
 import type { OperationSink } from "../operations.ts";
-import type { OperationSummary } from "../observe/producer/channel.ts";
+import { OPERATION_IDS, type OperationSummary } from "../observe/producer/channel.ts";
 import { captureApplicationRequest } from "../observe/application/http.ts";
 import type { BrowserJourney } from "../observe/application/journey.ts";
 import { postApplicationEvent, toApplicationEvent, type ApplicationEventSinkOptions } from "../observe/application/sink.ts";
@@ -21,6 +21,27 @@ interface RequestContext {
   active: boolean;
   quiet: boolean;
 }
+
+/** What the receiver's own producer sends beyond detail events: interval frames, and the success rate of each sampled operation. */
+export interface SelfTelemetryPolicy {
+  readonly frames: boolean;
+  readonly sample: Readonly<Record<string, number>>;
+}
+
+/**
+ * Successful detail for these repetitive operations is kept for 2% of traces; frames hold their exact counts, latency and work.
+ * A trace shares one decision, so every operation of a request, its maintenance passes and its response body carries one rate: a kept trace is whole.
+ * Operator-initiated requests (admin, observe reads, journeys) and every failure keep their detail; failures follow the producer's per-minute cap.
+ */
+export const SELF_SAMPLE_RATE = 0.02;
+const SAMPLED_OPERATIONS = [
+  ...OPERATION_IDS, "installation.request", "http.response.body",
+  "http.get.hosts", "http.get.services", "http.get.service-deployments", "http.get.application-summary"
+] as const;
+export const SELF_TELEMETRY: SelfTelemetryPolicy = {
+  frames: true,
+  sample: Object.fromEntries(SAMPLED_OPERATIONS.map(operation => [operation, SELF_SAMPLE_RATE]))
+};
 
 function id(bytes: number): string {
   return randomBytes(bytes).toString("hex");
@@ -45,10 +66,10 @@ export class NodeApplicationEvents {
   private queueHigh = 0;
   readonly operations: OperationSink;
 
-  constructor(observe: NodeObservations, release: string) {
+  constructor(observe: NodeObservations, release: string, policy: SelfTelemetryPolicy = SELF_TELEMETRY) {
     if (!RELEASE.test(release)) throw new NodeConfigError("APPLICATION_EVENTS_RELEASE is invalid");
     this.producer = createBindingProducer({
-      service: "stats", release, queueLimit: 128, batchSize: 64, flushIntervalMs: 1000, timeoutMs: 5000, maxRetries: 1, maxRetryAfterMs: 1000,
+      service: "stats", release, frames: policy.frames, sample: policy.sample, queueLimit: 128, batchSize: 64, flushIntervalMs: 1000, timeoutMs: 5000, maxRetries: 1, maxRetryAfterMs: 1000,
       postBatch: (body, signal) => handleApi(new Request("https://observe/ingest/observe/v1/batches", { method: "POST", headers: { "content-type": "application/json" }, body, signal }), "/ingest/observe/v1/batches", observe.forService("stats"), "stats")
     });
     this.options = { release, now: () => Date.now(), post: body => {
