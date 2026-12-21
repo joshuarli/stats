@@ -10,11 +10,12 @@ import { requirePinnedNode } from "./toolchain.ts";
 export const ROOT = resolve(import.meta.dirname, "..");
 const REPO = dirname(ROOT);
 const CACHE = join(REPO, ".work/tmp/builds");
-const BUILD_ENV: Readonly<Record<BuildTarget, readonly string[]>> = { stats: ["STATS_DOMAIN"], observe: [], node: [] };
-export type BuildTarget = "stats" | "observe" | "node";
+const BUILD_ENV: Readonly<Record<BuildTarget, readonly string[]>> = { stats: ["STATS_DOMAIN"], assets: [], observe: [], node: [] };
+export type BuildTarget = "stats" | "assets" | "observe" | "node";
 export interface BuiltArtifact { readonly target: BuildTarget; readonly identity: string; readonly output: string; readonly generation: string; readonly outputHash: string; readonly typesHash: string | null }
 const TARGETS = {
-  stats: { config: "vite.config.ts", entries: ["src/cloudflare/index.ts", "src/client/index.tsx", "cloudflare.config.ts", "vite.config.ts", "scripts/served-docs.mjs"], output: ".cloudflare/output", publish: ".cloudflare/output" },
+  stats: { config: "vite.config.ts", entries: ["src/cloudflare/index.ts", "src/client/index.tsx", "cloudflare.config.ts", "vite.config.ts", "scripts/dashboard-build.ts", "scripts/served-docs.mjs"], output: ".cloudflare/output", publish: ".cloudflare/output" },
+  assets: { config: "vite.assets.config.ts", entries: ["src/client/index.tsx", "vite.assets.config.ts", "scripts/dashboard-build.ts", "scripts/served-docs.mjs"], output: ".cloudflare/native-assets", publish: ".cloudflare/native-assets" },
   observe: { config: "observe-worker/vite.config.ts", entries: ["src/observe/cloudflare/worker.ts", "observe-worker/cloudflare.config.ts", "observe-worker/vite.config.ts"], output: "observe-worker/.cloudflare/output", publish: "observe-worker/.cloudflare/output" },
   node: { config: "vite.node.config.ts", entries: ["src/node/main.ts", "vite.node.config.ts"], output: "../.work/tmp/node-bundle", publish: "../.work/tmp/node-bundle" }
 } as const;
@@ -30,7 +31,7 @@ function files(directory: string): string[] {
 
 export function buildInputs(target: BuildTarget): Map<string, Buffer> {
   const pending: string[] = TARGETS[target].entries.map(path => join(ROOT, path));
-  if (target === "stats") pending.push(join(ROOT, "index.html"), ...files(join(ROOT, "public")), ...SERVED_DOCS.map(file => join(REPO, "docs", file)));
+  if (target === "stats" || target === "assets") pending.push(join(ROOT, "index.html"), ...files(join(ROOT, "public")), ...SERVED_DOCS.map(file => join(REPO, "docs", file)));
   const inputs = new Map<string, Buffer>();
   while (pending.length > 0) {
     const path = pending.pop()!;
@@ -76,7 +77,7 @@ function publish(link: string, destination: string): void {
 }
 
 function typesPath(generation: string, target: BuildTarget): string | null {
-  return target === "node" ? null : join(generation, "cloudflare", target === "observe" ? "observe-worker/.cloudflare/types" : ".cloudflare/types");
+  return target === "node" || target === "assets" ? null : join(generation, "cloudflare", target === "observe" ? "observe-worker/.cloudflare/types" : ".cloudflare/types");
 }
 
 function publishTypes(generation: string, target: BuildTarget): void {
