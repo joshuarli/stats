@@ -6,6 +6,7 @@ import { authError, CommandError, EXIT, transportError, usageError } from "../ex
 import { REQUEST_TIMEOUT_MS } from "../http.ts";
 import { CGROUP_LABEL, cgroupStatus, decodeHostCgroupReport, type CgroupStatus, type HostCgroupReport } from "../../core/installation/service-cgroup.ts";
 import { decodeHostServiceResources } from "../../core/installation/service-resources-model.ts";
+import { decodeProbeTransitions, type ServiceProbeTransitions } from "../../core/installation/service-probe-history.ts";
 import { RANGE_MS } from "../../limits.ts";
 import { decodeExternalProducers } from "../../observe/client/decode.ts";
 import type { ProducerPackageRecord } from "../../observe/ingest/model.ts";
@@ -143,6 +144,8 @@ export interface ServiceCheckPayload {
   readonly latest: LatestServiceMarker | null;
   readonly probe: ServiceProbe;
   readonly health: Service["health"];
+  /** Probe state changes kept for 7 days, newest first; null when the origin could not provide them. */
+  readonly transitions: ServiceProbeTransitions | null;
 }
 
 function recordObject(value: unknown): Record<string, unknown> {
@@ -168,6 +171,11 @@ function decodeRotatedToken(value: unknown, service: string, kind: TokenKind): s
 
 function servicePath(name: string): string {
   return `/api/v1/services/${encodeURIComponent(name)}`;
+}
+
+async function readProbeHistory(context: CommandContext, name: string): Promise<ServiceProbeTransitions | null> {
+  const fetched = await bestEffort(context, context.http.getJson(`${servicePath(name)}/health/transitions`, value => decodeProbeTransitions(value, name)));
+  return fetched?.kind === "ok" ? fetched.value : null;
 }
 
 async function readServiceConfig(context: CommandContext, name: string): Promise<Service> {
@@ -639,21 +647,33 @@ export const serviceTokenRevokeCommand = defineCommand<ServiceRevokePayload>({
   }
 });
 
+function probeHistoryLines(history: ServiceProbeTransitions | null): string[] {
+  if (history === null) return ["probe history: the origin could not provide it"];
+  if (history.transitions.length === 0) return ["probe history: no state recorded yet"];
+  const oldest = history.transitions.at(-1)!;
+  const shown = history.transitions.slice(0, TEXT_ROWS);
+  return [
+    "probe history, newest first (a row is written when the status, HTTP status or reason changes):",
+    ...table(shown.map(item => [timeText(item.atMs), item.status, item.httpStatus === null ? "-" : String(item.httpStatus), item.reason ?? "-", item === oldest ? "first state seen" : ""])).map(line => `  ${line.trimEnd()}`),
+    ...(history.transitions.length > shown.length ? [`  ${history.transitions.length - shown.length} older rows omitted; use --json`] : [])
+  ];
+}
+
 export const serviceCheckCommand = defineCommand<ServiceCheckPayload>({
   name: "service check",
   summary: "check a service's health URL, latest marker, and probe state",
   description: [
-    "Reads the service, its latest recorded health probe, and its deployment history.",
+    "Reads the service, its latest recorded health probe, its deployment history, and the probe's state changes of the last 7 days (time, status, HTTP status, reason).",
     "Exit 0 when the probe is ok or degraded and a marker exists, 5 when the probe or marker is pending, and 7 when health is down or missing."
   ],
   access: "read",
   targets: ["orange", "node"],
   options: { service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" } },
   examples: ["statsctl service check --service stats-node", "statsctl service check --service stats-node --json"],
-  limitations: ["The health result is the latest probe recorded by the server."],
+  limitations: ["The health result is the latest probe recorded by the server.", "Probe history starts when the server first records a probe after it gained this table, keeps at most 200 changes per service for 7 days, and keeps each service's newest row however old; a changed health URL clears it."],
   async run(context) {
     const name = requireService(context);
-    const [service, history] = await Promise.all([readServiceConfig(context, name), readServiceHistory(context, name)]);
+    const [service, history, transitions] = await Promise.all([readServiceConfig(context, name), readServiceHistory(context, name), readProbeHistory(context, name)]);
     const health: NonNullable<Service["health"]> = service.health ?? (service.healthUrl === null ? { status: "missing" } : { status: "unprobed" });
     const probe: ServiceProbe = health.status === "unprobed" || health.status === "missing"
       ? { state: health.status === "missing" ? "down" : "unavailable", status: null, ms: null, detail: health.status }
@@ -661,15 +681,16 @@ export const serviceCheckCommand = defineCommand<ServiceCheckPayload>({
     const latest = latestServiceMarker(history);
     const exit = probe.state === "down" ? EXIT.regressed : probe.state === "unavailable" || latest === null ? EXIT.pending : EXIT.ok;
     return {
-      payload: { name: service.name, healthUrl: service.healthUrl, unit: service.unit, hostIds: service.hostIds, latest, probe, health },
+      payload: { name: service.name, healthUrl: service.healthUrl, unit: service.unit, hostIds: service.hostIds, latest, probe, health, transitions },
       exit
     };
   },
-  render({ name, healthUrl, unit, hostIds, latest, probe }) {
+  render({ name, healthUrl, unit, hostIds, latest, probe, transitions }) {
     const lines = [
       `service check ${name}`,
       `health url: ${healthUrl ?? "none"}`,
-      `probe: ${probe.state}${probe.status === null ? "" : `, status ${probe.status}`}${probe.ms === null ? "" : `, ${probe.ms} ms`} (${probe.detail})`
+      `probe: ${probe.state}${probe.status === null ? "" : `, status ${probe.status}`}${probe.ms === null ? "" : `, ${probe.ms} ms`} (${probe.detail})`,
+      ...probeHistoryLines(transitions)
     ];
     if (latest === null) lines.push("latest marker: none recorded");
     else lines.push(`latest marker: ${latest.version} (${latest.markerId}) at ${timeText(latest.atMs)}`, `deployment: ${latest.deploymentId}`);

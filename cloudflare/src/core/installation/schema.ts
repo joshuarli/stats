@@ -104,6 +104,16 @@ const MIGRATIONS: readonly Migration[] = [
       reason TEXT
     ) STRICT`,
     "CREATE TABLE IF NOT EXISTS service_probe_round (id INTEGER PRIMARY KEY CHECK (id = 1), completed_at_ms INTEGER NOT NULL) STRICT"
+  ] },
+  { version: 12, statements: [
+    `CREATE TABLE IF NOT EXISTS service_probe_transitions (
+      service TEXT NOT NULL,
+      at_ms INTEGER NOT NULL CHECK (at_ms >= 0),
+      status TEXT NOT NULL CHECK (status IN ('ok', 'degraded', 'down')),
+      http_status INTEGER,
+      reason TEXT,
+      PRIMARY KEY (service, at_ms)
+    ) STRICT`
   ] }
 ];
 

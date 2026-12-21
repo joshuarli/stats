@@ -584,6 +584,19 @@ history as at most 60 bars: five-minute probe samples for windows inside their
 seven-day retention, hourly rollups (whose `up` is the hour's minimum) beyond.
 Each bar has `probes`, `up` and `meanMs`; a bar with no probe result has
 `probes: 0` and `meanMs: null`.
+
+`GET /api/v1/services/:name/health/transitions` answers the probe's state
+changes, newest first, with no query parameters. A row (`atMs`, `status`,
+`httpStatus`, `reason`) is written when a probe's status, HTTP status or
+reason differs from the last row, or when the service has none. Rows are kept
+for 7 days and at most 200 per service; each service's newest row is kept however
+old, because it says what state the service has been in since. The oldest row is
+the first state seen, not a change. Changing a service's health URL or deleting
+it clears them. They start when the server first records a probe after it gained
+the table. The table (`service_probe_transitions`, schema version 12) joins the
+installation export, so an export from an earlier release does not import into
+this one: take an export before the first start of the newer release.
+`statsctl service check` prints them.
 Both shapes carry an optional `latestDeployment` with the latest retained
 deployment summary. It is `{ status: "none" }` when no retained deployment
 exists, `{ status: "unavailable" }` when the summary could not be computed,

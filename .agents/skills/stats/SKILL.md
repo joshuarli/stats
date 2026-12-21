@@ -83,7 +83,7 @@ statsctl services usage --window 1h --json
      what no frame covers, such as the minutes before the producer started.
    - `moreOperations: false` and `next: null` state that nothing was cut. A coded failure became one open issue
      with its occurrence count and release.
-   - `service check` is exit 5 until the next probe and a marker exist, then `probe.state` is `up`. An unknown service
+   - `service check` is exit 5 until the next probe and a marker exist, then `probe.state` is `up`. Its `transitions` list the probe's state changes of the last 7 days (time, status, HTTP status, reason; newest first) so a past outage can be dated, and is `null` when the origin predates them. An unknown service
      is exit 4 `not_found`. `services usage` shows `reported: false` and null CPU, never zero, without cgroup data, and its `cgroup.state` says why (`not_listed`, `unavailable`, `invalid_unit`, `not_applicable`, `no_host`, `stale` for a sample older than the online window, `no_sample`, `no_usage_read`). `service inspect` adds `producer` (package and version, or `unknown` for a producer that does not send it) and the same `cgroup` reason per host.
 5. Deploy through the service's own authorized workflow. Then record the marker and verify:
 
