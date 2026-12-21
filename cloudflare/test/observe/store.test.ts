@@ -164,6 +164,10 @@ void test("an object's uncaught error seen by its caller counts once, in either 
     const objectSide = object(1, { outcome: "exception", errors: [uncaught] });
     const batches = order === "caller-first" ? [callerSide, objectSide] : [objectSide, callerSide];
     for (const invocation of batches) ingest(db, await prepare(invocation), NOW);
+    const together = database();
+    ingest(together, await prepare(...batches), NOW);
+    assert.equal(together.rows<{ total: number }>("SELECT SUM(occurrence_total) AS total FROM observe_issues")[0]!.total, 1, order);
+    assert.deepEqual(listIssues(together, NOW).items.map(item => item.occurrences), [1], order);
     const issues = listIssues(db, NOW).items;
     assert.equal(issues.length, 1, order);
     assert.equal(issues[0]!.occurrences, 1, order);
@@ -206,6 +210,8 @@ void test("issue counts and first seen cover the issue's life, and retained occu
 
 void test("an issue past the occurrence cap keeps its exact count and onset while the oldest occurrences are evicted", async () => {
   const db = database();
+  const quiet = { ...uncaught, stack: "    at quiet (index.js:1:1)" };
+  for (let n = 0; n < 10; n += 1) ingest(db, await prepare(worker(1_000_000 + n, { eventAtMs: NOW, errors: [quiet] })), NOW);
   const batches = Math.ceil((MAX_RETAINED_OCCURRENCES + 1500) / 500);
   for (let batch = 0; batch < batches; batch += 1) {
     ingest(db, await prepare(...Array.from({ length: 500 }, (_, n) => worker(batch * 500 + n, { eventAtMs: NOW + batch * 1000, errors: [caught] }))), NOW + batch * 1000);
@@ -213,13 +219,55 @@ void test("an issue past the occurrence cap keeps its exact count and onset whil
   const lastAt = NOW + (batches - 1) * 1000;
   for (let evicted = 1; evicted > 0;) evicted = cleanup(db, lastAt).evicted;
   assert.equal(db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM observe_occurrences")[0]!.n, MAX_RETAINED_OCCURRENCES);
-  const issue = listIssues(db, lastAt).items[0]!;
+  const quieter = listIssues(db, lastAt).items.find(item => item.name === quiet.name && item.occurrences !== batches * 500)!;
+  assert.deepEqual([quieter.occurrences, quieter.retainedOccurrences, quieter.countExact, quieter.firstAtMs], [10, 0, true, NOW]);
+  ingest(db, await prepare(worker(1_000_010, { eventAtMs: lastAt, errors: [quiet] })), lastAt);
+  const recurred = readIssue(db, lastAt, quieter.fingerprint)!;
+  assert.deepEqual([recurred.occurrences, recurred.retainedOccurrences, recurred.countExact, recurred.firstAtMs, recurred.lastAtMs], [11, 1, true, NOW, lastAt]);
+  const issue = listIssues(db, lastAt).items.find(item => item.fingerprint !== quieter.fingerprint)!;
   assert.equal(issue.occurrences, batches * 500);
   assert.equal(issue.retainedOccurrences, MAX_RETAINED_OCCURRENCES);
   assert.equal(issue.countExact, true);
   assert.equal(issue.firstAtMs, NOW);
   assert.equal(issue.lastAtMs, lastAt);
   assert.equal(readIssue(db, lastAt, issue.fingerprint)!.occurrences, batches * 500);
+});
+
+void test("an issue idles out by its last occurrence, not by its surviving rows", async () => {
+  const db = database();
+  ingest(db, await prepare(worker(1, { eventAtMs: T0, errors: [caught] })), T0);
+  db.run("DELETE FROM observe_occurrences");
+  assert.equal(listIssues(db, T0 + RETENTION_MS - 1).items.length, 1);
+  assert.equal(setIssueState(db, T0 + RETENTION_MS - 1, listIssues(db, T0 + 1).items[0]!.fingerprint, "resolved"), true);
+  cleanup(db, T0 + RETENTION_MS - 1);
+  assert.equal(counts(db).issues, 1);
+  cleanup(db, T0 + RETENTION_MS);
+  assert.equal(counts(db).issues, 0);
+});
+
+void test("occurrences stored while the issue table is full are not lost from the count of an issue that gets a row later", async () => {
+  const db = database();
+  const distinct = (n: number): ObservedError => ({ ...caught, stack: `    at fn${n} (index.js:1:1)` });
+  ingest(db, await prepare(...Array.from({ length: MAX_ISSUES }, (_, n) => worker(n, { eventAtMs: NOW, errors: [distinct(n)] }))), NOW);
+  const late = distinct(MAX_ISSUES);
+  const full = ingest(db, await prepare(...[1, 2, 3].map(n => worker(MAX_ISSUES + n, { eventAtMs: NOW + n, errors: [late] }))), NOW + 3);
+  assert.equal(full.issueCapacity, 3);
+  db.run("DELETE FROM observe_issues WHERE fingerprint IN (SELECT fingerprint FROM observe_issues LIMIT 1)");
+  ingest(db, await prepare(worker(MAX_ISSUES + 4, { eventAtMs: NOW + 4, errors: [late] })), NOW + 4);
+  const issue = listIssues(db, NOW + 4, { limit: 1, state: "open" }).items.find(item => item.lastAtMs === NOW + 4)!;
+  assert.deepEqual([issue.occurrences, issue.retainedOccurrences, issue.countExact, issue.firstAtMs], [4, 4, false, NOW + 1]);
+});
+
+void test("a flood of one issue in one batch writes its counters once", async () => {
+  const db = database();
+  ingest(db, await prepare(worker(0, { eventAtMs: NOW, errors: [caught] })), NOW);
+  const issueWrites: string[] = [];
+  db.failOnRun = query => { if (query.includes("observe_issues")) issueWrites.push(query); return false; };
+  ingest(db, await prepare(...Array.from({ length: 500 }, (_, n) => worker(n + 1, { eventAtMs: NOW + 1, errors: [caught] }))), NOW + 1);
+  db.failOnRun = null;
+  assert.equal(issueWrites.length, 1);
+  const issue = listIssues(db, NOW + 1).items[0]!;
+  assert.deepEqual([issue.occurrences, issue.retainedOccurrences, issue.countExact], [501, 501, true]);
 });
 
 void test("an issue that predates its counters takes them from retained occurrences and stays marked inexact", async () => {

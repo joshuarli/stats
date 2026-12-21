@@ -110,9 +110,15 @@ production:
   occurrence rows never lowers them. An issue is read with its count and the
   number of occurrences still retained. An issue that began before these
   counters existed starts from the occurrences retained at the upgrade and reads
-  `countExact: false`; its count is a lower bound for as long as it lives. An
-  occurrence later absorbed as a propagated copy of a stacked one is subtracted.
-  The row ends with the issue, 7 days after its last occurrence.
+  `countExact: false`; its count is a lower bound for as long as it lives. So
+  does an issue that got its row after occurrences were stored while the issue
+  table was full: it starts from those retained rows. An occurrence later
+  absorbed as a propagated copy of a stacked one is subtracted from the count;
+  first seen is not recomputed, so it can stay at the absorbed copy's time. The
+  counters are written once per issue per ingest batch. The row expires 7 days
+  after the issue's last occurrence, not when its occurrence rows go: an issue
+  whose rows were all evicted still reads, with `retainedOccurrences: 0`, and
+  keeps its count and onset if it recurs within the 7 days.
 - **Grouping.** The fingerprint is SHA-256 over a version tag
   (`GROUPING_VERSION`), the published `operation`, the exception name, and up to
   5 in-app function names. `stats` is unminified, so function names are stable

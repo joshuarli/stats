@@ -502,6 +502,10 @@ but an import also compares each table's definition, so an export from a release
 before the counters refuses with "table observe_issues has a different
 definition" and a newer release's export cannot be restored into the earlier one.
 Take an export before the first start of the newer release, which is the way back.
+Do not roll the binary back over a store the newer release has opened: the
+earlier release ignores the new columns, so its issues stop being counted while
+the totals stay frozen and still read `countExact: true` once the newer release
+returns. Restore the pre-upgrade export instead.
 Opening an older store adds the columns and fills them from the occurrences still
 retained, so those issues read `countExact: false`.
 
