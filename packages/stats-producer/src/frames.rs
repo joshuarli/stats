@@ -281,7 +281,11 @@ pub struct SamplingState {
 }
 
 impl SamplingState {
-    pub fn keep_success(&mut self, operation: &str, trace_id: Option<&str>, rate: f64) -> bool {
+    pub fn keep_success(&mut self, operation: &str, trace_id: Option<&str>, configured: Option<f64>, root_sampled: Option<bool>) -> bool {
+        if let (Some(_), Some(sampled)) = (configured, root_sampled) {
+            return sampled;
+        }
+        let rate = configured.unwrap_or(1.0);
         if rate >= 1.0 {
             return true;
         }
@@ -289,7 +293,7 @@ impl SamplingState {
             return false;
         }
         if let Some(trace_id) = trace_id {
-            return trace_fraction(trace_id) < rate;
+            return trace_sampled(trace_id, rate);
         }
         let every = (1.0 / rate).round().max(1.0);
         let every = if every.is_finite() && every < u64::MAX as f64 { every as u64 } else { u64::MAX };
@@ -312,6 +316,17 @@ impl SamplingState {
         }
         (*seen - 5) % 100 == 0
     }
+}
+
+/// Whether a success with this trace ID is kept at `rate`: the decision the producer makes, so a caller can give a related event the same fate.
+pub fn trace_sampled(trace_id: &str, rate: f64) -> bool {
+    if rate >= 1.0 {
+        return true;
+    }
+    if rate <= 0.0 {
+        return false;
+    }
+    trace_fraction(trace_id) < rate
 }
 
 fn trace_fraction(trace_id: &str) -> f64 {

@@ -1,4 +1,4 @@
-use stats_producer::{OperationEvent, Producer, ProducerConfig, ProducerStats, Trace};
+use stats_producer::{format_traceparent, parse_traceparent, sampled_trace_flags, trace_flags_sampled, trace_sampled, OperationEvent, Producer, ProducerConfig, ProducerStats, Trace};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{mpsc, Arc, Mutex};
@@ -253,7 +253,7 @@ fn an_error_code_is_sent_after_the_other_fields() {
     let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":1,"duplicate":0}"#)]);
     let producer = Producer::new(config(&receiver.endpoint)).unwrap();
     let mut event = failing(Some("db.timeout"), "error");
-    event.trace = Some(Trace { trace_id: "0123456789abcdef0123456789abcdef".to_owned(), span_id: "0123456789abcdef".to_owned(), parent_span_id: None });
+    event.trace = Some(Trace { trace_id: "0123456789abcdef0123456789abcdef".to_owned(), span_id: "0123456789abcdef".to_owned(), parent_span_id: None, sampled: None });
     event.event_id = Some("e1".to_owned());
     event.at_ms = Some(1);
     producer.record(event);
@@ -834,7 +834,7 @@ fn success_sampling_and_failure_retention_match_the_shared_cross_language_vector
             let mut event = OperationEvent::new(fixture.operation.clone(), case.outcome.clone(), 1);
             event.event_id = Some(event_id);
             event.error_code = case.error_code.clone();
-            event.trace = Some(Trace { trace_id: case.trace_id.clone(), span_id: "00000000000000a1".to_owned(), parent_span_id: None });
+            event.trace = Some(Trace { trace_id: case.trace_id.clone(), span_id: "00000000000000a1".to_owned(), parent_span_id: None, sampled: None });
             producer.record(event);
         }
         expected.sort();
@@ -844,6 +844,156 @@ fn success_sampling_and_failure_retention_match_the_shared_cross_language_vector
         assert_eq!(event_ids(&body), expected, "rate {}", group.rate);
         assert_eq!(producer.stats().dropped, 0);
         producer.shutdown().unwrap();
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RootSamplingFlag {
+    #[deser(rename = "traceFlags")]
+    trace_flags: String,
+    sampled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct RootSamplingCase {
+    #[deser(rename = "traceId")]
+    trace_id: String,
+    #[deser(default)]
+    sampled: Option<bool>,
+    outcome: String,
+    #[deser(default, rename = "errorCode")]
+    error_code: Option<String>,
+    keep: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct RootSamplingRate {
+    rate: f64,
+    cases: Vec<RootSamplingCase>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RootSamplingFixture {
+    operation: String,
+    flags: Vec<RootSamplingFlag>,
+    rates: Vec<RootSamplingRate>,
+}
+
+#[test]
+fn the_roots_keep_decision_matches_the_shared_cross_language_vectors() {
+    let fixture: RootSamplingFixture = deser_json::from_str(include_str!("../../../fixtures/observe-ingest/root-sampling.json")).unwrap();
+    for flag in &fixture.flags {
+        assert_eq!(trace_flags_sampled(&flag.trace_flags), flag.sampled, "{}", flag.trace_flags);
+    }
+    assert!(!trace_flags_sampled("1"));
+    assert!(!trace_flags_sampled("zz"));
+    assert_eq!(sampled_trace_flags(true), "01");
+    assert_eq!(sampled_trace_flags(false), "00");
+    for (rate_index, group) in fixture.rates.iter().enumerate() {
+        let (clock, _) = clock();
+        clock.store(1_793_966_400_000, Ordering::Relaxed);
+        let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let mut settings = fixture_config(&receiver.endpoint, &clock, &format!("producer-root-sampling-{rate_index}"));
+        settings.frames = false;
+        settings.sample.clear();
+        settings.sample.insert(fixture.operation.clone(), group.rate);
+        let producer = Producer::new(settings).unwrap();
+        let mut expected = Vec::new();
+        for (case_index, case) in group.cases.iter().enumerate() {
+            let event_id = format!("r{rate_index}-c{case_index}");
+            if case.keep {
+                expected.push(event_id.clone());
+            }
+            let mut event = OperationEvent::new(fixture.operation.clone(), case.outcome.clone(), 1);
+            event.event_id = Some(event_id);
+            event.error_code = case.error_code.clone();
+            event.trace = Some(Trace { trace_id: case.trace_id.clone(), span_id: "00000000000000a1".to_owned(), parent_span_id: None, sampled: case.sampled });
+            producer.record(event);
+        }
+        expected.sort();
+        producer.flush().unwrap();
+        let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+        let body = split(&request).1;
+        assert_eq!(event_ids(&body), expected, "rate {}", group.rate);
+        assert!(!body.contains("\"sampled\":"), "the decision is never sent");
+        producer.shutdown().unwrap();
+    }
+}
+
+#[test]
+fn an_operation_without_a_configured_rate_keeps_everything_whatever_the_root_decided() {
+    let (clock, _) = clock();
+    clock.store(1_793_966_400_000, Ordering::Relaxed);
+    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let mut settings = fixture_config(&receiver.endpoint, &clock, "producer-root-unlisted-1");
+    settings.frames = false;
+    settings.sample.clear();
+    settings.sample.insert("other.operation".to_owned(), 0.1);
+    let producer = Producer::new(settings).unwrap();
+    let mut event = ok_event("note.save", 1);
+    event.event_id = Some("unlisted".to_owned());
+    event.trace = Some(Trace { trace_id: "0123456789abcdef0123456789abcdef".to_owned(), span_id: "0123456789abcdef".to_owned(), parent_span_id: None, sampled: Some(false) });
+    producer.record(event);
+    producer.flush().unwrap();
+    let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(event_ids(&split(&request).1), vec!["unlisted".to_owned()]);
+    producer.shutdown().unwrap();
+}
+
+fn kept_traces(body: &str) -> Vec<String> {
+    let marker = "\"traceId\":\"";
+    let mut ids = Vec::new();
+    let mut rest = body;
+    while let Some(index) = rest.find(marker) {
+        let tail = &rest[index + marker.len()..];
+        let end = tail.find('"').unwrap();
+        ids.push(tail[..end].to_owned());
+        rest = &tail[end..];
+    }
+    ids.sort();
+    ids
+}
+
+#[test]
+fn a_child_at_a_different_rate_keeps_exactly_the_traces_its_root_kept() {
+    for (rate_index, (root_rate, child_rate)) in [(1.0, 0.25), (0.25, 1.0), (0.1, 0.5)].into_iter().enumerate() {
+        let (clock, _) = clock();
+        clock.store(1_793_966_400_000, Ordering::Relaxed);
+        let root_receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let child_receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let mut root_settings = fixture_config(&root_receiver.endpoint, &clock, &format!("producer-root-{rate_index}"));
+        root_settings.frames = false;
+        root_settings.sample.clear();
+        root_settings.sample.insert("http.get.order".to_owned(), root_rate);
+        let mut child_settings = fixture_config(&child_receiver.endpoint, &clock, &format!("producer-child-{rate_index}"));
+        child_settings.frames = false;
+        child_settings.service = "store".to_owned();
+        child_settings.sample.clear();
+        child_settings.sample.insert("http.post.reserve".to_owned(), child_rate);
+        let root = Producer::new(root_settings).unwrap();
+        let child = Producer::new(child_settings).unwrap();
+        for n in 0_u128..120 {
+            let trace_id = format!("{:032x}", (n + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835));
+            let root_span = format!("{:016x}", n + 1);
+            let mut event = ok_event("http.get.order", 3);
+            event.event_id = Some(format!("root-{n}"));
+            event.trace = Some(Trace { trace_id: trace_id.clone(), span_id: root_span.clone(), parent_span_id: None, sampled: None });
+            root.record(event);
+            let outgoing = format_traceparent(&trace_id, &root_span, sampled_trace_flags(trace_sampled(&trace_id, root_rate))).unwrap();
+            let parent = parse_traceparent(&outgoing).unwrap();
+            let mut event = ok_event("http.post.reserve", 4);
+            event.event_id = Some(format!("child-{n}"));
+            event.trace = Some(Trace { trace_id: parent.trace_id, span_id: format!("{:015x}f", n + 1), parent_span_id: Some(parent.parent_span_id), sampled: Some(trace_flags_sampled(&parent.trace_flags)) });
+            child.record(event);
+        }
+        root.flush().unwrap();
+        child.flush().unwrap();
+        let root_kept = kept_traces(&split(&root_receiver.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
+        let child_kept = kept_traces(&split(&child_receiver.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
+        assert!(!root_kept.is_empty(), "root {root_rate}");
+        assert_eq!(child_kept, root_kept, "root {root_rate}, child {child_rate}");
+        root.shutdown().unwrap();
+        child.shutdown().unwrap();
     }
 }
 
@@ -859,6 +1009,7 @@ fn invalid_parent_span_ids_are_rejected_while_valid_ones_are_kept() {
         trace_id: "0123456789abcdef0123456789abcdef".to_owned(),
         span_id: "0123456789abcdef".to_owned(),
         parent_span_id: parent.map(str::to_owned),
+        sampled: None,
     });
     for (event_id, parent) in [
         ("invalid-zero", Some("0000000000000000")),

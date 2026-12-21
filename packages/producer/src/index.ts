@@ -8,7 +8,7 @@ import {
 
 export type { Diagnostics, EventError, OperationEvent, Trace } from "./protocol.ts";
 export { MAX_BATCH_BYTES, MAX_EVENTS, PRODUCER_PACKAGE, SCHEMA_VERSION } from "./protocol.ts";
-export { formatTraceparent, parseTraceparent, type TraceParent } from "./trace-context.ts";
+export { formatTraceparent, parseTraceparent, sampledTraceFlags, traceFlagsSampled, type TraceParent } from "./trace-context.ts";
 
 /** Whether a success with this trace ID is kept at `rate`: the decision `sample` makes, so a caller can give a related event the same fate. */
 export function traceSampled(traceId: string, rate: number): boolean {
@@ -60,6 +60,14 @@ export type BindingProducerConfig = Omit<ProducerConfig, "endpoint" | "token" | 
   readonly postBatch: (body: string, signal: AbortSignal) => Promise<Response>;
 };
 
+/**
+ * The trace of a recorded operation. `sampled` is the root's keep decision, read from an incoming traceparent with
+ * `traceFlagsSampled`; omit it where this service starts the trace, which then decides by its own rate. It is never sent.
+ */
+export interface TraceInput extends Trace {
+  readonly sampled?: boolean;
+}
+
 export interface OperationInput {
   readonly release?: string;
   readonly operation: string;
@@ -70,7 +78,7 @@ export interface OperationInput {
   readonly atMs?: number;
   readonly instance?: string;
   readonly host?: string;
-  readonly trace?: Trace;
+  readonly trace?: TraceInput;
   readonly errorCode?: string;
   readonly diagnostics?: Diagnostics;
 }
@@ -219,7 +227,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     if (work === null || typeof eventRelease !== "string" || !RELEASE.test(eventRelease)) return null;
     if (instance !== undefined && !INSTANCE.test(instance)) return null;
     if (host !== undefined && !HOST.test(host)) return null;
-    if (input.trace !== undefined && (!TRACE_ID.test(input.trace.traceId) || !SPAN_ID.test(input.trace.spanId)
+    if (input.trace !== undefined && ((input.trace.sampled !== undefined && typeof input.trace.sampled !== "boolean") || !TRACE_ID.test(input.trace.traceId) || !SPAN_ID.test(input.trace.spanId)
       || (input.trace.parentSpanId !== undefined && (typeof input.trace.parentSpanId !== "string" || !SPAN_ID.test(input.trace.parentSpanId) || input.trace.parentSpanId === input.trace.spanId)))) return null;
     if (input.errorCode !== undefined && (typeof input.errorCode !== "string" || !ERROR_CODE.test(input.errorCode) || input.outcome === SUCCESS_OUTCOME)) return null;
     if (input.diagnostics !== undefined && (input.diagnostics.version !== 1 || typeof input.diagnostics.name !== "string" || typeof input.diagnostics.message !== "string" || !Array.isArray(input.diagnostics.frames) || !input.diagnostics.frames.every(frame => typeof frame === "string"))) return null;
@@ -319,7 +327,9 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     (frameTimer as unknown as { unref?: () => void }).unref?.();
   }
 
-  function keepSuccess(operation: string, traceId: string | undefined, rate: number): boolean {
+  function keepSuccess(operation: string, traceId: string | undefined, configured: number | undefined, root: boolean | undefined): boolean {
+    if (configured !== undefined && root !== undefined) return root;
+    const rate = configured ?? 1;
     if (rate >= 1) return true;
     if (rate <= 0) return false;
     if (traceId !== undefined) return traceSampled(traceId, rate);
@@ -579,7 +589,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
       : undefined;
     let kept = true;
     if (samplingEnabled) {
-      if (!failed) kept = keepSuccess(event.operation, event.trace?.traceId, sample[event.operation] ?? 1);
+      if (!failed) kept = keepSuccess(event.operation, event.trace?.traceId, sample[event.operation], input.trace?.sampled);
       else kept = keepFailure(event.operation, event.error?.code, recordNow);
     }
     if (!kept) {

@@ -96,6 +96,15 @@ the success rate: each operation and error code keeps its first 5 a minute and
 then 1 in 100. A configured sampling producer adds lifetime `delivery.sampledOut`
 to sent events; `series.kept` is the retained detail count for that frame.
 
+A downstream service honors the root's decision across services. The service that
+starts a trace decides by its own rate and sends the result in the traceparent flags:
+`formatTraceparent(traceId, spanId, sampledTraceFlags(traceSampled(traceId, rate)))`.
+A service that receives it passes `trace: { ..., sampled: traceFlagsSampled(parent.traceFlags) }`;
+for an operation with a configured rate the success detail is then kept or dropped as
+the root decided, whatever the local rate, so a trace is whole at unequal rates.
+Omit `sampled` where the service starts the trace. Operations without a configured rate
+keep everything, failures follow the failure rule, and `sampled` is never sent.
+
 ## Forwarded releases
 
 A forwarder may set `record({ release, ... })` to preserve the source release.

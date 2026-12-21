@@ -196,6 +196,17 @@ A restart starts a new producer id and lifetime at sequence 1.
 - Both producers make the same success sampling decision for the same trace id
   and rate; failures remain retained. The shared vectors are in
   `fixtures/observe-ingest/sampling.json`.
+- A service that starts a trace decides by its own rate and sends that decision
+  as the `sampled` bit of the traceparent flags (`traceSampled(traceId, rate)`
+  with `sampledTraceFlags`, or `trace_sampled` with `sampled_trace_flags`). A
+  downstream service reads the bit with `traceFlagsSampled` (`trace_flags_sampled`)
+  and passes it as `trace.sampled`; for an operation with a configured rate the
+  producer then keeps or drops the success detail by the root's decision, whatever
+  its own rate, so a trace is kept whole at unequal rates. An operation with no
+  configured rate keeps everything, a failure follows the failure rule, and the
+  decision is never sent. The shared vectors are in
+  `fixtures/observe-ingest/root-sampling.json`. Stats' own server does not pass the
+  bit: its browser client sends flags `00` on every read.
 
 Idempotency and storage:
 
