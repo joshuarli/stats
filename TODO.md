@@ -1,5 +1,5 @@
 Prefix: STA
-Next: 155
+Next: 158
 
 Production measurements quoted below are dated evidence, not a fresh account audit. Work in other repositories and owner acceptance remain open unless explicitly verified.
 
@@ -19,7 +19,40 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Problem:** On 2026-12-19, of 15 registered services (10 since the five retired `oo-*` registrations were removed that day), 8 had no deployment marker (Stats among them, so `verify --service stats` exits 4), 7 had no health URL, 5 answered HTTP 200 with a body Stats rejects and so read as down, and 2 reported a cgroup. No read exposes the producer package version, so a stale producer cannot be found.
 - **Recommendation:** Mark each Stats activation from its deploy, and correct the five health bodies in their own repositories. Acceptance: `statsctl service check` exits 0 for every service kept.
 - **Progress (2026-12-20):** `deploy/native/deploy.sh` now marks each Stats deploy (#106); the first marker lands with the next deploy, using the `stats` deploy token rotated into its default `~/.config/stats/services/stats.json` (no token was on the host before). Stats' health URL is now the in-guest `http://127.0.0.1:8080/health`, which answers ok. discover (joshuarli/discover#81, Artists and Wine) and nanoshop (joshuarli/nanoshop#16) answer the health contract on merged main and take effect at their next deploys. smolrunners-macos records a marker at its next observer deploy (the documented deploy now ends with `statsctl deploy mark`, joshuarli/niceforge `0256c1de`). `agentctl` and `agentctl-node` are decommissioned but still registered; deleting them takes `service token revoke`, which deletes the service, so it waits for the owner.
+- **Reconciliation (2026-12-21, read-only, 00:00–00:05 UTC against `stats-node-5ca0b420ddce`):** `statsctl services`, then `service check`, `service deployments` and `service inspect` with `--json` for each service, `services usage --window 1h|24h|7d`, and each health URL's body. Eight services are registered. `agentctl` and `agentctl-node` answer 404 `not_found`, so they are no longer registered; nothing here records who removed them, and nothing remains to revoke. Each latest marker names the release that the service reports in its own health body. For `tansu` the host's `/opt/tansu/current` agrees, and for `stats` the deploy record does. No read exposes a producer package version for any service.
+
+  | Service | Check exit | Latest marker (= deployed) | Health URL | Probe | cgroup (7d) |
+  | --- | --- | --- | --- | --- | --- |
+  | stats | 0 | `stats-node-5ca0b420ddce`, 2026-12-20 23:00 | in-guest `/health` | up | yes |
+  | stuff | 0 | `native-db5c4ad01313`, 2026-11-30 | `stuff.…/healthz` | up | no (no unit) |
+  | tansu | 0 | `448545ccf0df`, 2026-12-19 09:24 | `tansu.…/healthz` | up | no (unit `openrc.tansu` named) |
+  | smolrunners-macos | 5 | none; runs `1907a51dfcda` | tailnet `:8788/health` | up | no (unit named) |
+  | discover | 7 | `474aa21f680b`, 2026-12-19 08:47 | `hq.…/healthz` | down: 200, invalid body | no |
+  | discover-preview | 7 | `49e06adfb352`, 2026-12-19 08:47 | `hq-preview.…/healthz` | down: 200, invalid body | no |
+  | discover-wine | 7 | `49e06adfb352`, 2026-12-19 08:47 | `wine.…/healthz` | down: 200, invalid body | no |
+  | nanoshop | 7 | `59e87fb2b4e3`, 2026-12-19 08:47 | `shop.…/healthz` | down: 200, invalid body | no |
+
+  The four down services serve the pre-contract `{ok, release}` body. Their deployed releases are commits from 2026-12-12, before the health fixes merged on 2026-12-20 (discover #81, nanoshop #16). Their markers are the evacuation re-marks of those releases.
+- **Remains:** redeploy discover (all three sites) and nanoshop through their own workflows so that their checks exit 0. Deploy the smolrunners observer so it records its first marker. Find out why `tansu` and `smolrunners-macos` name a unit but report no cgroup. Expose the producer version, which needs a protocol field because none exists. Acceptance is not met: 3 of 8 checks exit 0.
 - **Fix with:** none
+- **Effort:** M
+
+### STA-156 · P2 · Issue counts and first-seen come from retained occurrences
+
+- **Area:** Observe · Issues
+- **Where:** `cloudflare/src/observe/core/store.ts` (issue reads use `COUNT(*)` and `MIN(observed_at)` over `observe_occurrences`); `MAX_RETAINED_OCCURRENCES` in `cloudflare/src/observe/core/limits.ts`
+- **Problem:** Occurrences are capped at 20,000 per service and the oldest are evicted. Issue reads count only the rows that remain. In Stuff's 2026-12-19 outage the only issue reported 20,000 occurrences, first seen at 23:23:11 UTC. The minute rollups hold 118,862 failures, starting at 20:16. An agent that trusted the issue would place the onset 3 h 7 min late and count about a sixth of the failures ([investigation](docs/roadmap.md#sig-3-production-investigation-stuffs-registry-outage-2026-12-21)).
+- **Recommendation:** Keep an exact count and first and last seen per issue, updated at ingest and independent of occurrence retention. Report how many occurrences are retained beside the count. Test with an issue that passes the cap: the count and the onset stay exact.
+- **Fix with:** SIG-4
+- **Effort:** M
+
+### STA-157 · P2 · Incident reads cannot show probe history or an exact past window
+
+- **Area:** Operations · CLI · Service registry
+- **Where:** `service_probe_results` (one row per service), `cloudflare/src/cli/commands/observe.ts` (`observe application` takes only `--window` ending now)
+- **Problem:** Stats keeps only each service's latest probe result. Whether `stuff`'s health URL failed during the 2026-12-19 outage, the 1027 quota exhaustion or the ctrs outage cannot be established afterwards, and `service check` reads ok today. `observe application` covers only a trailing window and returns no buckets, so finding an incident's first and last minute took a `curl` of `/external/telemetry/summary` with exact bounds.
+- **Recommendation:** Keep probe state transitions (time, state, HTTP status, reason) for the 7-day observe retention, and expose them in `service check` or a bounded history read. Add `--from`/`--to` to `observe application`, rejecting windows beyond retention, and include the minute buckets. Test a down-then-up transition and an exact two-hour window against fixtures.
+- **Fix with:** SIG-4
 - **Effort:** M
 
 ### STA-130 · P3 · Deliver observer alerts
