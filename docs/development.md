@@ -130,6 +130,9 @@ make bench-dev BENCH_ARGS='--runs 5 --out .work/tmp/dev-loop.json'
 Build preparation hashes source dependencies, dirty and imported untracked files,
 public assets, served docs, configuration, lockfiles, installed resolution,
 Node, platform, mode, build helpers and allowed build environment values.
+`build:native` prepares the `assets` and `node` targets the native release ships; `assets` runs
+`vite.assets.config.ts`, the dashboard build without the Cloudflare plugin, into
+`.cloudflare/native-assets`, and `deploy/native/deploy.sh` copies it to the path the Node server reads.
 `STATS_DOMAIN` affects the stats build. Other ambient environment values are not
 forwarded as build configuration. Valid unchanged outputs report a cache hit.
 

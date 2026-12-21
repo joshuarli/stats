@@ -158,7 +158,7 @@ typechecks everything outside `cloudflare/` without Workers types, so a
 Cloudflare dependency there fails the build.
 `cloudflare/public/llms.txt` is an ordinary asset, so it passes the identity gate; it
 tells an agent how to authenticate and read the API. A Vite plugin in
-`cloudflare/vite.config.ts` copies `docs/protocol.md` and `docs/architecture.md`
+`cloudflare/vite.config.ts` and `cloudflare/vite.assets.config.ts` (the native release's build) copies `docs/protocol.md` and `docs/architecture.md`
 into the assets as `/docs/protocol.md` and `/docs/architecture.md`, the two
 files `llms.txt` links to; no other doc is served.
 

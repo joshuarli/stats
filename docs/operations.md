@@ -72,7 +72,7 @@ config, or service unit that changed. A Linux host also needs an entry in
 With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
 privileges. Block-latency collection requires util-linux `setpriv` and tracefs.
 
-`make stats-deploy` builds a Node release and invokes
+`make stats-deploy` builds a Node release (`pnpm --dir cloudflare build:native`: the dashboard assets and the Node bundle, with no Cloudflare plugin or `workerd`, so it runs on the musl Threadripper host) and invokes
 `iac stats-deploy` to install it in the Threadripper guest.
 Observation storage ships with the Node
 receiver. The activator checks the current release before changing the
