@@ -99,7 +99,22 @@ const jaq = spawnSync("sh", ["-c", "command -v jaq"], { encoding: "utf8" }).stdo
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const LOG_FUNCTION = `log() { name=$1; shift; { printf '%s' "$name"; for arg; do printf ' [%s]' "$arg"; done; printf '\\n'; } >> "$STUB_LOG"; }\n`;
 
-interface RollbackOptions { readonly args?: readonly string[]; readonly status?: string; readonly ancestor?: boolean; readonly known?: boolean; readonly hold?: boolean }
+const live = "cafe00000001";
+const previous = "b55d8838237c";
+const status = (fields: Record<string, unknown> = {}): string => JSON.stringify({
+  release: live, healthy: true, rollback_to: previous, recorded_releases: [previous, live, "3121f2890777"], in_progress: null, ...fields
+});
+
+interface RollbackOptions {
+  readonly args?: readonly string[];
+  readonly status?: string;
+  readonly statusStopped?: string;
+  readonly statusAfter?: string;
+  readonly failRollback?: number;
+  readonly ancestor?: boolean;
+  readonly known?: boolean;
+  readonly hold?: boolean;
+}
 
 async function rollback(t: { after(fn: () => void): void }, options: RollbackOptions = {}) {
   const { directory, data, stores } = await fixture(t);
@@ -119,12 +134,18 @@ async function rollback(t: { after(fn: () => void): void }, options: RollbackOpt
     '  *) echo "unexpected git $*" >&2; exit 1 ;;',
     'esac',
   ].join("\n"));
-  stub(join(bin, "rc-service"), 'log rc-service "$@"');
+  stub(join(bin, "rc-service"), 'log rc-service "$@"\n[ "$2" != stop ] || : > "$STUB_LOG.stopped"');
   stub(join(bin, "doas"), 'shift 2; exec "$@"');
   stub(join(iacRoot, "bin/iac"), [
     'log iac "$@"',
     'case "$1" in',
-    '  status) printf \'%s\\n\' "$STUB_STATUS" ;;',
+    '  status)',
+    '    if [ -f "$STUB_LOG.rolled" ]; then printf \'%s\\n\' "${STUB_STATUS_AFTER:-$STUB_STATUS}"',
+    '    elif [ -f "$STUB_LOG.stopped" ]; then printf \'%s\\n\' "${STUB_STATUS_STOPPED:-$STUB_STATUS}"',
+    '    else printf \'%s\\n\' "$STUB_STATUS"; fi ;;',
+    '  rollback)',
+    '    : > "$STUB_LOG.rolled"',
+    '    if [ -n "${STUB_FAIL_ROLLBACK:-}" ]; then echo "simulated iac refusal" >&2; exit "$STUB_FAIL_ROLLBACK"; fi ;;',
     '  stats-guest) sh -c "${2#--guest-command=}" ;;',
     'esac',
   ].join("\n"));
@@ -140,8 +161,11 @@ async function rollback(t: { after(fn: () => void): void }, options: RollbackOpt
       STUB_ROOT: tree,
       STUB_COMMIT: COMMIT,
       STUB_LOG: log,
-      STUB_STATUS: options.status ?? '{"rollback_to": "b55d8838237c"}',
+      STUB_STATUS: options.status ?? status(),
+      STUB_STATUS_STOPPED: options.statusStopped ?? status({ healthy: false }),
       STATS_GUEST_DATA_DIR: data,
+      ...(options.statusAfter === undefined ? {} : { STUB_STATUS_AFTER: options.statusAfter }),
+      ...(options.failRollback === undefined ? {} : { STUB_FAIL_ROLLBACK: String(options.failRollback) }),
       ...(options.ancestor === true ? { STUB_ANCESTOR: "1" } : {}),
       ...(options.known === false ? {} : { STUB_KNOWN: "1" }),
     },
@@ -151,17 +175,20 @@ async function rollback(t: { after(fn: () => void): void }, options: RollbackOpt
   return { result, calls, stores };
 }
 
+const STATUS_CALL = "iac [status] [stats:production] [--json]";
+const ROLLBACK_CALL = `iac [rollback] [stats:production] [${previous}] [--yes]`;
+
 test("rollback to a release that predates digests stops the receiver, drops them, then runs iac rollback", async t => {
   const { result, calls, stores } = await rollback(t);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(calls, [
-    "iac [status] [stats:production] [--json]",
-    "git [rev-parse] [--verify] [--quiet] [b55d8838237c^{commit}]",
+    STATUS_CALL,
+    `git [rev-parse] [--verify] [--quiet] [${previous}^{commit}]`,
     "git [merge-base] [--is-ancestor] [722d6e1b25f12d2dad63d82f063c55a1358efe68] [" + COMMIT + "]",
     "guest rc-service",
     "rc-service [stats-node.main] [stop]",
     "guest drop",
-    "iac [rollback] [stats:production] [--yes]",
+    ROLLBACK_CALL,
   ]);
   for (const store of stores) assert.deepEqual(objects(store), []);
 });
@@ -170,38 +197,83 @@ test("rollback to a release that keeps digests changes no store", async t => {
   const { result, calls, stores } = await rollback(t, { ancestor: true });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(calls.filter(line => line.startsWith("guest") || line.startsWith("rc-service")), []);
-  assert.equal(calls.at(-1), "iac [rollback] [stats:production] [--yes]");
+  assert.equal(calls.at(-1), ROLLBACK_CALL);
   for (const store of stores) assert.deepEqual(objects(store), DIGEST_OBJECTS);
 });
 
-test("a named release is passed to iac and one the repository does not know counts as older", async t => {
+test("a named release is read from the status, normalized to the bare id iac uses, and one the repository does not know counts as older", async t => {
   const { result, calls, stores } = await rollback(t, { args: ["--rollback", "stats-node-3121f2890777"], known: false });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(calls.some(line => line.startsWith("iac [status]")), false);
+  assert.equal(calls[0], STATUS_CALL);
+  assert.equal(calls.filter(line => line.startsWith("iac [status]")).length, 1);
   assert.equal(calls.some(line => line.includes("merge-base")), false);
-  assert.equal(calls.at(-1), "iac [rollback] [stats:production] [stats-node-3121f2890777] [--yes]");
+  assert.equal(calls.at(-1), "iac [rollback] [stats:production] [3121f2890777] [--yes]");
   for (const store of stores) assert.deepEqual(objects(store), []);
 });
 
-test("a store that stays in use stops the rollback before iac runs", async t => {
+const refusals: readonly { name: string; options: RollbackOptions; message: RegExp; code: number }[] = [
+  { name: "iac reports no previous release", options: { status: status({ rollback_to: null }) }, message: /no verified previous release/u, code: 1 },
+  { name: "the named release has no verified record", options: { args: ["--rollback", "aaaaaaaaaaaa"] }, message: /no verified record of release aaaaaaaaaaaa/u, code: 1 },
+  { name: "the target is the live release", options: { args: ["--rollback", live] }, message: /already the live release/u, code: 1 },
+  { name: "the live release is named with its health prefix", options: { args: ["--rollback", `stats-node-${live}`] }, message: /already the live release/u, code: 1 },
+  { name: "iac reports an interrupted run", options: { status: status({ in_progress: { run: "r1", steps: ["locked"] } }) }, message: /interrupted run/u, code: 1 },
+  { name: "the release is not 12 hex characters", options: { args: ["--rollback", "b55d88"] }, message: /invalid release/u, code: 2 },
+  { name: "the release has capitals", options: { args: ["--rollback", "B55D8838237C"] }, message: /invalid release/u, code: 2 },
+  { name: "the release starts with a dash", options: { args: ["--rollback", "-b55d8838237"] }, message: /invalid release/u, code: 2 },
+  { name: "the release has shell syntax", options: { args: ["--rollback", "a b;c"] }, message: /invalid release/u, code: 2 },
+];
+for (const { name, options, message, code } of refusals) {
+  test(`a refused precondition stops nothing and drops nothing: ${name}`, async t => {
+    const { result, calls, stores } = await rollback(t, options);
+    assert.equal(result.status, code, result.stderr);
+    assert.match(result.stderr, message);
+    assert.deepEqual(calls, [STATUS_CALL]);
+    for (const store of stores) assert.deepEqual(objects(store), DIGEST_OBJECTS);
+  });
+}
+
+test("an unreadable iac status stops nothing", async t => {
+  const { result, calls, stores } = await rollback(t, { status: "not json" });
+  assert.notEqual(result.status, 0);
+  assert.deepEqual(calls, [STATUS_CALL]);
+  for (const store of stores) assert.deepEqual(objects(store), DIGEST_OBJECTS);
+});
+
+test("a refusal by iac after the digests were dropped restarts the receiver and exits with iac's status", async t => {
+  const { result, calls, stores } = await rollback(t, { failRollback: 4, statusAfter: status({ healthy: false }) });
+  assert.equal(result.status, 4);
+  assert.deepEqual(calls.slice(-4), [ROLLBACK_CALL, STATUS_CALL, "guest rc-service", "rc-service [stats-node.main] [start]"]);
+  assert.match(result.stderr, /iac rollback exited 4/u);
+  assert.match(result.stderr, /started again/u);
+  for (const store of stores) assert.deepEqual(objects(store), []);
+});
+
+test("after a refusal the receiver is not restarted when iac reports an interrupted run or a healthy receiver", async t => {
+  const interrupted = await rollback(t, { failRollback: 4, statusAfter: status({ healthy: false, in_progress: { run: "r1", steps: ["stopped"] } }) });
+  assert.equal(interrupted.result.status, 4);
+  assert.equal(interrupted.calls.some(line => line === "rc-service [stats-node.main] [start]"), false);
+  assert.match(interrupted.result.stderr, /interrupted run/u);
+  assert.match(interrupted.result.stderr, /iac settle stats:production/u);
+  const healthy = await rollback(t, { failRollback: 4, statusAfter: status() });
+  assert.equal(healthy.result.status, 4);
+  assert.equal(healthy.calls.some(line => line === "rc-service [stats-node.main] [start]"), false);
+  assert.match(healthy.result.stderr, /reports the receiver healthy/u);
+});
+
+test("a refusal by iac for a release that keeps digests never touches the receiver", async t => {
+  const { result, calls, stores } = await rollback(t, { ancestor: true, failRollback: 4 });
+  assert.equal(result.status, 4);
+  assert.deepEqual(calls.filter(line => line.startsWith("guest") || line.startsWith("rc-service")), []);
+  assert.match(result.stderr, /stores were not changed/u);
+  for (const store of stores) assert.deepEqual(objects(store), DIGEST_OBJECTS);
+});
+
+test("a store that stays in use stops the rollback before iac rolls back and starts the receiver again", async t => {
   const { result, calls, stores } = await rollback(t, { hold: true });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /is in use; stop the server first/u);
   assert.match(result.stderr, /iac rollback did not run/u);
   assert.equal(calls.some(line => line.startsWith("iac [rollback]")), false);
-  assert.equal(calls.at(-1), "guest drop");
+  assert.deepEqual(calls.slice(-4), ["guest drop", STATUS_CALL, "guest rc-service", "rc-service [stats-node.main] [start]"]);
   for (const store of stores) assert.deepEqual(objects(store), DIGEST_OBJECTS);
-});
-
-test("no verified previous release refuses before touching the receiver", async t => {
-  const { result, calls } = await rollback(t, { status: '{"rollback_to": null}' });
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /no verified previous release/u);
-  assert.deepEqual(calls, ["iac [status] [stats:production] [--json]"]);
-});
-
-test("an invalid release name is a usage error", async t => {
-  const { result, calls } = await rollback(t, { args: ["--rollback", "a b;c"] });
-  assert.equal(result.status, 2);
-  assert.deepEqual(calls, []);
 });
