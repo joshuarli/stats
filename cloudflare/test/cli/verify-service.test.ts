@@ -512,7 +512,7 @@ await test("frame comparison accepts a producer that started before the after wi
   const beforePop = windowPopulation(bounds.before, "before-producer", 20);
   const afterPop = windowPopulation({ fromMs: bounds.after.fromMs - 10 * 60_000, toMs: bounds.after.toMs }, "after-producer", 10);
   const started = withApplicationFrames([...beforePop.frames, ...afterPop.frames], []);
-  assert.equal(started.applicationSuppression, null, started.applicationSuppression?.detail);
+  assert.equal(started.applicationSuppression, null);
   assert.equal(started.applicationCoverage?.after.completeness, "complete");
   assert.equal(started.work[0]?.after.successes, 120);
 
