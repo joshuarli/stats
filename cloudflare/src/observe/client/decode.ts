@@ -209,13 +209,16 @@ export function decodeIssues(value: unknown): Page<IssueSummary> {
 
 function issueSummary(item: unknown): IssueSummary {
   const fields = record(item, "issue");
+  const occurrences = integer(fields["occurrences"], "occurrences");
   return {
     fingerprint: text(fields["fingerprint"], "fingerprint", 64),
     name: text(fields["name"], "issue name", 128),
     operation: nullableText(fields["operation"], "issue operation", 64),
     frame: nullableText(fields["frame"], "issue frame", 1024),
     state: oneOf(fields["state"], STATES, "issue state"),
-    occurrences: integer(fields["occurrences"], "occurrences"),
+    occurrences,
+    retainedOccurrences: fields["retainedOccurrences"] === undefined ? occurrences : integer(fields["retainedOccurrences"], "retained occurrences"),
+    countExact: fields["countExact"] === undefined ? false : bool(fields["countExact"], "count exact"),
     firstAtMs: integer(fields["firstAtMs"], "first seen"),
     lastAtMs: integer(fields["lastAtMs"], "last seen"),
     lastVersion: nullableText(fields["lastVersion"], "last version", 64),

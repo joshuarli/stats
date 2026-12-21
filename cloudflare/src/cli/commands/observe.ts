@@ -1,3 +1,4 @@
+import { ISSUE_COUNT_NOTE, issueCountText } from "../../observe/client/impact.ts";
 import { decodeExploration, decodeExternalOperations, decodeImpact, decodeIssues, decodeStatsWindow, decodeTraces } from "../../observe/client/decode.ts";
 import { SERVICE_NAME } from "../../protocol.ts";
 import type { Exploration, ExternalOperationTotals, IssueSummary, LagTotals, Page, RolloutImpact, RouteStats, StatsWindow, TracePage } from "../../observe/core/store.ts";
@@ -151,7 +152,7 @@ export interface IssuesPayload {
 export const observeIssuesCommand = defineCommand<IssuesPayload>({
   name: "observe issues",
   summary: "list observed error groups",
-  description: ["Reads issue groups from the observe service. Read-only."],
+  description: ["Reads issue groups from the observe service. Read-only.", "count and first seen cover every occurrence since the issue began; retained is how many occurrences are still stored (the cap is 20,000 per service)."],
   access: "read",
   options: {
     project,
@@ -176,9 +177,9 @@ export const observeIssuesCommand = defineCommand<IssuesPayload>({
   render({ issues }) {
     if (issues.items.length === 0) return ["no issues match"];
     return [...table([
-      ["fingerprint", "issue", "count", "last seen", "since"],
-      ...issues.items.slice(0, TEXT_ROWS).map(issue => [issue.fingerprint, `${issue.name}${issue.operation === null ? "" : ` [${issue.operation}]`} ${issue.frame ?? ""}`.trimEnd(), String(issue.occurrences), timeText(issue.lastAtMs), issue.firstVersionLabel ?? issue.firstVersion?.slice(0, 8) ?? "-"])
-    ]), ...(issues.next === null ? [] : ["more issues exist; use --json for the cursor"])];
+      ["fingerprint", "issue", "count", "retained", "first seen", "last seen", "since"],
+      ...issues.items.slice(0, TEXT_ROWS).map(issue => [issue.fingerprint, `${issue.name}${issue.operation === null ? "" : ` [${issue.operation}]`} ${issue.frame ?? ""}`.trimEnd(), issueCountText(issue), String(issue.retainedOccurrences), timeText(issue.firstAtMs), timeText(issue.lastAtMs), issue.firstVersionLabel ?? issue.firstVersion?.slice(0, 8) ?? "-"])
+    ]), ...(issues.items.some(issue => !issue.countExact) ? [ISSUE_COUNT_NOTE] : []), ...(issues.next === null ? [] : ["more issues exist; use --json for the cursor"])];
   }
 });
 

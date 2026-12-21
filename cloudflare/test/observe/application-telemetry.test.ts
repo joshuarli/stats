@@ -3,7 +3,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createObserveService } from "../../src/observe/core/service.ts";
 import { readApplicationSummary, readApplicationSummaryTimed, readApplicationTelemetry, summarizeExternalOperations } from "../../src/observe/application/telemetry.ts";
-import { cleanup, initializeStore, ingestExternal } from "../../src/observe/core/store.ts";
+import { cleanup, initializeStore, ingestExternal, listIssues } from "../../src/observe/core/store.ts";
 import { APPLICATION_ROLLUP_TABLE, APPLICATION_SNAPSHOT_POLICY, APPLICATION_SUMMARY_TABLE } from "../../src/observe/application/schema.ts";
 import { initializeMaintenance } from "../../src/core/export/maintenance.ts";
 import { beginImport, exportManifest, exportPage, finishImport, importRows, setFence } from "../../src/core/export/snapshot.ts";
@@ -301,5 +301,16 @@ await test("summary diagnostics separate aggregate and issue reads without chang
     const result = readApplicationSummaryTimed(db, "stats", T0, {}, () => monotonic);
     assert.deepEqual(result.data, expected);
     assert.deepEqual({ queryMs: result.queryMs, issuesMs: result.issuesMs, readMs: result.readMs }, { queryMs: 37, issuesMs: 7, readMs: 44 });
+  } finally { db.db.close(); }
+});
+
+await test("an application issue keeps its exact count and onset after its occurrence rows are gone", async () => {
+  const db = database();
+  try {
+    const failure = (index: number): ExternalEvent => ({ ...event(index), operation: "note.save", outcome: "error", error: { code: "db.timeout" } });
+    for (let index = 0; index < 3; index += 1) ingestExternal(db, "stats", await receiveEvents("stats", [failure(index)]), T0 - H + index);
+    db.run("DELETE FROM observe_occurrences WHERE id IN (SELECT id FROM observe_occurrences ORDER BY observed_at LIMIT 2)");
+    const [issue] = listIssues(db, T0).items;
+    assert.deepEqual([issue!.occurrences, issue!.retainedOccurrences, issue!.countExact, issue!.firstAtMs, issue!.lastAtMs], [3, 1, true, T0 - H, T0 - H + 2]);
   } finally { db.db.close(); }
 });
