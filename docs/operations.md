@@ -595,6 +595,10 @@ reporting the manual command and leaves the healthy activation in place without
 rolling it back. Keep the existing SQLite data and verify guest-local and
 canonical health.
 
+#### Rolling back the receiver
+
+`make stats-rollback` (`deploy/native/deploy.sh --rollback [RELEASE]`; `make stats-rollback RELEASE=<release>` names one) reads the rollback target from `iac status stats:production --json` and then runs `iac rollback stats:production --yes`. A target that predates frame digests (commit 722d6e1, first deployed in `stats-node-5ca0b420ddce`) needs one step first, because the store keeps the digest table and both triggers, the older release keeps writing digest rows into them, and it rejects a snapshot that includes the table. So when the repository cannot show that the target contains 722d6e1, the script stops `stats-node.main` in the guest and runs [`drop-frame-digests.mjs`](../deploy/native/drop-frame-digests.mjs) through `guest-ssh.sh` as `stats-node`. It drops `observe_frame_digest_insert`, `observe_frame_digest_delete` and `observe_frame_digests` in one transaction across `stats.sqlite` and every `stats.sqlite.observe/*.sqlite`, and takes each store's exclusive lock first, so a store still in use changes nothing and the script exits 2. If the step fails, `iac rollback` does not run and the receiver may stay stopped: rerun the command, or start it with `sh deploy/native/guest-ssh.sh 'rc-service stats-node.main start'`, since the current release rebuilds the digests from the stored frames at its first open. Dropping them for a target that has them is therefore harmless, and an unknown or unresolvable target counts as older. A target that contains 722d6e1 leaves the stores alone. The [rollback caveats](roadmap.md#stuff-production-qualification-2026-12-20) about the retention cap still apply.
+
 #### Draining observation stores offline
 
 `main.mjs drain` opens every observation store under `STATS_DATA_DIR`, runs

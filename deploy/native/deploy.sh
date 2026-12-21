@@ -10,12 +10,54 @@ fi
 
 case "$#:$*" in
   1:--check) exec "$iac" status stats:production ;;
-  0:) ;;
-  *) echo 'usage: deploy/native/deploy.sh [--check]' >&2; exit 2 ;;
+  0:|1:--rollback|2:--rollback\ *) ;;
+  *) echo 'usage: deploy/native/deploy.sh [--check | --rollback [RELEASE]]' >&2; exit 2 ;;
 esac
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+
+# The first commit whose receiver keeps observe_frame_digests (722d6e1). A release that does not contain it
+# exports no such table, rejects an export that has one, and has no trigger to maintain it.
+digests_commit=722d6e1b25f12d2dad63d82f063c55a1358efe68
+guest_data_dir=${STATS_GUEST_DATA_DIR:-/var/lib/stats-node/main}
+
+if [ "${1:-}" = --rollback ]; then
+  release=${2:-}
+  case "$release" in
+    '')
+      status_json=$("$iac" status stats:production --json)
+      target=$(jaq -r '.rollback_to // empty' <<EOF
+$status_json
+EOF
+      ) ;;
+    *[!A-Za-z0-9._-]*) echo "rollback: invalid release $release" >&2; exit 2 ;;
+    *) target=$release ;;
+  esac
+  [ -n "$target" ] || { echo 'rollback: iac reports no verified previous release.' >&2; exit 1; }
+  # An unknown commit counts as older: dropping the digests is harmless for a release that has them, because it rebuilds them at its first open.
+  keeps_digests=
+  case "${target#stats-node-}" in
+    *[!0-9a-f]*|'') ;;
+    *)
+      if commit=$(git rev-parse --verify --quiet "${target#stats-node-}^{commit}") && git merge-base --is-ancestor "$digests_commit" "$commit"; then
+        keeps_digests=1
+      fi ;;
+  esac
+  if [ -n "$keeps_digests" ]; then
+    echo "rollback: $target keeps frame digests; the stores are not changed"
+  else
+    echo "rollback: $target predates frame digests; stopping stats-node.main and dropping them from every observation store"
+    sh deploy/native/guest-ssh.sh 'rc-service stats-node.main stop'
+    if ! sh deploy/native/guest-ssh.sh "doas -u stats-node env STATS_DATA_DIR=$guest_data_dir node --input-type=module -" < deploy/native/drop-frame-digests.mjs; then
+      echo "rollback: ERROR: the digests were not dropped, so iac rollback did not run. stats-node.main may be stopped: rerun deploy/native/deploy.sh --rollback, or start it with: sh deploy/native/guest-ssh.sh 'rc-service stats-node.main start'" >&2
+      exit 1
+    fi
+  fi
+  if [ -n "$release" ]; then exec "$iac" rollback stats:production "$release" --yes; fi
+  exec "$iac" rollback stats:production --yes
+fi
+
 status=$(git status --porcelain --untracked-files=no)
 test -z "$status" || { echo 'Commit tracked changes before deploying a receiver release.' >&2; exit 1; }
 source_commit=$(git rev-parse HEAD)
