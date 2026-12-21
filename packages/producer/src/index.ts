@@ -95,6 +95,8 @@ export interface ProducerStats {
 
 export interface Producer {
   record(event: OperationInput): void;
+  /** Whether this service, as the root of a trace, keeps success detail for `operation` at `traceId`: its configured rate's decision, or true with none. Send it downstream with `sampledTraceFlags`. */
+  sampled(operation: string, traceId: string): boolean;
   flush(): Promise<void>;
   shutdown(): Promise<void>;
   stats(): ProducerStats;
@@ -105,6 +107,7 @@ const EMPTY_STATS: ProducerStats = { queued: 0, dropped: 0, sent: 0, duplicates:
 function disabledProducer(): Producer {
   return {
     record: () => {},
+    sampled: () => true,
     flush: () => Promise.resolve(),
     shutdown: () => Promise.resolve(),
     stats: () => EMPTY_STATS
@@ -651,6 +654,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
 
   return {
     record,
+    sampled: (operation, traceId) => traceSampled(traceId, sample[operation] ?? 1),
     flush,
     async shutdown() {
       closed = true;

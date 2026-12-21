@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { createBindingProducer, formatTraceparent, parseTraceparent, sampledTraceFlags, traceFlagsSampled, traceSampled } from "../../../packages/producer/src/index.ts";
+import { createBindingProducer, formatTraceparent, parseTraceparent, sampledTraceFlags, traceFlagsSampled } from "../../../packages/producer/src/index.ts";
 import { decodeBatch } from "../../src/observe/ingest/codec.ts";
 
 const NOW = 1_793_966_400_000;
@@ -36,7 +36,7 @@ async function run(rootRate: number, childRate: number, carry: boolean): Promise
       const traceId = traceIdOf(n);
       const rootSpan = `${(n + 1).toString(16).padStart(16, "0")}`;
       root.record({ operation: "http.get.order", outcome: "ok", durationMs: 3, work: {}, atMs: NOW - 1000, eventId: `root-${n}`, trace: { traceId, spanId: rootSpan } });
-      const outgoing = formatTraceparent(traceId, rootSpan, sampledTraceFlags(traceSampled(traceId, rootRate)));
+      const outgoing = formatTraceparent(traceId, rootSpan, sampledTraceFlags(root.sampled("http.get.order", traceId)));
       assert.ok(outgoing !== null);
       const parent = parseTraceparent(outgoing);
       assert.ok(parent !== null);

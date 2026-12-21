@@ -1,4 +1,4 @@
-use stats_producer::{format_traceparent, parse_traceparent, sampled_trace_flags, trace_flags_sampled, trace_sampled, OperationEvent, Producer, ProducerConfig, ProducerStats, Trace};
+use stats_producer::{format_traceparent, parse_traceparent, sampled_trace_flags, trace_flags_sampled, OperationEvent, Producer, ProducerConfig, ProducerStats, Trace};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{mpsc, Arc, Mutex};
@@ -934,6 +934,7 @@ fn an_operation_without_a_configured_rate_keeps_everything_whatever_the_root_dec
     event.event_id = Some("unlisted".to_owned());
     event.trace = Some(Trace { trace_id: "0123456789abcdef0123456789abcdef".to_owned(), span_id: "0123456789abcdef".to_owned(), parent_span_id: None, sampled: Some(false) });
     producer.record(event);
+    assert!(producer.sampled("note.save", "0123456789abcdef0123456789abcdef"));
     producer.flush().unwrap();
     let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
     assert_eq!(event_ids(&split(&request).1), vec!["unlisted".to_owned()]);
@@ -954,13 +955,25 @@ fn kept_traces(body: &str) -> Vec<String> {
     ids
 }
 
+fn drain_traces(receiver: &Receiver) -> Vec<String> {
+    let mut ids = Vec::new();
+    while let Ok(request) = receiver.request.recv_timeout(Duration::from_millis(200)) {
+        ids.extend(kept_traces(&split(&request).1));
+    }
+    ids.sort();
+    ids
+}
+
 #[test]
 fn a_child_at_a_different_rate_keeps_exactly_the_traces_its_root_kept() {
-    for (rate_index, (root_rate, child_rate)) in [(1.0, 0.25), (0.25, 1.0), (0.1, 0.5)].into_iter().enumerate() {
+    const ROUNDS: u128 = 5;
+    const PER_ROUND: u128 = 200;
+    for (rate_index, (root_rate, child_rate)) in [(1.0, 0.05), (0.05, 1.0), (0.01, 0.5), (0.5, 0.01), (0.1, 0.1)].into_iter().enumerate() {
         let (clock, _) = clock();
         clock.store(1_793_966_400_000, Ordering::Relaxed);
-        let root_receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
-        let child_receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let responses = || vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#); 20];
+        let root_receiver = receiver(responses());
+        let child_receiver = receiver(responses());
         let mut root_settings = fixture_config(&root_receiver.endpoint, &clock, &format!("producer-root-{rate_index}"));
         root_settings.frames = false;
         root_settings.sample.clear();
@@ -972,24 +985,30 @@ fn a_child_at_a_different_rate_keeps_exactly_the_traces_its_root_kept() {
         child_settings.sample.insert("http.post.reserve".to_owned(), child_rate);
         let root = Producer::new(root_settings).unwrap();
         let child = Producer::new(child_settings).unwrap();
-        for n in 0_u128..120 {
-            let trace_id = format!("{:032x}", (n + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835));
-            let root_span = format!("{:016x}", n + 1);
-            let mut event = ok_event("http.get.order", 3);
-            event.event_id = Some(format!("root-{n}"));
-            event.trace = Some(Trace { trace_id: trace_id.clone(), span_id: root_span.clone(), parent_span_id: None, sampled: None });
-            root.record(event);
-            let outgoing = format_traceparent(&trace_id, &root_span, sampled_trace_flags(trace_sampled(&trace_id, root_rate))).unwrap();
-            let parent = parse_traceparent(&outgoing).unwrap();
-            let mut event = ok_event("http.post.reserve", 4);
-            event.event_id = Some(format!("child-{n}"));
-            event.trace = Some(Trace { trace_id: parent.trace_id, span_id: format!("{:015x}f", n + 1), parent_span_id: Some(parent.parent_span_id), sampled: Some(trace_flags_sampled(&parent.trace_flags)) });
-            child.record(event);
+        for round in 0..ROUNDS {
+            for n in round * PER_ROUND..(round + 1) * PER_ROUND {
+                let trace_id = format!("{:032x}", (n + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835));
+                let root_span = format!("{:016x}", n + 1);
+                let mut event = ok_event("http.get.order", 3);
+                event.event_id = Some(format!("root-{n}"));
+                event.trace = Some(Trace::new(trace_id.clone(), root_span.clone()));
+                root.record(event);
+                let outgoing = format_traceparent(&trace_id, &root_span, sampled_trace_flags(root.sampled("http.get.order", &trace_id))).unwrap();
+                let parent = parse_traceparent(&outgoing).unwrap();
+                let mut event = ok_event("http.post.reserve", 4);
+                event.event_id = Some(format!("child-{n}"));
+                event.trace = Some(Trace {
+                    parent_span_id: Some(parent.parent_span_id),
+                    sampled: Some(trace_flags_sampled(&parent.trace_flags)),
+                    ..Trace::new(parent.trace_id, format!("{:015x}f", n + 1))
+                });
+                child.record(event);
+            }
+            root.flush().unwrap();
+            child.flush().unwrap();
         }
-        root.flush().unwrap();
-        child.flush().unwrap();
-        let root_kept = kept_traces(&split(&root_receiver.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
-        let child_kept = kept_traces(&split(&child_receiver.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
+        let root_kept = drain_traces(&root_receiver);
+        let child_kept = drain_traces(&child_receiver);
         assert!(!root_kept.is_empty(), "root {root_rate}");
         assert_eq!(child_kept, root_kept, "root {root_rate}, child {child_rate}");
         root.shutdown().unwrap();

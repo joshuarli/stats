@@ -33,6 +33,13 @@ pub struct Trace {
     pub sampled: Option<bool>,
 }
 
+impl Trace {
+    /// A trace span with no parent and no carried decision, as a service that starts the trace records it.
+    pub fn new(trace_id: impl Into<String>, span_id: impl Into<String>) -> Self {
+        Self { trace_id: trace_id.into(), span_id: span_id.into(), parent_span_id: None, sampled: None }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationEvent {
     pub operation: String,
@@ -402,6 +409,12 @@ impl Producer {
 
     fn disabled() -> Self {
         Self { inner: None, worker: Mutex::new(None) }
+    }
+
+    /// Whether this service, as the root of a trace, keeps success detail for `operation` at `trace_id`: its configured rate's decision, or true with none. Send it downstream with `sampled_trace_flags`.
+    pub fn sampled(&self, operation: &str, trace_id: &str) -> bool {
+        let Some(inner) = &self.inner else { return true };
+        trace_sampled(trace_id, inner.config.sample.get(operation).copied().unwrap_or(1.0))
     }
 
     pub fn record(&self, event: OperationEvent) {
