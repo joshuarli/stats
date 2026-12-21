@@ -18,6 +18,7 @@ interface Fixture {
   service: Record<string, unknown>;
   probeStatus: number;
   history: Record<string, unknown>;
+  transitions: Record<string, unknown> | null;
   close(): Promise<void>;
 }
 
@@ -25,6 +26,7 @@ async function fixture(): Promise<Fixture> {
   let service: Record<string, unknown> = {};
   let probeStatus = 200;
   let history: Record<string, unknown> = { projectId: "web", worker: "web", enabled: true, sync: null, versions: [], deployments: [], markers: [] };
+  let transitions: Record<string, unknown> | null = null;
   const seen: Seen[] = [];
   const handler: Handler = (request, response) => {
     seen.push({ method: request.method ?? "", url: request.url ?? "", headers: request.headers });
@@ -35,6 +37,7 @@ async function fixture(): Promise<Fixture> {
     }
     if (request.method === "GET" && request.url === "/api/v1/services/web") return sendJson(response, service);
     if (request.method === "GET" && request.url === "/api/v1/services/web/deployments") return sendJson(response, history);
+    if (request.method === "GET" && request.url === "/api/v1/services/web/health/transitions" && transitions !== null) return sendJson(response, transitions);
     sendJson(response, { error: { code: "not_found", message: "missing" } }, 404);
   };
   const server = await fakeOrigin(handler);
@@ -47,6 +50,8 @@ async function fixture(): Promise<Fixture> {
     set probeStatus(value) { probeStatus = value; },
     get history() { return history; },
     set history(value) { history = value; },
+    get transitions() { return transitions; },
+    set transitions(value) { transitions = value; },
     close: () => server.close()
   };
 }
@@ -87,7 +92,7 @@ await test("service check reports an up probe, the latest marker, and sends no c
 
     const api = target.seen.filter(item => item.url.startsWith("/api/v1/"));
     const probe = target.seen.filter(item => item.url === "/health");
-    assert.equal(api.length, 2);
+    assert.equal(api.length, 3);
     assert.ok(api.every(item => item.headers["cf-access-token"] === undefined && item.headers["authorization"] === undefined));
     assert.equal(probe.length, 0);
 
@@ -95,6 +100,35 @@ await test("service check reports an up probe, the latest marker, and sends no c
     assert.equal(text.code, 0, text.stdout + text.stderr);
     assert.match(text.stdout, /probe: up, status 200/u);
     assert.match(text.stdout, /latest marker: 1\.2\.3/u);
+  } finally {
+    await target.close();
+  }
+});
+
+await test("service check lists the probe's state changes newest first, and says so when the origin cannot", async () => {
+  const target = await fixture();
+  target.service = { name: "web", hostIds: [HOST_A], healthUrl: `${target.origin}/health`, unit: null, createdAtMs: 1_700_000_000_000, health: { status: "ok", atMs: 1_700_000_300_000, httpStatus: 200, ms: 2, checks: [], reason: null } };
+  target.history = marked;
+  const row = (atMs: number, status: string, httpStatus: number | null, reason: string | null) => ({ atMs, status, httpStatus, reason });
+  target.transitions = { service: "web", retentionMs: 604_800_000, limit: 200, transitions: [row(1_700_000_300_000, "ok", 200, null), row(1_700_000_100_000, "down", 503, "http 503"), row(1_700_000_000_000, "ok", 200, null)] };
+  try {
+    const run = await runCli(["service", "check", "--service", "web", "--origin", target.origin, "--json"], {});
+    assert.equal(run.code, 0, run.stdout + run.stderr);
+    const { transitions } = (JSON.parse(run.stdout) as { payload: { transitions: { transitions: { atMs: number; status: string; httpStatus: number | null; reason: string | null }[] } } }).payload;
+    assert.deepEqual(transitions.transitions.map(item => [item.status, item.httpStatus, item.reason]), [["ok", 200, null], ["down", 503, "http 503"], ["ok", 200, null]]);
+
+    const text = await runCli(["service", "check", "--service", "web", "--origin", target.origin], {});
+    assert.match(text.stdout, /probe history, newest first/u);
+    assert.match(text.stdout, /2023-11-14T22:15:00\.000Z\s+down\s+503\s+http 503/u);
+    assert.match(text.stdout, /2023-11-14T22:13:20\.000Z\s+ok\s+200\s+-\s+oldest kept/u);
+
+    target.transitions = { service: "web", retentionMs: 604_800_000, limit: 200, transitions: [] };
+    assert.match((await runCli(["service", "check", "--service", "web", "--origin", target.origin], {})).stdout, /probe history: no state recorded yet/u);
+    target.transitions = null;
+    const older = await runCli(["service", "check", "--service", "web", "--origin", target.origin, "--json"], {});
+    assert.equal(older.code, 0, older.stdout + older.stderr);
+    assert.equal((JSON.parse(older.stdout) as { payload: { transitions: unknown } }).payload.transitions, null);
+    assert.match((await runCli(["service", "check", "--service", "web", "--origin", target.origin], {})).stdout, /probe history: the origin could not provide it/u);
   } finally {
     await target.close();
   }

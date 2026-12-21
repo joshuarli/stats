@@ -280,7 +280,10 @@ export function updateService(sql: SqlDatabase, name: string, text: string | nul
       unit: "unit" in record ? unit : row.unit
     };
     sql.run("UPDATE services SET host_ids = ?, health_url = ?, unit = ? WHERE name = ?", next.host_ids, next.health_url, next.unit, name);
-    if (next.health_url !== row.health_url) sql.run("DELETE FROM service_probe_results WHERE service = ?", name);
+    if (next.health_url !== row.health_url) {
+      sql.run("DELETE FROM service_probe_results WHERE service = ?", name);
+      sql.run("DELETE FROM service_probe_transitions WHERE service = ?", name);
+    }
     return { ok: true, value: serviceOf({ ...row, ...next }) };
   });
 }
@@ -356,6 +359,7 @@ export function deleteService(sql: SqlDatabase, name: string): boolean {
     if (serviceRow(sql, name) === undefined) return false;
     sql.run("DELETE FROM service_deployments WHERE service = ?", name);
     sql.run("DELETE FROM service_probe_results WHERE service = ?", name);
+    sql.run("DELETE FROM service_probe_transitions WHERE service = ?", name);
     sql.run("DELETE FROM services WHERE name = ?", name);
     return true;
   });

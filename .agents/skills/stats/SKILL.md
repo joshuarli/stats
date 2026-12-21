@@ -83,7 +83,7 @@ statsctl services usage --window 1h --json
      what no frame covers, such as the minutes before the producer started.
    - `moreOperations: false` and `next: null` state that nothing was cut. A coded failure became one open issue
      with its occurrence count and release.
-   - `service check` is exit 5 until the next probe and a marker exist, then `probe.state` is `up`. An unknown service
+   - `service check` is exit 5 until the next probe and a marker exist, then `probe.state` is `up`. Its `transitions` list the probe's state changes of the last 7 days (time, status, HTTP status, reason; newest first) so a past outage can be dated, and is `null` when the origin predates them. An unknown service
      is exit 4 `not_found`. `services usage` shows `reported: false` and null CPU, never zero, without cgroup data, and its `cgroup.state` says why (`not_listed`, `unavailable`, `invalid_unit`, `not_applicable`, `no_host`, `stale` for a sample older than the online window, `no_sample`, `no_usage_read`). `service inspect` adds `producer` (package and version, or `unknown` for a producer that does not send it) and the same `cgroup` reason per host.
 5. Deploy through the service's own authorized workflow. Then record the marker and verify:
 
@@ -107,16 +107,21 @@ statsctl observe application --service NAME --window 1h --json
 ```
 
    Look for failed counts by operation, a down probe, a stale host or incomplete `frames`.
-2. **Bound the incident in time.** `observe application` windows end now. To find the first and last failing
-   minute of an older incident, read the rollups for an exact window of two hours or less, which returns one bucket a minute:
+2. **Bound the incident in time.** Pass an exact window of two hours or less, which returns one bucket a minute, and
+   read when probes changed state over the same hours:
 
 ```sh
-curl -fsS "$STATS_URL/api/observe/NAME/external/telemetry/summary?from=FROM_MS&to=TO_MS"
+statsctl observe application --service NAME --from 2026-12-19T20:00:00Z --to 2026-12-19T22:00:00Z --json
+statsctl service check --service NAME --json
 ```
 
-   Each of `buckets` holds `events` and `failed` for one `stepMs`; a longer window has at most 120 buckets. A
-   missing bucket is a minute with no delivered event, not a minute without faults: compare it with host freshness
-   and with an operation the service sends on a timer (Stuff's `stuff.native.runtime`) before calling it idle.
+   `--from` (inclusive) and `--to` (exclusive) take epoch milliseconds or ISO 8601 UTC ending in `Z`, need each
+   other, exclude `--window`, are narrowed to whole minutes (`--from` up, `--to` down), and are refused when `--from` is older than the 7-day retention or `--to` is in the
+   future. `payload.buckets` lists only the non-empty buckets (`atMs`, `events`, `failed`, `cancelled`, `status5xx`) for one
+   `stepMs`; a longer window has at most 120 buckets, so wider `stepMs`. `service check` `transitions` lists the newest 200 probe state
+   changes of the last 7 days, starting at the first probe after the upgrade. A missing bucket is a minute with no delivered event,
+   not a minute without faults: compare it with host freshness and with an operation the service sends on a timer
+   (Stuff's `stuff.native.runtime`) before calling it idle.
 3. **Read evidence** for the suspect operation. Issues carry first and last release; occurrences and events carry
    trace ids; hosts and rollouts come from the registry:
 

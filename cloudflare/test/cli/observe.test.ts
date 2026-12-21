@@ -250,6 +250,7 @@ await test("observe application totals a non-tail service's application events a
     if (!authorized(request)) return void response.writeHead(401).end();
     const url = new URL(request.url ?? "/", "http://x");
     if (url.pathname === "/api/observe/tansu/external/operations") return sendJson(response, totals);
+    if (url.pathname === "/api/observe/tansu/external/telemetry/summary") return sendJson(response, { fromMs: 1_000, toMs: 2_000, stepMs: 60_000, buckets: [] });
     return void response.writeHead(404).end();
   };
   await withOrigin(handle, async origin => {
@@ -258,10 +259,13 @@ await test("observe application totals a non-tail service's application events a
     const body = JSON.parse(result.stdout) as { project: string; windows: unknown; payload: { source: string; span: string; operations: unknown } };
     assert.equal(body.project, "tansu");
     assert.deepEqual(body.windows, [{ fromMs: 1_000, toMs: 2_000 }]);
-    assert.deepEqual(body.payload, { span: "6h", fromMs: 1_000, toMs: 2_000, source: "application", operations: totals.operations });
-    const query = new URL(origin.seen[0]!.url, origin.origin).searchParams;
-    assert.equal(Number(query.get("to")) - Number(query.get("from")), 21_600_000);
-    assert.equal(origin.seen[0]!.method, "GET");
+    assert.deepEqual(body.payload, { span: "6h", fromMs: 1_000, toMs: 2_000, source: "application", buckets: { fromMs: 1_000, toMs: 2_000, stepMs: 60_000, items: [] }, operations: totals.operations });
+    for (const seen of origin.seen) {
+      const query = new URL(seen.url, origin.origin).searchParams;
+      assert.equal(Number(query.get("to")) - Number(query.get("from")), 21_600_000);
+      assert.equal(seen.method, "GET");
+    }
+    assert.equal(origin.seen.length, 2);
 
     const text = await run(origin, ["observe", "application", "--service", "tansu"], false);
     assert.match(text.stdout, /note\.save\s+40\s+2\s+5\.0%\s+20 ms\s+90 ms/u);
@@ -281,6 +285,7 @@ await test("observe application renders frame-derived totals, gaps, overflow, sa
       if (!authorized(request)) return void response.writeHead(401).end();
       const url = new URL(request.url ?? "/", "http://x");
       if (url.pathname === "/api/observe/tansu/external/operations") return sendJson(response, { ...base, frames });
+      if (url.pathname === "/api/observe/tansu/external/telemetry/summary") return sendJson(response, { fromMs: 1_000, toMs: 2_000, stepMs: 60_000, buckets: [] });
       return void response.writeHead(404).end();
     };
     const origin = await fakeOrigin(handle);
@@ -329,4 +334,78 @@ await test("observe application renders frame-derived totals, gaps, overflow, sa
   assert.match(sampled.text.stdout, /frame coverage gaps:\n- sampledOut events have no interval frames in this window/u);
   assert.match(sampled.text.stdout, /frame-derived metrics are insufficient data: sampledOut events have no frames covering this window/u);
   assert.doesNotMatch(sampled.text.stdout, /\bno operations\b|\b0 operations\b|frame total/u);
+});
+
+await test("observe application reads an exact --from/--to window with minute buckets and refuses windows it cannot serve", async () => {
+  const toMs = Math.floor(Date.now() / 60_000) * 60_000 - 60_000;
+  const fromMs = toMs - 7_200_000;
+  const iso = (atMs: number) => new Date(atMs).toISOString();
+  const buckets = [
+    { atMs: fromMs + 60_000, events: 10, failed: 0, cancelled: 0, status5xx: 0 },
+    { atMs: fromMs + 3_600_000, events: 8, failed: 3, cancelled: 1, status5xx: 2 },
+    { atMs: fromMs + 3_660_000, events: 9, failed: 1, cancelled: 0, status5xx: 1 }
+  ];
+  const handle: Handler = (request, response) => {
+    if (!authorized(request)) return void response.writeHead(401).end();
+    const url = new URL(request.url ?? "/", "http://x");
+    const from = Number(url.searchParams.get("from"));
+    const to = Number(url.searchParams.get("to"));
+    if (url.pathname === "/api/observe/stuff/external/operations") return sendJson(response, { fromMs: from, toMs: to, operations: [{ operation: "publish", events: 27, failed: 4, durationMsSum: 270, durationMsMax: 30, firstAtMs: fromMs + 60_000, lastAtMs: fromMs + 3_660_000 }] });
+    if (url.pathname === "/api/observe/stuff/external/telemetry/summary") return sendJson(response, { fromMs: from, toMs: to, stepMs: 60_000, buckets });
+    return void response.writeHead(404).end();
+  };
+  await withOrigin(handle, async origin => {
+    const exact = ["observe", "application", "--service", "stuff", "--from", iso(fromMs), "--to", iso(toMs)];
+    const json = await run(origin, exact);
+    assert.equal(json.code, EXIT.ok, json.stdout + json.stderr);
+    const body = JSON.parse(json.stdout) as { windows: unknown; payload: { span: unknown; buckets: { stepMs: number; items: unknown[] } } };
+    assert.deepEqual(body.windows, [{ fromMs, toMs }]);
+    assert.equal(body.payload.span, null);
+    assert.equal(body.payload.buckets.stepMs, 60_000);
+    assert.deepEqual(body.payload.buckets.items, buckets);
+    assert.equal(origin.seen.length, 2);
+    for (const seen of origin.seen) {
+      const query = new URL(seen.url, origin.origin).searchParams;
+      assert.equal(query.get("from"), String(fromMs));
+      assert.equal(query.get("to"), String(toMs));
+    }
+
+    const text = await run(origin, exact, false);
+    assert.equal(text.code, EXIT.ok, text.stderr);
+    assert.ok(text.stdout.includes(`observe application, window: [${iso(fromMs)}, ${iso(toMs)})`), text.stdout);
+    assert.match(text.stdout, /buckets of 1 min: 3 with events, 2 with failures/u);
+    assert.ok(text.stdout.includes(`first failing bucket ${iso(fromMs + 3_600_000)}, last ${iso(fromMs + 3_660_000)}`), text.stdout);
+
+    const epoch = await run(origin, ["observe", "application", "--service", "stuff", "--from", String(fromMs), "--to", String(toMs)]);
+    assert.equal(epoch.code, EXIT.ok, epoch.stdout + epoch.stderr);
+    assert.deepEqual((JSON.parse(epoch.stdout) as { windows: unknown }).windows, [{ fromMs, toMs }]);
+
+    const seen = origin.seen.length;
+    const refuse = async (args: readonly string[], message: RegExp) => {
+      const result = await run(origin, ["observe", "application", "--service", "stuff", ...args]);
+      assert.equal(result.code, EXIT.usage, args.join(" ") + result.stdout);
+      assert.match((JSON.parse(result.stdout) as { error: { message: string } }).error.message, message);
+    };
+    const nowMs = Date.now();
+    await refuse(["--from", iso(nowMs - 8 * 86_400_000), "--to", iso(toMs)], /beyond the 7-day observe retention; the earliest start is/u);
+    await refuse(["--from", iso(fromMs), "--to", iso(nowMs + 3_600_000)], /--to is in the future/u);
+    await refuse(["--from", iso(toMs), "--to", iso(fromMs)], /--from must be before --to/u);
+    await refuse(["--from", iso(fromMs)], /--from.*--to/u);
+    await refuse(["--to", iso(toMs)], /--from.*--to/u);
+    await refuse(["--from", iso(fromMs), "--to", iso(toMs), "--window", "1h"], /--window.*--from|--from.*--window/u);
+    await refuse(["--from", "yesterday", "--to", iso(toMs)], /epoch milliseconds or an ISO 8601 UTC time/u);
+    await refuse(["--from", "2026-02-30T10:00:00Z", "--to", iso(toMs)], /epoch milliseconds or an ISO 8601 UTC time/u);
+    await refuse(["--from", "2026-12-20T24:00:00Z", "--to", iso(toMs)], /epoch milliseconds or an ISO 8601 UTC time/u);
+    await refuse(["--from", String(toMs - 59_000), "--to", String(toMs - 1_000)], /at least one whole minute/u);
+    assert.equal(origin.seen.length, seen);
+
+    const unaligned = await run(origin, ["observe", "application", "--service", "stuff", "--from", String(fromMs - 59_000), "--to", String(toMs + 59_000 - 60_000)]);
+    assert.equal(unaligned.code, EXIT.ok, unaligned.stdout + unaligned.stderr);
+    const narrowed = JSON.parse(unaligned.stdout) as { windows: unknown; payload: { buckets: { fromMs: number; toMs: number } } };
+    assert.deepEqual(narrowed.windows, [{ fromMs, toMs: toMs - 60_000 }]);
+    assert.deepEqual([narrowed.payload.buckets.fromMs, narrowed.payload.buckets.toMs], [fromMs, toMs - 60_000]);
+
+    const withSeconds = await run(origin, ["observe", "application", "--service", "stuff", "--from", iso(fromMs).replace(".000Z", "Z"), "--to", iso(toMs).replace(":00.000Z", "Z")]);
+    assert.equal(withSeconds.code, EXIT.ok, withSeconds.stdout + withSeconds.stderr);
+  });
 });

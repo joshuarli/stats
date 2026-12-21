@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { probeService } from "../../src/projects/service-probes.ts";
 import { createStatsHealth } from "../../src/core/health.ts";
 import { migrate } from "../../src/core/installation/schema.ts";
+import { MAX_PROBE_TRANSITIONS, PROBE_TRANSITION_RETENTION_MS, purgeProbeTransitions, recordProbeTransition, type ServiceProbeTransitions } from "../../src/core/installation/service-probe-history.ts";
 import { nodeSqlScopes } from "../../src/node/sql.ts";
 import { MetricStore } from "../../src/metrics/store.ts";
 import { handleMetricRequest } from "../../src/metrics/http.ts";
@@ -125,6 +126,72 @@ void test("service probes persist latest status and aggregate every result in a 
   } finally { harness.close(); }
 });
 
+void test("probe state changes are kept with their HTTP status and reason, bounded, and purged but for the newest", async () => {
+  const harness = openHarness("[]", { probesServices: true });
+  try {
+    const host = await harness.core.createHost("host");
+    assert.ok(host.ok);
+    assert.equal((await harness.core.fetch(new Request("https://installation/admin/services", { method: "POST", body: JSON.stringify({ name: "web", hostIds: [host.value.hostId], healthUrl: "https://web.example/health" }) }))).status, 201);
+    const read = async (path = "web/health/transitions") => await harness.core.fetch(new Request(`https://installation/services/${path}`));
+    assert.deepEqual((await (await read()).json() as ServiceProbeTransitions).transitions, []);
+    let now = 1_793_510_415_000;
+    const rounds: readonly (readonly [number, () => Response])[] = [
+      [0, () => new Response(body("ok"))],
+      [60_000, () => new Response(body("ok"))],
+      [60_000, () => new Response(null, { status: 503 })],
+      [60_000, () => new Response(null, { status: 503 })],
+      [60_000, () => { throw new Error("offline"); }],
+      [60_000, () => new Response(body("ok"))]
+    ];
+    const times: number[] = [];
+    for (const [step, respond] of rounds) {
+      now += step;
+      harness.setNow(now);
+      times.push(now);
+      await harness.core.collectServiceProbes(async () => respond());
+    }
+    const history = await (await read()).json() as ServiceProbeTransitions;
+    assert.deepEqual(history.transitions.map(item => [item.atMs, item.status, item.httpStatus, item.reason]), [
+      [times[5], "ok", 200, null],
+      [times[4], "down", null, "connection error"],
+      [times[2], "down", 503, "http 503"],
+      [times[0], "ok", 200, null]
+    ]);
+    assert.deepEqual([history.retentionMs, history.limit], [PROBE_TRANSITION_RETENTION_MS, MAX_PROBE_TRANSITIONS]);
+    assert.equal((await read("web/health/transitions?x=1")).status, 400);
+    assert.equal((await read("missing/health/transitions")).status, 404);
+
+    const sql = nodeSqlScopes(harness.db).open();
+    purgeProbeTransitions(sql, times[0]! + PROBE_TRANSITION_RETENTION_MS);
+    assert.equal(((await (await read()).json()) as ServiceProbeTransitions).transitions.length, 4);
+    purgeProbeTransitions(sql, times[2]! + PROBE_TRANSITION_RETENTION_MS + 1);
+    assert.deepEqual(((await (await read()).json()) as ServiceProbeTransitions).transitions.map(item => item.atMs), [times[5], times[4], times[2]]);
+    purgeProbeTransitions(sql, times[5]! + 30 * PROBE_TRANSITION_RETENTION_MS);
+    assert.deepEqual(((await (await read()).json()) as ServiceProbeTransitions).transitions.map(item => item.atMs), [times[5]]);
+
+    for (let index = 0; index < MAX_PROBE_TRANSITIONS + 5; index += 1) recordProbeTransition(sql, "flap", { status: index % 2 === 0 ? "down" : "ok", httpStatus: null, reason: null, atMs: 1000 + index });
+    assert.equal(harness.db.prepare("SELECT COUNT(*) AS n FROM service_probe_transitions WHERE service = 'flap'").get()!["n"], MAX_PROBE_TRANSITIONS);
+    assert.equal(harness.db.prepare("SELECT MIN(at_ms) AS at FROM service_probe_transitions WHERE service = 'flap'").get()!["at"], 1005);
+
+    const DAY = 86_400_000;
+    recordProbeTransition(sql, "stale", { status: "down", httpStatus: 503, reason: "http 503", atMs: 10 * DAY });
+    recordProbeTransition(sql, "stale", { status: "ok", httpStatus: 200, reason: null, atMs: 16 * DAY });
+    purgeProbeTransitions(sql, 17 * DAY + 1);
+    assert.deepEqual(harness.db.prepare("SELECT at_ms, status FROM service_probe_transitions WHERE service = 'stale' ORDER BY at_ms").all().map(row => [row["at_ms"], row["status"]]), [[10 * DAY, "down"], [16 * DAY, "ok"]], "the state in force at the cutoff outlives it");
+    purgeProbeTransitions(sql, 26 * DAY + 1);
+    assert.deepEqual(harness.db.prepare("SELECT at_ms FROM service_probe_transitions WHERE service = 'stale'").all().map(row => row["at_ms"]), [16 * DAY]);
+
+    recordProbeTransition(sql, "skew", { status: "down", httpStatus: null, reason: null, atMs: 5000 });
+    recordProbeTransition(sql, "skew", { status: "ok", httpStatus: 200, reason: null, atMs: 6000 });
+    recordProbeTransition(sql, "skew", { status: "down", httpStatus: null, reason: null, atMs: 5500 });
+    recordProbeTransition(sql, "skew", { status: "ok", httpStatus: 200, reason: null, atMs: 5500 });
+    assert.deepEqual(harness.db.prepare("SELECT at_ms, status FROM service_probe_transitions WHERE service = 'skew' ORDER BY at_ms").all().map(row => [row["at_ms"], row["status"]]), [[5000, "down"], [5500, "down"], [6000, "ok"]], "a clock step back adds rows and never overwrites one");
+
+    assert.equal((await harness.core.fetch(new Request("https://installation/admin/services/web", { method: "PATCH", body: JSON.stringify({ healthUrl: "https://web.example/changed" }) }))).status, 200);
+    assert.deepEqual(((await (await read()).json()) as ServiceProbeTransitions).transitions, []);
+  } finally { harness.close(); }
+});
+
 void test("overlapping probe rounds skip the second tick", async () => {
   const harness = openHarness("[]", { probesServices: true });
   try {
@@ -166,7 +233,7 @@ void test("the forward migration preserves legacy services without a health URL"
     assert.equal((await harness.core.fetch(new Request("https://installation/admin/services", { method: "POST", body: JSON.stringify({ name: "web", hostIds: [host.value.hostId], healthUrl: "https://web.example/health" }) }))).status, 201);
     harness.db.exec("UPDATE services SET health_url = NULL; DROP TABLE service_probe_results; DROP TABLE service_probe_round; UPDATE schema_version SET version = 10");
     migrate(nodeSqlScopes(harness.db).open());
-    assert.equal(harness.db.prepare("SELECT version FROM schema_version").get()!["version"], 11);
+    assert.equal(harness.db.prepare("SELECT version FROM schema_version").get()!["version"], 12);
     assert.equal((await (await harness.core.fetch(new Request("https://installation/services/web"))).json() as { health: { status: string } }).health.status, "missing");
   } finally { harness.close(); }
 });

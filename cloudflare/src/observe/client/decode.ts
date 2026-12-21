@@ -2,7 +2,7 @@ import { HEALTH_COUNTERS, type HealthReason } from "../core/store.ts";
 import type { ExternalOperationsWindow, InvocationWindowRow, LagTotals, OperationWindowRow, OperationWorkField, OperationWorkTotals, OutcomeWindowRow, StatsWindow, Exploration, Health, Heatmap, ImpactState, ObjectMethods, ObjectMethodStats, RouteComparison, RouteStats, RouteVersionStats, InvocationSummary, IssueRef, IssueState, IssueSummary, Occurrence, Page, RolloutImpact, TraceDetail, TracePage, TraceSpan, VersionStats } from "../core/store.ts";
 import type { CountedRoute, SamplingHealth, SamplingSummary } from "../core/counts.ts";
 import type { OriginalPosition, SymbolicatedFrame } from "../core/stack.ts";
-import { MAX_LABEL_BYTES } from "../core/limits.ts";
+import { MAX_LABEL_BYTES, MAX_SUMMARY_BUCKETS } from "../core/limits.ts";
 import { OCCURRENCE_SOURCES, OPERATION, OUTCOME_CLASSES, type InvocationKind, type Stage, type SummaryTotals } from "../core/model.ts";
 import { OPERATION_IDS } from "../producer/channel.ts";
 import { PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, type ExternalProducers } from "../ingest/model.ts";
@@ -535,6 +535,37 @@ export function decodeExternalProducers(value: unknown): ExternalProducers {
       return { name, version, lastSeenAtMs: integer(row["lastSeenAtMs"], "external producer last seen") };
     }, "external producers")
   };
+}
+
+/** One non-empty bucket of an application summary; empty buckets are not sent. */
+export interface ApplicationBucket {
+  readonly atMs: number;
+  readonly events: number;
+  readonly failed: number;
+  readonly cancelled: number;
+  readonly status5xx: number;
+}
+
+export interface ApplicationBuckets {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly stepMs: number;
+  readonly items: readonly ApplicationBucket[];
+}
+
+export function decodeApplicationBuckets(value: unknown): ApplicationBuckets {
+  const fields = record(value, "application summary");
+  const fromMs = integer(fields["fromMs"], "application summary from");
+  const toMs = integer(fields["toMs"], "application summary to");
+  const stepMs = integer(fields["stepMs"], "application summary step");
+  if (fromMs >= toMs || stepMs === 0) fail("application summary window");
+  const items = list(fields["buckets"], MAX_SUMMARY_BUCKETS, item => {
+    const row = record(item, "application bucket");
+    const atMs = integer(row["atMs"], "application bucket time");
+    if (atMs < fromMs || atMs >= toMs) fail("application bucket outside its window");
+    return { atMs, events: integer(row["events"], "application bucket events"), failed: integer(row["failed"], "application bucket failed"), cancelled: integer(row["cancelled"], "application bucket cancelled"), status5xx: integer(row["status5xx"], "application bucket 5xx") };
+  }, "application buckets");
+  return { fromMs, toMs, stepMs, items };
 }
 
 export function decodeExternalOperations(value: unknown): ExternalOperationsWindow {

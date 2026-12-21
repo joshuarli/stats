@@ -500,7 +500,11 @@ Reads:
   rows or payloads.
   `statsctl observe application --service NAME --window 24h` reads it and
   renders interval-frame coverage, gaps, exact totals and per-operation rows
-  explicitly; unlike `observe operations`, it accepts any service that reports
+  explicitly. `--from`/`--to` (epoch milliseconds or ISO 8601 UTC) read an exact
+  window inside the 7-day retention instead, narrowed to whole minutes (`--from`
+  rounds up, `--to` rounds down) so totals and buckets cover the same minutes, and
+  `payload.buckets` carries its non-empty rollup buckets (at most 120, one minute
+  each for two hours or less, otherwise wider with `stepMs` saying how much); unlike `observe operations`, it accepts any service that reports
   application telemetry, because it reads the service's own events, not
   Cloudflare tail observation.
 - `statsctl service deployments --service NAME` and
