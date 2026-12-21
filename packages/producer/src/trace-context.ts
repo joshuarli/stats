@@ -20,6 +20,16 @@ export function parseTraceparent(value: string): TraceParent | null {
   return { traceId, parentSpanId, traceFlags };
 }
 
+/** Whether the W3C `sampled` bit (the lowest bit of the flags byte) is set: the keep decision of the trace's root. */
+export function traceFlagsSampled(traceFlags: string): boolean {
+  return FLAGS.test(traceFlags) && (Number.parseInt(traceFlags, 16) & 1) === 1;
+}
+
+/** The flags byte a root sends downstream for its own keep decision. */
+export function sampledTraceFlags(sampled: boolean): string {
+  return sampled ? "01" : "00";
+}
+
 /** Formats a version 00 traceparent for a new child span, carrying the incoming flags unchanged. */
 export function formatTraceparent(traceId: string, spanId: string, traceFlags: string): string | null {
   if (!TRACE_ID.test(traceId) || !SPAN_ID.test(spanId) || !FLAGS.test(traceFlags)) return null;

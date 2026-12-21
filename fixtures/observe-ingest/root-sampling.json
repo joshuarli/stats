@@ -1,0 +1,109 @@
+{
+  "operation": "sample.probe",
+  "flags": [
+    {
+      "traceFlags": "00",
+      "sampled": false
+    },
+    {
+      "traceFlags": "01",
+      "sampled": true
+    },
+    {
+      "traceFlags": "02",
+      "sampled": false
+    },
+    {
+      "traceFlags": "03",
+      "sampled": true
+    },
+    {
+      "traceFlags": "fe",
+      "sampled": false
+    },
+    {
+      "traceFlags": "ff",
+      "sampled": true
+    }
+  ],
+  "rates": [
+    {
+      "rate": 0,
+      "cases": [
+        {
+          "traceId": "11111111111111111111111111111111",
+          "outcome": "ok",
+          "keep": false
+        },
+        {
+          "traceId": "11111111111111111111111111111111",
+          "sampled": true,
+          "outcome": "ok",
+          "keep": true
+        },
+        {
+          "traceId": "11111111111111111111111111111111",
+          "sampled": false,
+          "outcome": "ok",
+          "keep": false
+        }
+      ]
+    },
+    {
+      "rate": 0.25,
+      "cases": [
+        {
+          "traceId": "44444444444444444444444444444444",
+          "outcome": "ok",
+          "keep": true
+        },
+        {
+          "traceId": "44444444444444444444444444444444",
+          "sampled": false,
+          "outcome": "ok",
+          "keep": false
+        },
+        {
+          "traceId": "99999999999999999999999999999999",
+          "outcome": "ok",
+          "keep": false
+        },
+        {
+          "traceId": "99999999999999999999999999999999",
+          "sampled": true,
+          "outcome": "ok",
+          "keep": true
+        }
+      ]
+    },
+    {
+      "rate": 1,
+      "cases": [
+        {
+          "traceId": "99999999999999999999999999999999",
+          "outcome": "ok",
+          "keep": true
+        },
+        {
+          "traceId": "99999999999999999999999999999999",
+          "sampled": false,
+          "outcome": "ok",
+          "keep": false
+        },
+        {
+          "traceId": "99999999999999999999999999999999",
+          "sampled": true,
+          "outcome": "ok",
+          "keep": true
+        },
+        {
+          "traceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "sampled": false,
+          "outcome": "error",
+          "errorCode": "db.timeout",
+          "keep": true
+        }
+      ]
+    }
+  ]
+}

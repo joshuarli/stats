@@ -42,6 +42,22 @@ pub fn parse_traceparent(value: &str) -> Option<TraceParent> {
     })
 }
 
+/// Whether the W3C `sampled` bit (the lowest bit of the flags byte) is set: the keep decision of the trace's root.
+pub fn trace_flags_sampled(trace_flags: &str) -> bool {
+    trace_flags.len() == 2
+        && trace_flags.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        && u8::from_str_radix(trace_flags, 16).is_ok_and(|flags| flags & 1 == 1)
+}
+
+/// The flags byte a root sends downstream for its own keep decision.
+pub fn sampled_trace_flags(sampled: bool) -> &'static str {
+    if sampled {
+        "01"
+    } else {
+        "00"
+    }
+}
+
 /// Formats a version 00 traceparent for a new child span, carrying the incoming flags unchanged.
 pub fn format_traceparent(trace_id: &str, span_id: &str, trace_flags: &str) -> Option<String> {
     if !valid_hex_id(trace_id, 32)

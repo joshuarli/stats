@@ -96,6 +96,22 @@ the success rate: each operation and error code keeps its first 5 a minute and
 then 1 in 100. A configured sampling producer adds lifetime `delivery.sampledOut`
 to sent events; `series.kept` is the retained detail count for that frame.
 
+A downstream service honors the root's decision across services. The service that
+starts a trace decides by its own configured rate and sends the result in the traceparent flags:
+`formatTraceparent(traceId, spanId, sampledTraceFlags(producer.sampled(operation, traceId)))`.
+A service that receives it passes `trace: { ..., sampled: traceFlagsSampled(parent.traceFlags) }`;
+for an operation with a configured rate the success detail is then kept or dropped as
+the root decided, whatever the local rate, so a trace is whole at unequal rates.
+Omit `sampled` where the service starts the trace. Operations without a configured rate
+keep everything, failures follow the failure rule, and `sampled` is never sent.
+
+Trust the flag only from an upstream producer you operate. A service that faces callers
+it does not control is a root: it omits `sampled` and ignores their flags, because an
+external `-01` would force every trace to 100% retention (a cost amplification) and an
+external `-00` would drop all success detail. A root that failed may still send `00`:
+downstream keeps only failure detail for that trace. Stats' own server is such a root
+(its browser client sends `-00`), so it never passes the incoming bit.
+
 ## Forwarded releases
 
 A forwarder may set `record({ release, ... })` to preserve the source release.

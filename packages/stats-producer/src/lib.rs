@@ -14,7 +14,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-pub use trace_context::{format_traceparent, parse_traceparent, TraceParent};
+pub use frames::trace_sampled;
+pub use trace_context::{format_traceparent, parse_traceparent, sampled_trace_flags, trace_flags_sampled, TraceParent};
 pub use wire::{MAX_BATCH_BYTES, MAX_EVENTS};
 use wire::{decode_ack, encode_batch, WireBatch, WireDelivery, WireError, WireEvent, WireProducer, WireTrace, MAX_ACK_BYTES};
 
@@ -28,6 +29,15 @@ pub struct Trace {
     pub trace_id: String,
     pub span_id: String,
     pub parent_span_id: Option<String>,
+    /// The root's keep decision from an incoming traceparent (`trace_flags_sampled`); `None` where this service starts the trace, which then decides by its own rate. It is never sent.
+    pub sampled: Option<bool>,
+}
+
+impl Trace {
+    /// A trace span with no parent and no carried decision, as a service that starts the trace records it.
+    pub fn new(trace_id: impl Into<String>, span_id: impl Into<String>) -> Self {
+        Self { trace_id: trace_id.into(), span_id: span_id.into(), parent_span_id: None, sampled: None }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -401,9 +411,16 @@ impl Producer {
         Self { inner: None, worker: Mutex::new(None) }
     }
 
+    /// Whether this service, as the root of a trace, keeps success detail for `operation` at `trace_id`: its configured rate's decision, or true with none. Send it downstream with `sampled_trace_flags`.
+    pub fn sampled(&self, operation: &str, trace_id: &str) -> bool {
+        let Some(inner) = &self.inner else { return true };
+        trace_sampled(trace_id, inner.config.sample.get(operation).copied().unwrap_or(1.0))
+    }
+
     pub fn record(&self, event: OperationEvent) {
         let Some(inner) = &self.inner else { return };
         let now = inner.now_ms();
+        let root_sampled = event.trace.as_ref().and_then(|trace| trace.sampled);
         let Some(mut wire) = normalize(event, &inner.config) else {
             inner.dropped.fetch_add(1, Ordering::Relaxed);
             {
@@ -446,9 +463,9 @@ impl Producer {
         let kept = if !inner.sampling_enabled {
             true
         } else if outcome_ok {
-            let rate = inner.config.sample.get(&wire.operation).copied().unwrap_or(1.0);
+            let rate = inner.config.sample.get(&wire.operation).copied();
             let trace_id = wire.trace.as_ref().map(|trace| trace.trace_id.clone());
-            state.sampling.keep_success(&wire.operation, trace_id.as_deref(), rate)
+            state.sampling.keep_success(&wire.operation, trace_id.as_deref(), rate, root_sampled)
         } else {
             state.sampling.keep_failure(now, &wire.operation, error_code.as_deref())
         };
