@@ -124,10 +124,17 @@ for a minute opens an alert. Optional `--runner-health-port PORT` exposes
 only redacted health at loopback `/health`. Keep the port distinct from
 the existing observer until cutover.
 
+With `--incident-services NAME[,NAME...]` the observer runs `service check` for
+each service every interval, in-process, and records `incident:NAME` and
+`silent:NAME` transitions in the same outbox, with the failing operations in
+`evidence.jsonl`. A failed or `unknown` read changes neither condition.
+These transitions stay local under STA-130. The flag is off until IaC adds it to
+the observer's arguments.
+
 The observer and the recovery VM watchdog deploy the same way:
 `deploy/observer/deploy.sh` runs `make build-statsctl` and stages `observer.mjs`, `runners.mjs`,
 `statsctl.mjs`, a `statsctl` wrapper around the host's Node, `stuff-content.json`
-and `REVISION` for `stats:observer`. The observer imports `statsctl.mjs` from the directory of its `--statsctl` path to run `check hosts` in-process. `deploy/native/recovery-deploy.sh` stages
+and `REVISION` for `stats:observer`. The observer imports `statsctl.mjs` from the directory of its `--statsctl` path to run `check hosts` and `service check` in-process. `deploy/native/recovery-deploy.sh` stages
 `stats-recovery-vm-watchdog` for `stats:recovery`. IaC holds the observer's
 arguments in its unit and writes `/etc/init.d/stats-recovery-vm` and
 `/etc/init.d/stats-recovery-vm-watchdog`. [Delegation](delegation.md) lists the environments.
