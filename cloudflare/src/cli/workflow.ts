@@ -14,6 +14,11 @@ All times are UTC. A window is half-open: [fromMs, toMs).
    peak cgroup CPU, latest memory, and CPU share of the busiest service on any host.
    A service with no cgroup data carries a cgroup state that says why, and
    service inspect adds its producer package version or unknown.
+   pnpm --dir cloudflare -s statsctl service check --service stuff --json
+   service check says in payload.incident whether an operation is failing far above its baseline
+   now, since when and for how long, or whether a producer went silent. Exit 7 is an incident or
+   a down probe, 5 a silent producer or a pending probe or marker. Read incident.state: exit 0
+   can still be unknown, and a failure at the edge never reaches Stats.
 
 2. Find a bottleneck and drill into it
    pnpm --dir cloudflare -s statsctl cost --project stats --window 1h --json

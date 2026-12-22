@@ -8,7 +8,8 @@ import { CGROUP_LABEL, cgroupStatus, decodeHostCgroupReport, type CgroupStatus, 
 import { decodeHostServiceResources } from "../../core/installation/service-resources-model.ts";
 import { decodeProbeTransitions, type ServiceProbeTransitions } from "../../core/installation/service-probe-history.ts";
 import { RANGE_MS } from "../../limits.ts";
-import { decodeExternalProducers } from "../../observe/client/decode.ts";
+import type { IncidentRead, OperationIncident } from "../../observe/application/incident-model.ts";
+import { decodeExternalProducers, decodeIncident } from "../../observe/client/decode.ts";
 import type { ProducerPackageRecord } from "../../observe/ingest/model.ts";
 import { defineCommand, type CommandContext } from "../registry.ts";
 import { table, timeText } from "../text.ts";
@@ -146,6 +147,8 @@ export interface ServiceCheckPayload {
   readonly health: Service["health"];
   /** Probe state changes kept for 7 days, newest first; null when the origin could not provide them. */
   readonly transitions: ServiceProbeTransitions | null;
+  /** Whether an operation is failing far above its baseline now or a producer has gone silent; null when the origin could not say. */
+  readonly incident: IncidentRead | null;
 }
 
 function recordObject(value: unknown): Record<string, unknown> {
@@ -175,6 +178,11 @@ function servicePath(name: string): string {
 
 async function readProbeHistory(context: CommandContext, name: string): Promise<ServiceProbeTransitions | null> {
   const fetched = await bestEffort(context, context.http.getJson(`${servicePath(name)}/health/transitions`, value => decodeProbeTransitions(value, name)));
+  return fetched?.kind === "ok" ? fetched.value : null;
+}
+
+async function readServiceIncident(context: CommandContext, name: string): Promise<IncidentRead | null> {
+  const fetched = await bestEffort(context, context.http.getJson(`/api/observe/${name}/external/incident`, decodeIncident));
   return fetched?.kind === "ok" ? fetched.value : null;
 }
 
@@ -659,37 +667,66 @@ function probeHistoryLines(history: ServiceProbeTransitions | null): string[] {
   ];
 }
 
+const shareText = ({ events, failed, share }: { readonly events: number; readonly failed: number; readonly share: number }): string => `${(share * 100).toFixed(1)}% (${failed} of ${events})`;
+const minutesText = (ms: number): string => `${Math.floor(ms / 60_000)} min`;
+
+function operationIncidentLines({ operation, state, reason, source, current, baseline, threshold, sinceOnset }: OperationIncident): string[] {
+  if (state === "clear" || state === "insufficient" || sinceOnset === null) return [`  ${operation}: ${state} (${reason})`];
+  return [
+    `  ${operation}: ${state} since ${timeText(sinceOnset.onsetMs)}, for ${minutesText(sinceOnset.durationMs)}`,
+    `    now: ${shareText(current)} in the last ${minutesText(current.toMs - current.fromMs)}; since onset: ${shareText(sinceOnset)}, ${sinceOnset.badMinutes} bad minutes; from ${source}`,
+    baseline === null ? "    baseline: none, too few events before the onset"
+      : `    baseline: median hour ${(baseline.share * 100).toFixed(1)}%, over ${baseline.failed} failed of ${baseline.events} events from ${timeText(baseline.fromMs)}; threshold ${((threshold ?? 0) * 100).toFixed(1)}%`
+  ];
+}
+
+function incidentLines(incident: IncidentRead | null): string[] {
+  if (incident === null) return ["incident: the origin could not provide it"];
+  const { producers } = incident;
+  return [
+    `incident: ${incident.state} (${incident.reason})`,
+    ...incident.operations.slice(0, TEXT_ROWS).flatMap(operationIncidentLines),
+    ...(incident.moreOperations || incident.operations.length > TEXT_ROWS ? ["  more operations failed; use --json"] : []),
+    `producers: ${producers.state}, ${producers.reporting} reporting, ${producers.silentCount} silent, ${producers.stopped} stopped`,
+    ...producers.silent.slice(0, TEXT_ROWS).map(item => `  ${item.id}: silent for ${minutesText(item.silentMs)}, last reported ${timeText(item.lastReportedMs)}`),
+    ...incident.gaps.map(gap => `  not covered: ${gap}`),
+    `  not detected: ${incident.notDetected}`
+  ];
+}
+
 export const serviceCheckCommand = defineCommand<ServiceCheckPayload>({
   name: "service check",
-  summary: "check a service's health URL, latest marker, and probe state",
+  summary: "check a service's health, latest marker, and whether an incident is happening now",
   description: [
     "Reads the service, its latest recorded health probe, its deployment history, and the probe's state changes of the last 7 days (time, status, HTTP status, reason).",
-    "Exit 0 when the probe is ok or degraded and a marker exists, 5 when the probe or marker is pending, and 7 when health is down or missing."
+    "Also says whether an incident is happening now. incident.state is incident when an operation's failure share is far above its baseline and has stayed there for at least 3 minutes, with the onset, duration, current share, baseline, threshold and sample sizes; silent when a producer stopped sending interval frames without a final one and nothing replaced it; unknown when coverage cannot tell; stopped after a clean shutdown; idle when producers send only heartbeats; ok otherwise.",
+    "Exit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending or a producer is silent, and 0 otherwise. Exit 0 does not mean the incident state is known: read incident.state."
   ],
   access: "read",
   targets: ["orange", "node"],
   options: { service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" } },
   examples: ["statsctl service check --service stats-node", "statsctl service check --service stats-node --json"],
-  limitations: ["The health result is the latest probe recorded by the server.", "Probe history starts when the server first records a probe after it gained this table, keeps at most 200 changes per service for 7 days, and keeps each service's newest row however old; a changed health URL clears it."],
+  limitations: ["The health result is the latest probe recorded by the server.", "A failure before the producer, such as at the edge, never reaches Stats and is not detected.", "The failure share counts every outcome but ok, cancellations included, over whole minutes; an incident clears about 5 minutes after recovery.", "Only a producer that sends interval frames can read as silent, after 7 minutes without one; one killed without a final frame while its replacement already ran reads as silent for up to 24 hours.", "Probe history starts when the server first records a probe after it gained this table, keeps at most 200 changes per service for 7 days, and keeps each service's newest row however old; a changed health URL clears it."],
   async run(context) {
     const name = requireService(context);
-    const [service, history, transitions] = await Promise.all([readServiceConfig(context, name), readServiceHistory(context, name), readProbeHistory(context, name)]);
+    const [service, history, transitions, incident] = await Promise.all([readServiceConfig(context, name), readServiceHistory(context, name), readProbeHistory(context, name), readServiceIncident(context, name)]);
     const health: NonNullable<Service["health"]> = service.health ?? (service.healthUrl === null ? { status: "missing" } : { status: "unprobed" });
     const probe: ServiceProbe = health.status === "unprobed" || health.status === "missing"
       ? { state: health.status === "missing" ? "down" : "unavailable", status: null, ms: null, detail: health.status }
       : { state: health.status === "down" ? "down" : "up", status: health.httpStatus, ms: health.ms, detail: health.reason ?? health.status };
     const latest = latestServiceMarker(history);
-    const exit = probe.state === "down" ? EXIT.regressed : probe.state === "unavailable" || latest === null ? EXIT.pending : EXIT.ok;
+    const exit = probe.state === "down" || incident?.state === "incident" ? EXIT.regressed : probe.state === "unavailable" || latest === null || incident?.state === "silent" ? EXIT.pending : EXIT.ok;
     return {
-      payload: { name: service.name, healthUrl: service.healthUrl, unit: service.unit, hostIds: service.hostIds, latest, probe, health, transitions },
+      payload: { name: service.name, healthUrl: service.healthUrl, unit: service.unit, hostIds: service.hostIds, latest, probe, health, transitions, incident },
       exit
     };
   },
-  render({ name, healthUrl, unit, hostIds, latest, probe, transitions }) {
+  render({ name, healthUrl, unit, hostIds, latest, probe, transitions, incident }) {
     const lines = [
       `service check ${name}`,
       `health url: ${healthUrl ?? "none"}`,
       `probe: ${probe.state}${probe.status === null ? "" : `, status ${probe.status}`}${probe.ms === null ? "" : `, ${probe.ms} ms`} (${probe.detail})`,
+      ...incidentLines(incident),
       ...probeHistoryLines(transitions)
     ];
     if (latest === null) lines.push("latest marker: none recorded");

@@ -109,7 +109,8 @@ Each five-minute bucket stores `probe.health.up` as 1 only if all probes were
 ok or degraded, `probe.health.ms` as the maximum latency, and
 `probe.health.degraded` as 1 if any probe was degraded. A missing URL fails
 service inspect and service check. Service check also requires a deployment
-marker. Health requests carry no credentials.
+marker, and exits 7 for an ongoing incident and 5 for a silent producer
+([incident state](#9-deployment-to-observation-correlation)). Health requests carry no credentials.
 
 ## 5. Telemetry protocol version
 
@@ -484,6 +485,54 @@ Reads:
   events than `limit`. The route is behind Access or the tailnet identity, never
   a service token. `limit` is 1 to 5000 (default 1000), so a busy service's day
   does not fit in one read.
+- `GET /api/observe/:service/external/incident` says whether the service has an
+  incident now. It takes no parameters. `state` is one of:
+
+  | State | Meaning |
+  | --- | --- |
+  | `incident` | an operation's failure share is far above its baseline and has stayed there |
+  | `silent` | a producer stopped sending frames without a final one, and nothing replaced it |
+  | `unknown` | coverage cannot tell; `reason` and `gaps` say why |
+  | `stopped` | every producer ended with a final frame |
+  | `idle` | producers send heartbeats and recorded no operation in the last 5 minutes |
+  | `ok` | operations ran and none meets the rule |
+
+  The first that applies in that order wins, and `producers` is reported whatever
+  the state. **Counts** are exact: an operation is counted from interval frames
+  from its first framed minute, and before that from minute rollups, but only
+  from before the first sampled event. Failure share is every outcome other than
+  `ok`, cancellations included, over all operations. It never uses issues or raw
+  events, which are sampled.
+
+  **The rule**, returned as `rule`, works on whole minutes. The *current* share
+  covers the last 5 minutes, widened up to 30 until it holds 20 events. The
+  *onset* is the start of the failing stretch that reaches the present: walking
+  back, the point that maximizes failures in excess of half the current share,
+  ended by 15 counted minutes that add nothing, then extended over adjacent
+  minutes already above the threshold. The *baseline* is the median hourly share
+  before the onset and needs 100 events. The *threshold* is the baseline plus
+  the larger of 10 points and twice the baseline, but at most halfway from the
+  baseline to 100%. An operation is `failing` when the current share and the share
+  since the onset reach the threshold, with at least 3 minutes above it, 20
+  events and 10 failures since the onset. One that fails at 50% or more with no
+  baseline is `unproven`, and the state is `unknown`. Under 20 events in 30 minutes
+  is `insufficient`. A full outage of a busy operation reads as an incident after its third
+  whole minute, and clears about 5 minutes after recovery.
+
+  **Silence** needs interval frames: a lifetime is overdue 7 minutes after the
+  end of its last frame, which is one 5-minute heartbeat and 2 minutes for
+  delivery. It counts as replaced when a later start accounts for it. A
+  producer killed without a final frame while its replacement was already
+  running therefore reads as silent, for up to 24 hours. After Stats itself was
+  down for longer than that, producers read as silent until their next frame.
+
+  **Not detected**: a failure before the producer, such as at the edge, never
+  reaches Stats. `notDetected` says so in every result; use an external probe.
+
+  **Cost**: a service with no recent failure costs a 30-minute read and one row
+  per producer lifetime. Otherwise the read adds up to 24 hours of minutes for
+  at most 20 operations, over a shorter history (`fromMs`) when 24 hours hold
+  more than 15,000 frames.
 - `GET /api/observe/:service/external/operations?from=<ms>&to=<ms>` totals the
   same events by operation in the store, over the half-open `[from, to)`
   clamped to retention, with no event cap and including events whose raw rows

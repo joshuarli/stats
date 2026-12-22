@@ -2,9 +2,10 @@ import { HEALTH_COUNTERS, type HealthReason } from "../core/store.ts";
 import type { ExternalOperationsWindow, InvocationWindowRow, LagTotals, OperationWindowRow, OperationWorkField, OperationWorkTotals, OutcomeWindowRow, StatsWindow, Exploration, Health, Heatmap, ImpactState, ObjectMethods, ObjectMethodStats, RouteComparison, RouteStats, RouteVersionStats, InvocationSummary, IssueRef, IssueState, IssueSummary, Occurrence, Page, RolloutImpact, TraceDetail, TracePage, TraceSpan, VersionStats } from "../core/store.ts";
 import type { CountedRoute, SamplingHealth, SamplingSummary } from "../core/counts.ts";
 import type { OriginalPosition, SymbolicatedFrame } from "../core/stack.ts";
-import { MAX_LABEL_BYTES, MAX_SUMMARY_BUCKETS } from "../core/limits.ts";
+import { INCIDENT_RULE, MAX_INCIDENT_OPERATIONS, MAX_LABEL_BYTES, MAX_SILENT_PRODUCERS, MAX_SUMMARY_BUCKETS } from "../core/limits.ts";
 import { OCCURRENCE_SOURCES, OPERATION, OUTCOME_CLASSES, type InvocationKind, type Stage, type SummaryTotals } from "../core/model.ts";
 import { OPERATION_IDS } from "../producer/channel.ts";
+import type { FailureShare, IncidentRead, IncidentSource, IncidentState, OperationIncidentState, ProducersState } from "../application/incident-model.ts";
 import { PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, type ExternalProducers } from "../ingest/model.ts";
 
 export interface ObserveHealth extends Health {
@@ -534,6 +535,61 @@ export function decodeExternalProducers(value: unknown): ExternalProducers {
       if (!PRODUCER_PACKAGE_NAME.test(name) || !PRODUCER_PACKAGE_VERSION.test(version)) fail("external producer identity");
       return { name, version, lastSeenAtMs: integer(row["lastSeenAtMs"], "external producer last seen") };
     }, "external producers")
+  };
+}
+
+const INCIDENT_STATES: readonly IncidentState[] = ["incident", "silent", "unknown", "stopped", "idle", "ok"];
+const OPERATION_INCIDENT_STATES: readonly OperationIncidentState[] = ["failing", "unproven", "insufficient", "clear"];
+const PRODUCERS_STATES: readonly ProducersState[] = ["reporting", "silent", "stopped", "unknown"];
+const INCIDENT_SOURCES: readonly IncidentSource[] = ["frames", "rollups", "mixed"];
+
+function failureShare(fields: Fields, what: string): FailureShare {
+  return { events: integer(fields["events"], `${what} events`), failed: integer(fields["failed"], `${what} failed`), share: measure(fields["share"], `${what} share`) };
+}
+
+export function decodeIncident(value: unknown): IncidentRead {
+  const fields = record(value, "incident");
+  const rule = record(fields["rule"], "incident rule");
+  const producers = record(fields["producers"], "incident producers");
+  const span = (item: Fields, what: string) => ({ fromMs: integer(item["fromMs"], `${what} from`), toMs: integer(item["toMs"], `${what} to`) });
+  return {
+    state: oneOf(fields["state"], INCIDENT_STATES, "incident state"),
+    reason: text(fields["reason"], "incident reason"),
+    atMs: integer(fields["atMs"], "incident time"),
+    ...span(fields, "incident"),
+    rule: Object.fromEntries(Object.keys(INCIDENT_RULE).map(key => [key, measure(rule[key], `incident rule ${key}`)])) as IncidentRead["rule"],
+    operations: list(fields["operations"], MAX_INCIDENT_OPERATIONS, item => {
+      const row = record(item, "incident operation");
+      const current = record(row["current"], "incident current window");
+      const baseline = row["baseline"] === null ? null : record(row["baseline"], "incident baseline");
+      const since = row["sinceOnset"] === null ? null : record(row["sinceOnset"], "incident onset");
+      return {
+        operation: text(row["operation"], "incident operation name", 64),
+        state: oneOf(row["state"], OPERATION_INCIDENT_STATES, "incident operation state"),
+        reason: text(row["reason"], "incident operation reason"),
+        source: oneOf(row["source"], INCIDENT_SOURCES, "incident source"),
+        current: { ...span(current, "incident current window"), ...failureShare(current, "incident current window") },
+        baseline: baseline === null ? null : { ...span(baseline, "incident baseline"), ...failureShare(baseline, "incident baseline"), hours: integer(baseline["hours"], "incident baseline hours") },
+        threshold: nullableMeasure(row["threshold"], "incident threshold"),
+        sinceOnset: since === null ? null : {
+          ...failureShare(since, "incident onset"), onsetMs: integer(since["onsetMs"], "incident onset time"),
+          durationMs: integer(since["durationMs"], "incident duration"), badMinutes: integer(since["badMinutes"], "incident bad minutes")
+        }
+      };
+    }, "incident operations"),
+    moreOperations: bool(fields["moreOperations"], "incident more operations"),
+    producers: {
+      state: oneOf(producers["state"], PRODUCERS_STATES, "incident producers state"),
+      reporting: integer(producers["reporting"], "reporting producers"),
+      stopped: integer(producers["stopped"], "stopped producers"),
+      silentCount: integer(producers["silentCount"], "silent producer count"),
+      silent: list(producers["silent"], MAX_SILENT_PRODUCERS, item => {
+        const row = record(item, "silent producer");
+        return { id: text(row["id"], "silent producer id", 64), startedAtMs: integer(row["startedAtMs"], "silent producer start"), lastReportedMs: integer(row["lastReportedMs"], "silent producer last report"), silentMs: integer(row["silentMs"], "silent producer time") };
+      }, "silent producers")
+    },
+    gaps: list(fields["gaps"], 8, item => text(item, "incident gap"), "incident gaps"),
+    notDetected: text(fields["notDetected"], "incident blind spot")
   };
 }
 

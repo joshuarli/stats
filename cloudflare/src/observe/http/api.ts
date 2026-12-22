@@ -285,6 +285,10 @@ export async function handleApi(request: Request, path: string, store: ObserveSe
       params(url, []);
       return json(await store.externalProducers(service));
     }
+    if (path === "/external/incident") {
+      params(url, []);
+      return json(await store.incident(service));
+    }
     if (path === "/external/operations") {
       const values = params(url, ["from", "to"]);
       const fromMs = milliseconds(values, "from");

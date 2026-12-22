@@ -121,26 +121,46 @@ export function appendDurable(path, record) {
   const directory = openSync(dirname(path), 'r');
   try { fsyncSync(directory); } finally { closeSync(directory); }
 }
-const HOSTS_TIMEOUT_MS = 60000;
-const HOSTS_OUTPUT_BYTES = 65536;
-// Runs `statsctl check hosts` in this process through the statsctl bundle shipped beside the `statsctl` wrapper.
-// Same verdict as the child it replaces: ok needs exit 0 and a hosts payload; a hang, an oversize output or a missing bundle is not ok.
-export async function hostsCheck(statsctl, hosts, timeoutMs = HOSTS_TIMEOUT_MS) {
+const STATSCTL_TIMEOUT_MS = 60000;
+const STATSCTL_OUTPUT_BYTES = 65536;
+const INCIDENT_STATES = new Set(['incident', 'silent', 'unknown', 'stopped', 'idle', 'ok']);
+// Runs one read-only statsctl command in this process through the statsctl bundle shipped beside the `statsctl` wrapper.
+// Resolves null on a hang, a throw or a missing bundle; value is undefined for oversize or unreadable output.
+async function runStatsctl(statsctl, args, timeoutMs) {
   const controller = new AbortController();
   let timer;
-  const expired = new Promise(done => { timer = setTimeout(() => { controller.abort(); done({ ok: false }); }, timeoutMs); });
+  const expired = new Promise(done => { timer = setTimeout(() => { controller.abort(); done(null); }, timeoutMs); });
   const run = (async () => {
     const { main } = await import(pathToFileURL(resolve(dirname(statsctl), 'statsctl.mjs')).href);
     let output = '', oversize = false;
-    const stdout = text => { if (output.length + text.length <= HOSTS_OUTPUT_BYTES) output += text; else oversize = true; };
-    const code = await main(['check', 'hosts', '--hosts', hosts, '--json'], { env: process.env, signal: controller.signal, io: { stdout, stderr: () => {}, isTty: false } });
+    const stdout = text => { if (output.length + text.length <= STATSCTL_OUTPUT_BYTES) output += text; else oversize = true; };
+    const code = await main([...args, '--json'], { env: process.env, signal: controller.signal, io: { stdout, stderr: () => {}, isTty: false } });
     let value;
     if (!oversize) try { value = JSON.parse(output); } catch {}
-    const payload = value?.payload;
-    const valid = Array.isArray(payload?.hosts);
-    return { ok: code === 0 && valid, result: value };
-  })().catch(() => ({ ok: false }));
+    return { code, value };
+  })().catch(() => null);
   try { return await Promise.race([run, expired]); } finally { clearTimeout(timer); }
+}
+export async function hostsCheck(statsctl, hosts, timeoutMs = STATSCTL_TIMEOUT_MS) {
+  const run = await runStatsctl(statsctl, ['check', 'hosts', '--hosts', hosts], timeoutMs);
+  return run === null ? { ok: false } : { ok: run.code === 0 && Array.isArray(run.value?.payload?.hosts), result: run.value };
+}
+// state is null when the read failed, which says nothing about the service.
+export async function incidentCheck(statsctl, service, timeoutMs = STATSCTL_TIMEOUT_MS) {
+  const incident = (await runStatsctl(statsctl, ['service', 'check', '--service', service], timeoutMs))?.value?.payload?.incident;
+  if (!INCIDENT_STATES.has(incident?.state)) return { state: null };
+  return { state: incident.state, reason: incident.reason, operations: incident.operations?.filter(item => item.state === 'failing'), silent: incident.producers?.silent };
+}
+export function recordIncident(outbox, service, state) {
+  if (state === null || state === 'unknown') return;
+  outbox.transition(`incident:${service}`, state === 'incident');
+  if (state !== 'incident') outbox.transition(`silent:${service}`, state === 'silent');
+}
+export function parseServices(value) {
+  if (value === undefined) return [];
+  const services = value.split(',');
+  if (new Set(services).size !== services.length || !services.every(name => /^[a-z][a-z0-9-]{0,31}$/.test(name))) throw new Error('--incident-services must be distinct service names, comma-separated');
+  return services;
 }
 export function stateOutsideCandidate(state, candidate) {
   const statePath = realpathSync(state);
@@ -360,6 +380,7 @@ export async function main(args) {
   if (![state, candidate, statsctl, hosts, health, interval].every(Boolean) || !Number.isFinite(Number(interval)) || Number(interval) <= 0) throw new Error('all paths and options are required');
   const httpTargets = parseTargets(config.http, 'http'), tcpTargets = parseTargets(config.tcp, 'tcp');
   if (new Set([...httpTargets, ...tcpTargets].map(([name]) => name)).size !== httpTargets.length + tcpTargets.length) throw new Error('--http and --tcp check names must be distinct');
+  const incidentServices = parseServices(config['incident-services']);
   const contentTargets = config['content-file'] === undefined ? [] : parseContentTargets(readFileSync(config['content-file'], 'utf8'));
   const contentInterval = Number(config['content-interval-s'] ?? '10');
   if (!Number.isFinite(contentInterval) || contentInterval <= 0) throw new Error('--content-interval-s must be positive');
@@ -377,6 +398,16 @@ export async function main(args) {
       .catch(() => { console.error('runner observation failed'); process.exit(1); });
   }
   let exhausted = false;
+  const record = evidence => {
+    try {
+      appendRotating(resolve(statePath, 'evidence.jsonl'), { at: new Date().toISOString(), ...evidence }, { rotatedLimit });
+      exhausted = false;
+    } catch (error) {
+      if (!(error instanceof EvidenceExhausted)) throw error;
+      if (!exhausted) appendDurable(resolve(statePath, 'exhaustion.jsonl'), { at: new Date().toISOString(), condition: 'evidence', ok: false, exhausted: error.message });
+      exhausted = true;
+    }
+  };
   for (;;) {
     const fs = statfsSync(statePath);
     outbox.transition('evidence-space', fs.bavail * fs.bsize < RESERVE_BYTES * 2);
@@ -385,15 +416,13 @@ export async function main(args) {
       ...httpTargets.map(([name, url]) => [name, () => httpCheck(url)]), ...tcpTargets.map(([name, address]) => [name, () => tcpCheck(address)])];
     for (const [condition, check] of checks) {
       const result = await check();
-      try {
-        appendRotating(resolve(statePath, 'evidence.jsonl'), { at: new Date().toISOString(), condition, ...result }, { rotatedLimit });
-        exhausted = false;
-      } catch (error) {
-        if (!(error instanceof EvidenceExhausted)) throw error;
-        if (!exhausted) appendDurable(resolve(statePath, 'exhaustion.jsonl'), { at: new Date().toISOString(), condition: 'evidence', ok: false, exhausted: error.message });
-        exhausted = true;
-      }
+      record({ condition, ...result });
       outbox.transition(condition, !result.ok);
+    }
+    for (const service of incidentServices) {
+      const result = await incidentCheck(statsctl, service);
+      record({ condition: `incident:${service}`, ...result });
+      recordIncident(outbox, service, result.state);
     }
     await delay(Number(interval) * 1000);
   }
