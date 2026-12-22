@@ -318,6 +318,7 @@ test('an incident is recorded once, survives an unreadable or unknown state, and
       assert.equal(result.state, state ?? null);
       if (state === 'incident') assert.deepEqual(result.operations, [failing]);
       recordIncident(outbox, 'stuff', result.state);
+      if (state === 'unknown' || state === undefined) assert.ok(outbox.open.has('incident:stuff'), 'an unreadable or unknown state resolves nothing');
     }
     assert.deepEqual(requests[0], ['service', 'check', '--service', 'stuff', '--json']);
     const records = readFileSync(resolve(dir, 'alerts.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
