@@ -497,8 +497,8 @@ Reads:
   | --- | --- |
   | `incident` | an operation's failure share is far above its baseline and has stayed there |
   | `silent` | a producer stopped sending frames without a final one, and nothing replaced it, or fewer than the configured expected producers report |
-  | `cancelling` | an operation's cancellation share jumped above its baseline; never counted as an incident |
   | `unknown` | coverage cannot tell, or an operation is failing at 50% or more with no baseline; `reason` and `gaps` say why |
+  | `cancelling` | an operation's cancellation share jumped above its baseline; never counted as an incident |
   | `stopped` | every producer ended with a final frame |
   | `idle` | producers send heartbeats and recorded no operation in the last 5 minutes |
   | `ok` | operations ran and none meets the rule |
