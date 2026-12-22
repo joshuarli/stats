@@ -15,7 +15,8 @@ import { profileWindow, type ProfileWindow } from "./profile.ts";
 import { receiveEvents } from "../ingest/failures.ts";
 import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalProducers, ExternalRead, IntervalFrame, ProducerPackage } from "../ingest/model.ts";
 import type { SqlStatements } from "../../core/sql.ts";
-import { readIncident, type IncidentRead } from "../application/incident.ts";
+import { readIncident } from "../application/incident.ts";
+import type { IncidentRead } from "../application/incident-model.ts";
 import { evaluateExternalOperations, readApplicationSummaryTimed, readApplicationTelemetry, readExternalOperations, type ApplicationSummaryRead, type ApplicationTelemetry } from "../application/telemetry.ts";
 
 export interface ServiceHealth extends Health {

@@ -8,7 +8,7 @@ import { CGROUP_LABEL, cgroupStatus, decodeHostCgroupReport, type CgroupStatus, 
 import { decodeHostServiceResources } from "../../core/installation/service-resources-model.ts";
 import { decodeProbeTransitions, type ServiceProbeTransitions } from "../../core/installation/service-probe-history.ts";
 import { RANGE_MS } from "../../limits.ts";
-import type { IncidentRead, OperationIncident } from "../../observe/application/incident.ts";
+import type { IncidentRead, OperationIncident } from "../../observe/application/incident-model.ts";
 import { decodeExternalProducers, decodeIncident } from "../../observe/client/decode.ts";
 import type { ProducerPackageRecord } from "../../observe/ingest/model.ts";
 import { defineCommand, type CommandContext } from "../registry.ts";

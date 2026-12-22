@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { IncidentRead } from "../../src/observe/application/incident.ts";
+import type { IncidentRead } from "../../src/observe/application/incident-model.ts";
 import { decodeIncident } from "../../src/observe/client/decode.ts";
 import { ingestExternal } from "../../src/observe/core/store.ts";
 import { createObserveService } from "../../src/observe/core/service.ts";

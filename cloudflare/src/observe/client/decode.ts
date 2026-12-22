@@ -2,10 +2,10 @@ import { HEALTH_COUNTERS, type HealthReason } from "../core/store.ts";
 import type { ExternalOperationsWindow, InvocationWindowRow, LagTotals, OperationWindowRow, OperationWorkField, OperationWorkTotals, OutcomeWindowRow, StatsWindow, Exploration, Health, Heatmap, ImpactState, ObjectMethods, ObjectMethodStats, RouteComparison, RouteStats, RouteVersionStats, InvocationSummary, IssueRef, IssueState, IssueSummary, Occurrence, Page, RolloutImpact, TraceDetail, TracePage, TraceSpan, VersionStats } from "../core/store.ts";
 import type { CountedRoute, SamplingHealth, SamplingSummary } from "../core/counts.ts";
 import type { OriginalPosition, SymbolicatedFrame } from "../core/stack.ts";
-import { MAX_LABEL_BYTES, MAX_SUMMARY_BUCKETS } from "../core/limits.ts";
+import { INCIDENT_RULE, MAX_INCIDENT_OPERATIONS, MAX_LABEL_BYTES, MAX_SILENT_PRODUCERS, MAX_SUMMARY_BUCKETS } from "../core/limits.ts";
 import { OCCURRENCE_SOURCES, OPERATION, OUTCOME_CLASSES, type InvocationKind, type Stage, type SummaryTotals } from "../core/model.ts";
 import { OPERATION_IDS } from "../producer/channel.ts";
-import { INCIDENT_RULE, MAX_INCIDENT_OPERATIONS, MAX_SILENT_PRODUCERS, type FailureShare, type IncidentRead, type IncidentSource, type IncidentState, type OperationIncidentState, type ProducersState } from "../application/incident.ts";
+import type { FailureShare, IncidentRead, IncidentSource, IncidentState, OperationIncidentState, ProducersState } from "../application/incident-model.ts";
 import { PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, type ExternalProducers } from "../ingest/model.ts";
 
 export interface ObserveHealth extends Health {

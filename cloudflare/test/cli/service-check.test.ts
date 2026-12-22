@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
 import { test } from "node:test";
-import { INCIDENT_BLIND_SPOT, INCIDENT_RULE } from "../../src/observe/application/incident.ts";
+import { INCIDENT_BLIND_SPOT } from "../../src/observe/application/incident-model.ts";
+import { INCIDENT_RULE } from "../../src/observe/core/limits.ts";
 import { fakeOrigin, runCli, sendJson, type Handler } from "./support.ts";
 
 const HOST_A = `h_${"a".repeat(32)}`;
