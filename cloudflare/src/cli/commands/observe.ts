@@ -191,7 +191,7 @@ export interface IssuesPayload {
 export const observeIssuesCommand = defineCommand<IssuesPayload>({
   name: "observe issues",
   summary: "list observed error groups",
-  description: ["Reads issue groups from the observe service. Read-only.", "count and first seen cover every occurrence since the issue began; retained is how many occurrences are still stored (the cap is 20,000 per service)."],
+  description: ["Reads issue groups from the observe service. Read-only.", "count and first seen cover every occurrence received since the issue began; retained is how many are still stored (the cap is 20,000 per service).", "A sampling producer sends each operation and error code's first 5 failures a minute and then 1 in 100, so count can be far below the number of failures. For the number of failures, read failed in observe application."],
   access: "read",
   options: {
     project,

@@ -135,9 +135,11 @@ statsctl service deployments --service NAME --json
 
    The Cloudflare-project reads (`observe issues`, `traces`, `routes`, `rollouts`) exit 2 on a Node origin.
    Raw events are capped at 50,000 per service and occurrences at 20,000 per service, so for a busy service they
-   cover only the last hours. An issue's `occurrences`, `firstAtMs` and `lastAtMs` cover every occurrence since it
-   began, and `retainedOccurrences` says how many are still stored; `countExact: false` (shown as `>=`) marks an
-   issue that predates the counters, whose count is only a lower bound. Cross-check the onset against the rollups in step 2.
+   cover only the last hours. An issue's `occurrences`, `firstAtMs` and `lastAtMs` cover every occurrence received
+   since it began, and `retainedOccurrences` says how many are still stored; `countExact: false` (shown as `>=`) marks
+   an issue that predates the counters, whose count is only a lower bound. Received is not failed: a sampling producer
+   sends each operation and error code's first 5 failures a minute and then 1 in 100, so take the number of failures from
+   the rollups in step 2, and cross-check the onset there.
 4. **Locate the owning revision.** Join the issue's `firstVersion` to the marker with that `version`
    ([correlation](../../../docs/integration.md#9-deployment-to-observation-correlation)), then `git log` or
    `git bisect` the service repository between that marker and the previous one. A regression needs both
