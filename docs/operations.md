@@ -376,6 +376,19 @@ fails with "no loaded isolate" when the object is idle, and the agents'
 object before and throughout the capture. Read the output with
 `go tool pprof -top`.
 
+### Watch from outside Threadripper
+
+`.github/workflows/outside-watch.yml` runs [`outside-watch.ts`](../.github/workflows/scripts/outside-watch.ts)
+about every 15 minutes on a GitHub runner, so it still works when Threadripper is down. It reads
+Stats' `/health`, the crates, npm and PyPI catalogs, and the OCI ping. When one fails three times
+in a row it opens an issue labelled `outside-watch` that names the owner, and that run fails. GitHub
+sends the notifications. Later runs add nothing while the issue is open, and the first healthy run
+closes it. Closing the issue by hand during an outage opens a new one.
+
+It cannot see an incident or a silent producer that Stats records while `/health` still answers, or a
+stopped observer. GitHub may start scheduled runs late or skip them, and disables the schedule after
+60 days without a commit.
+
 ## Project collection
 
 The cron (`*/5 * * * *`) and the `ANALYTICS_SQL` and `PROJECTS` bindings are

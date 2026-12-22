@@ -31,6 +31,8 @@ jobs:
           runtime: node@26.13.1
           install: false
       - run: pnpm install --frozen-lockfile
+      - name: outside watch tests
+        run: node --test .github/workflows/scripts/outside-watch.test.ts
       - name: test inventory
         run: node cloudflare/scripts/run-tests.mjs --list --json
       - name: lint
