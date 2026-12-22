@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
 import { test } from "node:test";
+import { INCIDENT_BLIND_SPOT, INCIDENT_RULE } from "../../src/observe/application/incident.ts";
 import { fakeOrigin, runCli, sendJson, type Handler } from "./support.ts";
 
 const HOST_A = `h_${"a".repeat(32)}`;
@@ -19,6 +20,7 @@ interface Fixture {
   probeStatus: number;
   history: Record<string, unknown>;
   transitions: Record<string, unknown> | null;
+  incident: Record<string, unknown> | null;
   close(): Promise<void>;
 }
 
@@ -27,6 +29,7 @@ async function fixture(): Promise<Fixture> {
   let probeStatus = 200;
   let history: Record<string, unknown> = { projectId: "web", worker: "web", enabled: true, sync: null, versions: [], deployments: [], markers: [] };
   let transitions: Record<string, unknown> | null = null;
+  let incident: Record<string, unknown> | null = null;
   const seen: Seen[] = [];
   const handler: Handler = (request, response) => {
     seen.push({ method: request.method ?? "", url: request.url ?? "", headers: request.headers });
@@ -38,6 +41,7 @@ async function fixture(): Promise<Fixture> {
     if (request.method === "GET" && request.url === "/api/v1/services/web") return sendJson(response, service);
     if (request.method === "GET" && request.url === "/api/v1/services/web/deployments") return sendJson(response, history);
     if (request.method === "GET" && request.url === "/api/v1/services/web/health/transitions" && transitions !== null) return sendJson(response, transitions);
+    if (request.method === "GET" && request.url === "/api/observe/web/external/incident" && incident !== null) return sendJson(response, incident);
     sendJson(response, { error: { code: "not_found", message: "missing" } }, 404);
   };
   const server = await fakeOrigin(handler);
@@ -52,6 +56,8 @@ async function fixture(): Promise<Fixture> {
     set history(value) { history = value; },
     get transitions() { return transitions; },
     set transitions(value) { transitions = value; },
+    get incident() { return incident; },
+    set incident(value) { incident = value; },
     close: () => server.close()
   };
 }
@@ -129,6 +135,50 @@ await test("service check lists the probe's state changes newest first, and says
     assert.equal(older.code, 0, older.stdout + older.stderr);
     assert.equal((JSON.parse(older.stdout) as { payload: { transitions: unknown } }).payload.transitions, null);
     assert.match((await runCli(["service", "check", "--service", "web", "--origin", target.origin], {})).stdout, /probe history: the origin could not provide it/u);
+  } finally {
+    await target.close();
+  }
+});
+
+await test("service check exits 7 for an ongoing incident and 5 for a silent producer, with the evidence", async () => {
+  const target = await fixture();
+  target.service = { name: "web", hostIds: [HOST_A], healthUrl: `${target.origin}/health`, unit: null, createdAtMs: 1_700_000_000_000, health: { status: "ok", atMs: 1_700_000_000_000, httpStatus: 200, ms: 2, checks: [], reason: null } };
+  target.history = marked;
+  const toMs = Date.UTC(2026, 11, 19, 20, 19);
+  const producers = { state: "reporting", reporting: 1, stopped: 0, silentCount: 0, silent: [] };
+  const calm = { state: "ok", reason: "no operation meets the incident rule", atMs: toMs, fromMs: toMs - 86_400_000, toMs, rule: INCIDENT_RULE, operations: [], moreOperations: false, producers, gaps: [], notDetected: INCIDENT_BLIND_SPOT };
+  const check = async (incident: Record<string, unknown> | null, ...flags: string[]) => {
+    target.incident = incident;
+    return await runCli(["service", "check", "--service", "web", "--origin", target.origin, ...flags], {});
+  };
+  const incident = {
+    ...calm, state: "incident", reason: "registry.request: 92.0% fail now against a baseline of 0.0%",
+    operations: [{
+      operation: "registry.request", state: "failing", reason: "92.0% fail now against a baseline of 0.0%", source: "frames",
+      current: { fromMs: toMs - 300_000, toMs, events: 1126, failed: 1036, share: 0.92 }, threshold: 0.1,
+      baseline: { fromMs: toMs - 86_400_000, toMs: toMs - 180_000, events: 197_000, failed: 2, share: 0, hours: 12 },
+      sinceOnset: { onsetMs: toMs - 180_000, durationMs: 180_000, badMinutes: 3, events: 1126, failed: 1036, share: 0.92 }
+    }]
+  };
+  const silent = { ...calm, state: "silent", reason: "1 producer(s) stopped", producers: { ...producers, state: "silent", reporting: 0, silentCount: 1, silent: [{ id: "reader-a", startedAtMs: toMs - 7_200_000, lastReportedMs: toMs - 720_000, silentMs: 720_000 }] } };
+  try {
+    const failing = await check(incident, "--json");
+    assert.equal(failing.code, 7, failing.stdout + failing.stderr);
+    assert.deepEqual((JSON.parse(failing.stdout) as { payload: { incident: unknown } }).payload.incident, incident);
+    const text = (await check(incident)).stdout;
+    assert.match(text, /registry\.request: failing since 2026-12-19T20:16:00\.000Z, for 3 min/u);
+    assert.match(text, /now: 92\.0% \(1036 of 1126\) in the last 5 min/u);
+    assert.match(text, /baseline: median hour 0\.0%, over 2 failed of 197000 events .*threshold 10\.0%/u);
+    assert.match(text, /not detected: .*edge/u);
+
+    const quiet = await check(silent);
+    assert.equal(quiet.code, 5, quiet.stdout + quiet.stderr);
+    assert.match(quiet.stdout, /reader-a: silent for 12 min, last reported 2026-12-19T20:07:00\.000Z/u);
+
+    for (const state of ["ok", "idle", "stopped", "unknown"]) assert.equal((await check({ ...calm, state })).code, 0, state);
+    const older = await check(null);
+    assert.equal(older.code, 0);
+    assert.match(older.stdout, /incident: the origin could not provide it/u);
   } finally {
     await target.close();
   }

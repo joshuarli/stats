@@ -12,6 +12,7 @@ import { handleMaintenance } from "../../core/export/http.ts";
 import { initializeMaintenance } from "../../core/export/maintenance.ts";
 import { maintenanceState } from "../../core/export/snapshot.ts";
 import { APPLICATION_SNAPSHOT_POLICY } from "../application/schema.ts";
+import type { IncidentRead } from "../application/incident.ts";
 import type { ApplicationSummaryRead, ApplicationTelemetry } from "../application/telemetry.ts";
 
 export interface ObserveEnv {
@@ -90,6 +91,7 @@ export class ObservationStore extends DurableObject<ObserveEnv> implements Obser
   }
   async external(service: string, filter: ExternalFilter): Promise<ExternalRead> { return this.service.external(service, filter); }
   async externalProducers(service: string): Promise<ExternalProducers> { return this.service.externalProducers(service); }
+  async incident(service: string): Promise<IncidentRead> { return this.service.incident(service); }
   async externalOperations(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ExternalOperationsWindow> { return this.service.externalOperations(service, filter); }
   async applicationTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationTelemetry> { return this.service.applicationTelemetry(service, filter); }
   async platformTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<PlatformTelemetry> { return this.service.platformTelemetry(service, filter); }

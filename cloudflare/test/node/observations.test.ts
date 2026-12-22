@@ -132,6 +132,7 @@ await test("producer packages stay in the store that received them and only its 
     assert.deepEqual((await alpha.externalProducers("alpha")).producers, [{ name: "stats-producer", version: "0.4.0", lastSeenAtMs: T }]);
     assert.deepEqual(await beta.externalProducers("beta"), { producers: [] });
     assert.throws(() => alpha.externalProducers("beta"), RangeError);
+    assert.throws(() => alpha.incident("beta"), RangeError);
   } finally {
     registry.close();
     legacy.close();

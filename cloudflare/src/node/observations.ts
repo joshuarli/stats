@@ -69,6 +69,7 @@ export class NodeObservations {
         ...maintained,
         ingestExternal: (service, events, frames?: readonly IntervalFrame[], producer?: ProducerPackage) => { requireOwner(service); return maintained.ingestExternal(name, events, frames, producer); },
         externalProducers: service => { requireOwner(service); return maintained.externalProducers(name); },
+        incident: service => { requireOwner(service); return maintained.incident(name); },
         external: (service, filter) => { requireOwner(service); return maintained.external(name, filter); },
         externalOperations: (service, filter) => { requireOwner(service); return maintained.externalOperations(name, filter); }
       };
