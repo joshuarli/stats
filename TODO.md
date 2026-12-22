@@ -64,8 +64,7 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 
 - **Area:** Operations
 - **Where:** deploy/observer/observer.mjs; docs/openorange.md#independent-observer
-- **Problem:** The observer on Threadripper's host records alert transitions with `delivery: unconfigured`, so a sustained health, host or ingest failure sends no alert. The VM crash watchdog can restart the production writer guest. The owner accepted that a Threadripper outage stops both the writer and the observer, and deferred alert delivery on 2026-11-21.
-- **Progress (2026-12-22, branch `feat/sig-5-ongoing-incident`):** with `--incident-services` the observer also records `incident:NAME` and `silent:NAME` transitions from `service check`, still `delivery: unconfigured`. Deployed 2026-12-22 with `--incident-services stuff,stats`. Delivery remains.
+- **Problem:** The observer on Threadripper's host records alert transitions with `delivery: unconfigured`, so a sustained health, host or ingest failure sends no alert. The VM crash watchdog can restart the production writer guest. The owner accepted that a Threadripper outage stops both the writer and the observer, and deferred alert delivery on 2026-11-21. Progress (2026-12-22, branch `feat/sig-5-ongoing-incident`): with `--incident-services` the observer also records `incident:NAME` and `silent:NAME` transitions from `service check`, still `delivery: unconfigured`; deployed 2026-12-22 with `--incident-services stuff,stats`. The incident semantics branch adds `cancelling:NAME` locally, also unconfigured and undeployed. Delivery remains.
 - **Recommendation:** When the owner names a destination, deliver each outbox transition durably with retry, keeping the token out of argv. A hosted dead-man check would also cover a Threadripper outage.
 - **Fix with:** error-model
 - **Effort:** S

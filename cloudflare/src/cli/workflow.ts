@@ -16,9 +16,11 @@ All times are UTC. A window is half-open: [fromMs, toMs).
    service inspect adds its producer package version or unknown.
    pnpm --dir cloudflare -s statsctl service check --service stuff --json
    service check says in payload.incident whether an operation is failing far above its baseline
-   now, since when and for how long, or whether a producer went silent. Exit 7 is an incident or
-   a down probe, 5 a silent producer or a pending probe or marker. Read incident.state: exit 0
-   can still be unknown, and a failure at the edge never reaches Stats.
+   now, since when and for how long, whether cancellations jumped above their baseline (cancelling,
+   never an incident), or whether a producer went silent. Exit 7 is an incident or a down probe,
+   5 a silent producer, an unproven operation at 50% or more with no baseline, or a pending probe
+   or marker. Read incident.state: exit 0 can still be unknown because there is no interval-frame
+   coverage, and a failure at the edge never reaches Stats.
 
 2. Find a bottleneck and drill into it
    pnpm --dir cloudflare -s statsctl cost --project stats --window 1h --json

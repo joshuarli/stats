@@ -69,7 +69,7 @@ export class NodeObservations {
         ...maintained,
         ingestExternal: (service, events, frames?: readonly IntervalFrame[], producer?: ProducerPackage) => { requireOwner(service); return maintained.ingestExternal(name, events, frames, producer); },
         externalProducers: service => { requireOwner(service); return maintained.externalProducers(name); },
-        incident: service => { requireOwner(service); return maintained.incident(name); },
+        incident: service => { requireOwner(service); return maintained.incident(name, this.expectedProducers(name)); },
         external: (service, filter) => { requireOwner(service); return maintained.external(name, filter); },
         externalOperations: (service, filter) => { requireOwner(service); return maintained.externalOperations(name, filter); }
       };
@@ -80,6 +80,15 @@ export class NodeObservations {
     } catch (error) {
       db.close();
       throw error;
+    }
+  }
+
+  private expectedProducers(service: string): number | null {
+    try {
+      const row = this.legacy.prepare("SELECT expected_producers FROM services WHERE name = ?").get(service) as { expected_producers: number | null } | undefined;
+      return row?.expected_producers ?? null;
+    } catch {
+      return null;
     }
   }
 

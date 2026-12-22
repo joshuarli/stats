@@ -233,7 +233,7 @@ void test("the forward migration preserves legacy services without a health URL"
     assert.equal((await harness.core.fetch(new Request("https://installation/admin/services", { method: "POST", body: JSON.stringify({ name: "web", hostIds: [host.value.hostId], healthUrl: "https://web.example/health" }) }))).status, 201);
     harness.db.exec("UPDATE services SET health_url = NULL; DROP TABLE service_probe_results; DROP TABLE service_probe_round; UPDATE schema_version SET version = 10");
     migrate(nodeSqlScopes(harness.db).open());
-    assert.equal(harness.db.prepare("SELECT version FROM schema_version").get()!["version"], 12);
+    assert.equal(harness.db.prepare("SELECT version FROM schema_version").get()!["version"], 13);
     assert.equal((await (await harness.core.fetch(new Request("https://installation/services/web"))).json() as { health: { status: string } }).health.status, "missing");
   } finally { harness.close(); }
 });

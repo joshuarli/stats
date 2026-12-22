@@ -1,4 +1,4 @@
-import { MARKER_ID, MARKER_VERSION, HOST_ID, type Service, type ServiceDeploymentHistory, type ServiceMarker } from "../../core/installation/services.ts";
+import { HOST_ID, MARKER_ID, MARKER_VERSION, MAX_EXPECTED_PRODUCERS, type Service, type ServiceDeploymentHistory, type ServiceMarker } from "../../core/installation/services.ts";
 import { decodeService, decodeServiceDeploymentHistory, decodeServiceMarker, decodeServices } from "../../deployments/service-decode.ts";
 import type { Deployment } from "../../deployments/model.ts";
 import { credentialFileExists, credentialToken, prepareCredentialWrite, readCredentialJson, writeCredentialJson } from "../credential-file.ts";
@@ -68,6 +68,14 @@ function hostList(raw: string): string[] {
   const hosts = raw.split(",");
   if (!hosts.every(host => HOST_ID.test(host)) || new Set(hosts).size !== hosts.length) throw usageError("--host must be distinct host ids (h_ and 32 hex digits), comma-separated");
   return hosts.sort();
+}
+
+function expectedProducersOption(raw: string): number | null {
+  if (raw === "none") return null;
+  if (!/^[0-9]{1,3}$/u.test(raw)) throw usageError(`--expected-producers must be an integer from 1 to ${MAX_EXPECTED_PRODUCERS}, or none`);
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_EXPECTED_PRODUCERS) throw usageError(`--expected-producers must be an integer from 1 to ${MAX_EXPECTED_PRODUCERS}, or none`);
+  return value;
 }
 
 function requiredFile(context: CommandContext, option: string): string {
@@ -434,6 +442,7 @@ export const serviceCreateCommand = defineCommand<ServiceCreatePayload>({
     host: { type: "string", placeholder: "ID[,ID...]", required: true, description: "host ids the service runs on, comma-separated" },
     "health-url": { type: "string", placeholder: "URL", required: true, description: "https URL, or an http URL on the tailnet or loopback, probed for health" },
     unit: { type: "string", placeholder: "UNIT", description: "service manager unit or cgroup name shown on the service page" },
+    "expected-producers": { type: "string", placeholder: "N|none", description: "expected producer instances (lifetimes) for silence suppression; omit for today's behavior" },
     "credential-file": { type: "string", placeholder: "FILE", required: true, description: "new file to hold {name, hostIds, deployToken, ingestToken}, created mode 0600; never passed in argv" }
   },
   examples: ["statsctl service create --name stats-node --host h_0123456789abcdef0123456789abcdef --health-url https://stats.example/health --credential-file .work/credentials/stats-node.json"],
@@ -449,12 +458,15 @@ export const serviceCreateCommand = defineCommand<ServiceCreatePayload>({
     if (healthUrl === undefined || healthUrl.length === 0 || healthUrl.length > 2048) throw usageError("--health-url is required and must be at most 2048 characters");
     const unit = context.option("unit");
     if (unit !== undefined && !UNIT.test(unit)) throw usageError("--unit must be 1-128 letters, digits, or ._@- starting with a letter or digit");
+    const expectedRaw = context.option("expected-producers");
+    const expected = expectedRaw === undefined ? undefined : expectedProducersOption(expectedRaw);
     const prepared = prepareCredentialWrite(requiredFile(context, "credential-file"), { replace: false });
     const created = await context.http.postJson("/api/v1/admin/services", {
       name,
       hostIds,
       healthUrl,
-      ...(unit === undefined ? {} : { unit })
+      ...(unit === undefined ? {} : { unit }),
+      ...(expected === undefined ? {} : { expectedProducers: expected })
     }, decodeCreatedService);
     let credentialFile: string;
     try {
@@ -472,14 +484,15 @@ export const serviceCreateCommand = defineCommand<ServiceCreatePayload>({
       `created ${payload.name} with ${payload.hostIds.length} host${payload.hostIds.length === 1 ? "" : "s"}`,
       `credentials written to ${payload.credentialFile} (mode 0600); tokens are not printed`,
       `health url: ${payload.healthUrl ?? "none"}`,
-      `unit: ${payload.unit ?? "none"}`
+      `unit: ${payload.unit ?? "none"}`,
+      `expected producers: ${payload.expectedProducers ?? "unset"}`
     ];
   }
 });
 
 export const serviceUpdateCommand = defineCommand<Service>({
   name: "service update",
-  summary: "change a service's hosts, health URL, or unit",
+  summary: "change a service's hosts, health URL, unit, or expected producer instances",
   description: [
     "MUTATION: changes one service through PATCH /api/v1/admin/services/NAME. Options that are not given keep their stored value.",
     "Credentials and deployment markers are unchanged. The Node server and the OpenOrange target probe the health URL."
@@ -490,7 +503,8 @@ export const serviceUpdateCommand = defineCommand<Service>({
     service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" },
     host: { type: "string", placeholder: "ID[,ID...]", description: "replace the host ids the service runs on, comma-separated" },
     "health-url": { type: "string", placeholder: "URL", description: "https URL, or an http URL on the tailnet or loopback, probed for health" },
-    unit: { type: "string", placeholder: "UNIT", description: "service manager unit or cgroup name shown on the service page" }
+    unit: { type: "string", placeholder: "UNIT", description: "service manager unit or cgroup name shown on the service page" },
+    "expected-producers": { type: "string", placeholder: "N|none", description: "expected producer instances (lifetimes) for silence suppression; none clears it" }
   },
   examples: ["statsctl service update --service discover --health-url https://hq.17166969.xyz/healthz"],
   limitations: ["A host that is unknown or revoked is rejected and nothing changes."],
@@ -501,12 +515,15 @@ export const serviceUpdateCommand = defineCommand<Service>({
     const unit = context.option("unit");
     if (unit !== undefined && !UNIT.test(unit)) throw usageError("--unit must be 1-128 letters, digits, or ._@- starting with a letter or digit");
     const host = context.option("host");
+    const expectedRaw = context.option("expected-producers");
+    const expected = expectedRaw === undefined ? undefined : expectedProducersOption(expectedRaw);
     const body = {
       ...(host === undefined ? {} : { hostIds: hostList(host) }),
       ...(healthUrl === undefined ? {} : { healthUrl }),
-      ...(unit === undefined ? {} : { unit })
+      ...(unit === undefined ? {} : { unit }),
+      ...(expected === undefined ? {} : { expectedProducers: expected })
     };
-    if (Object.keys(body).length === 0) throw usageError("give at least one of --host, --health-url, or --unit");
+    if (Object.keys(body).length === 0) throw usageError("give at least one of --host, --health-url, --unit, or --expected-producers");
     const updated = await context.http.patchJson(`/api/v1/admin/services/${encodeURIComponent(name)}`, body, decodeService);
     if (updated.name !== name) throw transportError("contract", `the update answered for service ${updated.name}`);
     return { payload: updated };
@@ -516,7 +533,8 @@ export const serviceUpdateCommand = defineCommand<Service>({
       `updated ${payload.name}`,
       `hosts: ${payload.hostIds.join(", ")}`,
       `health url: ${payload.healthUrl ?? "none"}`,
-      `unit: ${payload.unit ?? "none"}`
+      `unit: ${payload.unit ?? "none"}`,
+      `expected producers: ${payload.expectedProducers ?? "unset"}`
     ];
   }
 });
@@ -546,6 +564,7 @@ export const serviceInspectCommand = defineCommand<ServiceInspectPayload>({
       ...table([
         ["hosts", service.hostIds.join(" ")],
         ["unit", service.unit ?? "-"],
+        ["expected producers", service.expectedProducers === undefined ? "unset" : String(service.expectedProducers)],
         ...cgroup.map(host => [`cgroup ${host.hostId ?? "(no host)"}`, `${CGROUP_LABEL[host.state]}: ${host.detail}`]),
         ["health url", service.healthUrl ?? "-"],
         ["health", service.health?.status === "down" ? `down: ${service.health.reason ?? "health check failed"}` : service.health?.status ?? (service.healthUrl === null ? "missing" : "unprobed")],
@@ -667,27 +686,40 @@ function probeHistoryLines(history: ServiceProbeTransitions | null): string[] {
   ];
 }
 
-const shareText = ({ events, failed, share }: { readonly events: number; readonly failed: number; readonly share: number }): string => `${(share * 100).toFixed(1)}% (${failed} of ${events})`;
+const shareText = ({ events, failed, cancelled, share, cancelledShare }: OperationIncident["current"]): string =>
+  `${(share * 100).toFixed(1)}% (${failed} of ${events - cancelled}) failed, ${cancelled} cancelled (${(cancelledShare * 100).toFixed(1)}%)`;
 const minutesText = (ms: number): string => `${Math.floor(ms / 60_000)} min`;
 
-function operationIncidentLines({ operation, state, reason, source, current, baseline, threshold, sinceOnset }: OperationIncident): string[] {
+function operationIncidentLines({ operation, state, reason, source, current, baseline, threshold, sinceOnset, cancellationBaseline, cancellationThreshold }: OperationIncident): string[] {
+  if (state === "cancelling" && sinceOnset === null) {
+    return [
+      `  ${operation}: ${state} (${reason})`,
+      `    now: ${(current.share * 100).toFixed(1)}% (${current.failed} of ${current.events - current.cancelled}) failed, ${current.cancelled} cancelled (${(current.cancelledShare * 100).toFixed(1)}%) in the last ${minutesText(current.toMs - current.fromMs)}; from ${source}`,
+      cancellationBaseline === null ? "    cancellation baseline: none"
+        : `    cancellation baseline: median hour ${(cancellationBaseline.cancelledShare * 100).toFixed(1)}%, threshold ${((cancellationThreshold ?? 0) * 100).toFixed(1)}%`
+    ];
+  }
   if (state === "clear" || state === "insufficient" || sinceOnset === null) return [`  ${operation}: ${state} (${reason})`];
   return [
     `  ${operation}: ${state} since ${timeText(sinceOnset.onsetMs)}, for ${minutesText(sinceOnset.durationMs)}`,
-    `    now: ${shareText(current)} in the last ${minutesText(current.toMs - current.fromMs)}; since onset: ${shareText(sinceOnset)}, ${sinceOnset.badMinutes} bad minutes; from ${source}`,
+    `    now: ${(current.share * 100).toFixed(1)}% (${current.failed} of ${current.events - current.cancelled}) in the last ${minutesText(current.toMs - current.fromMs)}, ${current.cancelled} cancelled (${(current.cancelledShare * 100).toFixed(1)}%); since onset: ${shareText({ ...sinceOnset, fromMs: 0, toMs: 0 })}, ${sinceOnset.badMinutes} bad minutes; from ${source}`,
     baseline === null ? "    baseline: none, too few events before the onset"
-      : `    baseline: median hour ${(baseline.share * 100).toFixed(1)}%, over ${baseline.failed} failed of ${baseline.events} events from ${timeText(baseline.fromMs)}; threshold ${((threshold ?? 0) * 100).toFixed(1)}%`
+      : `    baseline: median hour ${(baseline.share * 100).toFixed(1)}%, over ${baseline.failed} failed of ${baseline.events} events from ${timeText(baseline.fromMs)}; threshold ${((threshold ?? 0) * 100).toFixed(1)}%`,
+    ...(cancellationBaseline === null ? [] : [`    cancellation baseline: median hour ${(cancellationBaseline.cancelledShare * 100).toFixed(1)}%, threshold ${((cancellationThreshold ?? 0) * 100).toFixed(1)}%`])
   ];
 }
 
 function incidentLines(incident: IncidentRead | null): string[] {
-  if (incident === null) return ["incident: the origin could not provide it"];
+  if (incident === null) return ["incident: the origin could not provide it; incidents were not checked"];
   const { producers } = incident;
+  const unproven = incident.operations.some(operation => operation.state === "unproven");
+  const notChecked = incident.state === "unknown" && !unproven;
   return [
     `incident: ${incident.state} (${incident.reason})`,
+    ...(notChecked ? [`incidents were not checked: ${incident.reason}`] : []),
     ...incident.operations.slice(0, TEXT_ROWS).flatMap(operationIncidentLines),
     ...(incident.moreOperations || incident.operations.length > TEXT_ROWS ? ["  more operations failed; use --json"] : []),
-    `producers: ${producers.state}, ${producers.reporting} reporting, ${producers.silentCount} silent, ${producers.stopped} stopped`,
+    `producers: ${producers.state}, ${producers.reporting} reporting, ${producers.silentCount} silent, ${producers.stopped} stopped${producers.expected === null ? "" : `, expected ${producers.expected}`}`,
     ...producers.silent.slice(0, TEXT_ROWS).map(item => `  ${item.id}: silent for ${minutesText(item.silentMs)}, last reported ${timeText(item.lastReportedMs)}`),
     ...incident.gaps.map(gap => `  not covered: ${gap}`),
     `  not detected: ${incident.notDetected}`
@@ -699,14 +731,14 @@ export const serviceCheckCommand = defineCommand<ServiceCheckPayload>({
   summary: "check a service's health, latest marker, and whether an incident is happening now",
   description: [
     "Reads the service, its latest recorded health probe, its deployment history, and the probe's state changes of the last 7 days (time, status, HTTP status, reason).",
-    "Also says whether an incident is happening now. incident.state is incident when an operation's failure share is far above its baseline and has stayed there for at least 3 minutes, with the onset, duration, current share, baseline, threshold and sample sizes; silent when a producer stopped sending interval frames without a final one and nothing replaced it; unknown when coverage cannot tell; stopped after a clean shutdown; idle when producers send only heartbeats; ok otherwise.",
-    "Exit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending or a producer is silent, and 0 otherwise. Exit 0 does not mean the incident state is known: read incident.state."
+    "Also says whether an incident is happening now. incident.state is incident when an operation's failure share is far above its baseline and has stayed there for at least 3 minutes, with the onset, duration, current share, baseline, threshold and sample sizes; cancelling when cancellations jumped above their baseline without an incident; silent when a producer stopped sending interval frames without a final one and nothing replaced it; unknown when coverage cannot tell; stopped after a clean shutdown; idle when producers send only heartbeats; ok otherwise. A service with expected producer instances configured does not read silent while at least that many lifetimes report.",
+    "Exit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending, a producer is silent, or the incident state is unknown because an operation is failing at 50% or more with no baseline (unproven), and 0 otherwise. Exit 0 does not mean the incident state is known: read incident.state and the printed coverage note."
   ],
   access: "read",
   targets: ["orange", "node"],
   options: { service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" } },
   examples: ["statsctl service check --service stats-node", "statsctl service check --service stats-node --json"],
-  limitations: ["The health result is the latest probe recorded by the server.", "A failure before the producer, such as at the edge, never reaches Stats and is not detected.", "The failure share counts every outcome but ok, cancellations included, over whole minutes; an incident clears about 5 minutes after recovery.", "Only a producer that sends interval frames can read as silent, after 7 minutes without one; one killed without a final frame while its replacement already ran reads as silent for up to 24 hours.", "Probe history starts when the server first records a probe after it gained this table, keeps at most 200 changes per service for 7 days, and keeps each service's newest row however old; a changed health URL clears it."],
+  limitations: ["The health result is the latest probe recorded by the server.", "A failure before the producer, such as at the edge, never reaches Stats and is not detected.", "The failure share divides non-cancelled failures by completed events (events minus cancelled); the cancelled share divides cancelled by all events. Rollups carry an exact cancelled count, so they separate cancellations the same way; rollup rows without one count every non-ok event as a failure.", "Only a producer that sends interval frames can read as silent, after 7 minutes without one; a killed instance that cannot be told from a replacement reads as silent unless the service's expected producer instances are configured and at least that many report.", "Probe history starts when the server first records a probe after it gained this table, keeps at most 200 changes per service for 7 days, and keeps each service's newest row however old; a changed health URL clears it."],
   async run(context) {
     const name = requireService(context);
     const [service, history, transitions, incident] = await Promise.all([readServiceConfig(context, name), readServiceHistory(context, name), readProbeHistory(context, name), readServiceIncident(context, name)]);
@@ -715,7 +747,8 @@ export const serviceCheckCommand = defineCommand<ServiceCheckPayload>({
       ? { state: health.status === "missing" ? "down" : "unavailable", status: null, ms: null, detail: health.status }
       : { state: health.status === "down" ? "down" : "up", status: health.httpStatus, ms: health.ms, detail: health.reason ?? health.status };
     const latest = latestServiceMarker(history);
-    const exit = probe.state === "down" || incident?.state === "incident" ? EXIT.regressed : probe.state === "unavailable" || latest === null || incident?.state === "silent" ? EXIT.pending : EXIT.ok;
+    const unproven = incident?.state === "unknown" && incident.operations.some(operation => operation.state === "unproven");
+    const exit = probe.state === "down" || incident?.state === "incident" ? EXIT.regressed : probe.state === "unavailable" || latest === null || incident?.state === "silent" || unproven ? EXIT.pending : EXIT.ok;
     return {
       payload: { name: service.name, healthUrl: service.healthUrl, unit: service.unit, hostIds: service.hostIds, latest, probe, health, transitions, incident },
       exit

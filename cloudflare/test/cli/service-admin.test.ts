@@ -146,6 +146,41 @@ await test("service create refuses an existing file and a symbolic link before a
   }
 });
 
+await test("service create and update set or clear expected producer instances", async () => {
+  const { handler, seen } = captured((request, response, body) => {
+    if (request.method === "POST" && request.url === "/api/v1/admin/services") {
+      sendJson(response, { ...service, ...JSON.parse(body) as object, deployToken: OLD_DEPLOY, ingestToken: OLD_INGEST }, 201);
+      return;
+    }
+    if (request.method === "PATCH" && request.url === "/api/v1/admin/services/web") {
+      const patch = JSON.parse(body) as Record<string, unknown>;
+      const expected = "expectedProducers" in patch ? patch["expectedProducers"] : 3;
+      sendJson(response, { ...service, ...(expected === null ? {} : { expectedProducers: expected }) });
+      return;
+    }
+    sendJson(response, { error: { code: "not_found", message: "missing" } }, 404);
+  });
+  const origin = await fakeOrigin(handler);
+  try {
+    const file = join(scratch, "expected.json");
+    const created = await runCli(["service", "create", "--name", "web", "--host", HOST_A, "--health-url", service.healthUrl, "--expected-producers", "3", "--credential-file", file, "--origin", origin.origin, "--json"], {});
+    assert.equal(created.code, 0, created.stdout + created.stderr);
+    assert.deepEqual(JSON.parse(seen[0]!.body), { name: "web", hostIds: [HOST_A], healthUrl: service.healthUrl, expectedProducers: 3 });
+    assert.equal((JSON.parse(created.stdout) as { payload: { expectedProducers: number } }).payload.expectedProducers, 3);
+    const updated = await runCli(["service", "update", "--service", "web", "--expected-producers", "2", "--origin", origin.origin, "--json"], {});
+    assert.equal(updated.code, 0, updated.stdout + updated.stderr);
+    assert.deepEqual(JSON.parse(seen[1]!.body), { expectedProducers: 2 });
+    assert.equal((JSON.parse(updated.stdout) as { payload: { expectedProducers: number } }).payload.expectedProducers, 2);
+    const cleared = await runCli(["service", "update", "--service", "web", "--expected-producers", "none", "--origin", origin.origin, "--json"], {});
+    assert.equal(cleared.code, 0, cleared.stdout + cleared.stderr);
+    assert.deepEqual(JSON.parse(seen[2]!.body), { expectedProducers: null });
+    const invalid = await runCli(["service", "update", "--service", "web", "--expected-producers", "0", "--origin", origin.origin], {});
+    assert.equal(invalid.code, 2, invalid.stdout + invalid.stderr);
+  } finally {
+    await origin.close();
+  }
+});
+
 await test("service inspect reads the service and its newest marker", async () => {
   const { handler, seen } = captured((request, response) => {
     if (request.method === "GET" && request.url === "/api/v1/services/web") return sendJson(response, service);

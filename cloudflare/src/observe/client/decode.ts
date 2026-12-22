@@ -538,13 +538,13 @@ export function decodeExternalProducers(value: unknown): ExternalProducers {
   };
 }
 
-const INCIDENT_STATES: readonly IncidentState[] = ["incident", "silent", "unknown", "stopped", "idle", "ok"];
-const OPERATION_INCIDENT_STATES: readonly OperationIncidentState[] = ["failing", "unproven", "insufficient", "clear"];
+const INCIDENT_STATES: readonly IncidentState[] = ["incident", "silent", "cancelling", "unknown", "stopped", "idle", "ok"];
+const OPERATION_INCIDENT_STATES: readonly OperationIncidentState[] = ["failing", "unproven", "cancelling", "insufficient", "clear"];
 const PRODUCERS_STATES: readonly ProducersState[] = ["reporting", "silent", "stopped", "unknown"];
 const INCIDENT_SOURCES: readonly IncidentSource[] = ["frames", "rollups", "mixed"];
 
 function failureShare(fields: Fields, what: string): FailureShare {
-  return { events: integer(fields["events"], `${what} events`), failed: integer(fields["failed"], `${what} failed`), share: measure(fields["share"], `${what} share`) };
+  return { events: integer(fields["events"], `${what} events`), failed: integer(fields["failed"], `${what} failed`), cancelled: integer(fields["cancelled"], `${what} cancelled`), share: measure(fields["share"], `${what} share`), cancelledShare: measure(fields["cancelledShare"], `${what} cancelled share`) };
 }
 
 export function decodeIncident(value: unknown): IncidentRead {
@@ -562,6 +562,7 @@ export function decodeIncident(value: unknown): IncidentRead {
       const row = record(item, "incident operation");
       const current = record(row["current"], "incident current window");
       const baseline = row["baseline"] === null ? null : record(row["baseline"], "incident baseline");
+      const cancellationBaseline = row["cancellationBaseline"] === null ? null : record(row["cancellationBaseline"], "incident cancellation baseline");
       const since = row["sinceOnset"] === null ? null : record(row["sinceOnset"], "incident onset");
       return {
         operation: text(row["operation"], "incident operation name", 64),
@@ -574,7 +575,10 @@ export function decodeIncident(value: unknown): IncidentRead {
         sinceOnset: since === null ? null : {
           ...failureShare(since, "incident onset"), onsetMs: integer(since["onsetMs"], "incident onset time"),
           durationMs: integer(since["durationMs"], "incident duration"), badMinutes: integer(since["badMinutes"], "incident bad minutes")
-        }
+        },
+        cancellationRise: bool(row["cancellationRise"], "incident cancellation rise"),
+        cancellationBaseline: cancellationBaseline === null ? null : { ...span(cancellationBaseline, "incident cancellation baseline"), ...failureShare(cancellationBaseline, "incident cancellation baseline"), hours: integer(cancellationBaseline["hours"], "incident cancellation baseline hours") },
+        cancellationThreshold: nullableMeasure(row["cancellationThreshold"], "incident cancellation threshold")
       };
     }, "incident operations"),
     moreOperations: bool(fields["moreOperations"], "incident more operations"),
@@ -583,6 +587,7 @@ export function decodeIncident(value: unknown): IncidentRead {
       reporting: integer(producers["reporting"], "reporting producers"),
       stopped: integer(producers["stopped"], "stopped producers"),
       silentCount: integer(producers["silentCount"], "silent producer count"),
+      expected: nullableInteger(producers["expected"], "incident producers expected"),
       silent: list(producers["silent"], MAX_SILENT_PRODUCERS, item => {
         const row = record(item, "silent producer");
         return { id: text(row["id"], "silent producer id", 64), startedAtMs: integer(row["startedAtMs"], "silent producer start"), lastReportedMs: integer(row["lastReportedMs"], "silent producer last report"), silentMs: integer(row["silentMs"], "silent producer time") };

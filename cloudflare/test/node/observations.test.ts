@@ -9,7 +9,7 @@ import { nodeSqlScopes } from "../../src/node/sql.ts";
 import { createObserveService } from "../../src/observe/core/service.ts";
 import { initializeStore } from "../../src/observe/core/store.ts";
 import { CLEANUP_BATCH, RETENTION_MS } from "../../src/observe/core/limits.ts";
-import type { ExternalEvent } from "../../src/observe/ingest/model.ts";
+import type { ExternalEvent, IntervalFrame } from "../../src/observe/ingest/model.ts";
 import { scratchDirectory } from "./support.ts";
 
 const T = Date.UTC(2026, 10, 10);
@@ -133,6 +133,45 @@ await test("producer packages stay in the store that received them and only its 
     assert.deepEqual(await beta.externalProducers("beta"), { producers: [] });
     assert.throws(() => alpha.externalProducers("beta"), RangeError);
     assert.throws(() => alpha.incident("beta"), RangeError);
+  } finally {
+    registry.close();
+    legacy.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+await test("the observation store reads the service's expected producer count from the service catalog", async () => {
+  const directory = scratchDirectory("observe-expected");
+  const path = join(directory, "stats.sqlite");
+  const legacy = new DatabaseSync(path);
+  initializeStore(nodeSqlScopes(legacy).open());
+  const MINUTE = 60_000;
+  legacy.exec("CREATE TABLE services (name TEXT PRIMARY KEY, expected_producers INTEGER)");
+  legacy.prepare("INSERT INTO services (name, expected_producers) VALUES (?, ?)").run("alpha", 1);
+  const frame = (id: string, startedAtMs: number, fromMs: number, toMs: number): IntervalFrame => ({
+    schemaVersion: 1, producer: { id, startedAtMs }, sequence: 1, fromMs, toMs, final: false,
+    totals: { recorded: 1, failed: 0, invalid: 0, sampledOut: 0, eventsDropped: 0 },
+    series: [{ release: "r1", operation: "save", outcome: "ok", count: 1, kept: 0, durationMsSum: 1, durationMsMax: 1, buckets: [[1, 1]], work: {} }],
+    overflow: { series: 0, count: 0, failed: 0 }
+  });
+  const registry = new NodeObservations(legacy, path, { now: () => T });
+  try {
+    const alpha = registry.forService("alpha");
+    const startedAtMs = T - 13 * MINUTE;
+    await alpha.ingestExternal("alpha", [], [frame("dead", startedAtMs, T - 13 * MINUTE, T - 12 * MINUTE), frame("live", startedAtMs, T - MINUTE, T)]);
+    const enough = await alpha.incident("alpha");
+    assert.equal(enough.state, "ok", enough.reason);
+    assert.equal(enough.producers.expected, 1);
+    assert.equal(enough.producers.reporting, 1);
+    assert.deepEqual(enough.producers.silent.map(item => item.id), ["dead"]);
+    legacy.prepare("UPDATE services SET expected_producers = ? WHERE name = ?").run(2, "alpha");
+    const short = await alpha.incident("alpha");
+    assert.equal(short.state, "silent", short.reason);
+    assert.equal(short.producers.expected, 2);
+    legacy.prepare("UPDATE services SET expected_producers = NULL WHERE name = ?").run("alpha");
+    const unset = await alpha.incident("alpha");
+    assert.equal(unset.state, "silent", unset.reason);
+    assert.equal(unset.producers.expected, null);
   } finally {
     registry.close();
     legacy.close();

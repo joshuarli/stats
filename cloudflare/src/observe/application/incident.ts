@@ -10,17 +10,26 @@ const HOUR_MINUTES = 60;
 
 export interface MinuteCount {
   readonly atMs: number;
+  /** All recorded operations, cancellations included. */
   readonly events: number;
+  /** Outcomes other than `ok` and `cancelled`. */
   readonly failed: number;
+  readonly cancelled: number;
 }
 
-const share = (events: number, failed: number): number => events === 0 ? 0 : failed / events;
+const share = (events: number, cancelled: number, failed: number): number => events - cancelled <= 0 ? 0 : failed / (events - cancelled);
+const cancelledShare = (events: number, cancelled: number): number => events === 0 ? 0 : cancelled / events;
 const percent = (value: number): string => `${(value * 100).toFixed(1)}%`;
 
 function total(minutes: readonly MinuteCount[]): FailureShare {
-  let events = 0, failed = 0;
-  for (const minute of minutes) { events += minute.events; failed += minute.failed; }
-  return { events, failed, share: share(events, failed) };
+  let events = 0, failed = 0, cancelled = 0;
+  for (const minute of minutes) { events += minute.events; failed += minute.failed; cancelled += minute.cancelled; }
+  return { events, failed, cancelled, share: share(events, cancelled, failed), cancelledShare: cancelledShare(events, cancelled) };
+}
+
+function median(values: readonly number[]): number | null {
+  const ordered = [...values].sort((left, right) => left - right);
+  return ordered.length === 0 ? null : ordered[Math.floor((ordered.length - 1) / 2)]!;
 }
 
 export function failureThreshold(baseline: number): number {
@@ -39,7 +48,7 @@ function startOfFailingStretch(minutes: readonly MinuteCount[], currentShare: nu
   let sum = 0, best = 0, onset: number | null = null, sinceBest = 0;
   for (let index = minutes.length - 1; index >= 0; index--) {
     const minute = minutes[index]!;
-    sum += minute.failed - minute.events * currentShare / 2;
+    sum += minute.failed - (minute.events - minute.cancelled) * currentShare / 2;
     if (sum > best) { best = sum; onset = index; sinceBest = 0; }
     else if (++sinceBest >= INCIDENT_RULE.recoveryMinutes) break;
   }
@@ -56,35 +65,57 @@ function baselineOf(before: readonly MinuteCount[], onsetMs: number): OperationI
     group.push(minute);
     hours.set(hour, group);
   }
-  const shares = [...hours.values()].map(total).filter(hour => hour.events >= INCIDENT_RULE.minEvents).map(hour => hour.share).sort((left, right) => left - right);
-  return { ...counted, share: shares[Math.floor((shares.length - 1) / 2)] ?? counted.share, hours: shares.length, fromMs: before[0]!.atMs, toMs: onsetMs };
+  const retained = [...hours.values()].map(total).filter(hour => hour.events >= INCIDENT_RULE.minEvents);
+  const shares = retained.map(hour => hour.share);
+  const cancelledShares = retained.map(hour => hour.cancelledShare);
+  return {
+    ...counted,
+    share: median(shares) ?? counted.share,
+    cancelledShare: median(cancelledShares) ?? counted.cancelledShare,
+    hours: shares.length,
+    fromMs: before[0]!.atMs,
+    toMs: onsetMs
+  };
+}
+
+function cancellationEvidence(counted: readonly MinuteCount[], current: OperationIncident["current"]): Pick<OperationIncident, "cancellationRise" | "cancellationBaseline" | "cancellationThreshold"> {
+  const baseline = baselineOf(counted.filter(minute => minute.atMs < current.fromMs), current.fromMs);
+  if (baseline === null) return { cancellationRise: false, cancellationBaseline: null, cancellationThreshold: null };
+  const threshold = failureThreshold(baseline.cancelledShare);
+  const rising = current.cancelled >= INCIDENT_RULE.minFailed && current.cancelledShare > baseline.cancelledShare && current.cancelledShare >= threshold;
+  return { cancellationRise: rising, cancellationBaseline: baseline, cancellationThreshold: threshold };
 }
 
 /** Judges one operation from its whole-minute counts, oldest first, up to `toMs`. */
 export function judgeOperation(operation: string, source: IncidentSource, minutes: readonly MinuteCount[], toMs: number): OperationIncident {
   const counted = minutes.filter(minute => minute.events > 0 && minute.atMs < toMs);
   const current = currentWindow(counted, toMs);
+  const cancellation = cancellationEvidence(counted, current);
   const result = (state: OperationIncidentState, reason: string, evidence: Partial<Pick<OperationIncident, "baseline" | "threshold" | "sinceOnset">> = {}): OperationIncident =>
-    ({ operation, state, reason, source, current, baseline: null, threshold: null, sinceOnset: null, ...evidence });
+    ({ operation, state, reason, source, current, baseline: null, threshold: null, sinceOnset: null, ...cancellation, ...evidence });
+  const clear = (reason: string, evidence: Partial<Pick<OperationIncident, "baseline" | "threshold" | "sinceOnset">> = {}): OperationIncident =>
+    cancellation.cancellationRise && cancellation.cancellationBaseline !== null
+      ? result("cancelling", `${percent(current.cancelledShare)} cancelled now against a baseline of ${percent(cancellation.cancellationBaseline.cancelledShare)}`, evidence)
+      : result("clear", reason, evidence);
   if (current.events < INCIDENT_RULE.minEvents) return result("insufficient", `${current.events} events in the last ${INCIDENT_RULE.maxCurrentMinutes} minutes; ${INCIDENT_RULE.minEvents} are needed`);
-  if (current.share < INCIDENT_RULE.minRise) return result("clear", `${percent(current.share)} fail now, below the least rise of ${percent(INCIDENT_RULE.minRise)}`);
+  if (current.share < INCIDENT_RULE.minRise) return clear(`${percent(current.share)} fail now, below the least rise of ${percent(INCIDENT_RULE.minRise)}`);
   let index = startOfFailingStretch(counted, current.share);
-  if (index === null) return result("clear", "failures stopped within the current window");
+  if (index === null) return clear("failures stopped within the current window");
   const early = baselineOf(counted.slice(0, index), counted[index]!.atMs);
   const earlyThreshold = early === null ? null : failureThreshold(early.share);
-  while (earlyThreshold !== null && index > 0 && counted[index - 1]!.atMs === counted[index]!.atMs - MINUTE_MS && share(counted[index - 1]!.events, counted[index - 1]!.failed) >= earlyThreshold) index--;
+  while (earlyThreshold !== null && index > 0 && counted[index - 1]!.atMs === counted[index]!.atMs - MINUTE_MS && share(counted[index - 1]!.events, counted[index - 1]!.cancelled, counted[index - 1]!.failed) >= earlyThreshold) index--;
   const onsetMs = counted[index]!.atMs;
   const since = counted.slice(index);
   const baseline = baselineOf(counted.slice(0, index), onsetMs);
   const threshold = baseline === null ? null : failureThreshold(baseline.share);
   const least = threshold ?? INCIDENT_RULE.unprovenShare;
-  const sinceOnset = { onsetMs, durationMs: toMs - onsetMs, badMinutes: since.filter(minute => share(minute.events, minute.failed) >= least).length, ...total(since) };
+  const sinceOnset = { onsetMs, durationMs: toMs - onsetMs, badMinutes: since.filter(minute => share(minute.events, minute.cancelled, minute.failed) >= least).length, ...total(since) };
   const evidence = { baseline, threshold };
   if (current.share < least || sinceOnset.share < least) {
-    return result("clear", baseline === null ? `${percent(current.share)} fail, with no healthier period before it to compare` : `${percent(current.share)} fail now, below the threshold of ${percent(least)}`, evidence);
+    return clear(baseline === null ? `${percent(current.share)} fail, with no healthier period before it to compare` : `${percent(current.share)} fail now, below the threshold of ${percent(least)}`, evidence);
   }
   if (sinceOnset.badMinutes < INCIDENT_RULE.minBadMinutes || sinceOnset.failed < INCIDENT_RULE.minFailed || sinceOnset.events < INCIDENT_RULE.minEvents) {
-    return result("clear", `not sustained: ${sinceOnset.badMinutes} bad minutes and ${sinceOnset.failed} failures of ${sinceOnset.events} events`, evidence);
+    return clear(`not sustained: ${sinceOnset.badMinutes} bad minutes and ${sinceOnset.failed} failures of ${sinceOnset.events} events`, evidence);
   }
   if (baseline === null) return result("unproven", `${percent(current.share)} fail, but fewer than ${INCIDENT_RULE.minBaselineEvents} events came before it, so there is no baseline`, { ...evidence, sinceOnset });
   return result("failing", `${percent(current.share)} fail now against a baseline of ${percent(baseline.share)}`, { ...evidence, sinceOnset });
@@ -102,7 +133,7 @@ export interface ProducerLifetime {
  * A lifetime that stopped reporting without a final frame counts as replaced, not silent, when a later start accounts for it.
  * Starts are first set against the lifetimes that ended with a final frame since, so a rolling restart cannot hide a dead instance.
  */
-export function judgeProducers(lifetimes: readonly ProducerLifetime[], nowMs: number): IncidentProducers {
+export function judgeProducers(lifetimes: readonly ProducerLifetime[], nowMs: number, expectedProducers: number | null = null): IncidentProducers {
   const stopped = lifetimes.filter(lifetime => lifetime.final);
   const overdue = lifetimes.filter(lifetime => !lifetime.final && nowMs - lifetime.lastReportedMs > INCIDENT_RULE.silentAfterMs).sort((left, right) => right.lastReportedMs - left.lastReportedMs);
   const reporting = lifetimes.length - stopped.length - overdue.length;
@@ -115,22 +146,26 @@ export function judgeProducers(lifetimes: readonly ProducerLifetime[], nowMs: nu
     else silent.push({ id, startedAtMs, lastReportedMs, silentMs: nowMs - lastReportedMs });
   }
   silent.reverse();
+  const enough = expectedProducers !== null && reporting >= expectedProducers;
   return {
-    state: silent.length > 0 ? "silent" : reporting > 0 ? "reporting" : stopped.length > 0 ? "stopped" : "unknown",
-    reporting, stopped: stopped.length, silentCount: silent.length, silent: silent.slice(0, MAX_SILENT_PRODUCERS)
+    state: silent.length > 0 && !enough ? "silent" : reporting > 0 ? "reporting" : stopped.length > 0 ? "stopped" : "unknown",
+    reporting, stopped: stopped.length, silentCount: silent.length, expected: expectedProducers, silent: silent.slice(0, MAX_SILENT_PRODUCERS)
   };
 }
 
 const DIGEST_SERIES = `FROM ${FRAME_DIGEST_TABLE} d, json_each(d.digest, '$[7]') s WHERE d.service = ? AND d.from_ms >= ? AND d.from_ms < ?`;
-const DIGEST_FAILURES = "SUM(CASE WHEN json_extract(s.value, '$[1]') = 1 THEN 0 ELSE json_extract(s.value, '$[2]') END)";
+const DIGEST_FAILURES = "SUM(CASE WHEN json_extract(s.value, '$[1]') = 1 THEN 0 ELSE MAX(json_extract(s.value, '$[2]') - COALESCE(json_extract(s.value, '$[5]'), 0), 0) END)";
+const DIGEST_CANCELLED = "SUM(CASE WHEN json_extract(s.value, '$[1]') = 1 THEN 0 ELSE MIN(MAX(COALESCE(json_extract(s.value, '$[5]'), 0), 0), json_extract(s.value, '$[2]')) END)";
 const ROLLUP_MINUTES = `FROM ${APPLICATION_ROLLUP_TABLE} WHERE service = ? AND resolution = ${MINUTE_MS} AND bucket >= ? AND bucket < ? AND operation_present = 1`;
-const CANDIDATES = `HAVING failures > 0 ORDER BY failures DESC, operation LIMIT ${MAX_INCIDENT_OPERATIONS + 1}`;
+const ROLLUP_FAILURES = "SUM(CASE WHEN failed > COALESCE(cancelled, 0) THEN failed - COALESCE(cancelled, 0) ELSE 0 END)";
+const ROLLUP_CANCELLED = "SUM(MIN(MAX(COALESCE(cancelled, 0), 0), events))";
+const CANDIDATES = `HAVING failures > 0 OR cancelled > 0 ORDER BY failures DESC, cancelled DESC, operation LIMIT ${MAX_INCIDENT_OPERATIONS + 1}`;
 export const INCIDENT_SQL = {
-  frameCandidates: `SELECT json_extract(s.value, '$[0]') AS operation, ${DIGEST_FAILURES} AS failures ${DIGEST_SERIES} GROUP BY 1 ${CANDIDATES}`,
-  rollupCandidates: `SELECT operation, SUM(failed) AS failures ${ROLLUP_MINUTES} GROUP BY operation ${CANDIDATES}`,
+  frameCandidates: `SELECT json_extract(s.value, '$[0]') AS operation, ${DIGEST_FAILURES} AS failures, ${DIGEST_CANCELLED} AS cancelled ${DIGEST_SERIES} GROUP BY 1 ${CANDIDATES}`,
+  rollupCandidates: `SELECT operation, ${ROLLUP_FAILURES} AS failures, ${ROLLUP_CANCELLED} AS cancelled ${ROLLUP_MINUTES} GROUP BY operation ${CANDIDATES}`,
   frameHistory: `SELECT from_ms AS fromMs, digest FROM ${FRAME_DIGEST_TABLE} WHERE service = ? AND from_ms >= ? AND from_ms < ? ORDER BY from_ms`,
   frameBudget: `SELECT from_ms AS fromMs FROM ${FRAME_DIGEST_TABLE} WHERE service = ? AND from_ms < ? ORDER BY from_ms DESC LIMIT 1 OFFSET ${INCIDENT_RULE.maxHistoryFrames}`,
-  rollupMinutes: `SELECT operation, bucket AS atMs, events, failed ${ROLLUP_MINUTES} AND operation IN (SELECT value FROM json_each(?)) ORDER BY bucket`,
+  rollupMinutes: `SELECT operation, bucket AS atMs, events, failed, cancelled ${ROLLUP_MINUTES} AND operation IN (SELECT value FROM json_each(?)) ORDER BY bucket`,
   lifetimes: `SELECT d.producer_id AS id, json_extract(d.digest, '$[0]') AS startedAtMs, json_extract(d.digest, '$[1]') AS final, d.to_ms AS lastReportedMs
     FROM (SELECT producer_id, MAX(sequence) AS sequence, from_ms FROM ${FRAME_DIGEST_TABLE} WHERE service = ? AND from_ms >= ? GROUP BY producer_id) newest
     CROSS JOIN ${FRAME_DIGEST_TABLE} d ON d.service = ? AND d.from_ms = newest.from_ms AND d.producer_id = newest.producer_id AND d.sequence = newest.sequence`,
@@ -142,10 +177,14 @@ export const INCIDENT_SQL = {
 } as const;
 
 type CountRow = MinuteCount & { readonly operation: string };
+type RollupRow = { readonly operation: string; readonly atMs: number; readonly events: number; readonly failed: number | null; readonly cancelled: number | null };
 
 function* frameMinutes(rows: Iterable<{ readonly fromMs: number; readonly digest: string }>): Generator<CountRow> {
   for (const { fromMs, digest } of rows) {
-    for (const [operation, success, count] of (JSON.parse(digest) as FrameDigestTuple)[7]) yield { operation, atMs: fromMs - fromMs % MINUTE_MS, events: count, failed: success === 1 ? 0 : count };
+    for (const [operation, success, count, , , rawCancelled] of (JSON.parse(digest) as FrameDigestTuple)[7]) {
+      const cancelled = success === 1 ? 0 : Math.min(count, Math.max(Number(rawCancelled ?? 0), 0));
+      yield { operation, atMs: fromMs - fromMs % MINUTE_MS, events: count, failed: success === 1 ? 0 : Math.max(count - cancelled, 0), cancelled };
+    }
   }
 }
 type LifetimeRow = Omit<ProducerLifetime, "final"> & { readonly final: number };
@@ -153,28 +192,28 @@ type LifetimeRow = Omit<ProducerLifetime, "final"> & { readonly final: number };
 function readMinutes(db: SqlStatements, service: string, fromMs: number, toMs: number, operations: readonly string[], sampledSinceMs: number): Map<string, { source: IncidentSource; minutes: MinuteCount[] }> {
   const names = JSON.stringify(operations);
   const grouped = new Map(operations.map(operation => [operation, { frames: [] as MinuteCount[], rollups: [] as MinuteCount[] }]));
-  for (const { operation, atMs, events, failed } of frameMinutes(db.rows(INCIDENT_SQL.frameHistory, service, fromMs, toMs))) {
+  for (const { operation, atMs, events, failed, cancelled } of frameMinutes(db.rows(INCIDENT_SQL.frameHistory, service, fromMs, toMs))) {
     const frames = grouped.get(operation)?.frames;
     if (frames === undefined) continue;
     const last = frames.at(-1);
-    if (last?.atMs === atMs) frames[frames.length - 1] = { atMs, events: last.events + events, failed: last.failed + failed };
-    else frames.push({ atMs, events, failed });
+    if (last?.atMs === atMs) frames[frames.length - 1] = { atMs, events: last.events + events, failed: last.failed + failed, cancelled: last.cancelled + cancelled };
+    else frames.push({ atMs, events, failed, cancelled });
   }
-  for (const { operation, ...minute } of db.rows<CountRow>(INCIDENT_SQL.rollupMinutes, service, fromMs, toMs, names)) {
+  for (const { operation, atMs, events, failed, cancelled } of db.rows<RollupRow>(INCIDENT_SQL.rollupMinutes, service, fromMs, toMs, names)) {
     const group = grouped.get(operation);
+    const minute = { atMs, events, cancelled: Math.min(events, Math.max(cancelled ?? 0, 0)), failed: Math.max((failed ?? 0) - Math.min(events, Math.max(cancelled ?? 0, 0)), 0) };
     if (group !== undefined && minute.atMs + MINUTE_MS <= Math.min(group.frames[0]?.atMs ?? Infinity, sampledSinceMs)) group.rollups.push(minute);
   }
   return new Map([...grouped].map(([operation, { frames, rollups }]) =>
     [operation, { source: frames.length === 0 ? "rollups" : rollups.length === 0 ? "frames" : "mixed", minutes: [...rollups, ...frames] }]));
 }
 
-const OPERATION_ORDER: readonly OperationIncidentState[] = ["failing", "unproven", "insufficient", "clear"];
-
+const OPERATION_ORDER: readonly OperationIncidentState[] = ["failing", "unproven", "cancelling", "insufficient", "clear"];
 /**
  * Says whether a service has an incident now, from exact frame counts and, for a producer without frames, its unsampled minute rollups.
- * It reads the last 30 minutes, then up to 24 hours or 15,000 frames for at most 20 operations that failed in them.
+ * It reads the last 30 minutes, then up to 24 hours or 15,000 frames for at most 20 operations that failed or were cancelled in them.
  */
-export function readIncident(db: SqlStatements, service: string, nowMs: number): IncidentRead {
+export function readIncident(db: SqlStatements, service: string, nowMs: number, expectedProducers: number | null = null): IncidentRead {
   const toMs = Math.floor(nowMs / MINUTE_MS) * MINUTE_MS;
   const lookbackMs = toMs - INCIDENT_RULE.lookbackMinutes * MINUTE_MS;
   const recentMs = toMs - INCIDENT_RULE.maxCurrentMinutes * MINUTE_MS;
@@ -186,7 +225,7 @@ export function readIncident(db: SqlStatements, service: string, nowMs: number):
   let rows = db.rows<LifetimeRow>(INCIDENT_SQL.lifetimes, service, lookbackMs, service);
   if (rows.length === 0 && !active) rows = db.rows<LifetimeRow>(INCIDENT_SQL.newestFrame, service);
   const lifetimes = rows.map(row => ({ ...row, final: row.final === 1 }));
-  const producers = judgeProducers(lifetimes, nowMs);
+  const producers = judgeProducers(lifetimes, nowMs, expectedProducers);
 
   const sampledSinceMs = db.rows<{ atMs: number | null }>(INCIDENT_SQL.sampledSince, service, lookbackMs)[0]?.atMs ?? Infinity;
   const framed = new Set(lifetimes.map(lifetime => lifetime.id));
@@ -197,25 +236,27 @@ export function readIncident(db: SqlStatements, service: string, nowMs: number):
   if (framed.size > 0 && unframed.some(sender => sender.sampled === 0)) gaps.push("a producer without interval frames sends events beside framed ones; its share of a framed operation is not counted");
   if (overflowed > 0) gaps.push(`${overflowed} operations in the last ${INCIDENT_RULE.maxCurrentMinutes} minutes overflowed their frames and name no operation`);
 
-  const failures = new Map<string, number>();
+  const candidates = new Map<string, { failures: number; cancelled: number }>();
   for (const query of [INCIDENT_SQL.rollupCandidates, INCIDENT_SQL.frameCandidates]) {
-    for (const row of db.rows<{ operation: string; failures: number }>(query, service, recentMs, toMs)) failures.set(row.operation, row.failures);
+    for (const row of db.rows<{ operation: string; failures: number; cancelled: number }>(query, service, recentMs, toMs)) candidates.set(row.operation, { failures: row.failures, cancelled: row.cancelled });
   }
-  const candidates = [...failures].sort((left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : 1)).map(([operation]) => operation);
-  const read = candidates.slice(0, MAX_INCIDENT_OPERATIONS);
+  const ordered = [...candidates].sort((left, right) => right[1].failures - left[1].failures || right[1].cancelled - left[1].cancelled || (left[0] < right[0] ? -1 : 1)).map(([operation]) => operation);
+  const read = ordered.slice(0, MAX_INCIDENT_OPERATIONS);
   const operations = read.length === 0 ? [] : [...readMinutes(db, service, fromMs, toMs, read, sampledSinceMs)]
     .map(([operation, { source, minutes }]) => judgeOperation(operation, source, minutes, toMs))
     .sort((left, right) => OPERATION_ORDER.indexOf(left.state) - OPERATION_ORDER.indexOf(right.state));
-  const moreOperations = candidates.length > read.length;
+  const moreOperations = ordered.length > read.length;
 
   const inState = (state: OperationIncidentState): readonly OperationIncident[] => operations.filter(operation => operation.state === state);
   const [failing] = inState("failing");
   const [unproven] = inState("unproven");
+  const [cancelling] = inState("cancelling");
   const [state, reason] = ((): [IncidentState, string] => {
     if (failing !== undefined) return ["incident", `${failing.operation}: ${failing.reason}`];
     if (producers.state === "silent") return ["silent", `${producers.silentCount} producer(s) stopped reporting without a final frame and nothing replaced them`];
     if (unproven !== undefined) return ["unknown", `${unproven.operation}: ${unproven.reason}`];
     if (gaps[0] !== undefined) return ["unknown", gaps[0]];
+    if (cancelling !== undefined) return ["cancelling", `${cancelling.operation}: ${cancelling.reason}`];
     if (active) {
       const insufficient = inState("insufficient").length;
       return ["ok", `no operation meets the incident rule${insufficient === 0 ? "" : `; ${insufficient} that failed had too few events to judge`}`];

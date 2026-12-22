@@ -18,10 +18,14 @@ operator reads. Its name is the path parameter in
 
 - A service name matches `^[a-z][a-z0-9-]{0,31}$`.
 - Create a service with `POST /api/v1/admin/services` and
-  `{ name, hostIds, healthUrl, unit? }`. The `201` response carries the
-  service plus `deployToken` and `ingestToken` exactly once.
+  `{ name, hostIds, healthUrl, unit?, expectedProducers? }`. The `201` response carries the
+  service plus `deployToken` and `ingestToken` exactly once. Optional
+  `expectedProducers` is an integer from 1 to 256, the expected producer
+  instances (lifetimes) for silence suppression; `statsctl service create` and
+  `service update` set it with `--expected-producers N`, and `none` or `null` clears it.
 - `GET /api/v1/services` and `GET /api/v1/services/:name` return
-  `{ name, hostIds, healthUrl, unit, createdAtMs }` and never a token.
+  `{ name, hostIds, healthUrl, unit, expectedProducers?, createdAtMs }` and never a token.
+  `expectedProducers` is omitted when unset, so behavior stays as before.
   Both may also carry `latestDeployment`, the newest retained deployment
   summary with the same `{ status: "none" | "unavailable" | "available", ... }`
   shape as project lists. It is optional for compatibility; absence means the
@@ -109,7 +113,8 @@ Each five-minute bucket stores `probe.health.up` as 1 only if all probes were
 ok or degraded, `probe.health.ms` as the maximum latency, and
 `probe.health.degraded` as 1 if any probe was degraded. A missing URL fails
 service inspect and service check. Service check also requires a deployment
-marker, and exits 7 for an ongoing incident and 5 for a silent producer
+marker, and exits 7 for an ongoing incident and 5 for a silent producer, an
+unknown state caused by an unproven operation, or a pending probe or marker
 ([incident state](#9-deployment-to-observation-correlation)). Health requests carry no credentials.
 
 ## 5. Telemetry protocol version
@@ -366,8 +371,8 @@ another capability's route is `401`, indistinguishably from a wrong token.
   The service stores only their SHA-256 verifiers. Neither token can be read
   back.
 - `statsctl service create` writes both to a new mode-0600 JSON file and never
-  prints them. The file also holds `name`, `hostIds`, `healthUrl`, `unit`, and
-  `createdAtMs`.
+  prints them. The file also holds `name`, `hostIds`, `healthUrl`, `unit`,
+  `expectedProducers` when set, and `createdAtMs`.
 - `POST /api/v1/admin/services/:name/rotate` replaces the deploy verifier and
   returns `{ name, deployToken }`.
 - `POST /api/v1/admin/services/:name/token/rotate` replaces the ingest verifier
@@ -491,18 +496,26 @@ Reads:
   | State | Meaning |
   | --- | --- |
   | `incident` | an operation's failure share is far above its baseline and has stayed there |
-  | `silent` | a producer stopped sending frames without a final one, and nothing replaced it |
-  | `unknown` | coverage cannot tell; `reason` and `gaps` say why |
+  | `silent` | a producer stopped sending frames without a final one, and nothing replaced it, or fewer than the configured expected producers report |
+  | `cancelling` | an operation's cancellation share jumped above its baseline; never counted as an incident |
+  | `unknown` | coverage cannot tell, or an operation is failing at 50% or more with no baseline; `reason` and `gaps` say why |
   | `stopped` | every producer ended with a final frame |
   | `idle` | producers send heartbeats and recorded no operation in the last 5 minutes |
   | `ok` | operations ran and none meets the rule |
 
   The first that applies in that order wins, and `producers` is reported whatever
-  the state. **Counts** are exact: an operation is counted from interval frames
-  from its first framed minute, and before that from minute rollups, but only
-  from before the first sampled event. Failure share is every outcome other than
-  `ok`, cancellations included, over all operations. It never uses issues or raw
-  events, which are sampled.
+  the state, including `expected` (the configured count or `null`). **Counts** are
+  exact: an operation is counted from interval frames from its first framed minute,
+  and before that from minute rollups, but only from before the first sampled event.
+  A share reports `events` (all operations), `failed` (outcomes other than `ok` and
+  `cancelled`), `cancelled`, `share` (failures divided by completed events,
+  `events - cancelled`, and 0 when every event was cancelled) and `cancelledShare`
+  (`cancelled / events`). Cancellations are not failures and are reported beside the
+  failure share. Minute rollups carry an exact `cancelled` count, so they separate
+  cancellations the same way (`failed - cancelled`); a rollup row without one cannot
+  separate outcomes and counts every non-ok outcome as a failure. Frame overflow
+  names no operation and remains a gap. It never uses issues or raw events, which
+  are sampled.
 
   **The rule**, returned as `rule`, works on whole minutes. The *current* share
   covers the last 5 minutes, widened up to 30 until it holds 20 events. The
@@ -519,20 +532,36 @@ Reads:
   is `insufficient`. A full outage of a busy operation reads as an incident after its third
   whole minute, and clears about 5 minutes after recovery.
 
+  **Cancellations** are compared with their own median hourly baseline before the
+  current window using the same threshold arithmetic. When the current cancelled
+  share rises above that baseline and threshold, with at least 10 cancellations,
+  the operation is `cancelling` and the state is `cancelling`; it never becomes an
+  incident, and `cancellationRise`, `cancellationBaseline` and
+  `cancellationThreshold` show the arithmetic. A long-lived stream that is always
+  cancelled has a 100% cancellation baseline and reads `ok`, not `cancelling`.
+
   **Silence** needs interval frames: a lifetime is overdue 7 minutes after the
   end of its last frame, which is one 5-minute heartbeat and 2 minutes for
   delivery. It counts as replaced when a later start accounts for it. A
   producer killed without a final frame while its replacement was already
-  running therefore reads as silent, for up to 24 hours. After Stats itself was
-  down for longer than that, producers read as silent until their next frame.
+  running therefore reads as silent, for up to 24 hours. A service may set
+  `expectedProducers` to the expected number of producer lifetimes; when at least
+  that many lifetimes are reporting, a lost lifetime stays listed in `producers.silent`
+  but does not make the state silent. When fewer report, or when the setting is
+  absent, it does. After Stats itself was down for longer than that, producers read
+  as silent until their next frame.
 
   **Not detected**: a failure before the producer, such as at the edge, never
   reaches Stats. `notDetected` says so in every result; use an external probe.
 
   **Cost**: a service with no recent failure costs a 30-minute read and one row
   per producer lifetime. Otherwise the read adds up to 24 hours of minutes for
-  at most 20 operations, over a shorter history (`fromMs`) when 24 hours hold
+  at most 20 operations that failed or were cancelled in them, over a shorter history (`fromMs`) when 24 hours hold
   more than 15,000 frames.
+  `statsctl service check` exits 7 for an incident or down probe, 5 for a silent
+  producer, pending marker, or an `unknown` state whose operation is `unproven`,
+  and 0 otherwise. When the state is `unknown` only because a quiet service has
+  no interval-frame coverage, it exits 0 and prints that incidents were not checked.
 - `GET /api/observe/:service/external/operations?from=<ms>&to=<ms>` totals the
   same events by operation in the store, over the half-open `[from, to)`
   clamped to retention, with no event cap and including events whose raw rows
