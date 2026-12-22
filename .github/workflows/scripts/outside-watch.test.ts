@@ -24,7 +24,7 @@ async function run(answer: (host: string, attempt: number) => Response, open: nu
   return { calls, failed, title, body, seen };
 }
 
-const healthy = () => new Response('{"service":"stats","status":"ok"}');
+const healthy = () => new Response("{}");
 const down = (...hosts: string[]) => (host: string) => hosts.includes(host) ? new Response("", { status: 503 }) : healthy();
 
 test("a healthy round touches no issue", async () => {
@@ -35,10 +35,10 @@ test("a healthy round touches no issue", async () => {
 test("an outage opens one issue that names the failing endpoints, and fails the run", async () => {
   const result = await run(down("npm", "oci"));
   assert.deepEqual([result.calls, result.failed], [["create"], true]);
-  assert.equal(result.title, "Production does not answer: npm, oci");
+  assert.equal(result.title, "Threadripper does not answer: npm, oci");
   assert.match(result.body, /npm: HTTP 503/);
   assert.equal(result.seen.get("npm"), 3);
-  assert.equal(result.seen.get("stats"), 1);
+  assert.equal(result.seen.get("crates"), 1);
 });
 
 test("a continuing outage adds nothing", async () => {
@@ -56,7 +56,13 @@ test("one failed attempt is not an outage", async () => {
   assert.deepEqual([result.calls, result.failed], [[], false]);
 });
 
-test("a 200 that is not Stats' health body is an outage", async () => {
-  const result = await run(host => host === "stats" ? new Response("<html>") : healthy());
-  assert.equal(result.title, "Production does not answer: stats");
+test("a 200 that is not a catalog is an outage", async () => {
+  const result = await run(host => host === "pypi" ? new Response("<html>") : healthy());
+  assert.equal(result.title, "Threadripper does not answer: pypi");
+});
+
+test("a replica answer is an outage of the origin", async () => {
+  const result = await run(() => new Response("{}", { headers: { "x-stuff-served-by": "replica" } }));
+  assert.deepEqual([result.calls, result.failed], [["create"], true]);
+  assert.match(result.body, /answered from the replica/);
 });
