@@ -22,9 +22,10 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: probe production and record an outage
+      - uses: actions/github-script@v9.0.0
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          WATCH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: sh scripts/outside-watch.sh
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const { outsideWatch } = await import(`${process.env.GITHUB_WORKSPACE}/.github/workflows/scripts/outside-watch.ts`);
+            await outsideWatch({ github, core, repo: context.repo, runUrl: process.env.RUN_URL });

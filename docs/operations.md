@@ -378,7 +378,7 @@ object before and throughout the capture. Read the output with
 
 ### Watch from outside Threadripper
 
-`.github/workflows/outside-watch.yml` runs [`scripts/outside-watch.sh`](../scripts/outside-watch.sh)
+`.github/workflows/outside-watch.yml` runs [`outside-watch.ts`](../.github/workflows/scripts/outside-watch.ts)
 about every 15 minutes on a GitHub runner, so it still works when Threadripper is down. It reads
 Stats' `/health`, the crates, npm and PyPI catalogs, and the OCI ping. When one fails three times
 in a row it opens an issue labelled `outside-watch` that names the owner, and that run fails. GitHub
