@@ -185,11 +185,52 @@ reject the whole upload; see [protocol compatibility](docs/protocol.md).
 stats --config /etc/stats/agent.json   # run in the foreground
 stats --once                           # print one sample as JSON, no network or credential
 stats --bench <iterations> <interval_ms>  # sample without network and report cost
+stats --record <bundle> <interval_ms>  # record this host to a local file, no server
+stats --mark <bundle> <label>          # start a named segment in that recording
+stats --report <bundle>                # summarize a recording; --report-json for all rows
 stats --version
 stats --help                           # complete offline CLI reference
 ```
 
 Running `stats` without arguments also prints the reference.
+
+### Recording without a server
+
+`--record` watches a host during one piece of work, such as a test run. It
+needs no configuration, token or server, and opens no network connection. The
+interval can be as short as 100 ms.
+
+```sh
+stats --record run.jsonl 1000 &
+recorder=$!
+# wait until run.jsonl exists, then name each part of the work
+stats --mark run.jsonl build
+make build
+stats --mark run.jsonl tests
+make test
+kill "$recorder"
+stats --report run.jsonl
+```
+
+The report has one row per segment (elapsed time, cores used, pressure stalls,
+peak memory, swap and disk traffic), then the cgroups and processes that used
+the most CPU in it. A segment starts at the last sample before its mark, so its
+edges are accurate to one interval. A bundle can be copied and read on another
+machine.
+
+- Every leaf cgroup is recorded without being listed anywhere. CPU used outside
+  a leaf cgroup appears only in the segment row. macOS records the host only.
+- A cgroup's memory and disk columns show `-` when the host does not enable
+  those controllers for it.
+- A Docker container shows its name when the recorder can read
+  `/var/run/docker.sock`, and its cgroup path otherwise. Only the name is kept.
+- Processes are those in the recorder's PID namespace. The bundle holds their
+  names, never their arguments or environment. A process that starts and exits
+  between two samples is missing from the process rows but still counted in its
+  cgroup and segment.
+- The file is created with mode 0600 and never overwrites another. It holds the
+  hostname, mounts, interfaces, and cgroup and process names, so treat it as
+  private. Recording stops with an error at 1 GiB.
 
 The agent keeps unsent samples in memory only, at most `maxQueueSamples`. A
 new sample on a full queue displaces the oldest. Each upload sends up to two

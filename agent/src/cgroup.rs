@@ -1,4 +1,6 @@
 use crate::model::{Service, ServiceIo, ServiceMemory, ServiceUsage};
+use crate::parse::parse_pressure;
+use crate::recording::Stalled;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -149,11 +151,16 @@ pub struct ServiceCgroup {
     pub cgroup: PathBuf,
 }
 
-fn read_usage(directory: &Path, devices: &Path) -> Option<ServiceUsage> {
+pub(crate) fn read_usage(directory: &Path, devices: &Path) -> Option<ServiceUsage> {
     let cpu_usec = parse_cpu_usage(&read_bounded(&directory.join("cpu.stat"), CPU_STAT_LIMIT)?)?;
     let memory = read_value(&directory.join("memory.current")).map(|current| ServiceMemory { current, peak: read_value(&directory.join("memory.peak")) });
     let io = read_bounded(&directory.join("io.stat"), IO_STAT_LIMIT).and_then(|bytes| read_io_stat(&bytes, devices));
     Some(ServiceUsage { cpu_usec, memory, io })
+}
+
+pub(crate) fn read_stalled(directory: &Path) -> Stalled {
+    let total = |file: &str| read_bounded(&directory.join(file), CPU_STAT_LIMIT).and_then(|bytes| parse_pressure(&bytes)).map(|group| group.total);
+    Stalled { cpu_us: total("cpu.pressure"), memory_us: total("memory.pressure"), io_us: total("io.pressure") }
 }
 
 pub struct CgroupRoots<'a> {

@@ -250,7 +250,7 @@ impl Stop {
         self.requested.load(Ordering::SeqCst)
     }
 
-    fn sleep(&self, duration: Duration) -> bool {
+    pub(crate) fn sleep(&self, duration: Duration) -> bool {
         let deadline = Instant::now() + duration;
         loop {
             if self.requested() {

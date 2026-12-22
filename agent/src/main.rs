@@ -1,4 +1,7 @@
 use stats::config::{load, load_token};
+use stats::record::{record, wall_ms};
+use stats::recording::{mark, BundleError};
+use stats::report::{summarize, text};
 use stats::runtime::{install_signal_handlers, run};
 use stats::{sample_once, CollectionScope, Sampler, VERSION};
 use deser::Serialize;
@@ -9,7 +12,9 @@ use std::time::{Duration, Instant};
 const PRETTY: SerializerConfig = SerializerConfig::builder().pretty(Indent::Spaces(2)).build();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action { Config, Once, Bench, Version, Help }
+enum Action { Config, Once, Bench, Record, Mark, Report, ReportJson, Version, Help }
+
+const INTERVAL_MS: std::ops::RangeInclusive<u64> = 100..=3_600_000;
 
 struct Invocation {
     action: Action,
@@ -23,6 +28,10 @@ const INVOCATIONS: &[Invocation] = &[
     Invocation { action: Action::Config, flag: "--config", arguments: &["<path>"], description: "Run the agent in the foreground using the required configuration file.", example: "stats --config /etc/stats/agent.json" },
     Invocation { action: Action::Once, flag: "--once", arguments: &[], description: "Print one sample as JSON without network access or credentials.", example: "stats --once" },
     Invocation { action: Action::Bench, flag: "--bench", arguments: &["<iterations>", "<interval_ms>"], description: "Sample without network access and report cost as JSON; iterations: 1-1000, interval_ms: 100-3600000.", example: "stats --bench 20 100" },
+    Invocation { action: Action::Record, flag: "--record", arguments: &["<bundle>", "<interval_ms>"], description: "Record this host to a new local file until SIGINT or SIGTERM, then exit 0, without configuration, credentials or a server; interval_ms: 100-3600000.", example: "stats --record run.jsonl 1000" },
+    Invocation { action: Action::Mark, flag: "--mark", arguments: &["<bundle>", "<label>"], description: "Start a named segment in a recording that is running; label: 1-64 characters.", example: "stats --mark run.jsonl tests" },
+    Invocation { action: Action::Report, flag: "--report", arguments: &["<bundle>"], description: "Summarize a recording per segment: CPU, stalls, memory, disk, cgroups and processes.", example: "stats --report run.jsonl" },
+    Invocation { action: Action::ReportJson, flag: "--report-json", arguments: &["<bundle>"], description: "Print the same summary as JSON, with every cgroup and process.", example: "stats --report-json run.jsonl" },
     Invocation { action: Action::Version, flag: "--version", arguments: &[], description: "Print the agent version.", example: "stats --version" },
     Invocation { action: Action::Help, flag: "-h, --help", arguments: &[], description: "Print this reference without starting the agent.", example: "stats --help" },
 ];
@@ -86,7 +95,7 @@ fn max_rss_bytes(max_rss: libc::c_long) -> u64 {
 }
 
 fn bench(iterations: u32, interval_ms: u64) -> i32 {
-    if iterations == 0 || iterations > 1000 || !(100..=3_600_000).contains(&interval_ms) {
+    if iterations == 0 || iterations > 1000 || !INTERVAL_MS.contains(&interval_ms) {
         eprintln!("usage: stats --bench <1-1000> <100-3600000 ms>");
         return 2;
     }
@@ -133,6 +142,59 @@ fn bench(iterations: u32, interval_ms: u64) -> i32 {
     }
 }
 
+fn record_until_stopped(path: &Path, interval: &str) -> i32 {
+    let Some(interval_ms) = interval.parse().ok().filter(|interval| INTERVAL_MS.contains(interval)) else {
+        eprintln!("usage: stats --record <bundle> <100-3600000 ms>");
+        return 2;
+    };
+    let stop = match install_signal_handlers() {
+        Ok(stop) => stop,
+        Err(error) => {
+            eprintln!("{error}");
+            return 1;
+        }
+    };
+    match record(path, Duration::from_millis(interval_ms), stop) {
+        Ok(samples) => {
+            eprintln!("recorded {samples} samples to {}", path.display());
+            0
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            1
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ReportFormat { Text, Json }
+
+fn report(path: &Path, format: ReportFormat) -> i32 {
+    let report = match summarize(path) {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("{error}");
+            return 1;
+        }
+    };
+    match format {
+        ReportFormat::Text => {
+            print!("{}", text(&report));
+            0
+        }
+        ReportFormat::Json => match PRETTY.to_string(&report) {
+            Ok(text) => {
+                println!("{text}");
+                0
+            }
+            Err(error) => {
+                eprintln!("could not encode the report: {error}");
+                1
+            }
+        },
+    }
+}
+
 fn once() -> i32 {
     match sample_once(CollectionScope::default()) {
         Some(sample) => match PRETTY.to_string(&sample) {
@@ -173,6 +235,20 @@ fn main() {
                 }
             }
         }
+        Some(Action::Record) => record_until_stopped(Path::new(&arguments[1]), &arguments[2]),
+        Some(Action::Mark) => match mark(Path::new(&arguments[1]), wall_ms(), &arguments[2]) {
+            Ok(()) => 0,
+            Err(BundleError::Label) => {
+                eprintln!("stats --mark: {}; see stats -h", BundleError::Label);
+                2
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                1
+            }
+        },
+        Some(Action::Report) => report(Path::new(&arguments[1]), ReportFormat::Text),
+        Some(Action::ReportJson) => report(Path::new(&arguments[1]), ReportFormat::Json),
         Some(Action::Config) => {
             let config = match load(Path::new(&arguments[1])) {
                 Ok(config) => config,
@@ -210,7 +286,7 @@ fn main() {
             }
         }
         _ => {
-            eprintln!("usage: stats --config <path> | --once | --bench <iterations> <interval_ms> | --version");
+            eprintln!("usage: stats --config <path> | --once | --bench <iterations> <interval_ms> | --record <bundle> <interval_ms> | --mark <bundle> <label> | --report <bundle> | --report-json <bundle> | --version");
             2
         }
     };
@@ -234,7 +310,7 @@ mod cli_tests {
             if invocation.action == Action::Bench {
                 let (iterations, interval) = parse_bench(&words[1..]).unwrap();
                 assert!((1..=1000).contains(&iterations));
-                assert!((100..=3_600_000).contains(&interval));
+                assert!(INTERVAL_MS.contains(&interval));
             }
         }
     }
