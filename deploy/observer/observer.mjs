@@ -154,6 +154,7 @@ export async function incidentCheck(statsctl, service, timeoutMs = STATSCTL_TIME
 export function recordIncident(outbox, service, state) {
   if (state === null || state === 'unknown') return;
   outbox.transition(`incident:${service}`, state === 'incident');
+  if (state === 'incident') return;
   outbox.transition(`silent:${service}`, state === 'silent');
   outbox.transition(`cancelling:${service}`, state === 'cancelling');
 }
