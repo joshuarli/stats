@@ -12,7 +12,7 @@ import { readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import childProcess from 'node:child_process';
-import { EvidenceExhausted, Outbox, appendRotating, contentCheck, healthCheck, hostsCheck, httpCheck, parseContentTargets, parseTargets, runnerCheck, runnerWebhook, stateOutsideCandidate, tcpCheck } from './observer.mjs';
+import { EvidenceExhausted, Outbox, appendRotating, contentCheck, healthCheck, hostsCheck, httpCheck, incidentCheck, parseContentTargets, parseServices, parseTargets, recordIncident, runnerCheck, runnerWebhook, stateOutsideCandidate, tcpCheck } from './observer.mjs';
 
 // The observer loads `statsctl.mjs` from the directory of its `--statsctl` path; by default this one reports no hosts and exits 0.
 // A loaded module stays cached, so each distinct behavior needs its own directory.
@@ -300,6 +300,34 @@ test('the hosts check runs in-process with the evidence the statsctl CLI gives, 
     if (previous === undefined) delete process.env['STATS_URL']; else process.env['STATS_URL'] = previous;
     server.closeAllConnections();
     await new Promise(done => server.close(done));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an incident is recorded once, survives an unreadable or unknown state, and resolves without delivery', async () => {
+  const dir = mkdtempSync(resolve('.work/tmp/observer-'));
+  const requests: unknown[] = [];
+  (globalThis as any).__incident = { requests };
+  try {
+    const statsctl = writeFakeStatsctl(resolve(dir, 'ctl'), 'const t = globalThis.__incident; t.requests.push(argv); io.stdout(JSON.stringify({ payload: { incident: t.incident } })); return t.code;');
+    const outbox = new Outbox(dir);
+    const failing = { operation: 'registry.request', state: 'failing' };
+    for (const [code, state] of [[0, 'ok'], [7, 'incident'], [7, 'incident'], [0, 'unknown'], [4, undefined], [5, 'silent'], [0, 'ok']] as const) {
+      Object.assign((globalThis as any).__incident, { code, incident: state && { state, reason: 'why', operations: state === 'incident' ? [failing, { state: 'clear' }] : [], producers: { silent: [] } } });
+      const result = await incidentCheck(statsctl, 'stuff');
+      assert.equal(result.state, state ?? null);
+      if (state === 'incident') assert.deepEqual(result.operations, [failing]);
+      recordIncident(outbox, 'stuff', result.state);
+    }
+    assert.deepEqual(requests[0], ['service', 'check', '--service', 'stuff', '--json']);
+    const records = readFileSync(resolve(dir, 'alerts.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(records.map(r => [r.condition, r.transition, r.delivery]), [
+      ['incident:stuff', 'open', 'unconfigured'], ['incident:stuff', 'resolve', 'unconfigured'], ['silent:stuff', 'open', 'unconfigured'], ['silent:stuff', 'resolve', 'unconfigured']
+    ]);
+    assert.deepEqual(parseServices('stuff,tansu'), ['stuff', 'tansu']);
+    for (const value of ['', 'Stuff', 'a,a']) assert.throws(() => parseServices(value), /distinct service names/);
+  } finally {
+    delete (globalThis as any).__incident;
     rmSync(dir, { recursive: true, force: true });
   }
 });
