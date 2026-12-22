@@ -128,8 +128,8 @@ With `--incident-services NAME[,NAME...]` the observer runs `service check` for
 each service every interval, in-process, and records `incident:NAME` and
 `silent:NAME` transitions in the same outbox, with the failing operations in
 `evidence.jsonl`. A failed or `unknown` read changes neither condition.
-These transitions stay local under STA-130. The flag is off until IaC adds it to
-the observer's arguments.
+These transitions stay local under STA-130. IaC passes
+`stuff,stats` in the observer's arguments.
 
 The observer and the recovery VM watchdog deploy the same way:
 `deploy/observer/deploy.sh` runs `make build-statsctl` and stages `observer.mjs`, `runners.mjs`,
