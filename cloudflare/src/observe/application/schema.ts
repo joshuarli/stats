@@ -87,29 +87,32 @@ export function createApplicationRollups(db: SqlStatements): void {
 
 const frameField = (row: string, path: string): string => `json_extract(${row}.payload, '${path}')`;
 
-/** What `observe_frame_digests.digest` holds, in this order: the header coverage compares and each operation's counts and durations merged by success. */
+/** What `observe_frame_digests.digest` holds, in this order: the header coverage compares and each operation's counts and durations merged by success, with the cancelled part of the unsuccessful count at index 5. */
 export type FrameDigestTuple = readonly [
   startedAtMs: number, final: 0 | 1, totalRecorded: number, totalFailed: number, overflowSeries: number, overflowCount: number, overflowFailed: number,
-  operations: readonly (readonly [operation: string, success: 0 | 1, count: number, durationMsSum: number, durationMsMax: number])[]
+  operations: readonly (readonly [operation: string, success: 0 | 1, count: number, durationMsSum: number, durationMsMax: number, cancelled: number])[]
 ];
+
+const DIGEST_CANCELLED = "SUM(CASE WHEN json_extract(s.value, '$.outcome') = 'cancelled' THEN json_extract(s.value, '$.count') ELSE 0 END) AS cancelled";
 
 /** One frame's digest row; `row` names the frame row it reads: NEW in the insert trigger, the table itself in the backfill. */
 const frameDigest = (row: string): string => `SELECT ${row}.service, ${row}.from_ms, ${row}.producer_id, ${row}.sequence, ${row}.to_ms, json_array(
   ${frameField(row, "$.producer.startedAtMs")}, ${frameField(row, "$.final")}, ${frameField(row, "$.totals.recorded")}, ${frameField(row, "$.totals.failed")},
   ${frameField(row, "$.overflow.series")}, ${frameField(row, "$.overflow.count")}, ${frameField(row, "$.overflow.failed")},
-  json((SELECT json_group_array(json_array(operation, success, count, duration_ms_sum, duration_ms_max)) FROM (
+  json((SELECT json_group_array(json_array(operation, success, count, duration_ms_sum, duration_ms_max, cancelled)) FROM (
     SELECT json_extract(s.value, '$.operation') AS operation, json_extract(s.value, '$.outcome') = 'ok' AS success, SUM(json_extract(s.value, '$.count')) AS count,
-      SUM(json_extract(s.value, '$.durationMsSum')) AS duration_ms_sum, MAX(json_extract(s.value, '$.durationMsMax')) AS duration_ms_max
+      SUM(json_extract(s.value, '$.durationMsSum')) AS duration_ms_sum, MAX(json_extract(s.value, '$.durationMsMax')) AS duration_ms_max, ${DIGEST_CANCELLED}
     FROM json_each(${row}.payload, '$.series') s GROUP BY 1, 2))))`;
 const DIGEST_COLUMNS = "service, from_ms, producer_id, sequence, to_ms, digest";
 
 /**
  * Keeps one narrow row per stored frame, in time order, so the aggregate read never parses a frame.
- * Derived from the frame in the insert's own statement, and removed with it. A missing table or trigger rebuilds all three, inside the upgrade transaction.
+ * Derived from the frame in the insert's own statement, and removed with it. A missing table, trigger or cancellation column rebuilds all three, inside the upgrade transaction.
  */
 export function createFrameDigests(db: SqlStatements): void {
   const present = db.rows("SELECT 1 FROM sqlite_master WHERE name IN (?, ?, ?)", FRAME_DIGEST_TABLE, ...FRAME_DIGEST_TRIGGERS);
-  if (present.length === FRAME_DIGEST_TRIGGERS.length + 1) return;
+  const current = db.rows<{ sql: string | null }>("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?", FRAME_DIGEST_TRIGGERS[0])[0]?.sql?.includes("AS cancelled") === true;
+  if (present.length === FRAME_DIGEST_TRIGGERS.length + 1 && current) return;
   for (const trigger of FRAME_DIGEST_TRIGGERS) db.run(`DROP TRIGGER IF EXISTS ${trigger}`);
   db.run(`DROP TABLE IF EXISTS ${FRAME_DIGEST_TABLE}`);
   db.run(`CREATE TABLE ${FRAME_DIGEST_TABLE} (

@@ -114,7 +114,16 @@ const MIGRATIONS: readonly Migration[] = [
       reason TEXT,
       PRIMARY KEY (service, at_ms)
     ) STRICT`
-  ] }
+  ] },
+  {
+    version: 13,
+    statements: [],
+    apply: sql => {
+      if (!sql.rows<{ name: string }>("PRAGMA table_info(services)").some(column => column.name === "expected_producers")) {
+        sql.run("ALTER TABLE services ADD COLUMN expected_producers INTEGER CHECK (expected_producers IS NULL OR expected_producers BETWEEN 1 AND 256)");
+      }
+    }
+  }
 ];
 
 export function retentionDelayMs(deleted: { readonly raw: number; readonly minute: number; readonly hour: number; readonly project?: number; readonly pendingHours?: number }): number {

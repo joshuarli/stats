@@ -1,4 +1,4 @@
-import { HOST_ID, MARKER_ID, MARKER_VERSION, type Service, type ServiceHealth, type ServiceDeploymentHistory, type ServiceMarker } from "../core/installation/services.ts";
+import { HOST_ID, MARKER_ID, MARKER_VERSION, MAX_EXPECTED_PRODUCERS, type Service, type ServiceHealth, type ServiceDeploymentHistory, type ServiceMarker } from "../core/installation/services.ts";
 import { decodeDeploymentComparison } from "./decode.ts";
 import type { ComparisonWindow } from "./compare.ts";
 import { SERVICE_LEVEL_METRICS, SERVICE_WORK_METRICS, SOURCE_NAMES, UNRECORDED_COVERAGE_EVIDENCE } from "./service-metrics.ts";
@@ -78,6 +78,11 @@ function decodeServiceHealth(value: unknown): ServiceHealth {
   return { status: item["status"], atMs: time(item["atMs"]), ms, httpStatus, reason, checks };
 }
 
+function expectedProducers(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > MAX_EXPECTED_PRODUCERS) throw new Error("invalid service expected producers");
+  return value;
+}
+
 export function decodeService(value: unknown): Service {
   const item = record(value);
   return {
@@ -85,6 +90,7 @@ export function decodeService(value: unknown): Service {
     hostIds: hostIds(item["hostIds"]),
     healthUrl: nullableString(item["healthUrl"], 2048),
     unit: nullableString(item["unit"], 128),
+    ...(item["expectedProducers"] === undefined ? {} : { expectedProducers: expectedProducers(item["expectedProducers"]) }),
     createdAtMs: time(item["createdAtMs"]),
     ...(item["latestDeployment"] === undefined ? {} : { latestDeployment: decodeLatestServiceDeployment(item["latestDeployment"])! }),
     ...(item["health"] === undefined ? {} : { health: decodeServiceHealth(item["health"]) })

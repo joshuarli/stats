@@ -41,7 +41,7 @@ export interface ObserveService {
   ingestExternal(service: string, events: readonly ExternalEvent[], frames?: readonly IntervalFrame[], producer?: ProducerPackage): Promise<ExternalIngest>;
   external(service: string, filter: ExternalFilter): Promise<ExternalRead>;
   externalProducers(service: string): Promise<ExternalProducers>;
-  incident(service: string): Promise<IncidentRead>;
+  incident(service: string, expectedProducers?: number | null): Promise<IncidentRead>;
   externalOperations(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ExternalOperationsWindow>;
   applicationTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationTelemetry>;
   platformTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<PlatformTelemetry>;
@@ -143,7 +143,7 @@ export function createObserveService(db: SqlStatements, clock: ServiceClock, pol
     ingestExternal: async (service, events, frames = [], producer) => ingestExternal(db, service, await receiveEvents(service, events), clock.now(), frames, producer),
     external: async (service, filter) => readExternalEvents(db, service, clock.now(), filter),
     externalProducers: async service => readExternalProducers(db, service, clock.now()),
-    incident: async service => readIncident(db, service, clock.now()),
+    incident: async (service, expectedProducers = null) => readIncident(db, service, clock.now(), expectedProducers),
     externalOperations: async (service, filter) => {
       const read = readExternalOperations(db, service, clock.now(), filter);
       // The read took one consistent snapshot; evaluating it needs none of the store, so the loop serves other work between the two halves.

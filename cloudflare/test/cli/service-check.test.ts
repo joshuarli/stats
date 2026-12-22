@@ -146,7 +146,7 @@ await test("service check exits 7 for an ongoing incident and 5 for a silent pro
   target.service = { name: "web", hostIds: [HOST_A], healthUrl: `${target.origin}/health`, unit: null, createdAtMs: 1_700_000_000_000, health: { status: "ok", atMs: 1_700_000_000_000, httpStatus: 200, ms: 2, checks: [], reason: null } };
   target.history = marked;
   const toMs = Date.UTC(2026, 11, 19, 20, 19);
-  const producers = { state: "reporting", reporting: 1, stopped: 0, silentCount: 0, silent: [] };
+  const producers = { state: "reporting", reporting: 1, stopped: 0, silentCount: 0, expected: null, silent: [] };
   const calm = { state: "ok", reason: "no operation meets the incident rule", atMs: toMs, fromMs: toMs - 86_400_000, toMs, rule: INCIDENT_RULE, operations: [], moreOperations: false, producers, gaps: [], notDetected: INCIDENT_BLIND_SPOT };
   const check = async (incident: Record<string, unknown> | null, ...flags: string[]) => {
     target.incident = incident;
@@ -156,9 +156,10 @@ await test("service check exits 7 for an ongoing incident and 5 for a silent pro
     ...calm, state: "incident", reason: "registry.request: 92.0% fail now against a baseline of 0.0%",
     operations: [{
       operation: "registry.request", state: "failing", reason: "92.0% fail now against a baseline of 0.0%", source: "frames",
-      current: { fromMs: toMs - 300_000, toMs, events: 1126, failed: 1036, share: 0.92 }, threshold: 0.1,
-      baseline: { fromMs: toMs - 86_400_000, toMs: toMs - 180_000, events: 197_000, failed: 2, share: 0, hours: 12 },
-      sinceOnset: { onsetMs: toMs - 180_000, durationMs: 180_000, badMinutes: 3, events: 1126, failed: 1036, share: 0.92 }
+      current: { fromMs: toMs - 300_000, toMs, events: 1126, failed: 1036, cancelled: 0, share: 0.92, cancelledShare: 0 }, threshold: 0.1,
+      baseline: { fromMs: toMs - 86_400_000, toMs: toMs - 180_000, events: 197_000, failed: 2, cancelled: 0, share: 0, cancelledShare: 0, hours: 12 },
+      sinceOnset: { onsetMs: toMs - 180_000, durationMs: 180_000, badMinutes: 3, events: 1126, failed: 1036, cancelled: 0, share: 0.92, cancelledShare: 0 },
+      cancellationRise: false, cancellationBaseline: null, cancellationThreshold: null
     }]
   };
   const silent = { ...calm, state: "silent", reason: "1 producer(s) stopped", producers: { ...producers, state: "silent", reporting: 0, silentCount: 1, silent: [{ id: "reader-a", startedAtMs: toMs - 7_200_000, lastReportedMs: toMs - 720_000, silentMs: 720_000 }] } };
@@ -180,6 +181,39 @@ await test("service check exits 7 for an ongoing incident and 5 for a silent pro
     const older = await check(null);
     assert.equal(older.code, 0);
     assert.match(older.stdout, /incident: the origin could not provide it/u);
+  } finally {
+    await target.close();
+  }
+});
+
+await test("service check prints when incidents were not checked, and exits 5 for an unproven operation", async () => {
+  const target = await fixture();
+  target.service = { name: "web", hostIds: [HOST_A], healthUrl: `${target.origin}/health`, unit: null, createdAtMs: 1_700_000_000_000, health: { status: "ok", atMs: 1_700_000_000_000, httpStatus: 200, ms: 2, checks: [], reason: null } };
+  target.history = marked;
+  const toMs = Date.UTC(2026, 11, 19, 20, 19);
+  const producers = { state: "unknown", reporting: 0, stopped: 0, silentCount: 0, expected: null, silent: [] };
+  const calm = { state: "unknown", reason: "no event in the last 5 minutes and no producer sends interval frames, so idle and dead look the same", atMs: toMs, fromMs: toMs - 86_400_000, toMs, rule: INCIDENT_RULE, operations: [], moreOperations: false, producers, gaps: [], notDetected: INCIDENT_BLIND_SPOT };
+  try {
+    target.incident = calm;
+    const unchecked = await runCli(["service", "check", "--service", "web", "--origin", target.origin], {});
+    assert.equal(unchecked.code, 0, unchecked.stdout + unchecked.stderr);
+    assert.match(unchecked.stdout, /incidents were not checked/u);
+
+    const unproven = {
+      ...calm, state: "unknown", reason: "registry.request: 90.0% fail, but fewer than 100 events came before it, so there is no baseline",
+      operations: [{
+        operation: "registry.request", state: "unproven", reason: "90.0% fail, but fewer than 100 events came before it, so there is no baseline", source: "frames",
+        current: { fromMs: toMs - 300_000, toMs, events: 100, failed: 90, cancelled: 0, share: 0.9, cancelledShare: 0 }, threshold: null,
+        baseline: null,
+        sinceOnset: { onsetMs: toMs - 180_000, durationMs: 180_000, badMinutes: 3, events: 100, failed: 90, cancelled: 0, share: 0.9, cancelledShare: 0 },
+        cancellationRise: false, cancellationBaseline: null, cancellationThreshold: null
+      }]
+    };
+    target.incident = unproven;
+    const failed = await runCli(["service", "check", "--service", "web", "--origin", target.origin], {});
+    assert.equal(failed.code, 5, failed.stdout + failed.stderr);
+    assert.doesNotMatch(failed.stdout, /incidents were not checked/u);
+    assert.match(failed.stdout, /registry\.request: unproven/u);
   } finally {
     await target.close();
   }

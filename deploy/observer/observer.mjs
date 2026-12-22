@@ -123,7 +123,7 @@ export function appendDurable(path, record) {
 }
 const STATSCTL_TIMEOUT_MS = 60000;
 const STATSCTL_OUTPUT_BYTES = 65536;
-const INCIDENT_STATES = new Set(['incident', 'silent', 'unknown', 'stopped', 'idle', 'ok']);
+const INCIDENT_STATES = new Set(['incident', 'silent', 'cancelling', 'unknown', 'stopped', 'idle', 'ok']);
 // Runs one read-only statsctl command in this process through the statsctl bundle shipped beside the `statsctl` wrapper.
 // Resolves null on a hang, a throw or a missing bundle; value is undefined for oversize or unreadable output.
 async function runStatsctl(statsctl, args, timeoutMs) {
@@ -149,12 +149,14 @@ export async function hostsCheck(statsctl, hosts, timeoutMs = STATSCTL_TIMEOUT_M
 export async function incidentCheck(statsctl, service, timeoutMs = STATSCTL_TIMEOUT_MS) {
   const incident = (await runStatsctl(statsctl, ['service', 'check', '--service', service], timeoutMs))?.value?.payload?.incident;
   if (!INCIDENT_STATES.has(incident?.state)) return { state: null };
-  return { state: incident.state, reason: incident.reason, operations: incident.operations?.filter(item => item.state === 'failing'), silent: incident.producers?.silent };
+  return { state: incident.state, reason: incident.reason, operations: incident.operations?.filter(item => item.state === 'failing' || item.state === 'cancelling'), silent: incident.producers?.silent };
 }
 export function recordIncident(outbox, service, state) {
   if (state === null || state === 'unknown') return;
   outbox.transition(`incident:${service}`, state === 'incident');
-  if (state !== 'incident') outbox.transition(`silent:${service}`, state === 'silent');
+  if (state === 'incident') return;
+  outbox.transition(`silent:${service}`, state === 'silent');
+  outbox.transition(`cancelling:${service}`, state === 'cancelling');
 }
 export function parseServices(value) {
   if (value === undefined) return [];

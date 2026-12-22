@@ -26,6 +26,33 @@ await test("service registration requires a health URL and updates cannot clear 
   } finally { harness.close(); }
 });
 
+await test("a service records, lists and clears expected producer instances", async () => {
+  const harness = openHarness();
+  try {
+    const created = await harness.core.createHost("lisa");
+    assert.ok(created.ok);
+    const hostId = created.value.hostId;
+    const definition = { name: "web", hostIds: [hostId], healthUrl: "https://web.example/health", expectedProducers: 3 };
+    const create = await harness.core.fetch(new Request("https://installation/admin/services", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(definition) }));
+    assert.equal(create.status, 201);
+    assert.equal((await create.json() as Service).expectedProducers, 3);
+    const listed = await (await harness.core.fetch(new Request("https://installation/services"))).json() as { services: Service[] };
+    assert.equal(listed.services.find(service => service.name === "web")?.expectedProducers, 3);
+    const read = await (await harness.core.fetch(new Request("https://installation/services/web"))).json() as Service;
+    assert.equal(read.expectedProducers, 3);
+    const patch = (body: unknown) => harness.core.fetch(new Request("https://installation/admin/services/web", { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify(body) }));
+    const changed = await patch({ expectedProducers: 1 });
+    assert.equal(changed.status, 200);
+    assert.equal((await changed.json() as Service).expectedProducers, 1);
+    for (const invalid of [0, -1, 1.5, "2", 257]) assert.equal((await patch({ expectedProducers: invalid })).status, 400, String(invalid));
+    const cleared = await patch({ expectedProducers: null });
+    assert.equal(cleared.status, 200);
+    assert.equal(Object.hasOwn(await cleared.json() as object, "expectedProducers"), false);
+    const missing = await harness.core.fetch(new Request("https://installation/admin/services", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ ...definition, name: "bad", expectedProducers: 0 }) }));
+    assert.equal(missing.status, 400);
+  } finally { harness.close(); }
+});
+
 await test("host service resources report each cgroup's CPU cores, memory and I/O per step, leaving unreported steps null", async () => {
   const harness = openHarness();
   try {

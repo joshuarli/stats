@@ -333,6 +333,32 @@ test('an incident is recorded once, survives an unreadable or unknown state, and
   }
 });
 
+test('a cancellation rise opens and resolves cancelling, and an unproven unknown exit 5 changes nothing', async () => {
+  const dir = mkdtempSync(resolve('.work/tmp/observer-'));
+  (globalThis as any).__incident = { requests: [] };
+  try {
+    const statsctl = writeFakeStatsctl(resolve(dir, 'ctl'), 'const t = globalThis.__incident; t.requests.push(argv); io.stdout(JSON.stringify({ payload: { incident: t.incident } })); return t.code;');
+    const outbox = new Outbox(dir);
+    const cancelling = { operation: 'registry.request', state: 'cancelling' };
+    const states = [[0, 'cancelling', [cancelling]], [0, 'ok', []], [5, 'unknown', [{ operation: 'registry.request', state: 'unproven' }]]] as const;
+    for (const [code, state, operations] of states) {
+      Object.assign((globalThis as any).__incident, { code, incident: { state, reason: 'why', operations, producers: { silent: [] } } });
+      const result = await incidentCheck(statsctl, 'stuff');
+      assert.equal(result.state, state);
+      if (state === 'cancelling') assert.deepEqual(result.operations, [cancelling]);
+      recordIncident(outbox, 'stuff', result.state);
+    }
+    assert.equal(outbox.open.size, 0);
+    const records = readFileSync(resolve(dir, 'alerts.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(records.map(r => [r.condition, r.transition, r.delivery]), [
+      ['cancelling:stuff', 'open', 'unconfigured'], ['cancelling:stuff', 'resolve', 'unconfigured']
+    ]);
+  } finally {
+    delete (globalThis as any).__incident;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the hosts check fails closed on a hang, an oversize output, an unreadable output and a missing bundle', async () => {
   const dir = mkdtempSync(resolve('.work/tmp/observer-'));
   try {

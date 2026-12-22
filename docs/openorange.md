@@ -509,6 +509,17 @@ returns. Restore the pre-upgrade export instead.
 Opening an older store adds the columns and fills them from the occurrences still
 retained, so those issues read `countExact: false`.
 
+The optional expected producer count adds a nullable `services.expected_producers`
+column (installation schema version 13), so the installation export's `services`
+definition changes: an export from before it does not import into this release,
+and take an export before the first start to restore the earlier state. The
+earlier release opens the migrated store and ignores the column, so services
+work unchanged without an expectation. The observation frame digest keeps its
+table definition and adds the cancelled count as a trailing field of each
+operation tuple; an upgrade rebuilds it from stored frames, and the earlier
+release reads the first five fields it expects, so rolling back the receiver
+works without restoring the observation store.
+
 ```sh
 pnpm --dir cloudflare -s statsctl backup fence --state fenced
 pnpm --dir cloudflare -s statsctl backup export --out .work/backups/<name>

@@ -9,6 +9,7 @@ import type { ServiceProbeResult } from "../../projects/service-probes.ts";
 export const MAX_MARKER_BODY_BYTES = 8192;
 export const MAX_SERVICE_BODY_BYTES = 8192;
 const MAX_SERVICE_HOSTS = 64;
+export const MAX_EXPECTED_PRODUCERS = 256;
 const MAX_HEALTH_URL_LENGTH = 2048;
 const MAX_MARKER_MESSAGE_LENGTH = 1000;
 export const MARKERS_LISTED = 1000;
@@ -46,6 +47,7 @@ export interface Service {
   readonly hostIds: readonly string[];
   readonly healthUrl: string | null;
   readonly unit: string | null;
+  readonly expectedProducers?: number;
   readonly createdAtMs: number;
   readonly latestDeployment?: LatestDeployment;
   readonly health?: ServiceHealth;
@@ -89,6 +91,7 @@ type ServiceRow = {
   readonly host_ids: string;
   readonly health_url: string | null;
   readonly unit: string | null;
+  readonly expected_producers: number | null;
   readonly created_at_ms: number;
 };
 
@@ -103,6 +106,7 @@ interface ServiceDefinition {
   readonly hostIds: readonly string[];
   readonly healthUrl: string;
   readonly unit: string | null;
+  readonly expectedProducers: number | null;
 }
 
 const MARKER_FUTURE_SKEW_MS = 5 * 60_000;
@@ -115,7 +119,7 @@ interface MarkerRequest {
   readonly atMs: number | null;
 }
 
-const SERVICE_KEYS = new Set(["name", "hostIds", "healthUrl", "unit"]);
+const SERVICE_KEYS = new Set(["name", "hostIds", "healthUrl", "unit", "expectedProducers"]);
 const MARKER_KEYS = new Set(["markerId", "version", "message", "hostIds", "atMs"]);
 
 function invalid(message: string): { ok: false } & ServiceProblem {
@@ -154,9 +158,14 @@ function optionalMatch(value: unknown, pattern: RegExp): string | null | undefin
   return typeof value === "string" && pattern.test(value) ? value : undefined;
 }
 
+function expectedProducers(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return null;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= MAX_EXPECTED_PRODUCERS ? value : undefined;
+}
+
 function parseDefinition(body: unknown): ServiceResult<ServiceDefinition> {
   const record = exactObject(body, SERVICE_KEYS);
-  if (record === null) return invalid("body must be an object with name, hostIds, healthUrl, and optional unit");
+  if (record === null) return invalid("body must be an object with name, hostIds, healthUrl, and optional unit and expectedProducers");
   const name = record["name"];
   if (typeof name !== "string" || !SERVICE_NAME.test(name)) return invalid("name must be 1-32 lowercase letters, digits, or hyphens, starting with a letter");
   const hostIds = hostIdList(record["hostIds"]);
@@ -165,7 +174,9 @@ function parseDefinition(body: unknown): ServiceResult<ServiceDefinition> {
   if (url === null || url === undefined) return invalid("healthUrl must be an https URL, or an http URL on the tailnet or loopback, without credentials or fragment");
   const unit = optionalMatch(record["unit"], UNIT);
   if (unit === undefined) return invalid("unit must be 1-128 letters, digits, or ._@- starting with a letter or digit");
-  return { ok: true, value: { name, hostIds, healthUrl: url, unit } };
+  const expected = expectedProducers(record["expectedProducers"]);
+  if (expected === undefined) return invalid(`expectedProducers must be an integer from 1 to ${MAX_EXPECTED_PRODUCERS}, or null`);
+  return { ok: true, value: { name, hostIds, healthUrl: url, unit, expectedProducers: expected } };
 }
 
 function parseMarker(body: unknown, now: number): ServiceResult<MarkerRequest> {
@@ -198,8 +209,11 @@ function parseJson(text: string): unknown {
   }
 }
 
-function serviceOf(row: Pick<ServiceRow, "name" | "host_ids" | "health_url" | "unit" | "created_at_ms">): Service {
-  return { name: row.name, hostIds: JSON.parse(row.host_ids) as string[], healthUrl: row.health_url, unit: row.unit, createdAtMs: row.created_at_ms };
+function serviceOf(row: Pick<ServiceRow, "name" | "host_ids" | "health_url" | "unit" | "expected_producers" | "created_at_ms">): Service {
+  return {
+    name: row.name, hostIds: JSON.parse(row.host_ids) as string[], healthUrl: row.health_url, unit: row.unit,
+    ...(row.expected_producers === null ? {} : { expectedProducers: row.expected_producers }), createdAtMs: row.created_at_ms
+  };
 }
 
 function serviceRow(sql: SqlDatabase, name: string): ServiceRow | undefined {
@@ -250,23 +264,29 @@ export async function createService(sql: SqlDatabase, text: string | null, now: 
     if (serviceRow(sql, definition.name) !== undefined) return { ok: false, status: 409, code: "conflict", message: "a service with this name exists" };
     const unusable = unusableHost(sql, definition.hostIds);
     if (unusable !== null) return invalid(`host ${unusable} is unknown or revoked`);
-    sql.run("INSERT INTO services (name, token_hash, ingest_token_hash, host_ids, health_url, unit, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?)", definition.name, deployHash, ingestHash, JSON.stringify(definition.hostIds), definition.healthUrl, definition.unit, now);
-    return { ok: true, value: { ...definition, createdAtMs: now, deployToken, ingestToken } };
+    sql.run("INSERT INTO services (name, token_hash, ingest_token_hash, host_ids, health_url, unit, expected_producers, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", definition.name, deployHash, ingestHash, JSON.stringify(definition.hostIds), definition.healthUrl, definition.unit, definition.expectedProducers, now);
+    const created: Service = {
+      name: definition.name, hostIds: definition.hostIds, healthUrl: definition.healthUrl, unit: definition.unit,
+      ...(definition.expectedProducers === null ? {} : { expectedProducers: definition.expectedProducers }), createdAtMs: now
+    };
+    return { ok: true, value: { ...created, deployToken, ingestToken } };
   });
 }
 
-const UPDATE_KEYS = new Set(["hostIds", "healthUrl", "unit"]);
+const UPDATE_KEYS = new Set(["hostIds", "healthUrl", "unit", "expectedProducers"]);
 
 export function updateService(sql: SqlDatabase, name: string, text: string | null): ServiceResult<Service> {
   if (text === null) return { ok: false, status: 413, code: "too_large", message: "body exceeds the cap" };
   const record = exactObject(parseJson(text), UPDATE_KEYS);
-  if (record === null || Object.keys(record).length === 0) return invalid("body must be an object with at least one of hostIds, healthUrl, and unit");
+  if (record === null || Object.keys(record).length === 0) return invalid("body must be an object with at least one of hostIds, healthUrl, unit, and expectedProducers");
   const hostIds = record["hostIds"] === undefined ? undefined : hostIdList(record["hostIds"]);
   if (hostIds === null) return invalid(`hostIds must be 1-${MAX_SERVICE_HOSTS} distinct host ids`);
   const url = "healthUrl" in record ? healthUrl(record["healthUrl"]) : null;
   if (url === undefined || ("healthUrl" in record && url === null)) return invalid("healthUrl must be an https URL, or an http URL on the tailnet or loopback, without credentials or fragment");
   const unit = "unit" in record ? optionalMatch(record["unit"], UNIT) : null;
   if (unit === undefined) return invalid("unit must be 1-128 letters, digits, or ._@- starting with a letter or digit, or null");
+  const expected = "expectedProducers" in record ? expectedProducers(record["expectedProducers"]) : undefined;
+  if (expected === undefined && "expectedProducers" in record) return invalid(`expectedProducers must be an integer from 1 to ${MAX_EXPECTED_PRODUCERS}, or null`);
   return sql.transaction((): ServiceResult<Service> => {
     const row = serviceRow(sql, name);
     if (row === undefined) return { ok: false, status: 404, code: "not_found", message: "service not found" };
@@ -277,9 +297,10 @@ export function updateService(sql: SqlDatabase, name: string, text: string | nul
     const next = {
       host_ids: hostIds === undefined ? row.host_ids : JSON.stringify(hostIds),
       health_url: "healthUrl" in record ? url : row.health_url,
-      unit: "unit" in record ? unit : row.unit
+      unit: "unit" in record ? unit : row.unit,
+      expected_producers: expected === undefined ? row.expected_producers : expected
     };
-    sql.run("UPDATE services SET host_ids = ?, health_url = ?, unit = ? WHERE name = ?", next.host_ids, next.health_url, next.unit, name);
+    sql.run("UPDATE services SET host_ids = ?, health_url = ?, unit = ?, expected_producers = ? WHERE name = ?", next.host_ids, next.health_url, next.unit, next.expected_producers, name);
     if (next.health_url !== row.health_url) {
       sql.run("DELETE FROM service_probe_results WHERE service = ?", name);
       sql.run("DELETE FROM service_probe_transitions WHERE service = ?", name);
@@ -300,8 +321,8 @@ function serviceHealth(sql: SqlDatabase, service: Service): ServiceHealth {
 }
 
 export function listServicesWithDeployments(sql: SqlDatabase, now: number, onError: (error: unknown) => void): Service[] {
-  const rows = sql.rows<Pick<ServiceRow, "name" | "host_ids" | "health_url" | "unit" | "created_at_ms"> & { payload: string | null }>(
-    `SELECT name, host_ids, health_url, unit, created_at_ms,
+  const rows = sql.rows<Pick<ServiceRow, "name" | "host_ids" | "health_url" | "unit" | "expected_producers" | "created_at_ms"> & { payload: string | null }>(
+    `SELECT name, host_ids, health_url, unit, expected_producers, created_at_ms,
       (SELECT payload FROM service_deployments WHERE service = services.name AND at_ms >= ? ORDER BY at_ms DESC, rowid DESC LIMIT 1) AS payload
     FROM services ORDER BY name`, now - DEPLOYMENT_RETENTION_MS,
   );

@@ -18,7 +18,7 @@ const REBOOT = clock(20, 13);
 const ONSET = clock(20, 16);
 const RECOVERY = clock(24, 11);
 
-interface Count { readonly events: number; readonly failed: number }
+interface Count { readonly events: number; readonly failed: number; readonly cancelled?: number }
 type Traffic = (atMs: number) => Count;
 
 /** The registry outage of 2026-12-19: reboot at 20:13, 30 of the first minute's 32 requests failed, over 90% until 00:10, 27 of 170 in that minute, none after. */
@@ -37,10 +37,10 @@ function frames({ id, startedAtMs, endMs, final = false }: Lifetime, traffic: Tr
   const built: IntervalFrame[] = [];
   const totals = { recorded: 0, failed: 0, invalid: 0, sampledOut: 0, eventsDropped: 0 };
   let fromMs = startedAtMs;
-  const emit = (toMs: number, { events, failed }: Count): void => {
+  const emit = (toMs: number, { events, failed, cancelled = 0 }: Count): void => {
     totals.recorded += events;
-    totals.failed += failed;
-    const series = ([["error", failed], ["ok", events - failed]] as const).filter(([, count]) => count > 0)
+    totals.failed += failed + cancelled;
+    const series = ([["error", failed], ["cancelled", cancelled], ["ok", events - failed - cancelled]] as const).filter(([, count]) => count > 0)
       .map(([outcome, count]) => ({ release: "r1", operation, outcome, count, kept: 0, durationMsSum: count, durationMsMax: 1, buckets: [[1, count]], work: {} }));
     built.push({ schemaVersion: 1, producer: { id, startedAtMs }, sequence: built.length + 1, fromMs, toMs, final: final && toMs === endMs, totals: { ...totals }, series, overflow: { series: 0, count: 0, failed: 0 } });
     fromMs = toMs;
@@ -71,11 +71,16 @@ function storeRollups(db: TestDatabase, fromMs: number, toMs: number, traffic: T
   });
 }
 
-async function readAt(db: TestDatabase, nowMs: number): Promise<IncidentRead> {
+async function readAt(db: TestDatabase, nowMs: number, expectedProducers?: number): Promise<IncidentRead> {
   const service = createObserveService(db, { now: () => nowMs, databaseBytes: () => 0 });
-  const response = await handleApi(new Request("https://observe.test/external/incident"), "/external/incident", service, SERVICE, nowMs);
-  assert.equal(response.status, 200);
-  const body = await response.json();
+  let body: unknown;
+  if (expectedProducers === undefined) {
+    const response = await handleApi(new Request("https://observe.test/external/incident"), "/external/incident", service, SERVICE, nowMs);
+    assert.equal(response.status, 200);
+    body = await response.json();
+  } else {
+    body = await service.incident(SERVICE, expectedProducers);
+  }
   assert.deepEqual(decodeIncident(body), body);
   return body as IncidentRead;
 }
@@ -101,7 +106,7 @@ async function assertOutageLifecycle(put: (db: TestDatabase, untilMs: number) =>
   assert.equal(early.state, "incident", early.reason);
   const [operation] = failing(early);
   assert.equal(operation!.operation, REQUEST);
-  assert.deepEqual(operation!.sinceOnset, { onsetMs: ONSET, durationMs: 3 * MINUTE, badMinutes: 3, events: 1126, failed: 1036, share: 1036 / 1126 });
+  assert.deepEqual(operation!.sinceOnset, { onsetMs: ONSET, durationMs: 3 * MINUTE, badMinutes: 3, events: 1126, failed: 1036, cancelled: 0, share: 1036 / 1126, cancelledShare: 0 });
   assert.equal(operation!.baseline!.share, 0);
   assert.ok(operation!.baseline!.events > 100_000);
   assert.equal(operation!.threshold, 0.1);
@@ -282,6 +287,72 @@ await test("insufficient coverage is unknown", async () => {
     const last = sent.pop()!;
     await store(db, [...sent, { ...last, overflow: { series: 1, count: 9, failed: 9 } }]);
     assert.match((await readAt(db, nowMs)).reason, /9 operations .* overflowed/u);
+  });
+});
+
+await test("cancellations are reported beside failures, never count as failures, and a sudden rise is visible without being an incident", async () => {
+  const nowMs = clock(20, 0);
+  await withStore(async db => {
+    await store(db, frames({ id: "stream", startedAtMs: clock(8, 0), endMs: nowMs }, () => ({ events: 100, failed: 0, cancelled: 100 })));
+    const read = await readAt(db, nowMs);
+    assert.equal(read.state, "ok", read.reason);
+    const [operation] = read.operations;
+    assert.equal(operation!.state, "clear");
+    assert.equal(operation!.current.events, 500);
+    assert.equal(operation!.current.failed, 0);
+    assert.equal(operation!.current.cancelled, 500);
+    assert.equal(operation!.current.share, 0);
+    assert.equal(operation!.current.cancelledShare, 1);
+    assert.equal(operation!.cancellationRise, false);
+  });
+  const mixed = (atMs: number): Count => atMs >= ONSET ? { events: 100, failed: 60, cancelled: 30 } : { events: 100, failed: 0 };
+  await withStore(async db => {
+    await store(db, frames({ ...LIVE, startedAtMs: clock(8, 0), endMs: ONSET + 3 * MINUTE }, mixed));
+    const read = await readAt(db, ONSET + 3 * MINUTE);
+    assert.equal(read.state, "incident", read.reason);
+    const [operation] = failing(read);
+    assert.equal(operation!.current.events, 500);
+    assert.equal(operation!.current.failed, 180);
+    assert.equal(operation!.current.cancelled, 90);
+    assert.equal(operation!.current.share, 180 / 410);
+    assert.equal(operation!.current.cancelledShare, 90 / 500);
+    assert.equal(operation!.cancellationRise, true);
+    assert.equal(operation!.cancellationBaseline!.cancelledShare, 0);
+  });
+  const spike = (atMs: number): Count => atMs >= ONSET ? { events: 100, failed: 0, cancelled: 100 } : { events: 100, failed: 0 };
+  await withStore(async db => {
+    await store(db, frames({ ...LIVE, startedAtMs: clock(8, 0), endMs: ONSET + 3 * MINUTE }, spike));
+    const read = await readAt(db, ONSET + 3 * MINUTE);
+    assert.equal(read.state, "cancelling", read.reason);
+    const [operation] = read.operations;
+    assert.equal(operation!.state, "cancelling");
+    assert.equal(operation!.current.cancelled, 300);
+    assert.equal(operation!.cancellationRise, true);
+  });
+});
+
+await test("an expected producer count suppresses silence only while at least that many lifetimes report", async () => {
+  const nowMs = clock(20, 0);
+  const lastMs = nowMs - 12 * MINUTE;
+  await withStore(async db => {
+    await store(db,
+      frames({ id: "dead", startedAtMs: LIVE.startedAtMs, endMs: lastMs }, steady),
+      frames({ id: "live", startedAtMs: LIVE.startedAtMs, endMs: nowMs }, steady));
+    const unset = await readAt(db, nowMs);
+    assert.equal(unset.state, "silent", unset.reason);
+    assert.equal(unset.producers.reporting, 1);
+    assert.equal(unset.producers.expected, null);
+    const enough = await readAt(db, nowMs, 1);
+    assert.equal(enough.state, "ok", enough.reason);
+    assert.equal(enough.producers.state, "reporting");
+    assert.equal(enough.producers.reporting, 1);
+    assert.equal(enough.producers.expected, 1);
+    assert.equal(enough.producers.silentCount, 1);
+    assert.deepEqual(enough.producers.silent.map(item => item.id), ["dead"]);
+    const short = await readAt(db, nowMs, 2);
+    assert.equal(short.state, "silent", short.reason);
+    assert.equal(short.producers.state, "silent");
+    assert.equal(short.producers.expected, 2);
   });
 });
 
