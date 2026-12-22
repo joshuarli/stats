@@ -314,7 +314,7 @@ await test("cancellations are reported beside failures, never count as failures,
     assert.equal(operation!.current.events, 500);
     assert.equal(operation!.current.failed, 180);
     assert.equal(operation!.current.cancelled, 90);
-    assert.equal(operation!.current.share, 180 / 350);
+    assert.equal(operation!.current.share, 180 / 410);
     assert.equal(operation!.current.cancelledShare, 90 / 500);
     assert.equal(operation!.cancellationRise, true);
     assert.equal(operation!.cancellationBaseline!.cancelledShare, 0);
