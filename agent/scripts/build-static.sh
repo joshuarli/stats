@@ -13,6 +13,12 @@ RUSTUP_SHA256_aarch64=956deacdc27ab82ae7ac821d5d3e9e95e4795d476d17efe99743bb8531
 repo=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 agent="$repo/agent"
 dist="$agent/dist"
+for arch in "$@"; do
+  case "$arch" in
+    x86_64|aarch64) ;;
+    *) echo "usage: build-static.sh [x86_64|aarch64]..." >&2; exit 2 ;;
+  esac
+done
 cache="$repo/.work/llvm-agent-build"
 
 command -v docker >/dev/null || {
@@ -31,8 +37,8 @@ test -n "$channel"
 mkdir -p "$dist" "$cache"
 : > "$dist/SHA256SUMS"
 
-for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
-  arch=${target%%-*}
+for arch in ${*:-x86_64 aarch64}; do
+  target=$arch-unknown-linux-musl
   package="clang+llvm-$LLVM_VERSION-$arch-linux-musl"
   archive="$cache/$package.tar.xz"
   case "$arch" in

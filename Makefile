@@ -62,7 +62,7 @@ agent-test: work-ready
 	cd agent && TMPDIR='$(CURDIR)/.work/tmp' cargo test --all-targets
 
 agent-build: work-ready
-	TMPDIR='$(CURDIR)/.work/tmp' agent/scripts/build-static.sh
+	TMPDIR='$(CURDIR)/.work/tmp' agent/scripts/build-static.sh $(AGENT_ARCH)
 
 agent-build-macos: work-ready
 	cd agent && TMPDIR='$(CURDIR)/.work/tmp' cargo build --release
@@ -72,15 +72,15 @@ add-host-check:
 
 add-host: add-host-check
 	@set -eu; \
-	if [ '$(SSH)' = local ]; then os=$$(uname -s); else \
-	  os=$$(ssh $${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10} -- '$(SSH)' uname -s); \
+	if [ '$(SSH)' = local ]; then system=$$(uname -sm); else \
+	  system=$$(ssh $${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10} -- '$(SSH)' uname -sm); \
 	fi; \
-	case "$$os" in \
-	  Darwin) build=agent-build-macos ;; \
-	  Linux) build=agent-build ;; \
-	  *) echo "add-host: $(SSH) reported '$$os'; expected Darwin or Linux" >&2; exit 1 ;; \
+	case "$$system" in \
+	  'Darwin '*) set -- agent-build-macos ;; \
+	  'Linux x86_64'|'Linux aarch64') set -- agent-build AGENT_ARCH="$${system#Linux }" ;; \
+	  *) echo "add-host: $(SSH) reported '$$system'; expected macOS, or Linux on x86_64 or aarch64" >&2; exit 1 ;; \
 	esac; \
-	$(MAKE) --no-print-directory "$$build"; \
+	$(MAKE) --no-print-directory "$$@"; \
 	deploy/add-host.sh '$(NAME)' '$(SSH)' '$(PROFILE)'
 
 cloudflare-test: work-ready node-ready
