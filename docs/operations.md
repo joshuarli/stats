@@ -383,10 +383,19 @@ object before and throughout the capture. Read the output with
 ### Watch from outside Threadripper
 
 `.github/workflows/outside-watch.yml` runs [`outside-watch.ts`](../.github/workflows/scripts/outside-watch.ts)
-on a GitHub runner, so it still works when Threadripper is down. The schedule asks for a run every 15
-minutes, but GitHub started two in the first 12 hours, four hours apart, so an outage can go
-unnoticed for hours (STA-160). It reads
-the public crates, npm and PyPI catalogs and the OCI ping, all served from Threadripper. A response
+on a GitHub runner, so it still works when Threadripper is down. Two things start it:
+
+- **Stuff's registry watch**, a cron job on Threadripper, reads the same public endpoints every two
+  minutes and starts this workflow when one fails and again when all recover. See
+  [alert on failed reads](https://github.com/laputa-systems/stuff/blob/main/docs/registry-failover.md#alert-on-failed-reads).
+- **GitHub's schedule** is the only trigger left when Threadripper, its network or its cron is down.
+  It asks for a run every 15 minutes, but GitHub starts them hours apart, so such an outage can go
+  unnoticed for hours (STA-160).
+
+It reads the Stuff overview (`llms.txt`), the public crates, npm and PyPI catalogs, the OCI ping and
+the mirror's `SHA256SUMS`, all served from Threadripper, and checks each body. Keep these endpoints
+and checks in step with the registry watch: a failure that only the registry watch sees opens no
+issue. A response
 marked `x-stuff-served-by: replica` counts as a failure: Cloudflare answered because Threadripper
 did not. When one endpoint fails three times in a row it opens an issue labelled `outside-watch` that names the owner, and that run fails. GitHub
 sends the notifications. Later runs add nothing while the issue is open, and the first healthy run

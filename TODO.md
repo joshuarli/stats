@@ -1,14 +1,23 @@
 Prefix: STA
-Next: 161
+Next: 162
 
 Production measurements quoted below are dated evidence, not a fresh account audit. Work in other repositories and owner acceptance remain open unless explicitly verified.
 
-### STA-160 · P2 · The outside watch runs hours apart, not every 15 minutes
+### STA-160 · P2 · Threadripper being down can go unnoticed for hours
 
 - **Area:** Operations · Alerting
 - **Where:** .github/workflows/outside-watch.yml; docs/operations.md#watch-from-outside-threadripper
-- **Problem:** The workflow asks GitHub for a run at 7, 22, 37 and 52 minutes past each hour. From 2026-12-22 15:10 to 2026-12-23 03:38 UTC GitHub started two scheduled runs, at 23:35 and 03:37, where about 50 were due. Both passed. An outage would have waited up to eight hours for its first probe. The probe, the issue it opens, the failed run and the automatic close all work: a manual run on 2026-12-22 opened #124 and the next one closed it.
-- **Recommendation:** Start the workflow from a scheduler that keeps time and does not depend on Threadripper, such as a cron entry on the `boxes` VM that calls `workflow_dispatch` every 15 minutes. Keep the probe and the issue in the workflow, and keep GitHub's schedule as the backup. The caller needs a fine-grained token with only Actions write access to this repository, which the owner must create. Accept with 24 hours in which no two runs start more than 20 minutes apart.
+- **Problem:** Stuff's registry watch, a cron job on Threadripper, now starts the outside watch within minutes when a public registry read fails. It stops with Threadripper, its network or its cron, and then only GitHub's schedule is left. That schedule asks for a run at 7, 22, 37 and 52 minutes past each hour, but from 2026-12-22 15:10 to 2026-12-23 10:59 UTC GitHub started three, at 23:35, 03:37 and 10:58, where about 80 were due. The probe, the issue it opens, the failed run and the automatic close all work: a manual run on 2026-12-22 opened #124 and the next one closed it.
+- **Recommendation:** Find a second caller that keeps time, does not depend on Threadripper and can reach `api.github.com`, and have it call `workflow_dispatch` every 15 minutes. The `boxes` VM, recommended here before, cannot: it has only IPv6 and GitHub's API has no IPv6 address (its request timed out on 2026-12-23). A Cloudflare Worker cron trigger is a candidate that is not yet tried; it would share the account's free daily requests and miss a Cloudflare outage. The caller needs a fine-grained token with only Actions write access to this repository, which the owner must create. Keep the probe and the issue in the workflow, and GitHub's schedule as the backup. Accept with 24 hours in which no two runs start more than 20 minutes apart.
+- **Fix with:** none
+- **Effort:** S
+
+### STA-161 · P2 · The observer's public registry probes do not take the public path
+
+- **Area:** Operations · Observer
+- **Where:** deploy/observer/stuff-content.json; deploy/observer/observer.mjs (`contentCheck`); docs/openorange.md#independent-observer
+- **Problem:** The 14 content targets with `"path": "public"` set no `resolve` address, so the observer uses the host's resolver. Since 2026-12-21 Threadripper's `/etc/hosts` sends the Stuff names to its tailnet address `100.98.145.91`. On 2026-12-23 an unpinned request from that host connected there and got no `cf-ray` header, while a pinned one reached Cloudflare. The public targets therefore repeat the 14 `direct` ones, and `content.jsonl` records them as `public`: a Cloudflare or tunnel outage would look healthy. The `crates`, `npm`, `pypi` and `mirror` checks in `--http` have the same fault.
+- **Recommendation:** Choose one. (1) Look the addresses up at a public resolver and pin them, and fail an answer without `cf-ray`; Cloudflare can change the addresses, so do not write them into the file. Lengthen the interval in the same change. At 15 seconds the 12 targets under 256 KiB would send 69,120 requests a day through the `stuff-failover` Worker, whose free quota is 100,000 for the whole account; the other two add 576 and the `--http` checks 5,760. All 14 every five minutes send 4,032. (2) Drop the public targets, or label them `direct`, and leave the public path to Stuff's registry watch and the outside watch. Until then, do not read `public` rows since 2026-12-21 as evidence about Cloudflare or the tunnel. These figures come from the configuration and measured body sizes, not from Cloudflare's own count.
 - **Fix with:** none
 - **Effort:** S
 
