@@ -125,9 +125,13 @@ only redacted health at loopback `/health`. Keep the port distinct from
 the existing observer until cutover.
 
 With `--incident-services NAME[,NAME...]` the observer runs `service check` for
-each service every interval, in-process, and records `incident:NAME` and
-`silent:NAME` transitions in the same outbox, with the failing operations in
-`evidence.jsonl`. A failed or `unknown` read changes neither condition.
+each service every interval, in-process, and records `incident:NAME`,
+`silent:NAME`, `coverage:NAME` and `cancelling:NAME` transitions in the same outbox,
+with the failing operations and producer coverage in `evidence.jsonl`. A failed or
+`unknown` read changes no condition. `silent` and `insufficient-coverage` open
+their own condition and resolve nothing, because the producers that would show an
+incident continuing may be the missing ones. Deploy the observer with the receiver:
+an older `statsctl` rejects the `insufficient-coverage` state and reads it as a failed read.
 These transitions stay local under STA-130. IaC passes
 `stuff,stats` in the observer's arguments.
 
@@ -835,7 +839,9 @@ metric rejects `operation` and `work`; `application.duration` and
 `application.failure` require `operation`; the per-work metrics require
 `operation` and `work`. There are no guardrails and no waiting. It makes one
 read. Exit 0 improved, 5 pending (the after window has not settled; run it
-again) or insufficient-data (a source or counter is unavailable), 6 unchanged
+again), insufficient-data (a source or counter is unavailable) or
+insufficient-coverage (fewer producers reported than
+[expected](integration.md#producer-coverage)), 6 unchanged
 or confounded, 7 regressed. Every output states that resource levels and
 per-work ratios are descriptive, not causal. A per-work ratio is unavailable,
 with the reason, when the operation's counter is incomplete or the service

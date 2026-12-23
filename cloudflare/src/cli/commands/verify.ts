@@ -11,10 +11,10 @@ import { EXIT, transportError, unsupportedOnTarget, usageError, type ExitCode } 
 import { defineCommand, type Command, type CommandContext } from "../registry.ts";
 import { MEASUREMENT_REVISION } from "../revisions.ts";
 import { SERVICE_LEVEL_METRICS, SERVICE_WORK_METRICS } from "../../deployments/service-metrics.ts";
-import { table, timeText } from "../text.ts";
+import { producerCoverageText, table, timeText } from "../text.ts";
 import { EXIT_FOR_VERDICT, type Decision, type Reason, type SafetyRecord, type VerifyVerdict } from "../verify/decide.ts";
 import { parseDuration, readPolicyFile, readSafetyFile, readServicePolicyFile, resolveInvocationPath, sleepUntil, source } from "../verify/files.ts";
-import { verifyService, type ServiceVerdictPayload } from "../verify/service.ts";
+import { EXIT_FOR_SERVICE_VERDICT, verifyService, type ServiceVerdictPayload } from "../verify/service.ts";
 import { POLL_REQUEST_LIMIT, TOTAL_REQUEST_LIMIT, comparisonPath, observeWindowPath } from "../verify/gather.ts";
 import { replay, resolveLatest, runVerification, type LoopDeps, type Outcome } from "../verify/loop.ts";
 import { GUARDRAIL_IDS, MAX_WAIT_MS, MIN_CHANGE_PERCENT, MIN_WAIT_MS, DEFAULT_OPERATION_FLOORS, UNWAIVABLE, isOperationPolicy, policyHash, type Policy } from "../verify/policy.ts";
@@ -160,6 +160,7 @@ export function createVerifyCommand(deps: VerifyDeps): Command {
       "Service policy (--service), schema statsctl-policy/1, strict: schema, id, hypothesis, service, metric, operation, work, direction, minChangePercent, floor, window.",
       `  metric is one of ${SERVICE_LEVEL_METRICS.map(entry => entry.metric).join(", ")} for resource levels, or one of ${SERVICE_WORK_METRICS.map(entry => entry.metric).join(", ")} for application work. Resource-level metrics take no operation or work; application.duration and application.failure take operation; the per-work metrics take operation and work. A work metric is reported only when the counter is complete; a service cgroup resource is divided by work only when one operation owns the service's successful events in that window. application.cpuPerWork and application.ioPerWork are per observed work (producer drops, rejected batches and sequence gaps are not recorded) and are unavailable when a five-minute bucket had no events while the service was up (reason application-gap); a truncated or failed application read makes every application metric insufficient-data (reason application-truncated or application-unavailable).`,
       `  floor is at least the metric's default (${[...SERVICE_LEVEL_METRICS, ...SERVICE_WORK_METRICS].map(entry => `${entry.metric} ${entry.floor}`).join(", ")}). There are no guardrails and no waiting: a window that has not settled is pending (exit 5), so run it again later.`,
+      "  insufficient-coverage (exit 5, payload.verdict) means fewer producers reported in a window than expected, so nothing can show the release did not regress. payload.producerCoverage gives expected, reported and missing producers and the window, per side. The expectation is the service's --expected-producers; without one, the after window is held to the fewest producers reporting at any time before the deployment. It replaces improved, unchanged and insufficient-data; a regression in what did arrive still exits 7. CPU and I/O per work are not judged then, because the cgroup includes the missing producers' work.",
       "  The output states that resource levels and per-work ratios are descriptive, not causal. The marker's hosts are compared before and after: host metrics count every process on them, and when the service's cgroup reports in both windows its service.cpu, service.memory, and service.io supersede host.cpu, host.memory, and host.disk, which stay in the response marked supersededBy and which a policy can still target.",
       "",
       "Target judgement: the metric is the sum over the operation's buckets divided by its work denominator, per side, with at least 100 operations on each side. It counts only when the change is at least minChangePercent and floor. Moving the wrong way by that much is regressed; a smaller move is unchanged."
@@ -253,7 +254,7 @@ async function serviceVerification(context: CommandContext, serviceName: string)
     warnings: [{ code: "resource-levels-and-work", message: payload.caveat }],
     identities: { deploymentIds: [payload.deployment.id], versionIds: [...new Set([...payload.spec.before.versionIds, ...payload.spec.after.versionIds])] },
     payload,
-    exit: EXIT_FOR_VERDICT[payload.verdict]
+    exit: EXIT_FOR_SERVICE_VERDICT[payload.verdict]
   };
 }
 
@@ -299,7 +300,7 @@ function renderReadiness(payload: ReadinessPayload): string[] {
 function renderServiceVerdict(payload: ServiceVerdictPayload): string[] {
   const { target } = payload;
   return [
-    `service verdict ${payload.verdict} (exit ${EXIT_FOR_VERDICT[payload.verdict]}) for policy ${payload.policy.id}`,
+    `service verdict ${payload.verdict} (exit ${EXIT_FOR_SERVICE_VERDICT[payload.verdict]}) for policy ${payload.policy.id}`,
     `hypothesis: ${payload.policy.hypothesis}`,
     `service ${payload.policy.service}, deployment ${payload.deployment.id}${payload.deployment.requested === "latest" ? " (resolved from latest)" : ""}, window ${payload.window}`,
     `before [${timeText(payload.spec.before.fromMs)}, ${timeText(payload.spec.before.toMs)})`,
@@ -307,6 +308,10 @@ function renderServiceVerdict(payload: ServiceVerdictPayload): string[] {
     ...table([
       ["target", "direction", "before", "after", "delta", "percent", "verdict"],
       [target.metric, target.direction, number(target.before), number(target.after), number(target.delta), number(target.deltaPercent), target.verdict]
+    ]),
+    ...(payload.producerCoverage === null ? ["producer coverage: the origin could not provide it"] : [
+      `producer coverage before: ${producerCoverageText(payload.producerCoverage.before)}`,
+      `producer coverage after: ${producerCoverageText(payload.producerCoverage.after)}`
     ]),
     "sources:",
     ...table(payload.sources.map(item => [`  ${item.source}`, item.status, item.detail])),

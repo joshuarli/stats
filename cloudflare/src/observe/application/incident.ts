@@ -2,8 +2,9 @@ import type { SqlStatements } from "../../core/sql.ts";
 import { INCIDENT_RULE, MAX_INCIDENT_OPERATIONS, MAX_SILENT_PRODUCERS } from "../core/limits.ts";
 import {
   INCIDENT_BLIND_SPOT,
-  type FailureShare, type IncidentProducers, type IncidentRead, type IncidentSource, type IncidentState, type OperationIncident, type OperationIncidentState, type SilentProducer
+  type FailureShare, type IncidentProducers, type IncidentRead, type IncidentSource, type IncidentState, type OperationIncident, type OperationIncidentState
 } from "./incident-model.ts";
+import { judgeProducerCoverage, silentLifetimes, type ProducerCoverage, type ProducerLifetime } from "./producer-coverage.ts";
 import { APPLICATION_ROLLUP_TABLE, FRAME_DIGEST_TABLE, MINUTE_MS, type FrameDigestTuple } from "./schema.ts";
 
 const HOUR_MINUTES = 60;
@@ -121,36 +122,27 @@ export function judgeOperation(operation: string, source: IncidentSource, minute
   return result("failing", `${percent(current.share)} fail now against a baseline of ${percent(baseline.share)}`, { ...evidence, sinceOnset });
 }
 
-export interface ProducerLifetime {
-  readonly id: string;
-  readonly startedAtMs: number;
-  readonly lastReportedMs: number;
-  readonly final: boolean;
-}
-
-/**
- * Splits lifetimes into reporting, stopped (a final frame) and silent (neither).
- * A lifetime that stopped reporting without a final frame counts as replaced, not silent, when a later start accounts for it.
- * Starts are first set against the lifetimes that ended with a final frame since, so a rolling restart cannot hide a dead instance.
- */
+/** Splits lifetimes into reporting, stopped (a final frame) and silent (neither, and not replaced). */
 export function judgeProducers(lifetimes: readonly ProducerLifetime[], nowMs: number, expectedProducers: number | null = null): IncidentProducers {
-  const stopped = lifetimes.filter(lifetime => lifetime.final);
-  const overdue = lifetimes.filter(lifetime => !lifetime.final && nowMs - lifetime.lastReportedMs > INCIDENT_RULE.silentAfterMs).sort((left, right) => right.lastReportedMs - left.lastReportedMs);
-  const reporting = lifetimes.length - stopped.length - overdue.length;
-  const silent: SilentProducer[] = [];
-  let replaced = 0;
-  for (const { id, startedAtMs, lastReportedMs } of overdue) {
-    const starts = lifetimes.filter(lifetime => lifetime.startedAtMs > lastReportedMs).length;
-    const finals = stopped.filter(lifetime => lifetime.lastReportedMs > lastReportedMs).length;
-    if (starts - finals - replaced > 0) replaced++;
-    else silent.push({ id, startedAtMs, lastReportedMs, silentMs: nowMs - lastReportedMs });
-  }
-  silent.reverse();
+  const stopped = lifetimes.filter(lifetime => lifetime.final).length;
+  const reporting = lifetimes.filter(lifetime => !lifetime.final && nowMs - lifetime.lastReportedMs <= INCIDENT_RULE.silentAfterMs).length;
+  const silent = silentLifetimes(lifetimes, nowMs);
   const enough = expectedProducers !== null && reporting >= expectedProducers;
   return {
-    state: silent.length > 0 && !enough ? "silent" : reporting > 0 ? "reporting" : stopped.length > 0 ? "stopped" : "unknown",
-    reporting, stopped: stopped.length, silentCount: silent.length, expected: expectedProducers, silent: silent.slice(0, MAX_SILENT_PRODUCERS)
+    state: silent.length > 0 && !enough ? "silent" : reporting > 0 ? "reporting" : stopped > 0 ? "stopped" : "unknown",
+    reporting, stopped, silentCount: silent.length, expected: expectedProducers, silent: silent.slice(0, MAX_SILENT_PRODUCERS)
   };
+}
+
+function incidentCoverage(lifetimes: readonly ProducerLifetime[], nowMs: number, expectedProducers: number | null, producers: IncidentProducers, unframed: number): ProducerCoverage {
+  const seen = producers.reporting + producers.silentCount;
+  return judgeProducerCoverage({
+    fromMs: nowMs - INCIDENT_RULE.silentAfterMs, toMs: nowMs,
+    expected: expectedProducers ?? (seen === 0 ? null : seen + unframed), basis: expectedProducers === null ? "recent-lifetimes" : "declared",
+    reported: producers.reporting, unframed,
+    restarting: lifetimes.filter(lifetime => lifetime.final && nowMs - lifetime.lastReportedMs <= INCIDENT_RULE.silentAfterMs).length,
+    silent: silentLifetimes(lifetimes, nowMs)
+  });
 }
 
 const DIGEST_SERIES = `FROM ${FRAME_DIGEST_TABLE} d, json_each(d.digest, '$[7]') s WHERE d.service = ? AND d.from_ms >= ? AND d.from_ms < ?`;
@@ -229,7 +221,9 @@ export function readIncident(db: SqlStatements, service: string, nowMs: number, 
 
   const sampledSinceMs = db.rows<{ atMs: number | null }>(INCIDENT_SQL.sampledSince, service, lookbackMs)[0]?.atMs ?? Infinity;
   const framed = new Set(lifetimes.map(lifetime => lifetime.id));
-  const unframed = db.rows<{ id: string; sampled: number }>(INCIDENT_SQL.recentSenders, service, currentMs, toMs - 2 * MINUTE_MS).filter(sender => !framed.has(sender.id));
+  const unframedSince = (sinceMs: number) => db.rows<{ id: string; sampled: number }>(INCIDENT_SQL.recentSenders, service, sinceMs, toMs - 2 * MINUTE_MS).filter(sender => !framed.has(sender.id));
+  const unframed = unframedSince(currentMs);
+  const coverage = incidentCoverage(lifetimes, nowMs, expectedProducers, producers, framed.size > 0 ? unframed.length : unframedSince(lookbackMs).length);
   const overflowed = db.rows<{ events: number }>(INCIDENT_SQL.overflow, service, recentMs, toMs)[0]?.events ?? 0;
   const gaps: string[] = [];
   if (unframed.some(sender => sender.sampled === 1)) gaps.push("a producer sends sampled events and no interval frames, so its failure share is not known");
@@ -255,6 +249,7 @@ export function readIncident(db: SqlStatements, service: string, nowMs: number, 
     if (failing !== undefined) return ["incident", `${failing.operation}: ${failing.reason}`];
     if (producers.state === "silent") return ["silent", `${producers.silentCount} producer(s) stopped reporting without a final frame and nothing replaced them`];
     if (unproven !== undefined) return ["unknown", `${unproven.operation}: ${unproven.reason}`];
+    if (coverage.state === "insufficient") return ["insufficient-coverage", coverage.reason];
     if (gaps[0] !== undefined) return ["unknown", gaps[0]];
     if (cancelling !== undefined) return ["cancelling", `${cancelling.operation}: ${cancelling.reason}`];
     if (active) {
@@ -265,5 +260,5 @@ export function readIncident(db: SqlStatements, service: string, nowMs: number, 
     if (producers.state === "stopped") return ["stopped", "every producer ended with a final frame; a new one first reports within 5 minutes"];
     return ["unknown", "no event in the last 5 minutes and no producer sends interval frames, so idle and dead look the same"];
   })();
-  return { state, reason, atMs: nowMs, fromMs, toMs, rule: INCIDENT_RULE, operations, moreOperations, producers, gaps, notDetected: INCIDENT_BLIND_SPOT };
+  return { state, reason, atMs: nowMs, fromMs, toMs, rule: INCIDENT_RULE, operations, moreOperations, producers, coverage, gaps, notDetected: INCIDENT_BLIND_SPOT };
 }

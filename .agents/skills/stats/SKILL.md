@@ -95,6 +95,7 @@ statsctl verify --service NAME --deployment latest --policy POLICY.json --json
 
    Copy `bench/policies/service-example.json` and set `service`, commit the policy before deploying, and
    read the verdict table in `statsctl help workflow`. A fresh window reports `pending` (exit 5) until it settles.
+   `insufficient-coverage` (exit 5) means producers were missing, so the release cannot be called unregressed: read `producerCoverage`.
 
 ## Investigate a failure or regression (read-only)
 
@@ -109,7 +110,8 @@ statsctl observe application --service NAME --window 1h --json
    Read `payload.incident` from `service check` first. `state` is `incident` (exit 7): `operations` gives the
    `current` share, `baseline`, `threshold` and `sinceOnset.onsetMs`, so check the arithmetic and start step 2 there.
    `silent` (exit 5): a producer stopped sending frames without a final one; look for a crash, a dead host or a delivery
-   failure. `idle` has heartbeats and no work, `stopped` ended cleanly, `unknown` names what coverage lacks in `gaps`.
+   failure. `insufficient-coverage` (exit 5): fewer producers report than the service expects; `coverage` lists the expected,
+   reported and missing ones, and a clean read of the rest is not health. `idle` has heartbeats and no work, `stopped` ended cleanly, `unknown` names what coverage lacks in `gaps`.
    Exit 0 does not mean the state is known. A failure at the edge never reaches the producer and is not detected here:
    check the service's external probe. [Rule and limits](../../../docs/integration.md#9-deployment-to-observation-correlation).
    Then look for failed counts by operation, a down probe, a stale host or incomplete `frames`.

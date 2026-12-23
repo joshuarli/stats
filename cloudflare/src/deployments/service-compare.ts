@@ -1,6 +1,7 @@
 import { combineRollups, rollupPoints, serviceLevels, type NetPoint, type DiskPoint, type RollupPayload, type Series, type SummaryPoint } from "../aggregate.ts";
 import { MINUTE_MS } from "../limits.ts";
 import type { ExternalEventRecord, ExternalRead, IntervalFrameRecord } from "../observe/ingest/model.ts";
+import { fewestReporting, judgeProducerCoverage, silentLifetimes, type ProducerCoverage, type ProducerLifetime } from "../observe/application/producer-coverage.ts";
 import { evaluateFrameSide, evidenceFromEvents, type FrameSideEvaluation } from "../observe/ingest/frames.ts";
 import { bucketRows, DEPLOYMENT_BUCKET_MS, gateDeployment, judge, presentMean, PROBE_MIN_PRESENT_SHARE, type Buckets, type ComparisonWindow, type DeploymentComparison, type MetricComparison, type MetricReasonCode, type MetricRow, type WindowBounds } from "./compare.ts";
 import type { Deployment } from "./model.ts";
@@ -93,12 +94,24 @@ export interface ApplicationCoverage {
   readonly after: WindowCoverage;
 }
 
+export interface ProducerCoverageComparison {
+  readonly before: ProducerCoverage;
+  readonly after: ProducerCoverage;
+  /**
+   * Application metrics from the frames that did arrive, when producers are missing and the full comparison is withheld.
+   * They can show a regression, never its absence.
+   */
+  readonly observed: readonly MetricComparison[];
+}
+
 export interface ServiceComparison extends DeploymentComparison {
   readonly hostIds: readonly string[];
   readonly sources: readonly SourceStatus[];
   readonly work: readonly WorkSummary[];
   readonly applicationSuppression: ApplicationSuppression | null;
   readonly applicationCoverage: ApplicationCoverage | null;
+  /** Null when the application read failed, and from a server without this field. */
+  readonly producerCoverage: ProducerCoverageComparison | null;
 }
 
 function sum(values: readonly number[]): number | null {
@@ -169,6 +182,8 @@ export interface ServiceComparisonInput {
   readonly window: ComparisonWindow;
   readonly now: number;
   readonly truncated: boolean;
+  /** The service's declared producer count; without one, the window before the deployment is the expectation for the one after. */
+  readonly expectedProducers?: number | null;
   readonly applicationEvents?: readonly ExternalEventRecord[];
   readonly applicationFrames?: readonly IntervalFrameRecord[];
   readonly applicationTruncation?: ApplicationTruncation | null;
@@ -372,6 +387,31 @@ function windowCoverage(events: readonly ExternalEventRecord[], bounds: WindowBo
   return { buckets: total, bucketsWithEvents: withEvents.size, emptyBucketsWhileUp: empty, completeness: complete ? "complete" : empty > 0 ? "gaps-observed" : "unproven", unrecorded: complete ? [] : UNRECORDED_COVERAGE_EVIDENCE };
 }
 
+function producerCoverage(input: ServiceComparisonInput, before: WindowBounds, after: WindowBounds): Pick<ProducerCoverageComparison, "before" | "after"> {
+  const frames = (framesOf(input) ?? []).map(record => record.frame);
+  const framed = new Set(frames.map(frame => frame.producer.id));
+  const spans = frames.map(frame => ({ id: frame.producer.id, fromMs: frame.fromMs, toMs: frame.toMs }));
+  const senders = (events: readonly ExternalEventRecord[]) => new Set(events.map(record => record.event.delivery?.id ?? "").filter(id => !framed.has(id))).size;
+  const events = input.applicationEvents ?? [];
+  const judge = (bounds: WindowBounds, basis: "declared" | "previous-window", expected: number | null): ProducerCoverage => {
+    const toMs = Math.max(bounds.fromMs, Math.min(bounds.toMs, input.now));
+    const newest = new Map<string, ProducerLifetime & { readonly sequence: number }>();
+    for (const { producer, sequence, fromMs, toMs: lastReportedMs, final } of frames) {
+      if (fromMs < toMs && sequence > (newest.get(producer.id)?.sequence ?? 0)) newest.set(producer.id, { ...producer, sequence, lastReportedMs, final });
+    }
+    return judgeProducerCoverage({
+      fromMs: bounds.fromMs, toMs, expected: toMs === bounds.fromMs ? null : expected, basis,
+      reported: fewestReporting(spans, bounds.fromMs, toMs),
+      unframed: senders(framed.size === 0 ? events : events.filter(record => record.event.atMs >= bounds.fromMs && record.event.atMs < toMs)),
+      silent: silentLifetimes([...newest.values()], toMs)
+    });
+  };
+  const declared = input.expectedProducers ?? null;
+  const baseline = judge(before, "declared", declared);
+  const previous = baseline.unframed > 0 || baseline.reported === 0 ? null : baseline.reported;
+  return { before: baseline, after: declared === null ? judge(after, "previous-window", previous) : judge(after, "declared", declared) };
+}
+
 function comparisonReason(before: WorkMeasurement | undefined, after: WorkMeasurement | undefined): string | undefined {
   const sides = [before?.reason === null ? undefined : before?.reason, after?.reason === null ? undefined : after?.reason].filter((reason): reason is string => reason !== undefined);
   if (sides.length === 0) return undefined;
@@ -465,6 +505,10 @@ function sourceStatuses(input: ServiceComparisonInput, raw: readonly SideValues[
 
 const EMPTY_WORK_SIDE: WorkSide = { successes: 0, failures: 0, failureRate: null, meanDurationMs: null, throughputPerMinute: null, work: [], buckets: [] };
 
+function pairWork(before: ReadonlyMap<string, WorkSide>, after: ReadonlyMap<string, WorkSide>): WorkSummary[] {
+  return [...new Set([...before.keys(), ...after.keys()])].sort().map(operation => ({ operation, before: before.get(operation) ?? EMPTY_WORK_SIDE, after: after.get(operation) ?? EMPTY_WORK_SIDE }));
+}
+
 /** Descriptive comparison of resource levels and per-work application ratios around a pushed marker, not a causal claim. A service's cgroup series supersedes the matching host series when it has values in both windows; the host rows stay in the response, marked supersededBy and listed after the rest. A cgroup resource is divided by work only when one operation owns the service's successful events in that window. */
 export function compareServiceDeployment(input: ServiceComparisonInput): ServiceComparison {
   const gate = gateDeployment({
@@ -541,8 +585,7 @@ export function compareServiceDeployment(input: ServiceComparisonInput): Service
     afterWork = new Map();
   }
   const frameSides = mode === "frames" || mode === "mixed";
-  const operations = [...new Set([...beforeWork.keys(), ...afterWork.keys()])].sort();
-  const work = operations.map((operation): WorkSummary => ({ operation, before: beforeWork.get(operation) ?? EMPTY_WORK_SIDE, after: afterWork.get(operation) ?? EMPTY_WORK_SIDE }));
+  const work = pairWork(beforeWork, afterWork);
   const workHasData = work.some(summary => summary.before.meanDurationMs !== null && summary.after.meanDurationMs !== null);
   if (usable.size === 0 && !workHasData) gate.block("no-data", "No source reported enough data in both windows; missing data is not zero.");
   const blocked = gate.reasons.length > 0;
@@ -550,22 +593,33 @@ export function compareServiceDeployment(input: ServiceComparisonInput): Service
     const replacement = supersededBy(entry.metric);
     return { metric: entry.metric, label: entry.label, unit: entry.unit, before, after, ...judge(before, after, entry.floor, blocked), ...(replacement === undefined ? {} : { supersededBy: replacement }) };
   });
-  const metrics = [...levelMetrics, ...workMetrics(work, blocked, coverage, gate.reasons.length === 0 ? undefined : gate.reasons.join("; "))];
+  const blockedReason = blocked ? gate.reasons.join("; ") : undefined;
+  const metrics = [...levelMetrics, ...workMetrics(work, blocked, coverage, blockedReason)];
+  const producers = input.applicationProblem == null ? producerCoverage(input, gate.before, gate.after) : null;
+  const short = producers !== null && (producers.before.state === "insufficient" || producers.after.state === "insufficient");
+  const observedSide = (evaluation: FrameSideEvaluation, bounds: WindowBounds, legacy: WindowCoverage) => evaluation.overflow ? new Map<string, WorkSide>()
+    : evaluation.status !== "legacy" ? summarizeFrameWorkSide(evaluation, bounds, null, null, coverage.before)
+    : legacy.completeness === "complete" ? summarizeWorkSide(allEvents, bounds, null, null, legacy) : new Map<string, WorkSide>();
+  const observed = short && suppression !== null
+    ? workMetrics(pairWork(observedSide(beforeFrames, gate.before, legacyBefore), observedSide(afterFrames, gate.after, legacyAfter)), blocked, coverage, blockedReason).filter(metric => metric.basis !== "observed-work")
+    : [];
   const cgroupUsed = shown.some(({ entry }) => entry.source === "cgroup");
   const warnings = [
     ...gate.warnings,
+    ...(producers === null ? [] : (["before", "after"] as const).filter(side => producers[side].state === "insufficient").map(side => `Insufficient producer coverage ${side} the deployment: ${producers[side].reason}. The comparison cannot show that nothing regressed.`)),
     SERVICE_COMPARISON_CAVEAT,
     ...(frameSides ? ["Application counts and work totals on interval-frame sides come from producer frames before detail sampling; completeness requires contiguous frames covering both windows without overflow."] : []),
     cgroupUsed
       ? "Host metrics include every process on the host; cgroup metrics cover only the processes in the service's unit. Heuristic signals, not significance tests or proof of causation."
       : "Host rollups include every process on the host, not only this service. Heuristic signals, not significance tests or proof of causation.",
-    "Application latency is measured by the application; a successful event has outcome \"ok\". Application work counts are the application's own measurements, and a missing key makes that ratio unavailable. Service CPU and I/O per work unit are per observed work: completeness requires all reported producer sessions to reconcile their accepted, dropped, queued and sequence evidence through the window. Legacy or incomplete evidence remains unproven; this cannot discover a producer that never reported. A five-minute bucket with no events while the service was up withholds ratios unless delivery reconciles.",
+    "Application latency is measured by the application; a successful event has outcome \"ok\". Application work counts are the application's own measurements, and a missing key makes that ratio unavailable. Service CPU and I/O per work unit are per observed work: completeness requires all reported producer sessions to reconcile their accepted, dropped, queued and sequence evidence through the window. Legacy or incomplete evidence remains unproven; a producer that never reported shows only in producer coverage. A five-minute bucket with no events while the service was up withholds ratios unless delivery reconciles.",
     "Probe times are not user-request latency."
   ];
   return {
     deploymentId: input.deployment.id, window: input.window, before: gate.before, after: gate.after, readyAtMs: gate.readyAtMs,
     beforeInvocations: null, afterInvocations: null, spec: gate.spec, reasons: gate.reasons, reasonCodes: gate.reasonCodes, deferredObjects: false,
     analyticsInvocations: { before: [], after: [] }, warnings, metrics, hostIds: input.hostIds, sources: sourceStatuses(input, raw, gate.after, suppression, metrics, work, suppression === null ? coverage : null, frameSides), work,
-    applicationSuppression: suppression, applicationCoverage: suppression === null ? coverage : null
+    applicationSuppression: suppression, applicationCoverage: suppression === null ? coverage : null,
+    producerCoverage: producers === null ? null : { ...producers, observed }
   };
 }

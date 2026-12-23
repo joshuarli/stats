@@ -1,8 +1,9 @@
 import { HOST_ID, MARKER_ID, MARKER_VERSION, MAX_EXPECTED_PRODUCERS, type Service, type ServiceHealth, type ServiceDeploymentHistory, type ServiceMarker } from "../core/installation/services.ts";
-import { decodeDeploymentComparison } from "./decode.ts";
+import { decodeProducerCoverage } from "../observe/client/decode.ts";
+import { decodeDeploymentComparison, decodeMetric } from "./decode.ts";
 import type { ComparisonWindow } from "./compare.ts";
 import { SERVICE_LEVEL_METRICS, SERVICE_WORK_METRICS, SOURCE_NAMES, UNRECORDED_COVERAGE_EVIDENCE } from "./service-metrics.ts";
-import type { ApplicationCoverage, ApplicationSuppression, ServiceComparison, SourceStatus, WorkBucket, WorkMeasurement, WorkSide, WindowCoverage, WorkSummary } from "./service-compare.ts";
+import type { ApplicationCoverage, ApplicationSuppression, ProducerCoverageComparison, ServiceComparison, SourceStatus, WorkBucket, WorkMeasurement, WorkSide, WindowCoverage, WorkSummary } from "./service-compare.ts";
 import { UUID, annotation, record, type Deployment, type LatestDeployment } from "./model.ts";
 
 function string(value: unknown, limit: number): string {
@@ -157,7 +158,7 @@ function workSide(value: unknown): WorkSide {
     failureRate: nullableNumber(item["failureRate"]),
     meanDurationMs: nullableNumber(item["meanDurationMs"]),
     throughputPerMinute: nullableNumber(item["throughputPerMinute"]),
-    work: list(item["work"], 16, workMeasurement),
+    work: list(item["work"], MAX_WORK_KEYS, workMeasurement),
     buckets: list(item["buckets"], 10_000, workBucket)
   };
 }
@@ -193,6 +194,16 @@ function applicationSuppression(value: unknown): ApplicationSuppression | null {
   return { code, detail: string(item["detail"], 200) };
 }
 
+const MAX_OPERATIONS = 64;
+const MAX_WORK_KEYS = 16;
+
+function producerCoverage(value: unknown): ProducerCoverageComparison | null {
+  if (value == null) return null;
+  const item = record(value);
+  const limit = MAX_OPERATIONS * SERVICE_WORK_METRICS.reduce((total, metric) => total + (metric.needsWork ? 2 * MAX_WORK_KEYS : 1), 0);
+  return { before: decodeProducerCoverage(item["before"]), after: decodeProducerCoverage(item["after"]), observed: list(item["observed"], limit, raw => decodeMetric(raw, 64)) };
+}
+
 export function decodeServiceComparison(value: unknown, deploymentId: string, window: ComparisonWindow): ServiceComparison {
   const item = record(value);
   const sources = list(item["sources"], SOURCE_NAMES.length, (raw): SourceStatus => {
@@ -202,10 +213,10 @@ export function decodeServiceComparison(value: unknown, deploymentId: string, wi
     if (name === undefined || (status !== "available" && status !== "unavailable")) throw new Error("invalid service source");
     return { source: name, status, detail: string(source["detail"], 200) };
   });
-  const work = item["work"] === undefined ? [] : list(item["work"], 64, workSummary);
+  const work = item["work"] === undefined ? [] : list(item["work"], MAX_OPERATIONS, workSummary);
   const fixedMetrics = SERVICE_WORK_METRICS.filter(metric => !metric.needsWork).length;
   const perWorkMetrics = SERVICE_WORK_METRICS.filter(metric => metric.needsWork).length;
   const metricLimit = SERVICE_LEVEL_METRICS.length + work.reduce((total, operation) => total + fixedMetrics + new Set([...operation.before.work, ...operation.after.work].map(measurement => measurement.key)).size * perWorkMetrics, 0);
   const unitLimit = Math.max(32, ...work.flatMap(operation => [...operation.before.work, ...operation.after.work].map(measurement => `CPU-s/${measurement.key}`.length)));
-  return { ...decodeDeploymentComparison(value, deploymentId, window, { metricLimit, unitLimit }), hostIds: hostIds(item["hostIds"]), sources, work, applicationSuppression: applicationSuppression(item["applicationSuppression"]), applicationCoverage: applicationCoverage(item["applicationCoverage"]) };
+  return { ...decodeDeploymentComparison(value, deploymentId, window, { metricLimit, unitLimit }), hostIds: hostIds(item["hostIds"]), sources, work, applicationSuppression: applicationSuppression(item["applicationSuppression"]), applicationCoverage: applicationCoverage(item["applicationCoverage"]), producerCoverage: producerCoverage(item["producerCoverage"]) };
 }

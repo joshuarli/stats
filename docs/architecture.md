@@ -709,7 +709,9 @@ project `DeploymentComparison` (invocation counts are `null` and
   on each side and retain the existing event cap. Missing checkpoints, legacy
   events and unaccounted sequences keep completeness `unproven`, or
   `gaps-observed` when an up bucket has no events. Completeness covers reported
-  producer sessions. It cannot discover a producer that never reported.
+  producer sessions. It cannot discover a producer that never reported;
+- `producerCoverage`, the [expected, reported and missing producers](integration.md#producer-coverage)
+  of each window.
 
 Resource metrics are levels, each the mean of five-minute buckets in the
 window, and a bucket counts only when every compared host reported at least

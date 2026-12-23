@@ -312,18 +312,19 @@ test('an incident is recorded once, survives an unreadable or unknown state, and
     const statsctl = writeFakeStatsctl(resolve(dir, 'ctl'), 'const t = globalThis.__incident; t.requests.push(argv); io.stdout(JSON.stringify({ payload: { incident: t.incident } })); return t.code;');
     const outbox = new Outbox(dir);
     const failing = { operation: 'registry.request', state: 'failing' };
-    for (const [code, state] of [[0, 'ok'], [7, 'incident'], [7, 'incident'], [0, 'unknown'], [4, undefined], [5, 'silent'], [0, 'ok']] as const) {
+    for (const [code, state] of [[0, 'ok'], [7, 'incident'], [7, 'incident'], [0, 'unknown'], [4, undefined], [5, 'silent'], [5, 'insufficient-coverage'], [0, 'ok']] as const) {
       Object.assign((globalThis as any).__incident, { code, incident: state && { state, reason: 'why', operations: state === 'incident' ? [failing, { state: 'clear' }] : [], producers: { silent: [] } } });
       const result = await incidentCheck(statsctl, 'stuff');
       assert.equal(result.state, state ?? null);
       if (state === 'incident') assert.deepEqual(result.operations, [failing]);
       recordIncident(outbox, 'stuff', result.state);
-      if (state === 'unknown' || state === undefined) assert.ok(outbox.open.has('incident:stuff'), 'an unreadable or unknown state resolves nothing');
+      if (state !== 'ok') assert.ok(outbox.open.has('incident:stuff'), 'only a state that can be judged resolves an incident');
     }
     assert.deepEqual(requests[0], ['service', 'check', '--service', 'stuff', '--json']);
     const records = readFileSync(resolve(dir, 'alerts.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
     assert.deepEqual(records.map(r => [r.condition, r.transition, r.delivery]), [
-      ['incident:stuff', 'open', 'unconfigured'], ['incident:stuff', 'resolve', 'unconfigured'], ['silent:stuff', 'open', 'unconfigured'], ['silent:stuff', 'resolve', 'unconfigured']
+      ['incident:stuff', 'open', 'unconfigured'], ['silent:stuff', 'open', 'unconfigured'], ['coverage:stuff', 'open', 'unconfigured'],
+      ['incident:stuff', 'resolve', 'unconfigured'], ['silent:stuff', 'resolve', 'unconfigured'], ['coverage:stuff', 'resolve', 'unconfigured']
     ]);
     assert.deepEqual(parseServices('stuff,tansu'), ['stuff', 'tansu']);
     for (const value of ['', 'Stuff', 'a,a']) assert.throws(() => parseServices(value), /distinct service names/);
