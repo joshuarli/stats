@@ -58,26 +58,6 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** none
 - **Effort:** M
 
-### STA-156 · P2 · Issue counts and first-seen come from retained occurrences
-
-- **Area:** Observe · Issues
-- **Where:** `cloudflare/src/observe/core/store.ts` (issue reads use `COUNT(*)` and `MIN(observed_at)` over `observe_occurrences`); `MAX_RETAINED_OCCURRENCES` in `cloudflare/src/observe/core/limits.ts`
-- **Problem:** Occurrences are capped at 20,000 per service and the oldest are evicted. Issue reads count only the rows that remain. In Stuff's 2026-12-19 outage the only issue reported 20,000 occurrences, first seen at 23:23:11 UTC. The minute rollups hold 118,862 failures, starting at 20:16. An agent that trusted the issue would place the onset 3 h 7 min late and count about a sixth of the failures ([investigation](docs/roadmap.md#sig-3-production-investigation-stuffs-registry-outage-2026-12-21)).
-- **Recommendation:** Keep an exact count and first and last seen per issue, updated at ingest and independent of occurrence retention. Report how many occurrences are retained beside the count. Test with an issue that passes the cap: the count and the onset stay exact.
-- **Progress (2026-12-21, branch `feat/sta-156-issue-counts`):** `observe_issues` now holds `occurrence_total`, `first_seen_at`, `last_seen_at` and `counts_exact`, updated in the ingest transaction, with one write per issue per batch. Reads return `occurrences` (lifetime), `retainedOccurrences`, `countExact`, `firstAtMs` and `lastAtMs`; `observe issues` prints count, retained, first seen and last seen. A propagated copy absorbed into a stacked occurrence is subtracted. Existing issues are backfilled from the occurrences retained at the upgrade and read `countExact: false` (`>=` in the CLI): their counts and onsets are lower bounds, because evicted rows cannot be recovered. For the 2026-12-19 outage issue that means the onset stays 23:23:11 until it ends and a new row starts. The columns change the `observe_issues` definition, so a backup from before this release does not import into it ([backup note](docs/openorange.md#back-up-and-restore)); take an export before the first start. Not changed: `firstVersion`, `lastVersion` and `versions` still come from retained occurrences, and rollout impact (`newIssues`, `regressions`) still counts within the retention window. The test passes 21,000 occurrences of one issue through the cap and keeps the exact count and onset.
-- **Fix with:** SIG-4
-- **Effort:** M
-
-### STA-157 · P2 · Incident reads cannot show probe history or an exact past window
-
-- **Area:** Operations · CLI · Service registry
-- **Where:** `service_probe_results` (one row per service), `cloudflare/src/cli/commands/observe.ts` (`observe application` takes only `--window` ending now)
-- **Problem:** Stats keeps only each service's latest probe result. Whether `stuff`'s health URL failed during the 2026-12-19 outage, the 1027 quota exhaustion or the ctrs outage cannot be established afterwards, and `service check` reads ok today. `observe application` covers only a trailing window and returns no buckets, so finding an incident's first and last minute took a `curl` of `/external/telemetry/summary` with exact bounds.
-- **Recommendation:** Keep probe state transitions (time, state, HTTP status, reason) for the 7-day observe retention, and expose them in `service check` or a bounded history read. Add `--from`/`--to` to `observe application`, rejecting windows beyond retention, and include the minute buckets. Test a down-then-up transition and an exact two-hour window against fixtures.
-- **Progress (2026-12-21, branch `feat/sta-157-probe-history`):** probe state changes (time, status, HTTP status, reason) are kept in `service_probe_transitions` for 7 days, at most 200 per service, and `service check` prints them (`GET /api/v1/services/NAME/health/transitions`). History starts when a server first probes after the upgrade; the installation export gains a table, so take an export before the first start. `observe application` takes `--from`/`--to` (epoch milliseconds or ISO 8601 UTC; refused beyond the 7-day retention, in the future, or with `--window`; narrowed to whole minutes) and returns `payload.buckets`, the non-empty rollup buckets (at least one minute each: one minute for windows up to two hours, wider beyond, at most 120 buckets). `service check` also reports an ongoing incident with its onset, or a silent producer (2026-12-22, branch `feat/sig-5-ongoing-incident`). The onboarding test's `service check` read no longer races the minute probe: it runs right after create and waits out a boundary less than 10 s away.
-- **Fix with:** SIG-4
-- **Effort:** M
-
 ### STA-130 · P3 · Deliver observer alerts
 
 - **Area:** Operations
