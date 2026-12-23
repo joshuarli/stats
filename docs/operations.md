@@ -19,7 +19,8 @@ is the linker and C compiler and `llvm-ar` the archiver. The non-native
 architecture runs under emulation. The script copies
 `stats-<version>-<target>` into `agent/dist/` and rewrites `SHA256SUMS` plus
 an `.elf.txt` program-header dump per binary. Older artifacts are left in
-place. It fails if an ELF has `PT_INTERP` or `NEEDED`. Each container compiles
+place. `make agent-build AGENT_ARCH=x86_64` or `aarch64` builds only that one, as
+`make add-host` does for its target. It fails if an ELF has `PT_INTERP` or `NEEDED`. Each container compiles
 into `.work/llvm-agent-build/target-<arch>`, never `agent/target`.
 
 ## Deployment
