@@ -12,15 +12,6 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** none
 - **Effort:** S
 
-### STA-161 · P2 · The observer's public registry probes do not take the public path
-
-- **Area:** Operations · Observer
-- **Where:** deploy/observer/stuff-content.json; docs/openorange.md#public-path-records-since-2026-12-21; IaC `inventory/workloads/stats.toml` (`--http`)
-- **Problem:** Since 2026-12-21 Threadripper's `/etc/hosts` sends the Stuff names to its tailnet address, so the deployed observer's 14 `public` content targets repeat the `direct` ones, and its `crates`, `npm`, `pypi` and `mirror` checks in `--http` take the same path. The source no longer has `public` targets and refuses them.
-- **Recommendation:** Remove those four `--http` checks in IaC, leaving `niceforge`, and deploy the observer. The content targets already cover their URLs.
-- **Fix with:** none
-- **Effort:** S
-
 ### STA-128 · P2 · Qualify observation overhead on the prepared tenfold fixture
 
 - **Area:** Performance
