@@ -24,8 +24,16 @@ async function run(answer: (host: string, attempt: number) => Response, open: nu
   return { calls, failed, title, body, seen };
 }
 
-const healthy = () => new Response("{}");
-const down = (...hosts: string[]) => (host: string) => hosts.includes(host) ? new Response("", { status: 503 }) : healthy();
+const BODIES: Readonly<Record<string, string>> = {
+  stuff: "# stuff registries\n> Aggregate",
+  crates: '{"schema_version": 4, "registry": "cargo", "packages": []}',
+  npm: '{"schema_version": 4, "registry": "npm", "packages": []}',
+  pypi: '{"schema_version": 4, "registry": "pypi", "packages": []}',
+  oci: "{}",
+  mirror: `${"0a".repeat(32)}  alpine/key.pub\n`,
+};
+const healthy = (host: string) => new Response(BODIES[host]);
+const down = (...hosts: string[]) => (host: string) => hosts.includes(host) ? new Response("", { status: 503 }) : healthy(host);
 
 test("a healthy round touches no issue", async () => {
   const result = await run(healthy);
@@ -52,17 +60,23 @@ test("recovery closes the issue", async () => {
 });
 
 test("one failed attempt is not an outage", async () => {
-  const result = await run((host, attempt) => host === "crates" && attempt === 1 ? new Response("", { status: 502 }) : healthy());
+  const result = await run((host, attempt) => host === "crates" && attempt === 1 ? new Response("", { status: 502 }) : healthy(host));
   assert.deepEqual([result.calls, result.failed], [[], false]);
 });
 
-test("a 200 that is not a catalog is an outage", async () => {
-  const result = await run(host => host === "pypi" ? new Response("<html>") : healthy());
-  assert.equal(result.title, "Threadripper does not answer: pypi");
+test("a 200 with another body is an outage of that endpoint alone", async () => {
+  const wrong: readonly (readonly [string, string])[] = [
+    ["stuff", "<html>"], ["crates", "<html>"], ["crates", "{}"], ["crates", BODIES.npm!], ["npm", BODIES.pypi!],
+    ["pypi", "[]"], ["oci", ""], ["oci", "<html>"], ["oci", '{"errors":[]}'], ["mirror", ""], ["mirror", "<html>"],
+  ];
+  for (const [name, body] of wrong) {
+    const result = await run(host => host === name ? new Response(body) : healthy(host));
+    assert.equal(result.title, `Threadripper does not answer: ${name}`, `${name} answered ${body}`);
+  }
 });
 
 test("a replica answer is an outage of the origin", async () => {
-  const result = await run(() => new Response("{}", { headers: { "x-stuff-served-by": "replica" } }));
+  const result = await run(host => new Response(BODIES[host], { headers: { "x-stuff-served-by": "replica" } }));
   assert.deepEqual([result.calls, result.failed], [["create"], true]);
   assert.match(result.body, /answered from the replica/);
 });
