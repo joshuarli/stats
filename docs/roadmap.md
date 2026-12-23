@@ -77,8 +77,145 @@ Budgets, as targets and not claims: enabled telemetry adds at most 5 ms at p95 t
 
 ### CO-6 deployment
 
+Not started: every step from 2 on changes production and needs the owner's go-ahead. It creates no cloud resource and costs nothing.
+
+Rules for a rollback:
+
 - During a rollback of the receiver, administer no hosts (register, retire, rotate), because release `4ec18abadc83` can rotate the token of a retired host.
 - A release before the 200-host list cannot show services in its dashboard or `statsctl` once one service lists more than 64 hosts. Shorten that list before rolling back.
+- Release `4ec18abadc83` opens the new database, but it ignores profiles and lifecycles: `boxes` reads offline between uploads until the receiver goes forward again.
+
+Run everything on Threadripper, in one shell, at the root of the clean primary checkout on `master`.
+
+**1. Check the start (reads only).** Stop if a command fails or the receiver is not `ok`.
+
+```sh
+cd ~/repos/stats && git switch master && git pull --ff-only && git status --short
+export IAC_ROOT=$HOME/repos/iac PATH=/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin:$PATH
+statsctl() { node --experimental-strip-types cloudflare/src/cli/statsctl.ts "$@"; }
+online=stuff-primary,stats-recovery-vm,sentry,threadripper,m1-max   # `tim` and `lisa` were already offline on 2026-12-23
+gh run list --branch master --limit 3
+make stats-deploy-check
+statsctl check hosts --hosts "$online" --json
+sh deploy/native/guest-ssh.sh 'du -sk /var/lib/stats-node/main; df -k /var/lib/stats-node; ls /var/lib/stats-node'
+ssh josh@boxes 'boxes --version && boxes ls && test ! -e /var/lib/boxes/stats.json && free -m'
+```
+
+The free space must exceed twice the data directory, and `pre-co6` must not exist.
+
+**2. Back up the stopped receiver.** Ingest is down while it copies, about 15 s for 3.8 GB; the `trap` starts it again if the copy fails.
+
+```sh
+NATIVE_GUEST_TIMEOUT=600 sh deploy/native/guest-ssh.sh 'set -eu; test ! -e /var/lib/stats-node/pre-co6; trap "rc-service stats-node.main start" EXIT; rc-service stats-node.main stop; cp -a /var/lib/stats-node/main /var/lib/stats-node/pre-co6'
+```
+
+**3. Deploy the receiver and check that nothing changed for the present hosts.**
+
+```sh
+make stats-deploy
+curl -fsS https://stats.17166969.xyz/health
+make smoke-deployed
+statsctl check hosts --hosts "$online" --json
+statsctl hosts --window 1h
+statsctl services
+statsctl observe application --service stuff --by outcome --window 1h
+```
+
+If one of the hosts or services reads worse than in step 1, run `make stats-rollback RELEASE=4ec18abadc83` and stop. Nothing is registered yet, so the rollback loses nothing.
+
+**4. Measure `boxes` before it has an agent.** The first command compares boxes with and without receipts in its own two data directories; its receipts go nowhere. The second is a workload to repeat with the agent.
+
+```sh
+scp bench/boxes-receipts.xsh josh@boxes:
+ssh josh@boxes 'set -eu; mkdir co6-measure; tools=$(sed -n "s|^exec \(.*\)/bin/boxes .*|\1/boxes/.tools/bin|p" /usr/local/bin/boxes); "$tools/xsh" boxes-receipts.xsh -- /usr/local/bin/boxes "$HOME/co6-measure" 50; rm -r co6-measure boxes-receipts.xsh'
+workload='time sh -c "i=0; while [ \$i -lt 20 ]; do cat /opt/boxes*/boxes/.tools/bin/xsh | sha256sum >/dev/null; i=\$((i + 1)); done"'
+for round in 1 2 3; do ssh josh@boxes "$workload"; sleep 60; done
+```
+
+The budget is 5 ms between the two p95 values. Repeat a run whose two maxima differ wildly: the VM shares its CPU and is throttled after a burst.
+
+**5. Register `boxes` and install the agent.**
+
+```sh
+make add-host NAME=boxes SSH=josh@boxes PROFILE=economical
+statsctl hosts --name boxes --json
+host=$(statsctl hosts --name boxes --json | jaq -er '.payload.hosts | if length == 1 then .[0].hostId else error("not one host") end')
+```
+
+The host must read `reporting` with the profile `economical`.
+
+**6. Register the service and turn receipts on.** No token is printed. The service also lists Threadripper, for step 8.
+
+```sh
+threadripper=h_86a98a784c7124f81bf544462d520e49
+credential=$HOME/.config/stats/services/boxes.json
+statsctl service create --name boxes --lifecycle finite --host "$host,$threadripper" --credential-file "$credential"
+jaq -j .ingestToken "$credential" | ssh josh@boxes 'umask 077; mkdir -p ~/.config/boxes; cat > ~/.config/boxes/stats-token'
+configuration() { jaq -n --arg host "$1" '{endpoint: "https://stats.17166969.xyz", service: "boxes", host: $host, token_file: "/home/josh/.config/boxes/stats-token"}'; }
+configuration "$host" | ssh josh@boxes 'umask 077; cat > /var/lib/boxes/stats.json.new && mv /var/lib/boxes/stats.json.new /var/lib/boxes/stats.json'
+ssh josh@boxes 'boxes receipts ls --json'
+```
+
+The last answer must say `configured` and an empty `problem`.
+
+**7. Run one real job, and send it again.** The second `send` must not change what Stats has.
+
+```sh
+ssh josh@boxes 'set -eu; boxes new co6 --template native; boxes exec co6 --detach -- sha256sum /opt/boxes/boxes/.tools/bin/xsh; boxes jobs wait co6 1; boxes rm co6 --discard; boxes receipts send; boxes receipts ls'
+statsctl observe application --service boxes --by operation --window 1h
+ssh josh@boxes 'boxes receipts send; boxes receipts ls'
+statsctl observe application --service boxes --by operation --window 1h
+```
+
+Stats must have received as many operations as `receipts ls` counts as acknowledged: `boxes.env.create`, `boxes.job.detach`, `boxes.job.native` and `boxes.env.remove`, once each.
+
+**8. Compare the backends, on Threadripper.** `boxes` has no container engine, so it can only run native jobs. Releases cannot be compared yet either: 0.4.0 never sent a receipt, so that needs the version after 0.5.0. This runs the same small job 20 times with each backend, in a data directory of its own.
+
+```sh
+export BOXES_DATA=$HOME/.local/share/boxes-co6; boxes=$IAC_ROOT/bin/boxes
+mkdir "$BOXES_DATA" && touch "$BOXES_DATA/.boxes-data"
+(umask 077; mkdir -p ~/.config/boxes; jaq -j .ingestToken "$credential" > ~/.config/boxes/stats-token; configuration "$threadripper" > "$BOXES_DATA/stats.json")
+input=$HOME/alpine/bundles/boxes-5926bfbf64bbc3a13dd0807fdf9a751557b90b01.tar
+for template in native container; do "$boxes" new "co6-$template" --template "$template"; "$boxes" exec "co6-$template" -- sh -c 'cat > input.tar' < "$input"; done
+for job in $(seq 20); do for template in native container; do "$boxes" exec "co6-$template" --detach -- sha256sum input.tar; "$boxes" jobs wait "co6-$template" "$job"; done; done
+for template in native container; do "$boxes" rm "co6-$template" --discard; done
+"$boxes" receipts send; "$boxes" receipts ls
+statsctl observe application --service boxes --by backend --backend any --host "$threadripper" --window 1h
+unset BOXES_DATA
+```
+
+Report jobs, success and durations. Durations include starting the job; no figure per CPU-second can be given.
+
+**9. Measure the agent over a day.** Take the reading twice, 24 hours apart, then repeat the workload of step 4.
+
+```sh
+ssh josh@boxes 'pid=$(cat /run/stats.pid); date +%s; awk "{print \$14 + \$15}" "/proc/$pid/stat"; grep -E "VmHWM|VmRSS" "/proc/$pid/status"; cat /sys/class/net/tailscale0/statistics/tx_bytes'
+for round in 1 2 3; do ssh josh@boxes "$workload"; sleep 60; done
+```
+
+| Budget | How to read it |
+| --- | --- |
+| 16 MiB of memory | `VmHWM` |
+| 1 millicore | At most 8,640 ticks more after 24 hours (100 ticks a second); start again if the pid changed |
+| 20 MB a month | At most 666,000 bytes more after 24 hours. Tailscale answers SSH itself, so this counter holds little but the traffic to Stats. This budget is at risk: five `wget` reads of `/health` sent 13 KB on 2026-12-23, and at that rate 8,640 uploads a month need 23 MB before their content |
+| 5% latency for a workload | The median of the workload's three times, against step 4 |
+
+**10. Answer the ten questions** with the commands in [operations](operations.md#what-the-compute-hosts-did), record the results here and in CO-6, and remove the backup with the owner's approval:
+
+```sh
+sh deploy/native/guest-ssh.sh 'rm -r /var/lib/stats-node/pre-co6'
+```
+
+**Undo, from the last step to the first.** Skip what was not done. Revoking the token deletes the service registration, not its events. Retire the host before a receiver rollback, not during it.
+
+```sh
+ssh josh@boxes 'rm -f /var/lib/boxes/stats.json ~/.config/boxes/stats-token'
+rm -f ~/.local/share/boxes-co6/stats.json ~/.config/boxes/stats-token
+ssh josh@boxes 'doas rc-service stats stop; doas rc-update del stats default'
+statsctl host retire --host "$host" --reason co-6-undone
+statsctl service token revoke --service boxes
+make stats-rollback RELEASE=4ec18abadc83
+```
 
 ## Campaign: Stats Signal
 
