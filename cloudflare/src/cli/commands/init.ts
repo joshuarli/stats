@@ -72,7 +72,7 @@ export function initSteps(service: string, language: Language, workload: Workloa
           `statsctl service create --name ${service} --host HOST_ID --health-url HEALTH_URL --credential-file ${CRED(service)}`
         ],
         snippet: null,
-        note: "Writes both tokens to a new mode-0600 file and prints neither; the file is the only copy. The service must answer HEALTH_URL as docs/integration.md#4-health-semantics requires. Supply the ingest token to the service through its own secret path, never argv."
+        note: "Writes both tokens to a new mode-0600 file and prints neither; the file is the only copy. The service must answer HEALTH_URL as docs/integration.md#4-health-semantics requires; work that runs to an end registers with --lifecycle finite and needs no --health-url. Supply the ingest token to the service through its own secret path, never argv."
       },
       {
         id: "install", title: `Add the v${PRODUCER_VERSION} producer`, mutates: true,

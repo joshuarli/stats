@@ -1,0 +1,1876 @@
+{
+ "release": "4ec18abadc83",
+ "hosts": {
+  "steady": "h_b8638a2a8fddbb3b93849827fb477f06",
+  "gapped": "h_70b96ab36d6c5f568aefbdb2c2ef2a3b",
+  "slow": "h_3e48a71f39009813e4d4ae7e9bc5492d",
+  "never": "h_a3711151cbbd452b120196ad2137a98e",
+  "revoked": "h_5c5e6c9e46caf07e20eae2174cc84582"
+ },
+ "reads": [
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hosts\":[{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"name\":\"slow\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415000,\"online\":true},{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"name\":\"revoked\",\"createdAtMs\":1793509215000,\"revoked\":true,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"name\":\"gapped\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":true},{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"name\":\"never\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":null,\"online\":false},{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"name\":\"steady\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":true}]}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/admin/hosts",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hosts\":[{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"name\":\"slow\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415000,\"online\":true},{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"name\":\"revoked\",\"createdAtMs\":1793509215000,\"revoked\":true,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"name\":\"gapped\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":true},{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"name\":\"never\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":null,\"online\":false},{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"name\":\"steady\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":true}]}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/services",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"services\":[{\"name\":\"batch\",\"hostIds\":[\"h_3e48a71f39009813e4d4ae7e9bc5492d\"],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1793510415000,\"latestDeployment\":{\"status\":\"none\"},\"health\":{\"status\":\"missing\"}},{\"name\":\"web\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"expectedProducers\":2,\"createdAtMs\":1793510415000,\"latestDeployment\":{\"status\":\"available\",\"deployment\":{\"id\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"atMs\":1793510415000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"1.0.0\",\"percentage\":100}],\"deferred\":false},\"versions\":[]},\"health\":{\"status\":\"unprobed\"}}]}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"receivedAtMs\":1793510415100,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"293000\",\"system\":\"146500\",\"total\":\"586000\",\"user\":\"146500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"146500\",\"name\":\"sda\",\"reads\":\"146500\",\"readSectors\":\"1172000\",\"writes\":\"146500\",\"writeSectors\":\"1172000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1465000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"14650000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"146500\",\"txBytes\":\"7325000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"146500\"}],\"seq\":\"1465\",\"services\":[{\"cpuUsec\":\"146500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1465000\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=1h&to=1793510415000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "10456 bytes, sha256 674c4d5ad8784283a38a4558aa806fc25818e19376e1fb18f65752159700eeee"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=24h&to=1793510415000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5416 bytes, sha256 8864617c81fb7e89e4c5833bc55bcb88f95a29cd56cb7d426e7d084b33e6c7c6"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=7d&to=1793510415000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5408 bytes, sha256 0cf338a0b06a10e38fddf4ddce42307d5a7efc97708d837a8d2cf35c7308c654"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=30d&to=1793510415000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 f51dfcc22707033f03586d435569d0db3e324521bdf642ae3cdff3767d75875c"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?from=1793509815000&to=1793510415000&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:from=1793509815000&to=1793510415000&to=1793510415000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "10392 bytes, sha256 ebad5e48419666d9e87dc51f4fc45ca23074128fccb90bd6964bb06cfd9d26b6"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/services?fromMs=1793506815000&toMs=1793510415000",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "5000 bytes, sha256 b0ec933a98ed5732c0269a6976d2f70578dc8769a934af2d1c2f259be6c2ac7d"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"receivedAtMs\":1793510415100,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"329000\",\"system\":\"164500\",\"total\":\"658000\",\"user\":\"164500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"164500\",\"name\":\"sda\",\"reads\":\"164500\",\"readSectors\":\"1316000\",\"writes\":\"164500\",\"writeSectors\":\"1316000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1645000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"16450000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"164500\",\"txBytes\":\"8225000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"164500\"}],\"seq\":\"1645\",\"services\":[{\"cpuUsec\":\"164500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1645000\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=1h&to=1793510415000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "6936 bytes, sha256 78310e65b401b030341169e0092ea4de57864b28dbe2ad0ff351b3735c83200a"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=24h&to=1793510415000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "4760 bytes, sha256 99d68630e8b02bbc6c4d314e289c7fbec0644098ef6ea33dfb3e3af7548b73e5"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=7d&to=1793510415000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "4752 bytes, sha256 3fc8e0de6e5ab4327d7e005df3a9cb533ce61c70d6ac5d96e7b816d1a5349b89"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=30d&to=1793510415000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 b5ebc656b9feec0f4b2b7055f265eeb5ac624002f7cb2c2c88d4831c5398dba0"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?from=1793509815000&to=1793510415000&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:from=1793509815000&to=1793510415000&to=1793510415000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "6200 bytes, sha256 7c74682c8fd5ffec8fdebff8f9ab1b110e00132da98e8d5c84ea50e4e9905acc"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/services?fromMs=1793506815000&toMs=1793510415000",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "4994 bytes, sha256 bb5e4c58284510f26031e86fe927b5ab2dbf88802046b19cdaf18e8de214ddd7"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"receivedAtMs\":1793510415000,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"308000\",\"system\":\"154000\",\"total\":\"616000\",\"user\":\"154000\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"154000\",\"name\":\"sda\",\"reads\":\"154000\",\"readSectors\":\"1232000\",\"writes\":\"154000\",\"writeSectors\":\"1232000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1540000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"15400000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"154000\",\"txBytes\":\"7700000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"154000\"}],\"seq\":\"1540\",\"services\":[{\"cpuUsec\":\"154000000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1540000\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=1h&to=1793510415000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5640 bytes, sha256 006f3b922b78aefb9a86dfcff4ef735cf6b7d50285234c27e0784249c070aaa1"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=24h&to=1793510415000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5632 bytes, sha256 8cf8b5fed46193321df8bde4e6b0cd9356e969791e819a95d61b714b1eb802ca"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=7d&to=1793510415000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5624 bytes, sha256 92cc0f02c9b5a3c528bd550d0a61ff119705d81b7233ac8a6282583034741df6"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=30d&to=1793510415000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 06a99ef6e4684c46b3d7b6316e7990706854e471acf2ff99c730e86857b65936"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?from=1793509815000&to=1793510415000&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:from=1793509815000&to=1793510415000&to=1793510415000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5576 bytes, sha256 ce31962ae2712c28a8d869c9a834aebbff57f1e9fe31cf91fd83f083eb276395"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/services?fromMs=1793506815000&toMs=1793510415000",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "5003 bytes, sha256 c864ea854dcb172062d7dfba52f96e1cbf3526cb5c0ec448a6981adc27b13624"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/latest",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no samples for host\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=1h&to=1793510415000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1472 bytes, sha256 862a2e664254c2a41736ff08aad1ef041974cf477b28c630426eb069990683f6"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=24h&to=1793510415000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1472 bytes, sha256 8bbc6c5996b4dfa896c9dbc537607c1adee0d8be7cac5df1437c65aaa726257d"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=7d&to=1793510415000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1464 bytes, sha256 bd7c434bea56e69790af195e8d3d91c848ebdbce994bcf4b97d661490cca9e5c"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=30d&to=1793510415000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1480 bytes, sha256 87ee6280f4e0f6df7039dc49f51e82f78e82c2ba9bd73ef1ec6e70e700f9c3e8"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?from=1793509815000&to=1793510415000&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:from=1793509815000&to=1793510415000&to=1793510415000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1408 bytes, sha256 2f30bffe86501e214637c9e44e930a054a90a10ccc999dc8a8f5d6db36da4787"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/services?fromMs=1793506815000&toMs=1793510415000",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"fromMs\":1793506800000,\"toMs\":1793510415000,\"stepMs\":60000,\"resolution\":\"1m\",\"services\":[]}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"receivedAtMs\":1793510415000,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"203000\",\"system\":\"101500\",\"total\":\"406000\",\"user\":\"101500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"101500\",\"name\":\"sda\",\"reads\":\"101500\",\"readSectors\":\"812000\",\"writes\":\"101500\",\"writeSectors\":\"812000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1015000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"10150000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"101500\",\"txBytes\":\"5075000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"101500\"}],\"seq\":\"1015\",\"services\":[{\"cpuUsec\":\"101500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1015000\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=1h&to=1793510415000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3872 bytes, sha256 3d6688d91d0bcdeaf167c0cf98e3653dfa3c9de3d13100d8151f4b7c9f9c5c77"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=24h&to=1793510415000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3712 bytes, sha256 c50bf3e791c15c052dfdd6bd1c0ed81f91e7c65b92da744b0b5d23985264ba7d"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=7d&to=1793510415000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3704 bytes, sha256 ccd939d650e190a8cc6cd4b9c9925a2bd70ef350b59748ac35c8e0cb4e63ad7e"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=30d&to=1793510415000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 7e64cdec11d095433a49d3047c2bc31d0ca70db921ec990a4a1e0f4f30b500a7"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?from=1793509815000&to=1793510415000&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:from=1793509815000&to=1793510415000&to=1793510415000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3808 bytes, sha256 8fedbfe535b7b1c92fa46bb5ee1d5bde955396c3cd22787e730728b9bd1fa31d"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/services?fromMs=1793506815000&toMs=1793510415000",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "4984 bytes, sha256 b8cd7750432ed34ebdc5bfc9793f2a23e33df02863568c699cc1f1095286278b"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/services/web",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"name\":\"web\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"expectedProducers\":2,\"createdAtMs\":1793510415000,\"health\":{\"status\":\"unprobed\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/services/web/deployments",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"projectId\":\"web\",\"worker\":\"web\",\"enabled\":true,\"sync\":null,\"versions\":[],\"deployments\":[{\"id\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"atMs\":1793510415000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"1.0.0\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"markerId\":\"m1\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"]}]}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/services/web/health/transitions",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"service\":\"web\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/services/batch",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"name\":\"batch\",\"hostIds\":[\"h_3e48a71f39009813e4d4ae7e9bc5492d\"],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1793510415000,\"health\":{\"status\":\"missing\"}}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/services/batch/deployments",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"projectId\":\"batch\",\"worker\":\"batch\",\"enabled\":true,\"sync\":null,\"versions\":[],\"deployments\":[],\"markers\":[]}"
+  },
+  {
+   "atMs": 1793510415000,
+   "path": "/services/batch/health/transitions",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"service\":\"batch\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hosts\":[{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"name\":\"slow\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"name\":\"revoked\",\"createdAtMs\":1793509215000,\"revoked\":true,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"name\":\"gapped\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":true},{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"name\":\"never\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":null,\"online\":false},{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"name\":\"steady\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":true}]}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/admin/hosts",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hosts\":[{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"name\":\"slow\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"name\":\"revoked\",\"createdAtMs\":1793509215000,\"revoked\":true,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"name\":\"gapped\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":true},{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"name\":\"never\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":null,\"online\":false},{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"name\":\"steady\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":true}]}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/services",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"services\":[{\"name\":\"batch\",\"hostIds\":[\"h_3e48a71f39009813e4d4ae7e9bc5492d\"],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1793510415000,\"latestDeployment\":{\"status\":\"none\"},\"health\":{\"status\":\"missing\"}},{\"name\":\"web\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"expectedProducers\":2,\"createdAtMs\":1793510415000,\"latestDeployment\":{\"status\":\"available\",\"deployment\":{\"id\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"atMs\":1793510415000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"1.0.0\",\"percentage\":100}],\"deferred\":false},\"versions\":[]},\"health\":{\"status\":\"unprobed\"}}]}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"receivedAtMs\":1793510415100,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"293000\",\"system\":\"146500\",\"total\":\"586000\",\"user\":\"146500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"146500\",\"name\":\"sda\",\"reads\":\"146500\",\"readSectors\":\"1172000\",\"writes\":\"146500\",\"writeSectors\":\"1172000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1465000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"14650000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"146500\",\"txBytes\":\"7325000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"146500\"}],\"seq\":\"1465\",\"services\":[{\"cpuUsec\":\"146500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1465000\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=1h&to=1793510460000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "10456 bytes, sha256 37d07abfaa5cd7f4e06bbf5eec246c9996aa54a98cfdd8185bb176f30a38ef64"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=24h&to=1793510460000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5416 bytes, sha256 c1736f8bffa97c37cec7059a438a11c4e01c3492a722fe65687e38e45087f87c"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=7d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 bbf41eb7a7a6b0fa8eaf3ed79bfe684b0fb3108bf7e618743264467e9368e0e4"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=30d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 c414b9923013d68188f6e531b874e3de3b26a2b0a995b881ed7ebcb57bfbe560"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?from=1793509860100&to=1793510460100&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:from=1793509860100&to=1793510460100&to=1793510460100&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "10392 bytes, sha256 8a19e5757fc546c3c01cb8f1fc97c73a7e06aa6bef4563a294e3bbf48b3864af"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/services?fromMs=1793506860100&toMs=1793510460100",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "5000 bytes, sha256 531948b4f83551eb6e76d3ff019315d7d3e4652fe078ea5250c8d43d1ce361df"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"receivedAtMs\":1793510415100,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"329000\",\"system\":\"164500\",\"total\":\"658000\",\"user\":\"164500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"164500\",\"name\":\"sda\",\"reads\":\"164500\",\"readSectors\":\"1316000\",\"writes\":\"164500\",\"writeSectors\":\"1316000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1645000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"16450000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"164500\",\"txBytes\":\"8225000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"164500\"}],\"seq\":\"1645\",\"services\":[{\"cpuUsec\":\"164500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1645000\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=1h&to=1793510460000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "6936 bytes, sha256 2900076256d45c6fe27aae878ed14af39d68c2210256b9a6cb3bd50f99050174"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=24h&to=1793510460000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "4760 bytes, sha256 4af846da5ad69a77f5c39ec7d296f76f540875a55b91de2cc2e442cdf9b609e5"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=7d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 57587ffc3918e6bc5463f72fedc93fba402efd9e6d5cced32e8365e6b773a414"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=30d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 ad4e8013ad6b13f90670c954f65868c50b1537f684296bc92222a507c38ce62c"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?from=1793509860100&to=1793510460100&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:from=1793509860100&to=1793510460100&to=1793510460100&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5360 bytes, sha256 8de5521ee3136cf4747685b499fdb4cef2a0d3aae95f1e0a0b6ac7b66905a00f"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/services?fromMs=1793506860100&toMs=1793510460100",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "4994 bytes, sha256 f6ec58f3004c6302db2c5b5847e8807a58a6b39c9f2396f87002002fbf2204aa"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"receivedAtMs\":1793510415000,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"308000\",\"system\":\"154000\",\"total\":\"616000\",\"user\":\"154000\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"154000\",\"name\":\"sda\",\"reads\":\"154000\",\"readSectors\":\"1232000\",\"writes\":\"154000\",\"writeSectors\":\"1232000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1540000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"15400000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"154000\",\"txBytes\":\"7700000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"154000\"}],\"seq\":\"1540\",\"services\":[{\"cpuUsec\":\"154000000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1540000\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=1h&to=1793510460000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5640 bytes, sha256 520be7cbaf689ee5585c7888776d8059901c21c2f862f651ae081061d1779232"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=24h&to=1793510460000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5632 bytes, sha256 3f7c4dff7d4e8207ea3bef47f13fa1a3497e557b07d8e3edaecd434fdb467ffa"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=7d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 10ca1b59b606d7c3b944cea660ba69a640be063dcfcb3745ed64c7aab54849e8"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=30d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 e2be623def8ed7974480efbc2d6009b17c5b66006f65421ab5e3446c66f43bd2"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?from=1793509860100&to=1793510460100&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:from=1793509860100&to=1793510460100&to=1793510460100&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5576 bytes, sha256 55af8c822f84cd31a007c840ffb6802310b94cbf73e334d556d36b204421ed56"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/services?fromMs=1793506860100&toMs=1793510460100",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "5003 bytes, sha256 d87a1f9c834a6e00a758a7ef668ef4d8b8b99d770f8904614f8186aa18149c9b"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/latest",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no samples for host\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=1h&to=1793510460000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1472 bytes, sha256 fecc91109ed52e98f7bc52b4bd68bc4766423047ba2cb429f1f332a765035f08"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=24h&to=1793510460000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1472 bytes, sha256 9b3550e09310fb8c92cc1563052f3435b6c066403790af9779e0ecf4dc3798c9"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=7d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1480 bytes, sha256 310eeb56ac963a2cab5e1334685752d70b955f789b1c385aaf175241e3dae745"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=30d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1480 bytes, sha256 babe4a38fbffda2076b79c1d9df550285806f4c5620a189253ae8656954bb24f"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?from=1793509860100&to=1793510460100&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:from=1793509860100&to=1793510460100&to=1793510460100&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1408 bytes, sha256 66bf4e27ccc1d4a0bc6b5ab34f45c723aa4a8b7eaf53aa9fef5b2ff6e39c6a75"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/services?fromMs=1793506860100&toMs=1793510460100",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"fromMs\":1793506860000,\"toMs\":1793510460100,\"stepMs\":60000,\"resolution\":\"1m\",\"services\":[]}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"receivedAtMs\":1793510415000,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"203000\",\"system\":\"101500\",\"total\":\"406000\",\"user\":\"101500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"101500\",\"name\":\"sda\",\"reads\":\"101500\",\"readSectors\":\"812000\",\"writes\":\"101500\",\"writeSectors\":\"812000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1015000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"10150000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"101500\",\"txBytes\":\"5075000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"101500\"}],\"seq\":\"1015\",\"services\":[{\"cpuUsec\":\"101500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1015000\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=1h&to=1793510460000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3872 bytes, sha256 0bc11048938ae2bb35bde8fa2a3a6b346a9a1dbbdaa3b1913dc9ff2ecc5c8f4f"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=24h&to=1793510460000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3712 bytes, sha256 506b90f5021780074f5be48a35cbfd86d683645c69a6e4833c691738a4288d49"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=7d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3712 bytes, sha256 e684a11d4438c1f6e49f64ab45019a87334e261a525069f86237461676ed5dd3"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=30d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 e8b3a5742050ab747115467b006f670898e682b938deea725fba5fa1c7ced938"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?from=1793509860100&to=1793510460100&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:from=1793509860100&to=1793510460100&to=1793510460100&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3808 bytes, sha256 4b41b6cf095a652f00a10bc0a2e3183a30c3906f71e82d2d76272ecf137f1be3"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/services?fromMs=1793506860100&toMs=1793510460100",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "4984 bytes, sha256 528618387ed14f2414cd6688edbe4b1850b006f2bac495b326bec4aa389db10f"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/services/web",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"name\":\"web\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"expectedProducers\":2,\"createdAtMs\":1793510415000,\"health\":{\"status\":\"unprobed\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/services/web/deployments",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"projectId\":\"web\",\"worker\":\"web\",\"enabled\":true,\"sync\":null,\"versions\":[],\"deployments\":[{\"id\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"atMs\":1793510415000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"1.0.0\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"markerId\":\"m1\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"]}]}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/services/web/health/transitions",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"service\":\"web\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/services/batch",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"name\":\"batch\",\"hostIds\":[\"h_3e48a71f39009813e4d4ae7e9bc5492d\"],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1793510415000,\"health\":{\"status\":\"missing\"}}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/services/batch/deployments",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"projectId\":\"batch\",\"worker\":\"batch\",\"enabled\":true,\"sync\":null,\"versions\":[],\"deployments\":[],\"markers\":[]}"
+  },
+  {
+   "atMs": 1793510460100,
+   "path": "/services/batch/health/transitions",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"service\":\"batch\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hosts\":[{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"name\":\"slow\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"name\":\"revoked\",\"createdAtMs\":1793509215000,\"revoked\":true,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"name\":\"gapped\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":false},{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"name\":\"never\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":null,\"online\":false},{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"name\":\"steady\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":false}]}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/admin/hosts",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hosts\":[{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"name\":\"slow\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"name\":\"revoked\",\"createdAtMs\":1793509215000,\"revoked\":true,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"name\":\"gapped\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":false},{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"name\":\"never\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":null,\"online\":false},{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"name\":\"steady\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":false}]}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/services",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"services\":[{\"name\":\"batch\",\"hostIds\":[\"h_3e48a71f39009813e4d4ae7e9bc5492d\"],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1793510415000,\"latestDeployment\":{\"status\":\"none\"},\"health\":{\"status\":\"missing\"}},{\"name\":\"web\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"expectedProducers\":2,\"createdAtMs\":1793510415000,\"latestDeployment\":{\"status\":\"available\",\"deployment\":{\"id\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"atMs\":1793510415000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"1.0.0\",\"percentage\":100}],\"deferred\":false},\"versions\":[]},\"health\":{\"status\":\"unprobed\"}}]}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"receivedAtMs\":1793510415100,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"293000\",\"system\":\"146500\",\"total\":\"586000\",\"user\":\"146500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"146500\",\"name\":\"sda\",\"reads\":\"146500\",\"readSectors\":\"1172000\",\"writes\":\"146500\",\"writeSectors\":\"1172000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1465000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"14650000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"146500\",\"txBytes\":\"7325000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"146500\"}],\"seq\":\"1465\",\"services\":[{\"cpuUsec\":\"146500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1465000\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=1h&to=1793510460000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "10456 bytes, sha256 37d07abfaa5cd7f4e06bbf5eec246c9996aa54a98cfdd8185bb176f30a38ef64"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=24h&to=1793510460000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5416 bytes, sha256 c1736f8bffa97c37cec7059a438a11c4e01c3492a722fe65687e38e45087f87c"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=7d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 bbf41eb7a7a6b0fa8eaf3ed79bfe684b0fb3108bf7e618743264467e9368e0e4"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=30d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 c414b9923013d68188f6e531b874e3de3b26a2b0a995b881ed7ebcb57bfbe560"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?from=1793509860101&to=1793510460101&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:from=1793509860101&to=1793510460101&to=1793510460101&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "10392 bytes, sha256 c14655de86d15a5aa1f64fc3d59a1210a237a788df60f607f994780888eb9ef7"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/services?fromMs=1793506860101&toMs=1793510460101",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "5000 bytes, sha256 acba7c113fe842ddd1e4def26a45ea57a1b4182109076a9398dfbbd9328f97d5"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"receivedAtMs\":1793510415100,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"329000\",\"system\":\"164500\",\"total\":\"658000\",\"user\":\"164500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"164500\",\"name\":\"sda\",\"reads\":\"164500\",\"readSectors\":\"1316000\",\"writes\":\"164500\",\"writeSectors\":\"1316000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1645000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"16450000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"164500\",\"txBytes\":\"8225000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"164500\"}],\"seq\":\"1645\",\"services\":[{\"cpuUsec\":\"164500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1645000\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=1h&to=1793510460000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "6936 bytes, sha256 2900076256d45c6fe27aae878ed14af39d68c2210256b9a6cb3bd50f99050174"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=24h&to=1793510460000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "4760 bytes, sha256 4af846da5ad69a77f5c39ec7d296f76f540875a55b91de2cc2e442cdf9b609e5"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=7d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 57587ffc3918e6bc5463f72fedc93fba402efd9e6d5cced32e8365e6b773a414"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=30d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 ad4e8013ad6b13f90670c954f65868c50b1537f684296bc92222a507c38ce62c"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?from=1793509860101&to=1793510460101&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:from=1793509860101&to=1793510460101&to=1793510460101&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5360 bytes, sha256 4ab35b5e89e72575c0c80958906c9ae7e7c2c638d344c6a4afd9dcd3bffad3ba"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/services?fromMs=1793506860101&toMs=1793510460101",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "4994 bytes, sha256 9cc25ed07649d0601ccb57a8c3f0a8d296d9f77c999ed525cec92b242cf6d222"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"receivedAtMs\":1793510415000,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"308000\",\"system\":\"154000\",\"total\":\"616000\",\"user\":\"154000\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"154000\",\"name\":\"sda\",\"reads\":\"154000\",\"readSectors\":\"1232000\",\"writes\":\"154000\",\"writeSectors\":\"1232000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1540000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"15400000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"154000\",\"txBytes\":\"7700000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"154000\"}],\"seq\":\"1540\",\"services\":[{\"cpuUsec\":\"154000000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1540000\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=1h&to=1793510460000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5640 bytes, sha256 520be7cbaf689ee5585c7888776d8059901c21c2f862f651ae081061d1779232"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=24h&to=1793510460000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5632 bytes, sha256 3f7c4dff7d4e8207ea3bef47f13fa1a3497e557b07d8e3edaecd434fdb467ffa"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=7d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 10ca1b59b606d7c3b944cea660ba69a640be063dcfcb3745ed64c7aab54849e8"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=30d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 e2be623def8ed7974480efbc2d6009b17c5b66006f65421ab5e3446c66f43bd2"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?from=1793509860101&to=1793510460101&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:from=1793509860101&to=1793510460101&to=1793510460101&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5576 bytes, sha256 09f3ad9f3cbb68085934b4a2778b176b2081c2a557121875fdba3351b6be69c0"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/services?fromMs=1793506860101&toMs=1793510460101",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "5003 bytes, sha256 ca00b0ac74d0fdd1c48fe70c8d544ae97a38d928f06bccf1ffd44f289f157c2d"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/latest",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no samples for host\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=1h&to=1793510460000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1472 bytes, sha256 fecc91109ed52e98f7bc52b4bd68bc4766423047ba2cb429f1f332a765035f08"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=24h&to=1793510460000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1472 bytes, sha256 9b3550e09310fb8c92cc1563052f3435b6c066403790af9779e0ecf4dc3798c9"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=7d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1480 bytes, sha256 310eeb56ac963a2cab5e1334685752d70b955f789b1c385aaf175241e3dae745"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=30d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1480 bytes, sha256 babe4a38fbffda2076b79c1d9df550285806f4c5620a189253ae8656954bb24f"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?from=1793509860101&to=1793510460101&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:from=1793509860101&to=1793510460101&to=1793510460101&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1408 bytes, sha256 9aec242db11e57882415ce86894ea77466fd118432f4dd11ba8cf6a0ef83232f"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/services?fromMs=1793506860101&toMs=1793510460101",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"fromMs\":1793506860000,\"toMs\":1793510460101,\"stepMs\":60000,\"resolution\":\"1m\",\"services\":[]}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"receivedAtMs\":1793510415000,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"203000\",\"system\":\"101500\",\"total\":\"406000\",\"user\":\"101500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"101500\",\"name\":\"sda\",\"reads\":\"101500\",\"readSectors\":\"812000\",\"writes\":\"101500\",\"writeSectors\":\"812000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1015000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"10150000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"101500\",\"txBytes\":\"5075000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"101500\"}],\"seq\":\"1015\",\"services\":[{\"cpuUsec\":\"101500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1015000\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=1h&to=1793510460000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3872 bytes, sha256 0bc11048938ae2bb35bde8fa2a3a6b346a9a1dbbdaa3b1913dc9ff2ecc5c8f4f"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=24h&to=1793510460000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3712 bytes, sha256 506b90f5021780074f5be48a35cbfd86d683645c69a6e4833c691738a4288d49"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=7d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3712 bytes, sha256 e684a11d4438c1f6e49f64ab45019a87334e261a525069f86237461676ed5dd3"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=30d&to=1793510460000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 e8b3a5742050ab747115467b006f670898e682b938deea725fba5fa1c7ced938"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?from=1793509860101&to=1793510460101&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:from=1793509860101&to=1793510460101&to=1793510460101&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3808 bytes, sha256 bd01dcd5f27f96e96acf826d3319e624bb55dfeda42d689cf782cbcb58200b1d"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/services?fromMs=1793506860101&toMs=1793510460101",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "4984 bytes, sha256 3053f00eaa525b013f97143b7c61b604e3ea0039189ab56bf9fde4268f442604"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/services/web",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"name\":\"web\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"expectedProducers\":2,\"createdAtMs\":1793510415000,\"health\":{\"status\":\"unprobed\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/services/web/deployments",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"projectId\":\"web\",\"worker\":\"web\",\"enabled\":true,\"sync\":null,\"versions\":[],\"deployments\":[{\"id\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"atMs\":1793510415000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"1.0.0\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"markerId\":\"m1\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"]}]}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/services/web/health/transitions",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"service\":\"web\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/services/batch",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"name\":\"batch\",\"hostIds\":[\"h_3e48a71f39009813e4d4ae7e9bc5492d\"],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1793510415000,\"health\":{\"status\":\"missing\"}}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/services/batch/deployments",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"projectId\":\"batch\",\"worker\":\"batch\",\"enabled\":true,\"sync\":null,\"versions\":[],\"deployments\":[],\"markers\":[]}"
+  },
+  {
+   "atMs": 1793510460101,
+   "path": "/services/batch/health/transitions",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"service\":\"batch\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hosts\":[{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"name\":\"slow\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"name\":\"revoked\",\"createdAtMs\":1793509215000,\"revoked\":true,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"name\":\"gapped\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":false},{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"name\":\"never\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":null,\"online\":false},{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"name\":\"steady\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":false}]}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/admin/hosts",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hosts\":[{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"name\":\"slow\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"name\":\"revoked\",\"createdAtMs\":1793509215000,\"revoked\":true,\"lastReceivedAtMs\":1793510415000,\"online\":false},{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"name\":\"gapped\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":false},{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"name\":\"never\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":null,\"online\":false},{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"name\":\"steady\",\"createdAtMs\":1793509215000,\"revoked\":false,\"lastReceivedAtMs\":1793510415100,\"online\":false}]}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/services",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"services\":[{\"name\":\"batch\",\"hostIds\":[\"h_3e48a71f39009813e4d4ae7e9bc5492d\"],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1793510415000,\"latestDeployment\":{\"status\":\"none\"},\"health\":{\"status\":\"missing\"}},{\"name\":\"web\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"expectedProducers\":2,\"createdAtMs\":1793510415000,\"latestDeployment\":{\"status\":\"available\",\"deployment\":{\"id\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"atMs\":1793510415000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"1.0.0\",\"percentage\":100}],\"deferred\":false},\"versions\":[]},\"health\":{\"status\":\"unprobed\"}}]}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_b8638a2a8fddbb3b93849827fb477f06\",\"receivedAtMs\":1793510415100,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"293000\",\"system\":\"146500\",\"total\":\"586000\",\"user\":\"146500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"146500\",\"name\":\"sda\",\"reads\":\"146500\",\"readSectors\":\"1172000\",\"writes\":\"146500\",\"writeSectors\":\"1172000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1465000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"14650000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"146500\",\"txBytes\":\"7325000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"146500\"}],\"seq\":\"1465\",\"services\":[{\"cpuUsec\":\"146500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1465000\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=1h&to=1793514015000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 de1f639152aa917aff50b40142475471a109e5b5e0e53c7a6b7db2a3b872a753"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=24h&to=1793514015000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5416 bytes, sha256 51b45c6dbd01b14f4ed86b329b16a4f77abbbefe0ceb04c4cab6c76b34bb061d"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=7d&to=1793514015000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5408 bytes, sha256 7236675bb95de67128ebb67fd7c1ee7c0fb49824979597aece0bff00e01e367b"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:range=30d&to=1793514015000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 79fb925292141b8c9985064f6811c9148a9e94559ae3e669345cbe02ec3bb222"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/history?from=1793513415000&to=1793514015000&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_b8638a2a8fddbb3b93849827fb477f06:16:from=1793513415000&to=1793514015000&to=1793514015000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1528 bytes, sha256 4cce2e89fe6687aaa24dcde298fcbb1cc5df3b4133e5dc49cf183ccb2d5f99b4"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_b8638a2a8fddbb3b93849827fb477f06/services?fromMs=1793510415000&toMs=1793514015000",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "4984 bytes, sha256 3abee4d9cae580d6bfcdb666d9449f85c3849f034cf92295bee44ac485c90489"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_70b96ab36d6c5f568aefbdb2c2ef2a3b\",\"receivedAtMs\":1793510415100,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"329000\",\"system\":\"164500\",\"total\":\"658000\",\"user\":\"164500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"164500\",\"name\":\"sda\",\"reads\":\"164500\",\"readSectors\":\"1316000\",\"writes\":\"164500\",\"writeSectors\":\"1316000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1645000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"16450000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"164500\",\"txBytes\":\"8225000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"164500\"}],\"seq\":\"1645\",\"services\":[{\"cpuUsec\":\"164500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1645000\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=1h&to=1793514015000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 65d47a56cd8ee44c3d7c43e40fc6a231dffee0a0e4a6a9714c4931e7723c5921"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=24h&to=1793514015000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "4760 bytes, sha256 03a9dc9de1aa019356de508d7f940d26487d5dcf2374421667cd04e691bfd3e1"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=7d&to=1793514015000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "4752 bytes, sha256 9bb80c64a05a5218d5ea3265d3604b72603067035dc6e30a652dce9b3f06b9c1"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:range=30d&to=1793514015000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 ff8432328159944232c11048b9332e65f302078afc402172cebfd61480d824b2"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/history?from=1793513415000&to=1793514015000&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_70b96ab36d6c5f568aefbdb2c2ef2a3b:8:from=1793513415000&to=1793514015000&to=1793514015000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1528 bytes, sha256 7c1401745a52ba5ba393154556631492e61cdc90509be041a131be2fad12cda2"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_70b96ab36d6c5f568aefbdb2c2ef2a3b/services?fromMs=1793510415000&toMs=1793514015000",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "4984 bytes, sha256 76513d64e41612e97e039f947acd2748ff8f5cbf6b3695377319484fcfbda58a"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_3e48a71f39009813e4d4ae7e9bc5492d\",\"receivedAtMs\":1793510415000,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"308000\",\"system\":\"154000\",\"total\":\"616000\",\"user\":\"154000\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"154000\",\"name\":\"sda\",\"reads\":\"154000\",\"readSectors\":\"1232000\",\"writes\":\"154000\",\"writeSectors\":\"1232000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1540000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"15400000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"154000\",\"txBytes\":\"7700000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"154000\"}],\"seq\":\"1540\",\"services\":[{\"cpuUsec\":\"154000000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1540000\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=1h&to=1793514015000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 3add08c29d77dab7831939a23d069d56951f7423bad7d725556517e517f6bb1b"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=24h&to=1793514015000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5632 bytes, sha256 f912fbd809ff4a0fa799d942238c0aca6c75b16adb931eaea7166c01c8c1ecfe"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=7d&to=1793514015000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "5624 bytes, sha256 8c2d553c2275c9b5da06152692fee8cc4ddc3e0ae38809f5c0ad074138d52633"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:range=30d&to=1793514015000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3728 bytes, sha256 8b0ebcc12e6f2a85f0a75f0aee620f37acec9bc38c7a8e22c1ace6d3e3313389"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/history?from=1793513415000&to=1793514015000&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_3e48a71f39009813e4d4ae7e9bc5492d:2:from=1793513415000&to=1793514015000&to=1793514015000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1528 bytes, sha256 f61fc091bf14900ca1f75ed5539e377f63e1b23abdc5baa5ff22bbfded197b45"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_3e48a71f39009813e4d4ae7e9bc5492d/services?fromMs=1793510415000&toMs=1793514015000",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "4984 bytes, sha256 f9576ff35192fa334b14991446f1a8ec124279dab6cd77c26f6368bf7aeba529"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/latest",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no samples for host\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=1h&to=1793514015000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1472 bytes, sha256 b23a296249ae73ab6a367ca2a79ad1e7aeb872873522c4348587f4613c869cc9"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=24h&to=1793514015000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1472 bytes, sha256 7fb6dac10859d373f702a51c28987579b6538227600215769e591933866c9c47"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=7d&to=1793514015000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1464 bytes, sha256 cf289848095fb4fc4a89e6660efb033ebf44a140c727b9f09e24f8ac4b49a812"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:range=30d&to=1793514015000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1480 bytes, sha256 f3f80f983cc1158921b8a4b838591107d85c3794b06d0dad9b051ed8aec27010"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/history?from=1793513415000&to=1793514015000&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_a3711151cbbd452b120196ad2137a98e:0:from=1793513415000&to=1793514015000&to=1793514015000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1408 bytes, sha256 0675842ea7b6c86daa5e304fe903480adaee3e5d7b934f29e74a4af1ae6050ed"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_a3711151cbbd452b120196ad2137a98e/services?fromMs=1793510415000&toMs=1793514015000",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_a3711151cbbd452b120196ad2137a98e\",\"fromMs\":1793510400000,\"toMs\":1793514015000,\"stepMs\":60000,\"resolution\":\"1m\",\"services\":[]}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/latest",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"hostId\":\"h_5c5e6c9e46caf07e20eae2174cc84582\",\"receivedAtMs\":1793510415000,\"sample\":{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"203000\",\"system\":\"101500\",\"total\":\"406000\",\"user\":\"101500\"},\"cpuCount\":4,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"101500\",\"name\":\"sda\",\"reads\":\"101500\",\"readSectors\":\"812000\",\"writes\":\"101500\",\"writeSectors\":\"812000\"}],\"load\":{\"fifteen\":\"0.250\",\"five\":\"0.500\",\"one\":\"1.000\"},\"mem\":{\"available\":\"6000000000\",\"swapFree\":\"0\",\"swapTotal\":\"0\",\"total\":\"8000000000\"},\"monoMs\":\"1015000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"10150000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"101500\",\"txBytes\":\"5075000\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"txPackets\":\"101500\"}],\"seq\":\"1015\",\"services\":[{\"cpuUsec\":\"101500000\",\"memoryCurrent\":\"1000000\",\"memoryPeak\":\"2000000\",\"name\":\"web\"}],\"uptimeMs\":\"1015000\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/system",
+   "status": 404,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no system details for host\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=1h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=1h&to=1793514015000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 071a8667864502780e0e414db2897aeb387e1f2140a504282924a0ddaff8268e"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=24h&to=1793514015000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3712 bytes, sha256 41be20161e09ea0c46103f75a61bb9a900840f6196d552f9cf3c624dc4c88c3d"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=7d&to=1793514015000&res=1m:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3704 bytes, sha256 4f9cf3396e005269f0d1cbff7fbdf137281913cdc29118a916f000381906f885"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:range=30d&to=1793514015000&res=1h:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "3720 bytes, sha256 8aca3408412a72802baf84531ed95cc04b650e5f7e5658860ef8bc1eb59963e4"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/history?from=1793513415000&to=1793514015000&kinds=summary,disks,nets,filesystems,block&volume=1",
+   "status": 200,
+   "headers": {
+    "content-type": "application/vnd.stats.history.v1",
+    "etag": "\"host:h_5c5e6c9e46caf07e20eae2174cc84582:1:from=1793513415000&to=1793514015000&to=1793514015000&res=raw:summary+disks+nets+filesystems+block+volume:stc1\""
+   },
+   "body": "1528 bytes, sha256 9b69b8da7a84b9bf630f7a594119f5f161d3cec45c5df8f44ffa93921e5ef020"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/hosts/h_5c5e6c9e46caf07e20eae2174cc84582/services?fromMs=1793510415000&toMs=1793514015000",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "4984 bytes, sha256 a3a035d1ed840bbc8424e7b8907dbc1598ecb1f6f562e818034d6ef66d1c16fb"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/services/web",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"name\":\"web\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"expectedProducers\":2,\"createdAtMs\":1793510415000,\"health\":{\"status\":\"unprobed\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/services/web/deployments",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"projectId\":\"web\",\"worker\":\"web\",\"enabled\":true,\"sync\":null,\"versions\":[],\"deployments\":[{\"id\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"atMs\":1793510415000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"1.0.0\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"markerId\":\"m1\",\"hostIds\":[\"h_b8638a2a8fddbb3b93849827fb477f06\"]}]}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/services/web/health/transitions",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"service\":\"web\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/services/batch",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"name\":\"batch\",\"hostIds\":[\"h_3e48a71f39009813e4d4ae7e9bc5492d\"],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1793510415000,\"health\":{\"status\":\"missing\"}}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/services/batch/deployments",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"projectId\":\"batch\",\"worker\":\"batch\",\"enabled\":true,\"sync\":null,\"versions\":[],\"deployments\":[],\"markers\":[]}"
+  },
+  {
+   "atMs": 1793514015000,
+   "path": "/services/batch/health/transitions",
+   "status": 200,
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": "{\"service\":\"batch\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}"
+  }
+ ]
+}

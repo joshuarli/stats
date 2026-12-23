@@ -18,15 +18,15 @@ operator reads. Its name is the path parameter in
 
 - A service name matches `^[a-z][a-z0-9-]{0,31}$`.
 - Create a service with `POST /api/v1/admin/services` and
-  `{ name, hostIds, healthUrl, unit?, expectedProducers? }`. The `201` response carries the
+  `{ name, hostIds, healthUrl, unit?, expectedProducers?, lifecycle? }`. The `201` response carries the
   service plus `deployToken` and `ingestToken` exactly once. Optional
   `expectedProducers` is an integer from 1 to 256, the number of producer
   instances that should be reporting. Fewer is [insufficient coverage](#producer-coverage),
   and at least that many suppresses silence; `statsctl service create` and
   `service update` set it with `--expected-producers N`, and `none` or `null` clears it.
 - `GET /api/v1/services` and `GET /api/v1/services/:name` return
-  `{ name, hostIds, healthUrl, unit, expectedProducers?, createdAtMs }` and never a token.
-  `expectedProducers` is omitted when unset, so behavior stays as before.
+  `{ name, hostIds, healthUrl, unit, expectedProducers?, lifecycle?, createdAtMs }` and never a token.
+  `lifecycle` appears only as `finite`. `expectedProducers` is omitted when unset, so behavior stays as before.
   Both may also carry `latestDeployment`, the newest retained deployment
   summary with the same `{ status: "none" | "unavailable" | "available", ... }`
   shape as project lists. It is optional for compatibility; absence means the
@@ -36,6 +36,23 @@ operator reads. Its name is the path parameter in
   rejects the whole batch as `invalid_service`.
 - A service is not a Stats host and not a Cloudflare project. It may share a
   name with either, but the identities are separate.
+
+### Finite services
+
+A service is `continuous` unless its registration says `lifecycle: "finite"`
+(`statsctl service create` or `service update --lifecycle finite`). Use `finite` for work that
+runs to an end, such as a command or a job.
+
+- It needs no `healthUrl`. Without one it is not probed and its health reads `unprobed`.
+  `service update --health-url none` clears the URL. Going back to `continuous` needs one.
+- It cannot have `expectedProducers`, and its incident state is never `silent` or
+  `insufficient-coverage`. An incident in what it did send still counts.
+- `statsctl service check` needs no probe result or marker for it and exits 0 unless there is an
+  incident or a down probe. Its `payload.completeness` says that Stats sees only what
+  was sent: whether every run finished must come from the run's own receipts.
+
+The Cloudflare and OpenOrange adapters do not pass the registration to the incident read, so its
+state can still say `silent` there; `service check` does not fail a finite service for it.
 
 ## 2. Host identity
 
@@ -80,7 +97,7 @@ software. Use the same string for both.
 
 ## 4. Health semantics
 
-Every service registers `healthUrl`. It is an HTTPS URL, or HTTP on a `.ts.net`
+Every continuous service registers `healthUrl`; a [finite](#finite-services) one may. It is an HTTPS URL, or HTTP on a `.ts.net`
 host or loopback address. It has no credentials or fragment and is at most
 2048 characters. Existing services without a URL report `missing`.
 
@@ -113,7 +130,7 @@ The service list, service inspect, service check, and dashboard expose it.
 Each five-minute bucket stores `probe.health.up` as 1 only if all probes were
 ok or degraded, `probe.health.ms` as the maximum latency, and
 `probe.health.degraded` as 1 if any probe was degraded. A missing URL fails
-service inspect and service check. Service check also requires a deployment
+service inspect and service check of a continuous service. Service check also requires a deployment
 marker, and exits 7 for an ongoing incident and 5 for a silent producer, an
 unknown state caused by an unproven operation, or a pending probe or marker
 ([incident state](#9-deployment-to-observation-correlation)). Health requests carry no credentials.
@@ -543,7 +560,7 @@ Reads:
   `cancellationThreshold` show the arithmetic. A long-lived stream that is always
   cancelled has a 100% cancellation baseline and reads `ok`, not `cancelling`.
 
-  **Silence** needs interval frames: a lifetime is overdue 7 minutes after the
+  **Silence** applies to [continuous](#finite-services) services and needs interval frames: a lifetime is overdue 7 minutes after the
   end of its last frame, which is one 5-minute heartbeat and 2 minutes for
   delivery. It counts as replaced when a later start accounts for it. A
   producer killed without a final frame while its replacement was already

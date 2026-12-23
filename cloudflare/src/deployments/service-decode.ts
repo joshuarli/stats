@@ -92,6 +92,7 @@ export function decodeService(value: unknown): Service {
     healthUrl: nullableString(item["healthUrl"], 2048),
     unit: nullableString(item["unit"], 128),
     ...(item["expectedProducers"] === undefined ? {} : { expectedProducers: expectedProducers(item["expectedProducers"]) }),
+    ...(item["lifecycle"] === "finite" ? { lifecycle: "finite" } : {}),
     createdAtMs: time(item["createdAtMs"]),
     ...(item["latestDeployment"] === undefined ? {} : { latestDeployment: decodeLatestServiceDeployment(item["latestDeployment"])! }),
     ...(item["health"] === undefined ? {} : { health: decodeServiceHealth(item["health"]) })

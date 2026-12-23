@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Clock } from "../core/ports.ts";
 import type { SqlStatements, SqlValue } from "../core/sql.ts";
+import type { ServiceLifecycle } from "../core/installation/services.ts";
+import type { ServiceExpectation } from "../observe/application/incident.ts";
 import { GROUPING_VERSION } from "../observe/core/grouping.ts";
 import { createObserveService, type MaintainedService } from "../observe/core/service.ts";
 import { initializeStore } from "../observe/core/store.ts";
@@ -69,7 +71,7 @@ export class NodeObservations {
         ...maintained,
         ingestExternal: (service, events, frames?: readonly IntervalFrame[], producer?: ProducerPackage) => { requireOwner(service); return maintained.ingestExternal(name, events, frames, producer); },
         externalProducers: service => { requireOwner(service); return maintained.externalProducers(name); },
-        incident: service => { requireOwner(service); return maintained.incident(name, this.expectedProducers(name)); },
+        incident: service => { requireOwner(service); return maintained.incident(name, this.expectation(name)); },
         external: (service, filter) => { requireOwner(service); return maintained.external(name, filter); },
         externalOperations: (service, filter) => { requireOwner(service); return maintained.externalOperations(name, filter); }
       };
@@ -83,12 +85,12 @@ export class NodeObservations {
     }
   }
 
-  private expectedProducers(service: string): number | null {
+  private expectation(service: string): ServiceExpectation {
     try {
-      const row = this.legacy.prepare("SELECT expected_producers FROM services WHERE name = ?").get(service) as { expected_producers: number | null } | undefined;
-      return row?.expected_producers ?? null;
+      const row = this.legacy.prepare("SELECT * FROM services WHERE name = ?").get(service) as { expected_producers: number | null; lifecycle?: ServiceLifecycle } | undefined;
+      return row === undefined ? {} : { expectedProducers: row.expected_producers, finite: row.lifecycle === "finite" };
     } catch {
-      return null;
+      return {};
     }
   }
 

@@ -90,6 +90,48 @@ process restart within a boot continues the sequence without a state file.
 `sampleIntervalMs` has a 15,000 ms minimum, which matches the raw history step
 and keeps `seq` unique.
 
+## Collection profiles
+
+A host's registration may hold a collection profile. `cloudflare/src/collection.ts`
+defines the profiles, their bounds and the freshness rule;
+`fixtures/collection/settings.json` holds the receiver and the agent to the same
+numbers.
+
+| Profile | Sample | Upload | Request timeout | Queue | Stale after | Offline after |
+| --- | --- | --- | --- | --- | --- | --- |
+| `persistent` | 15 s | 30 s | 10 s | 16 | 45 s | 105 s |
+| `economical` | 60 s | 300 s | 10 s | 120 | 450 s | 1,050 s |
+| `ephemeral` | 15 s | 20 s | 5 s | 64 | 35 s | 75 s |
+
+`POST /api/v1/admin/hosts` takes an optional
+`collection: { profile, sampleIntervalMs?, uploadIntervalMs?, requestTimeoutMs?, maxQueueSamples?, families? }`,
+and `PATCH /api/v1/admin/hosts/:id` with `{ "collection": ... }` sets it, or clears
+it with `null`. The upload interval must exceed the sample interval by 5 s, and the
+queue must hold one upload interval. The answer and `GET /api/v1/hosts` carry the
+resolved settings.
+
+A host without a profile keeps every earlier rule and response: online for 45 s
+after a receipt, and no `collection`, `freshness` or `staleAfterMs` field. A host
+with one is judged by the receiver's clock only. It is stale after its upload
+interval plus a tolerance (the largest of 15 s, one sample interval and half an upload
+interval, at most 5 minutes) and offline after three upload intervals plus that tolerance.
+`freshness.state` is `reporting`, `stale`, `offline`, `awaiting-first-observation`,
+or `unknown`: an overdue host whose newest upload was refused, for example because its
+clock is too far off, or a revoked host. `online` is true only while it is reporting.
+
+The registration decides, not the upload. An agent that runs at another pace is
+still judged by the registered interval: one that uploads less often reads stale
+between uploads, one that uploads more often stays reporting. `observedSampleIntervalMs`,
+the median of recent samples, shows the difference, and `statsctl check hosts`
+warns `cadence_mismatch`.
+
+History uses the larger of the storage tier's step and the host's sample interval.
+Coverage is counted against that interval, so one sample a minute is full coverage for
+an economical host, and a wider gap stays a gap. After a profile change the new
+interval applies to the whole window, while stored rollups keep the coverage they were
+written with. A window that spans the change can therefore show too little coverage, or
+gaps, on one side of it.
+
 ## Worker
 
 The Cloudflare Worker and Node use the shared HTTP handler. Provider
@@ -542,14 +584,15 @@ API on either target, so adding one needs no redeploy. The code is
 service identity, credentials, health, telemetry, rollback, and correlation is
 [the integration contract](integration.md).
 
-`POST /api/v1/admin/services` takes `{ name, hostIds, healthUrl, unit? }`
+`POST /api/v1/admin/services` takes `{ name, hostIds, healthUrl, unit?, lifecycle? }`
 as `application/json`, at most 8 KiB, and needs the target's human auth:
 
 | Field | Rule |
 | --- | --- |
 | `name` | The project id charset: `^[a-z][a-z0-9-]{0,31}$`. A taken name answers `409 conflict`. |
 | `hostIds` | 1 to 64 distinct ids of existing, non-revoked hosts, stored sorted. |
-| `healthUrl` | Required. See the [health contract](integration.md#4-health-semantics) for URL and response rules. |
+| `lifecycle` | Optional: `continuous` (the default) or `finite`, for work that runs to an end. See [finite services](integration.md#finite-services). |
+| `healthUrl` | Required for a continuous service. See the [health contract](integration.md#4-health-semantics) for URL and response rules. |
 | `unit` | Optional. A systemd unit or container name: `^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$`. |
 
 It answers `201` with the service, `deployToken`, and `ingestToken`. Both
@@ -559,8 +602,8 @@ back. `POST /api/v1/admin/services/:name/rotate` returns `{ "name", "deployToken
 `POST /api/v1/admin/services/:name/token/rotate` returns `{ "name", "ingestToken" }`;
 `DELETE /api/v1/admin/services/:name` removes the service, both verifiers, and
 its markers. `PATCH /api/v1/admin/services/:name` takes `application/json` with any of
-`hostIds`, `healthUrl` and `unit` under the creation rules; `null` clears
-`unit`, while `healthUrl` cannot be cleared. Omitted fields keep their stored
+`hostIds`, `healthUrl`, `unit` and `lifecycle` under the creation rules; `null` clears
+`unit`, and `healthUrl` of a finite service only. Omitted fields keep their stored
 values. Credentials and markers are unchanged. `statsctl service update` sends
 this request. Each token authenticates only its own route.
 `GET /api/v1/services` answers `{ "services": [...] }`, and

@@ -1,7 +1,7 @@
 import { onCleanup } from "solid-js";
 import type { Sort } from "./components/sort";
 
-export const hostStatusFilters = ["online", "stale", "no samples", "revoked"] as const;
+export const hostStatusFilters = ["online", "stale", "offline", "unknown", "no samples", "revoked"] as const;
 export type HostStatusFilter = (typeof hostStatusFilters)[number];
 export type HostSortKey = "name" | "status" | "cpu" | "memory" | "load" | "diskSpace" | "diskIO" | "network";
 export type ProjectSortKey = "none" | "name" | "requests" | "errors" | "cpu" | "cost" | "deploy" | "collector";

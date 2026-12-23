@@ -18,8 +18,17 @@ import { compareSortValues, createSort, SortHeader, type Sort } from "../compone
 import { hostStatusFilters as statusLabels, restoreListFocus, type HostSortKey as SortKey, type HostStatusFilter as StatusLabel } from "../list-state";
 import { routeWithRange } from "../urlState";
 
+interface HostCounts {
+  readonly online: number;
+  readonly stale: number;
+  readonly offline: number;
+  readonly unknown: number;
+  readonly noSamples: number;
+  readonly revoked: number;
+}
+
 const PAGE_SIZE = 10;
-const statusRank: Record<HostStatus["label"], number> = { online: 0, stale: 1, "no samples": 2, unknown: 3, revoked: 4 };
+const statusRank: Record<HostStatus["label"], number> = { online: 0, stale: 1, offline: 2, "no samples": 3, unknown: 4, revoked: 5 };
 const METRIC_KEYS: ReadonlySet<SortKey> = new Set<SortKey>(["cpu", "memory", "load", "diskSpace", "diskIO", "network"]);
 
 function isStatusLabel(label: string): label is StatusLabel {
@@ -181,7 +190,7 @@ export function FleetPage(): JSX.Element {
   const counts = createMemo(() => {
     const all = hosts();
     const byLabel = (label: StatusLabel) => all.filter(host => hostStatus(host).label === label).length;
-    return { all: all.length, online: byLabel("online"), stale: byLabel("stale"), noSamples: byLabel("no samples"), revoked: byLabel("revoked") };
+    return { all: all.length, online: byLabel("online"), stale: byLabel("stale"), offline: byLabel("offline"), unknown: byLabel("unknown"), noSamples: byLabel("no samples"), revoked: byLabel("revoked") };
   });
 
   const refreshErrors = () => [...new Set([hostsError() === null ? null : errorMessage(hostsError()), rowsError()].filter((message): message is string => message !== null))];
@@ -232,13 +241,15 @@ export function FleetPage(): JSX.Element {
 }
 
 function StatusChips(props: {
-  readonly counts: { readonly online: number; readonly stale: number; readonly noSamples: number; readonly revoked: number };
+  readonly counts: HostCounts;
   readonly selected: ReadonlySet<StatusLabel>;
   readonly toggle: (label: StatusLabel) => void;
 }): JSX.Element {
   const entries = () => [
     { label: "online" as const, count: props.counts.online, tone: "ok" },
     { label: "stale" as const, count: props.counts.stale, tone: "warn" },
+    { label: "offline" as const, count: props.counts.offline, tone: "bad" },
+    { label: "unknown" as const, count: props.counts.unknown, tone: "warn" },
     { label: "no samples" as const, count: props.counts.noSamples, tone: "neutral" },
     { label: "revoked" as const, count: props.counts.revoked, tone: "bad" }
   ].filter(entry => entry.count > 0 || entry.label === "online" || entry.label === "revoked" || props.selected.has(entry.label));
@@ -261,7 +272,7 @@ function FleetDashboard(props: {
   readonly rows: readonly FleetRow[];
   readonly total: number;
   readonly allTotal: number;
-  readonly counts: { readonly online: number; readonly stale: number; readonly noSamples: number; readonly revoked: number };
+  readonly counts: HostCounts;
   readonly selected: ReadonlySet<StatusLabel>;
   readonly toggle: (label: StatusLabel) => void;
   readonly search: string;

@@ -66,7 +66,11 @@ the server has the host but the target has no config, installs the binary,
 config, token, and service unit, and waits for a fresh receipt. It needs a
 tailnet device and SSH access to the target; `SSH=local`
 installs on the machine running the command. A rerun updates only the binary,
-config, or service unit that changed. A Linux host also needs an entry in
+config, or service unit that changed. `PROFILE=economical` registers that
+[collection profile](architecture.md#collection-profiles) and writes the settings the
+server resolved into the agent's config; a later run without `PROFILE` keeps the
+registered one. The script stops if the server does not echo the profile, because an
+older release ignores it. A Linux host also needs an entry in
 `deploy/hosts.json` to receive `make deploy-hosts` updates.
 
 With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
@@ -708,7 +712,8 @@ producer's own configuration with
 [`restore-registrations.mjs`](../deploy/node/restore-registrations.mjs). Its
 input holds only SHA-256 verifiers (`tokenSha256`, `deployTokenSha256`,
 `ingestTokenSha256`) computed on each producer, so no plaintext token is
-copied to the guest. It
+copied to the guest. It does
+not restore collection profiles or service lifecycles; set those again afterwards. It
 writes `RESET.json` with the restored names and any service left without a
 usable token (`agentctl-node`, `oo-platform`, `oo-tunnel`, the ingest token
 of `stats` and the deploy token of `tansu`). Telemetry before 2026-11-26
@@ -736,7 +741,15 @@ stages only that bundle and its assets, then denies workspace reads.
 the tailnet origin; the rejection paths are covered by `make node-e2e`.
 
 Provision a host through the tailnet origin as on the Worker, with
-`POST /api/v1/admin/hosts` and `{"name": "<label>"}`; the token is shown once.
+`POST /api/v1/admin/hosts` and `{"name": "<label>"}`; the token is shown once. Set or
+change a profile with `PATCH /api/v1/admin/hosts/<id>` and
+`{"collection": {"profile": "economical"}}`, and change the agent's config to match.
+
+Schema version 14 adds the profile and the service lifecycle. The release before it
+(`4ec18abadc83`) opens such a database and ignores both: every host goes back to the
+45-second rule, so an economical host reads offline between uploads, and a finite service
+without a health URL reads `missing`. The registrations are still there after rolling
+forward again.
 `make node-e2e` runs `deploy/deployed-smoke.sh` and the real agent against a
 local instance.
 
@@ -757,7 +770,12 @@ pnpm --dir cloudflare -s statsctl check hosts --hosts threadripper --max-age 2m 
 
 Exit 7 means at least one expected host is missing, ambiguous, revoked,
 or stale. The check uses the server receipt timestamp, so a dashboard
-snapshot can return HTTP 200 while this check fails. Repeat across two
+snapshot can return HTTP 200 while this check fails. A host with a
+[collection profile](architecture.md#collection-profiles) is judged by its registered
+interval, and can also be `offline`, `awaiting-first-observation` or `unknown`. An explicit
+`--max-age` applies to every host, so leave it out when the list has an economical
+host. A `statsctl` older than the profiles always uses its own age; give it
+`--max-age 8m` for such a host. Repeat across two
 reporting intervals during recovery and verify history for the affected
 range separately.
 

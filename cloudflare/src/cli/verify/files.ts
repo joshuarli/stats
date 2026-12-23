@@ -1,5 +1,6 @@
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { isFreshnessState } from "../../limits.ts";
 import { CommandError, EXIT, usageError } from "../exit.ts";
 import { invocationDirectory } from "../snapshot-store.ts";
 import type { SafetyRecord } from "./decide.ts";
@@ -74,7 +75,7 @@ export function readSafetyFile(file: string, origin: string): SafetyRecord {
   const checked = hosts.map(item => {
     if (typeof item !== "object" || item === null) throw bad("invalid host result");
     const host = item as Record<string, unknown>;
-    if (typeof host["name"] !== "string" || host["name"] === "" || !["reporting", "missing", "ambiguous", "revoked", "stale"].includes(String(host["state"]))) throw bad("invalid host identity or state");
+    if (typeof host["name"] !== "string" || host["name"] === "" || !(isFreshnessState(host["state"]) || ["missing", "ambiguous", "revoked"].includes(String(host["state"])))) throw bad("invalid host identity or state");
     const received = host["lastReceivedAtMs"];
     if (received !== null && (!Number.isSafeInteger(received) || (received as number) < 0)) throw bad("invalid host receipt time");
     if (host["state"] === "reporting" && received === null) throw bad("reporting host lacks receipt time");

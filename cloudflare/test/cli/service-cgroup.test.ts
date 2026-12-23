@@ -65,6 +65,9 @@ await test("a host agent's newest sample says why a service has no cgroup data",
   assert.match(cgroupStatus({ service: "stats", unit: "openrc.stats", reported: false, host: { report: at(SAMPLES[LINUX], 3 * 3_600_000) }, nowMs: NOW }).detail, /newest sample is 3h old \(2023-11-14T19:13:20\.000Z\)/u);
   assert.match(cgroupStatus({ service: "tansu", unit: "openrc.tansu", reported: false, host: { report }, nowMs: NOW }).detail, /lists only gone, stats; add \{"name":"tansu","unit":"openrc.tansu"\}/u);
   assert.throws(() => decodeHostCgroupReport({ sample: {} }), /invalid latest host receivedAtMs/u);
+  const slower = (ageMs: number) => state("stats", "openrc.stats", false, { report: decodeHostCgroupReport({ receivedAtMs: NOW - ageMs, staleAfterMs: 450_000, sample: SAMPLES[LINUX] }) });
+  assert.deepEqual([slower(450_000), slower(450_001)], ["not_in_window", "stale"]);
+  assert.throws(() => decodeHostCgroupReport({ receivedAtMs: 1, staleAfterMs: "45s", sample: {} }), /invalid latest host staleAfterMs/u);
   assert.throws(() => decodeHostCgroupReport({ receivedAtMs: 1 }), /invalid latest host sample/u);
 });
 

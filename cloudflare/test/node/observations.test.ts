@@ -172,6 +172,12 @@ await test("the observation store reads the service's expected producer count fr
     const unset = await alpha.incident("alpha");
     assert.equal(unset.state, "silent", unset.reason);
     assert.equal(unset.producers.expected, null);
+    legacy.exec("ALTER TABLE services ADD COLUMN lifecycle TEXT NOT NULL DEFAULT 'continuous'");
+    assert.deepEqual(await alpha.incident("alpha"), unset);
+    legacy.prepare("UPDATE services SET lifecycle = 'finite' WHERE name = ?").run("alpha");
+    const finite = await alpha.incident("alpha");
+    assert.equal(finite.state, "ok", finite.reason);
+    assert.deepEqual([finite.producers.state, finite.producers.silentCount, finite.producers.stopped, finite.coverage?.state], ["reporting", 0, 1, "unknown"]);
   } finally {
     registry.close();
     legacy.close();

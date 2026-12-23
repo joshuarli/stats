@@ -139,6 +139,16 @@ tunnels) and skips `tmpfs` and `overlay` mounts, which container hosts have
 dozens of. Set either to `true` to report them again; each list is still
 capped at 16.
 
+`families` is optional and names the metric groups to read; the default is all of
+them: `cpu`, `load`, `mem`, `uptime`, `disks`, `nets`, `psi`, `filesystems`, `block`,
+`gpu`, `power` and `services`. At least one of the first four is required. A group
+left out is absent from every sample and is not reported as unavailable. Agents
+older than this key refuse it.
+
+The intervals, timeout, queue and families can come from a
+[collection profile](docs/architecture.md#collection-profiles) registered for the
+host at the server, which then judges the host by its own upload interval.
+
 A Linux release can attach a `block` latency histogram using its embedded
 eBPF probe. Source builds opt in with the `block-latency` feature; see
 [building the agent](docs/development.md#build-the-agent).
@@ -247,7 +257,8 @@ Host controls:
   the kernel's 10 s, 1 min or 5 min average selector. Host facts appear beside
   the name; device tables show devices still reporting.
 
-A host is online when a sample arrived in the last 45 seconds. Missing values
+A host is online when a sample arrived in the last 45 seconds, or within the
+limit of its [collection profile](docs/architecture.md#collection-profiles). Missing values
 render as `—` or `unavailable`; optional power, pressure and block-latency
 panels depend on the host's capabilities. Linux disk means come from
 `/proc/diskstats`; latency distributions require the optional collector.

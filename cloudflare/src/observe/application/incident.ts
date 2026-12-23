@@ -1,5 +1,5 @@
 import type { SqlStatements } from "../../core/sql.ts";
-import { INCIDENT_RULE, MAX_INCIDENT_OPERATIONS, MAX_SILENT_PRODUCERS } from "../core/limits.ts";
+import { FINITE_COMPLETENESS, INCIDENT_RULE, MAX_INCIDENT_OPERATIONS, MAX_SILENT_PRODUCERS } from "../core/limits.ts";
 import {
   INCIDENT_BLIND_SPOT,
   type FailureShare, type IncidentProducers, type IncidentRead, type IncidentSource, type IncidentState, type OperationIncident, type OperationIncidentState
@@ -200,12 +200,19 @@ function readMinutes(db: SqlStatements, service: string, fromMs: number, toMs: n
     [operation, { source: frames.length === 0 ? "rollups" : rollups.length === 0 ? "frames" : "mixed", minutes: [...rollups, ...frames] }]));
 }
 
+/** What the service's registration says about its producers. */
+export interface ServiceExpectation {
+  readonly expectedProducers?: number | null;
+  /** A finite service runs to an end, so a producer that stopped reporting is not silent. */
+  readonly finite?: boolean;
+}
+
 const OPERATION_ORDER: readonly OperationIncidentState[] = ["failing", "unproven", "cancelling", "insufficient", "clear"];
 /**
  * Says whether a service has an incident now, from exact frame counts and, for a producer without frames, its unsampled minute rollups.
  * It reads the last 30 minutes, then up to 24 hours or 15,000 frames for at most 20 operations that failed or were cancelled in them.
  */
-export function readIncident(db: SqlStatements, service: string, nowMs: number, expectedProducers: number | null = null): IncidentRead {
+export function readIncident(db: SqlStatements, service: string, nowMs: number, { expectedProducers = null, finite = false }: ServiceExpectation = {}): IncidentRead {
   const toMs = Math.floor(nowMs / MINUTE_MS) * MINUTE_MS;
   const lookbackMs = toMs - INCIDENT_RULE.lookbackMinutes * MINUTE_MS;
   const recentMs = toMs - INCIDENT_RULE.maxCurrentMinutes * MINUTE_MS;
@@ -217,13 +224,17 @@ export function readIncident(db: SqlStatements, service: string, nowMs: number, 
   let rows = db.rows<LifetimeRow>(INCIDENT_SQL.lifetimes, service, lookbackMs, service);
   if (rows.length === 0 && !active) rows = db.rows<LifetimeRow>(INCIDENT_SQL.newestFrame, service);
   const lifetimes = rows.map(row => ({ ...row, final: row.final === 1 }));
-  const producers = judgeProducers(lifetimes, nowMs, expectedProducers);
+  const judged = judgeProducers(lifetimes, nowMs, expectedProducers);
+  const producers: IncidentProducers = finite ? { ...judged, state: judged.reporting > 0 ? "reporting" : lifetimes.length > 0 ? "stopped" : "unknown", stopped: judged.stopped + judged.silentCount, silentCount: 0, silent: [] } : judged;
 
   const sampledSinceMs = db.rows<{ atMs: number | null }>(INCIDENT_SQL.sampledSince, service, lookbackMs)[0]?.atMs ?? Infinity;
   const framed = new Set(lifetimes.map(lifetime => lifetime.id));
   const unframedSince = (sinceMs: number) => db.rows<{ id: string; sampled: number }>(INCIDENT_SQL.recentSenders, service, sinceMs, toMs - 2 * MINUTE_MS).filter(sender => !framed.has(sender.id));
   const unframed = unframedSince(currentMs);
-  const coverage = incidentCoverage(lifetimes, nowMs, expectedProducers, producers, framed.size > 0 ? unframed.length : unframedSince(lookbackMs).length);
+  const coverage = finite ? {
+    ...judgeProducerCoverage({ fromMs: nowMs - INCIDENT_RULE.silentAfterMs, toMs: nowMs, expected: null, basis: "recent-lifetimes", reported: producers.reporting, unframed: unframed.length, silent: [] }),
+    reason: "a finite service ends by design, so no producer counts as missing"
+  } : incidentCoverage(lifetimes, nowMs, expectedProducers, producers, framed.size > 0 ? unframed.length : unframedSince(lookbackMs).length);
   const overflowed = db.rows<{ events: number }>(INCIDENT_SQL.overflow, service, recentMs, toMs)[0]?.events ?? 0;
   const gaps: string[] = [];
   if (unframed.some(sender => sender.sampled === 1)) gaps.push("a producer sends sampled events and no interval frames, so its failure share is not known");
@@ -256,6 +267,7 @@ export function readIncident(db: SqlStatements, service: string, nowMs: number, 
       const insufficient = inState("insufficient").length;
       return ["ok", `no operation meets the incident rule${insufficient === 0 ? "" : `; ${insufficient} that failed had too few events to judge`}`];
     }
+    if (finite) return ["idle", `no operation in the last 5 minutes; ${FINITE_COMPLETENESS}`];
     if (producers.state === "reporting") return ["idle", "producers send heartbeats and recorded no operation in the last 5 minutes"];
     if (producers.state === "stopped") return ["stopped", "every producer ended with a final frame; a new one first reports within 5 minutes"];
     return ["unknown", "no event in the last 5 minutes and no producer sends interval frames, so idle and dead look the same"];

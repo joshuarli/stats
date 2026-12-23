@@ -2,6 +2,7 @@ import { createRoot, createSignal } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { HOUR_MS, MINUTE_MS, RAW_STEP_MS } from "../src/limits";
 import { createViewState, firstWiderRange, minimumZoomMs, type Range } from "../src/client/state";
+import { statusFor } from "../src/client/status";
 
 const now = 1_800_000_000_000;
 
@@ -54,5 +55,19 @@ describe("view state", () => {
     view.zoomOut();
     expect(view.view()).toBeNull();
     expect(view.live()).toBe(false);
+  });
+});
+
+describe("host status", () => {
+  const host = { hostId: "h_0123456789abcdef0123456789abcdef", name: "box", createdAtMs: now, lastReceivedAtMs: now, revoked: false, online: false };
+
+  it("follows the server's freshness for a host with a collection profile", () => {
+    expect(statusFor({ ...host, online: true, freshness: "reporting" }, now).label).toBe("online");
+    expect((["stale", "offline", "unknown", "awaiting-first-observation"] as const).map(freshness => statusFor({ ...host, freshness }, now).label)).toEqual(["stale", "offline", "unknown", "no samples"]);
+    expect(statusFor({ ...host, revoked: true, freshness: "unknown" }, now).label).toBe("revoked");
+  });
+
+  it("keeps the earlier states for a host without one", () => {
+    expect([statusFor({ ...host, online: true }, now).label, statusFor(host, now).label, statusFor(host, null).label]).toEqual(["online", "stale", "no samples"]);
   });
 });
