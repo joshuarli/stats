@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { handleStatsRequest, type StatsTarget } from "../../src/core/http.ts";
 import type { HostSummary } from "../../src/core/installation/installation.ts";
 import type { Service } from "../../src/core/installation/services.ts";
+import { decodeService } from "../../src/deployments/service-decode.ts";
 import { INGEST_MEDIA_TYPE } from "../../src/ingest/http.ts";
 import { readHistory } from "../support/history.ts";
 import { frame, HOUR_MS, MINUTE_MS, sampleTimes } from "./cadence.ts";
@@ -218,6 +219,28 @@ await test("a controller that lost an answer or stopped halfway reconciles from 
     assert.deepEqual((await roster(harness)).hosts.map(host => host.hostId), [running.hostId]);
     assert.equal((await send<HostSummary>(harness, "GET", `/hosts/${answered.hostId}`)).body.retired!.reason, "finished");
     assert.equal((await send<HostSummary>(harness, "GET", `/hosts/${destroyed.hostId}`)).body.retired!.reason, "not in the controller's records");
+  } finally { harness.close(); }
+});
+
+await test("a service lists up to 64 hosts that are not retired, and up to 200 in all", async () => {
+  const harness = openHarness();
+  try {
+    const hosts: Registered[] = [];
+    for (let index = 0; index < 202; index += 1) hosts.push(await register(harness, `worker-${index}`));
+    const ids = hosts.map(host => host.hostId);
+    const update = (hostIds: readonly string[]) => send<Service>(harness, "PATCH", "/admin/services/job", { hostIds });
+    assert.equal((await send(harness, "POST", "/admin/services", { name: "job", hostIds: ids.slice(0, 65), lifecycle: "finite" })).status, 400);
+    assert.equal((await send(harness, "POST", "/admin/services", { name: "job", hostIds: ids.slice(0, 64), lifecycle: "finite" })).status, 201);
+    assert.equal((await update(ids.slice(0, 65))).status, 400);
+    for (let end = 64; end < 200; end += 1) {
+      await retire(harness, hosts[end - 64]!, "finished");
+      assert.equal((await update(ids.slice(0, end + 1))).status, 200, `${end + 1} hosts, 64 of them not retired`);
+    }
+    await retire(harness, hosts[136]!, "finished");
+    assert.equal((await update(ids.slice(0, 201))).status, 400);
+    assert.equal((await update(ids.slice(1, 201))).status, 200, "dropping the oldest retired host makes room");
+    const { body } = await send<Service>(harness, "GET", "/services/job");
+    assert.deepEqual(decodeService(body).hostIds, ids.slice(1, 201).sort());
   } finally { harness.close(); }
 });
 

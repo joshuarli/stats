@@ -8,7 +8,11 @@ import type { ServiceProbeResult } from "../../projects/service-probes.ts";
 
 export const MAX_MARKER_BODY_BYTES = 8192;
 export const MAX_SERVICE_BODY_BYTES = 8192;
+/** Hosts of one service that are not retired. */
 const MAX_SERVICE_HOSTS = 64;
+/** Every host one service lists, retired ones included: as many as an update of `hostIds` fits in MAX_SERVICE_BODY_BYTES. */
+export const MAX_LISTED_HOSTS = 200;
+const HOST_LIST_RULE = `hostIds must be 1-${MAX_LISTED_HOSTS} distinct host ids, of which at most ${MAX_SERVICE_HOSTS} are not retired`;
 export const MAX_EXPECTED_PRODUCERS = 256;
 const MAX_HEALTH_URL_LENGTH = 2048;
 const MAX_MARKER_MESSAGE_LENGTH = 1000;
@@ -140,8 +144,8 @@ export function exactObject(value: unknown, keys: ReadonlySet<string>): Record<s
   return Object.keys(record).every(key => keys.has(key)) ? record : null;
 }
 
-function hostIdList(value: unknown): readonly string[] | null {
-  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_SERVICE_HOSTS) return null;
+function hostIdList(value: unknown, limit: number): readonly string[] | null {
+  if (!Array.isArray(value) || value.length < 1 || value.length > limit) return null;
   if (!value.every((hostId): hostId is string => typeof hostId === "string" && HOST_ID.test(hostId))) return null;
   const sorted = [...value].sort();
   return new Set(sorted).size === sorted.length ? sorted : null;
@@ -181,8 +185,8 @@ function parseDefinition(body: unknown): ServiceResult<ServiceDefinition> {
   if (record === null) return invalid("body must be an object with name, hostIds, healthUrl, and optional unit, expectedProducers, and lifecycle");
   const name = record["name"];
   if (typeof name !== "string" || !SERVICE_NAME.test(name)) return invalid("name must be 1-32 lowercase letters, digits, or hyphens, starting with a letter");
-  const hostIds = hostIdList(record["hostIds"]);
-  if (hostIds === null) return invalid(`hostIds must be 1-${MAX_SERVICE_HOSTS} distinct host ids`);
+  const hostIds = hostIdList(record["hostIds"], MAX_LISTED_HOSTS);
+  if (hostIds === null) return invalid(HOST_LIST_RULE);
   const lifecycle = record["lifecycle"] ?? "continuous";
   if (!isLifecycle(lifecycle)) return invalid(`lifecycle must be ${SERVICE_LIFECYCLES.join(" or ")}`);
   const url = healthUrl(record["healthUrl"]);
@@ -204,7 +208,7 @@ function parseMarker(body: unknown, now: number): ServiceResult<MarkerRequest> {
   if (typeof version !== "string" || !MARKER_VERSION.test(version)) return invalid("version must be 1-128 letters, digits, or ._:+- starting with a letter or digit");
   const message = record["message"];
   if (message !== undefined && message !== null && (typeof message !== "string" || message.length > MAX_MARKER_MESSAGE_LENGTH)) return invalid(`message must be at most ${MAX_MARKER_MESSAGE_LENGTH} characters`);
-  const hostIds = hostIdList(record["hostIds"]);
+  const hostIds = hostIdList(record["hostIds"], MAX_SERVICE_HOSTS);
   if (hostIds === null) return invalid(`hostIds must be 1-${MAX_SERVICE_HOSTS} distinct host ids`);
   const rawAtMs = record["atMs"];
   let atMs: number | null = null;
@@ -236,15 +240,15 @@ function serviceRow(sql: SqlDatabase, name: string): ServiceRow | undefined {
   return sql.rows<ServiceRow>("SELECT * FROM services WHERE name = ?", name)[0];
 }
 
-const HOST_RULE = "is unknown, revoked, or retired";
-
 /** `listed` hosts already belong to the service: a retired one may stay, so its past work still joins its history. */
-function unusableHost(sql: SqlDatabase, hostIds: readonly string[], listed: ReadonlySet<string> = new Set()): string | null {
+function hostRefusal(sql: SqlDatabase, hostIds: readonly string[], listed: ReadonlySet<string> = new Set()): string | null {
+  let current = 0;
   for (const hostId of hostIds) {
     const host = sql.rows<{ revoked_at_ms: number | null; retired_at_ms: number | null }>("SELECT revoked_at_ms, retired_at_ms FROM hosts WHERE host_id = ?", hostId)[0];
-    if (host === undefined || (host.retired_at_ms === null ? host.revoked_at_ms !== null : !listed.has(hostId))) return hostId;
+    if (host === undefined || (host.retired_at_ms === null ? host.revoked_at_ms !== null : !listed.has(hostId))) return `host ${hostId} is unknown, revoked, or retired`;
+    if (host.retired_at_ms === null) current += 1;
   }
-  return null;
+  return current > MAX_SERVICE_HOSTS ? HOST_LIST_RULE : null;
 }
 
 async function markerDeploymentId(service: string, markerId: string): Promise<string> {
@@ -281,8 +285,8 @@ export async function createService(sql: SqlDatabase, text: string | null, now: 
   const ingestHash = await tokenHash(ingestToken);
   return sql.transaction((): ServiceResult<CreatedService> => {
     if (serviceRow(sql, definition.name) !== undefined) return { ok: false, status: 409, code: "conflict", message: "a service with this name exists" };
-    const unusable = unusableHost(sql, definition.hostIds);
-    if (unusable !== null) return invalid(`host ${unusable} ${HOST_RULE}`);
+    const refusal = hostRefusal(sql, definition.hostIds);
+    if (refusal !== null) return invalid(refusal);
     sql.run("INSERT INTO services (name, token_hash, ingest_token_hash, host_ids, health_url, unit, expected_producers, lifecycle, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", definition.name, deployHash, ingestHash, JSON.stringify(definition.hostIds), definition.healthUrl, definition.unit, definition.expectedProducers, definition.lifecycle, now);
     const created: Service = {
       name: definition.name, hostIds: definition.hostIds, healthUrl: definition.healthUrl, unit: definition.unit,
@@ -298,8 +302,8 @@ export function updateService(sql: SqlDatabase, name: string, text: string | nul
   if (text === null) return { ok: false, status: 413, code: "too_large", message: "body exceeds the cap" };
   const record = exactObject(parseJson(text), UPDATE_KEYS);
   if (record === null || Object.keys(record).length === 0) return invalid("body must be an object with at least one of hostIds, healthUrl, unit, expectedProducers, and lifecycle");
-  const hostIds = record["hostIds"] === undefined ? undefined : hostIdList(record["hostIds"]);
-  if (hostIds === null) return invalid(`hostIds must be 1-${MAX_SERVICE_HOSTS} distinct host ids`);
+  const hostIds = record["hostIds"] === undefined ? undefined : hostIdList(record["hostIds"], MAX_LISTED_HOSTS);
+  if (hostIds === null) return invalid(HOST_LIST_RULE);
   const url = "healthUrl" in record ? healthUrl(record["healthUrl"]) : null;
   if (url === undefined) return invalid(HEALTH_URL_RULE);
   const unit = "unit" in record ? optionalMatch(record["unit"], UNIT) : null;
@@ -312,8 +316,8 @@ export function updateService(sql: SqlDatabase, name: string, text: string | nul
     const row = serviceRow(sql, name);
     if (row === undefined) return { ok: false, status: 404, code: "not_found", message: "service not found" };
     if (hostIds !== undefined) {
-      const unusable = unusableHost(sql, hostIds, new Set(JSON.parse(row.host_ids) as string[]));
-      if (unusable !== null) return invalid(`host ${unusable} ${HOST_RULE}`);
+      const refusal = hostRefusal(sql, hostIds, new Set(JSON.parse(row.host_ids) as string[]));
+      if (refusal !== null) return invalid(refusal);
     }
     const next = {
       host_ids: hostIds === undefined ? row.host_ids : JSON.stringify(hostIds),
@@ -422,8 +426,8 @@ export async function recordMarker(sql: SqlDatabase, name: string, text: string 
     const serviceHosts = new Set(JSON.parse(service.host_ids) as string[]);
     const foreign = request.hostIds.find(hostId => !serviceHosts.has(hostId));
     if (foreign !== undefined) return invalid(`host ${foreign} is not a host of this service`);
-    const unusable = unusableHost(sql, request.hostIds);
-    if (unusable !== null) return invalid(`host ${unusable} ${HOST_RULE}`);
+    const refusal = hostRefusal(sql, request.hostIds);
+    if (refusal !== null) return invalid(refusal);
     const existing = sql.rows<MarkerRow>("SELECT marker_id, host_ids, payload FROM service_deployments WHERE service = ? AND marker_id = ?", name, request.markerId)[0];
     if (existing !== undefined) {
       const stored = markerOf(name, existing);

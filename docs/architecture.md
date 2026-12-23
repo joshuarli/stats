@@ -150,8 +150,10 @@ it is silent.
 - `GET /api/v1/hosts/:id` and the host's latest, system and history reads keep working.
 - Retirement is final. Rotating the token or changing the profile answers `409`. A
   repeated retirement answers the first time and reason, so it is safe to retry.
-- A service keeps a retired host it already lists, up to its limit of 64 hosts, and cannot
-  gain one. A deploy marker cannot name one.
+- A service keeps a retired host it already lists and cannot gain one. Retired hosts do not
+  count towards its 64, but the whole list holds at most 200, which fits one 8 KiB update.
+  At 200, drop hosts that retired more than 7 days ago: their events have expired. A deploy
+  marker cannot name a retired host.
 
 ### Host use
 
