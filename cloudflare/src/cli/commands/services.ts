@@ -12,7 +12,7 @@ import type { IncidentRead, OperationIncident } from "../../observe/application/
 import { decodeExternalProducers, decodeIncident } from "../../observe/client/decode.ts";
 import type { ProducerPackageRecord } from "../../observe/ingest/model.ts";
 import { defineCommand, type CommandContext } from "../registry.ts";
-import { table, timeText } from "../text.ts";
+import { producerCoverageText, table, timeText } from "../text.ts";
 import { newestFirst, PROJECT_ID, TEXT_ROWS } from "./deployments.ts";
 
 const MARKER_MEDIA_TYPE = "application/json";
@@ -442,7 +442,7 @@ export const serviceCreateCommand = defineCommand<ServiceCreatePayload>({
     host: { type: "string", placeholder: "ID[,ID...]", required: true, description: "host ids the service runs on, comma-separated" },
     "health-url": { type: "string", placeholder: "URL", required: true, description: "https URL, or an http URL on the tailnet or loopback, probed for health" },
     unit: { type: "string", placeholder: "UNIT", description: "service manager unit or cgroup name shown on the service page" },
-    "expected-producers": { type: "string", placeholder: "N|none", description: "expected producer instances (lifetimes) for silence suppression; omit for today's behavior" },
+    "expected-producers": { type: "string", placeholder: "N|none", description: "producer instances that should be reporting; fewer is insufficient coverage in service check and verify, and at least this many suppresses silence" },
     "credential-file": { type: "string", placeholder: "FILE", required: true, description: "new file to hold {name, hostIds, deployToken, ingestToken}, created mode 0600; never passed in argv" }
   },
   examples: ["statsctl service create --name stats-node --host h_0123456789abcdef0123456789abcdef --health-url https://stats.example/health --credential-file .work/credentials/stats-node.json"],
@@ -504,7 +504,7 @@ export const serviceUpdateCommand = defineCommand<Service>({
     host: { type: "string", placeholder: "ID[,ID...]", description: "replace the host ids the service runs on, comma-separated" },
     "health-url": { type: "string", placeholder: "URL", description: "https URL, or an http URL on the tailnet or loopback, probed for health" },
     unit: { type: "string", placeholder: "UNIT", description: "service manager unit or cgroup name shown on the service page" },
-    "expected-producers": { type: "string", placeholder: "N|none", description: "expected producer instances (lifetimes) for silence suppression; none clears it" }
+    "expected-producers": { type: "string", placeholder: "N|none", description: "producer instances that should be reporting; fewer is insufficient coverage in service check and verify, and at least this many suppresses silence; none clears it" }
   },
   examples: ["statsctl service update --service discover --health-url https://hq.17166969.xyz/healthz"],
   limitations: ["A host that is unknown or revoked is rejected and nothing changes."],
@@ -711,7 +711,7 @@ function operationIncidentLines({ operation, state, reason, source, current, bas
 
 function incidentLines(incident: IncidentRead | null): string[] {
   if (incident === null) return ["incident: the origin could not provide it; incidents were not checked"];
-  const { producers } = incident;
+  const { producers, coverage } = incident;
   const unproven = incident.operations.some(operation => operation.state === "unproven");
   const notChecked = incident.state === "unknown" && !unproven;
   return [
@@ -721,6 +721,7 @@ function incidentLines(incident: IncidentRead | null): string[] {
     ...(incident.moreOperations || incident.operations.length > TEXT_ROWS ? ["  more operations failed; use --json"] : []),
     `producers: ${producers.state}, ${producers.reporting} reporting, ${producers.silentCount} silent, ${producers.stopped} stopped${producers.expected === null ? "" : `, expected ${producers.expected}`}`,
     ...producers.silent.slice(0, TEXT_ROWS).map(item => `  ${item.id}: silent for ${minutesText(item.silentMs)}, last reported ${timeText(item.lastReportedMs)}`),
+    ...(coverage === null ? [] : [`producer coverage: ${producerCoverageText(coverage)}`]),
     ...incident.gaps.map(gap => `  not covered: ${gap}`),
     `  not detected: ${incident.notDetected}`
   ];
@@ -731,8 +732,8 @@ export const serviceCheckCommand = defineCommand<ServiceCheckPayload>({
   summary: "check a service's health, latest marker, and whether an incident is happening now",
   description: [
     "Reads the service, its latest recorded health probe, its deployment history, and the probe's state changes of the last 7 days (time, status, HTTP status, reason).",
-    "Also says whether an incident is happening now. incident.state is incident when an operation's failure share is far above its baseline and has stayed there for at least 3 minutes, with the onset, duration, current share, baseline, threshold and sample sizes; cancelling when cancellations jumped above their baseline without an incident; silent when a producer stopped sending interval frames without a final one and nothing replaced it; unknown when coverage cannot tell; stopped after a clean shutdown; idle when producers send only heartbeats; ok otherwise. A service with expected producer instances configured does not read silent while at least that many lifetimes report.",
-    "Exit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending, a producer is silent, or the incident state is unknown because an operation is failing at 50% or more with no baseline (unproven), and 0 otherwise. Exit 0 does not mean the incident state is known: read incident.state and the printed coverage note."
+    "Also says whether an incident is happening now. incident.state is incident when an operation's failure share is far above its baseline and has stayed there for at least 3 minutes, with the onset, duration, current share, baseline, threshold and sample sizes; cancelling when cancellations jumped above their baseline without an incident; silent when a producer stopped sending interval frames without a final one and nothing replaced it; insufficient-coverage when fewer producers report than the service expects and none is known to have gone silent, so ok cannot be claimed; unknown when coverage cannot tell; stopped after a clean shutdown; idle when producers send only heartbeats; ok otherwise. A service with expected producer instances configured does not read silent while at least that many lifetimes report. incident.coverage gives the expected, reported and missing producers and the window, whatever the state.",
+    "Exit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending, a producer is silent, producer coverage is insufficient, or the incident state is unknown because an operation is failing at 50% or more with no baseline (unproven), and 0 otherwise. Exit 0 does not mean the incident state is known: read incident.state and the printed coverage note."
   ],
   access: "read",
   targets: ["orange", "node"],
@@ -748,7 +749,7 @@ export const serviceCheckCommand = defineCommand<ServiceCheckPayload>({
       : { state: health.status === "down" ? "down" : "up", status: health.httpStatus, ms: health.ms, detail: health.reason ?? health.status };
     const latest = latestServiceMarker(history);
     const unproven = incident?.state === "unknown" && incident.operations.some(operation => operation.state === "unproven");
-    const exit = probe.state === "down" || incident?.state === "incident" ? EXIT.regressed : probe.state === "unavailable" || latest === null || incident?.state === "silent" || unproven ? EXIT.pending : EXIT.ok;
+    const exit = probe.state === "down" || incident?.state === "incident" ? EXIT.regressed : probe.state === "unavailable" || latest === null || incident?.state === "silent" || incident?.state === "insufficient-coverage" || unproven ? EXIT.pending : EXIT.ok;
     return {
       payload: { name: service.name, healthUrl: service.healthUrl, unit: service.unit, hostIds: service.hostIds, latest, probe, health, transitions, incident },
       exit

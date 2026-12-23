@@ -866,7 +866,7 @@ export class InstallationCore {
       "SELECT metric, bucket_ms, value FROM project_samples WHERE project = ? AND bucket_ms >= ? AND bucket_ms < ? AND metric IN (?, ?)",
       serviceProbeOwner(name), bounds.before.fromMs, bounds.after.toMs, `probe.${SERVICE_PROBE_NAME}.up`, `probe.${SERVICE_PROBE_NAME}.ms`
     );
-    return json(compareServiceDeployment({ service: name, deployment, deployments: history.deployments, hostIds: marker.hostIds, hostRollups, probeRows, probeSource: service.healthUrl === null ? "no-health-url" : this.ports.probesServices ? "probed" : "not-probed", window, now, truncated: history.deployments.length >= MARKERS_LISTED, applicationEvents: application.events, applicationTruncation: applicationTruncation(application, applicationFromMs), applicationProblem }));
+    return json(compareServiceDeployment({ service: name, deployment, deployments: history.deployments, hostIds: marker.hostIds, hostRollups, probeRows, probeSource: service.healthUrl === null ? "no-health-url" : this.ports.probesServices ? "probed" : "not-probed", window, now, truncated: history.deployments.length >= MARKERS_LISTED, expectedProducers: service.expectedProducers ?? null, applicationEvents: application.events, applicationTruncation: applicationTruncation(application, applicationFromMs), applicationProblem }));
   }
 
   async collectServiceProbes(fetch: ProbeFetch, signal?: AbortSignal): Promise<void> {

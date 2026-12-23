@@ -16,7 +16,7 @@ export const EXIT_MEANING: readonly (readonly [ExitCode, string])[] = [
   [EXIT.usage, "usage error, or a deploy marker id already recorded with different content"],
   [EXIT.auth, "authentication: a login page, a redirect, 401, or 403"],
   [EXIT.transport, "transport or contract failure, or a command that is not implemented"],
-  [EXIT.pending, "verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, or an unknown incident state caused by an unproven operation"],
+  [EXIT.pending, "verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation"],
   [EXIT.unchanged, "verification is unchanged or confounded"],
   [EXIT.regressed, "verification regressed, or service check found health down or an ongoing incident"],
   [EXIT.findings, "observe rollouts found settled rollouts with changes to look at"]

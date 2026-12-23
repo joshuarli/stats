@@ -356,6 +356,80 @@ await test("an expected producer count suppresses silence only while at least th
   });
 });
 
+await test("missing producers are their own state, and a failure the others saw still wins", async () => {
+  const nowMs = clock(20, 0);
+  const producer = (id: string, traffic: Traffic = steady, endMs = nowMs): IntervalFrame[] => frames({ id, startedAtMs: LIVE.startedAtMs, endMs }, traffic);
+  await withStore(async db => {
+    await store(db, producer("reader-a"), producer("reader-b"), producer("publisher", quiet));
+    const read = await readAt(db, nowMs, 3);
+    assert.equal(read.state, "ok", read.reason);
+    assert.deepEqual(read.coverage, { state: "sufficient", reason: "3 of 3 expected producers reported", fromMs: nowMs - 7 * MINUTE, toMs: nowMs, expected: 3, basis: "declared", reported: 3, unframed: 0, missing: { count: 0, unidentified: 0, producers: [] } });
+  });
+  await withStore(async db => {
+    await store(db, producer("reader-a"), producer("reader-b"));
+    const read = await readAt(db, nowMs, 3);
+    assert.equal(read.state, "insufficient-coverage", "one of the expected producers never reported");
+    assert.deepEqual([read.coverage!.state, read.coverage!.reported, read.coverage!.missing], ["insufficient", 2, { count: 1, unidentified: 1, producers: [] }]);
+    const undeclared = await readAt(db, nowMs);
+    assert.equal(undeclared.state, "ok");
+    assert.equal(undeclared.coverage!.basis, "recent-lifetimes");
+  });
+  await withStore(async db => {
+    const lastMs = nowMs - 12 * MINUTE;
+    await store(db, producer("reader-a"), producer("reader-b", steady, lastMs));
+    const read = await readAt(db, nowMs);
+    assert.equal(read.state, "silent");
+    assert.equal(read.coverage!.state, "insufficient");
+    assert.deepEqual(read.coverage!.missing, { count: 1, unidentified: 0, producers: [{ id: "reader-b", startedAtMs: LIVE.startedAtMs, lastReportedMs: lastMs, silentMs: 12 * MINUTE }] });
+  });
+  await withStore(async db => {
+    await store(db, producer("reader-a", atMs => ({ events: 100, failed: atMs >= nowMs - 10 * MINUTE ? 90 : 0 })));
+    const read = await readAt(db, nowMs, 2);
+    assert.equal(read.state, "incident", read.reason);
+    assert.equal(read.coverage!.state, "insufficient");
+  });
+  await withStore(async db => {
+    await store(db, producer("reader-a", () => ({ events: 100, failed: 90 })));
+    const read = await readAt(db, nowMs, 2);
+    assert.equal(read.state, "unknown", "an unproven failure is not hidden either");
+    assert.equal(read.operations[0]!.state, "unproven");
+  });
+});
+
+await test("a restart gets time to report before coverage is insufficient, and no producer at all is insufficient", async () => {
+  const restartMs = clock(20, 0);
+  const old = (id: string): IntervalFrame[] => frames({ id, startedAtMs: LIVE.startedAtMs, endMs: restartMs, final: true }, steady);
+  await withStore(async db => {
+    await store(db, old("a-1"), old("b-1"));
+    const during = await readAt(db, restartMs + 2 * MINUTE, 2);
+    assert.equal(during.coverage!.state, "unknown");
+    assert.notEqual(during.state, "insufficient-coverage");
+    const gone = await readAt(db, restartMs + 8 * MINUTE, 2);
+    assert.equal(gone.state, "insufficient-coverage");
+    assert.equal(gone.coverage!.reported, 0);
+    await store(db, frames({ id: "a-2", startedAtMs: restartMs, endMs: restartMs + 8 * MINUTE }, steady), frames({ id: "b-2", startedAtMs: restartMs, endMs: restartMs + 8 * MINUTE }, steady));
+    assert.equal((await readAt(db, restartMs + 8 * MINUTE, 2)).state, "ok");
+  });
+  await withStore(async db => {
+    const read = await readAt(db, restartMs, 2);
+    assert.equal(read.state, "insufficient-coverage");
+    assert.deepEqual(read.coverage!.missing, { count: 2, unidentified: 2, producers: [] });
+  });
+});
+
+await test("a producer without interval frames is never called missing", async () => {
+  const nowMs = clock(20, 0);
+  await withStore(async db => {
+    storeRollups(db, clock(8, 0), nowMs, steady, { id: "old-a", sampled: false });
+    const read = await readAt(db, nowMs, 2);
+    assert.equal(read.state, "ok", read.reason);
+    assert.deepEqual([read.coverage!.state, read.coverage!.reported, read.coverage!.unframed], ["unknown", 0, 1]);
+    const idle = await readAt(db, nowMs + HOUR, 2);
+    assert.equal(idle.state, "unknown");
+    assert.equal(idle.coverage!.state, "unknown");
+  });
+});
+
 await test("the read takes no parameters", async () => {
   await withStore(async db => {
     const service = createObserveService(db, { now: () => ONSET, databaseBytes: () => 0 });

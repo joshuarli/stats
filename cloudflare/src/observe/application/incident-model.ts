@@ -1,9 +1,10 @@
 import type { INCIDENT_RULE } from "../core/limits.ts";
+import type { ProducerCoverage } from "./producer-coverage.ts";
 
 /** What this read cannot see, returned with every result. */
 export const INCIDENT_BLIND_SPOT = "A failure before the producer, such as at the edge, is never reported to Stats and cannot appear here; use an external probe.";
 
-export type IncidentState = "incident" | "silent" | "cancelling" | "unknown" | "stopped" | "idle" | "ok";
+export type IncidentState = "incident" | "silent" | "insufficient-coverage" | "cancelling" | "unknown" | "stopped" | "idle" | "ok";
 export type OperationIncidentState = "failing" | "unproven" | "cancelling" | "insufficient" | "clear";
 export type ProducersState = "reporting" | "silent" | "stopped" | "unknown";
 export type IncidentSource = "frames" | "rollups" | "mixed";
@@ -69,6 +70,8 @@ export interface IncidentRead {
   readonly operations: readonly OperationIncident[];
   readonly moreOperations: boolean;
   readonly producers: IncidentProducers;
+  /** Whether enough of the expected producers reported to judge the service; null from a server without this field. */
+  readonly coverage: ProducerCoverage | null;
   readonly gaps: readonly string[];
   readonly notDetected: string;
 }

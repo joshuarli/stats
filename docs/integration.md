@@ -20,8 +20,9 @@ operator reads. Its name is the path parameter in
 - Create a service with `POST /api/v1/admin/services` and
   `{ name, hostIds, healthUrl, unit?, expectedProducers? }`. The `201` response carries the
   service plus `deployToken` and `ingestToken` exactly once. Optional
-  `expectedProducers` is an integer from 1 to 256, the expected producer
-  instances (lifetimes) for silence suppression; `statsctl service create` and
+  `expectedProducers` is an integer from 1 to 256, the number of producer
+  instances that should be reporting. Fewer is [insufficient coverage](#producer-coverage),
+  and at least that many suppresses silence; `statsctl service create` and
   `service update` set it with `--expected-producers N`, and `none` or `null` clears it.
 - `GET /api/v1/services` and `GET /api/v1/services/:name` return
   `{ name, hostIds, healthUrl, unit, expectedProducers?, createdAtMs }` and never a token.
@@ -497,14 +498,16 @@ Reads:
   | --- | --- |
   | `incident` | an operation's failure share is far above its baseline and has stayed there |
   | `silent` | a producer stopped sending frames without a final one, and nothing replaced it, or fewer than the configured expected producers report |
+  | `insufficient-coverage` | fewer producers report than expected and none is known to have gone silent, so `ok` cannot be claimed; see `coverage` |
   | `unknown` | coverage cannot tell, or an operation is failing at 50% or more with no baseline; `reason` and `gaps` say why |
   | `cancelling` | an operation's cancellation share jumped above its baseline; never counted as an incident |
   | `stopped` | every producer ended with a final frame |
   | `idle` | producers send heartbeats and recorded no operation in the last 5 minutes |
   | `ok` | operations ran and none meets the rule |
 
-  The first that applies in that order wins, and `producers` is reported whatever
-  the state, including `expected` (the configured count or `null`). **Counts** are
+  The first that applies in that order wins, except that an `unproven` operation is
+  `unknown` ahead of `insufficient-coverage`. `producers` and `coverage`
+  ([producer coverage](#producer-coverage)) are reported whatever the state, `producers` including `expected` (the configured count or `null`). **Counts** are
   exact: an operation is counted from interval frames from its first framed minute,
   and before that from minute rollups, but only from before the first sampled event.
   A share reports `events` (all operations), `failed` (outcomes other than `ok` and
@@ -559,7 +562,7 @@ Reads:
   at most 20 operations that failed or were cancelled in them, over a shorter history (`fromMs`) when 24 hours hold
   more than 15,000 frames.
   `statsctl service check` exits 7 for an incident or down probe, 5 for a silent
-  producer, pending marker, or an `unknown` state whose operation is `unproven`,
+  producer, insufficient coverage, pending marker, or an `unknown` state whose operation is `unproven`,
   and 0 otherwise. When the state is `unknown` only because a quiet service has
   no interval-frame coverage, it exits 0 and prints that incidents were not checked.
 - `GET /api/observe/:service/external/operations?from=<ms>&to=<ms>` totals the
@@ -600,6 +603,32 @@ Reads:
   each for two hours or less, otherwise wider with `stepMs` saying how much); unlike `observe operations`, it accepts any service that reports
   application telemetry, because it reads the service's own events, not
   Cloudflare tail observation.
+- <a id="producer-coverage"></a>**Producer coverage** says whether enough producers
+  reported to judge a service. The incident read carries it as `coverage`, and a
+  service comparison as `producerCoverage: { before, after, observed }`, `null` when
+  the application read failed. Each is `{ state, reason, fromMs, toMs, expected, basis,
+  reported, unframed, missing: { count, unidentified, producers } }`.
+  - `state` is `sufficient`, `insufficient` or `unknown`. It is `unknown` when nothing
+    gives an expectation, when a sender without interval frames may be idle rather than
+    missing, or while a cleanly stopped producer has had under 7 minutes to be replaced.
+  - `expected` is the service's `expectedProducers` (`basis` `declared`). Without it the
+    after window is held to the before window (`previous-window`), and the incident read
+    to the lifetimes of the last 24 hours (`recent-lifetimes`). Only a declared count can
+    reveal a producer that has never reported at all. After a deliberate scale-down,
+    declare the new count.
+  - `reported` counts producers with interval frames. In a comparison it is the fewest
+    reporting at any moment, counting a producer for 7 minutes after each frame, so a
+    restart is not a gap and an old and a new lifetime do not hide a missing instance.
+    The incident read counts what has reported in the last 7 minutes, so a crashed
+    lifetime and its replacement can both count for that long.
+  - `missing.producers` lists the random producer IDs that stopped without a final frame
+    and were not replaced. `unidentified` counts the rest.
+
+  `verify --service` answers `insufficient-coverage` (exit 5) in place of `improved`,
+  `unchanged` and `insufficient-data`, for every metric. A regression still wins: when
+  application metrics are withheld, `observed` carries those from the frames that did
+  arrive, and only a regression in them counts. CPU and I/O per work are not judged,
+  because the cgroup includes the missing producers' work.
 - `statsctl service deployments --service NAME` and
   `statsctl verify --service NAME` use the marker history. Verification compares
   resource levels and per-work application ratios around a marker. The
