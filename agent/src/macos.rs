@@ -1,4 +1,5 @@
 use crate::CollectionScope;
+use crate::families::Family;
 use crate::model::{sequence_for, Cpu, CpuInfo, FileSystem, Load, Mem, MemoryPressure, Net, Power, Sample, SwapActivity, SystemInfo, Thousandths, Unavailable, FILESYSTEM_TYPES};
 use crate::parse::{clean_text, file_systems, statfs_facts};
 use std::ffi::{CStr, CString};
@@ -391,47 +392,70 @@ fn sample(scope: CollectionScope) -> Option<Sample> {
     let mono_ms = monotonic_ms()?;
     let at_ms = wall_ms()?;
     let mut sample = Sample::empty(sequence_for(mono_ms), at_ms, mono_ms);
+    let families = scope.families;
 
-    match read_cpu() {
-        Some(cpu) => sample.cpu = Some(cpu),
-        None => sample.mark_unavailable(Unavailable::Cpu),
+    if families.has(Family::Cpu) {
+        match read_cpu() {
+            Some(cpu) => sample.cpu = Some(cpu),
+            None => sample.mark_unavailable(Unavailable::Cpu),
+        }
     }
-    match read_mem() {
-        Some(mem) => sample.mem = Some(mem),
-        None => sample.mark_unavailable(Unavailable::Mem),
+    if families.has(Family::Mem) {
+        match read_mem() {
+            Some(mem) => sample.mem = Some(mem),
+            None => sample.mark_unavailable(Unavailable::Mem),
+        }
     }
-    match read_load() {
-        Some(load) => sample.load = Some(load),
-        None => sample.mark_unavailable(Unavailable::Load),
+    if families.has(Family::Load) {
+        match read_load() {
+            Some(load) => sample.load = Some(load),
+            None => sample.mark_unavailable(Unavailable::Load),
+        }
     }
-    match read_uptime_ms(at_ms) {
-        Some(uptime) => sample.uptime_ms = Some(uptime),
-        None => sample.mark_unavailable(Unavailable::Uptime),
+    if families.has(Family::Uptime) {
+        match read_uptime_ms(at_ms) {
+            Some(uptime) => sample.uptime_ms = Some(uptime),
+            None => sample.mark_unavailable(Unavailable::Uptime),
+        }
     }
     sample.cpu_count = cpu_count();
-    match iokit::read_disks(MAX_DEVICES) {
-        Some(disks) => sample.disks = Some(disks),
-        None => sample.mark_unavailable(Unavailable::Disks),
+    if families.has(Family::Disks) {
+        match iokit::read_disks(MAX_DEVICES) {
+            Some(disks) => sample.disks = Some(disks),
+            None => sample.mark_unavailable(Unavailable::Disks),
+        }
     }
-    sample.mark_unavailable(Unavailable::Psi);
-    let gpu = ioreport::read_gpu();
-    match gpu.gpu {
-        Some(reading) => sample.gpu = Some(reading),
-        None => sample.mark_unavailable(Unavailable::Gpu),
+    if families.has(Family::Psi) {
+        sample.mark_unavailable(Unavailable::Psi);
     }
-    let power = Power { cpu_nj: None, battery: None, gpu_nj: gpu.energy_nj, system: iokit::read_system_power() };
-    if power.gpu_nj.is_none() && power.system.is_none() {
-        sample.mark_unavailable(Unavailable::Power);
-    } else {
-        sample.power = Some(power);
+    if families.has(Family::Gpu) || families.has(Family::Power) {
+        let gpu = ioreport::read_gpu();
+        if families.has(Family::Gpu) {
+            match gpu.gpu {
+                Some(reading) => sample.gpu = Some(reading),
+                None => sample.mark_unavailable(Unavailable::Gpu),
+            }
+        }
+        if families.has(Family::Power) {
+            let power = Power { cpu_nj: None, battery: None, gpu_nj: gpu.energy_nj, system: iokit::read_system_power() };
+            if power.gpu_nj.is_none() && power.system.is_none() {
+                sample.mark_unavailable(Unavailable::Power);
+            } else {
+                sample.power = Some(power);
+            }
+        }
     }
-    match read_nets(scope.virtual_interfaces) {
-        Some(nets) => sample.nets = Some(nets),
-        None => sample.mark_unavailable(Unavailable::Nets),
+    if families.has(Family::Nets) {
+        match read_nets(scope.virtual_interfaces) {
+            Some(nets) => sample.nets = Some(nets),
+            None => sample.mark_unavailable(Unavailable::Nets),
+        }
     }
-    match read_filesystems(scope.virtual_filesystems) {
-        Some(filesystems) => sample.filesystems = Some(filesystems),
-        None => sample.mark_unavailable(Unavailable::Filesystems),
+    if families.has(Family::Filesystems) {
+        match read_filesystems(scope.virtual_filesystems) {
+            Some(filesystems) => sample.filesystems = Some(filesystems),
+            None => sample.mark_unavailable(Unavailable::Filesystems),
+        }
     }
 
     sample.has_metrics().then_some(sample)

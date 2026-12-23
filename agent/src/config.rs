@@ -1,4 +1,5 @@
 use crate::cgroup::{unit_cgroup, ServiceCgroup};
+use crate::families::Families;
 use crate::wire::MAX_DEVICES;
 use crate::CollectionScope;
 use deser::Deserialize;
@@ -40,6 +41,10 @@ pub struct AgentConfig {
     pub include_virtual_interfaces: bool,
     #[deser(rename = "includeVirtualFilesystems", default)]
     pub include_virtual_filesystems: bool,
+    #[deser(rename = "families", default)]
+    family_names: Option<Vec<String>>,
+    #[deser(skip)]
+    pub families: Families,
     #[deser(rename = "services", default)]
     service_units: Vec<ServiceConfig>,
     #[deser(skip)]
@@ -51,6 +56,7 @@ impl AgentConfig {
         CollectionScope {
             virtual_interfaces: self.include_virtual_interfaces,
             virtual_filesystems: self.include_virtual_filesystems,
+            families: self.families,
         }
     }
 }
@@ -203,6 +209,9 @@ pub fn load(path: &Path) -> Result<AgentConfig, ConfigError> {
         config.token_file = parent.join(&config.token_file);
     }
     config.services = resolve_services(&config.service_units)?;
+    if let Some(names) = &config.family_names {
+        config.families = Families::parse(names).map_err(ConfigError::new)?;
+    }
     Ok(config)
 }
 
@@ -224,6 +233,7 @@ pub fn load_token(config: &AgentConfig) -> Result<String, ConfigError> {
 mod tests {
     use super::*;
     use crate::test_support::scratch;
+    use deser_value::Value;
     use std::fs;
     use std::time::Duration;
 
@@ -409,6 +419,35 @@ mod tests {
             let error = with(file, &services).unwrap_err().to_string();
             assert!(error.contains(expected), "{file}: {error}");
         }
+    }
+
+    #[test]
+    fn the_receiver_and_the_agent_accept_the_same_collection_settings() {
+        let root = scratch("config");
+        let token = root.join("token");
+        write(&token, "nft_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq", 0o600);
+        let fixture: Value = deser_json::from_str(include_str!("../../fixtures/collection/settings.json")).unwrap();
+        let identity = format!(r#"{{"endpoint":"https://telemetry.example.com","hostId":"h_0123456789abcdef0123456789abcdef","tokenFile":"{}""#, token.display());
+        let mut checked = 0;
+        for case in fixture["agent"].as_seq().unwrap() {
+            let settings = deser_json::to_string(&case["settings"]).unwrap();
+            let path = root.join("agent.json");
+            write(&path, &format!("{identity},{}", &settings[1..]), 0o600);
+            let loaded = load(&path);
+            assert_eq!(loaded.is_ok(), case["accepted"].as_bool().unwrap(), "{settings}: {:?}", loaded.err());
+            checked += 1;
+        }
+        assert!(checked > 0);
+
+        let persistent = &fixture["profiles"]["persistent"];
+        let path = root.join("agent-defaults.json");
+        write(&path, &format!("{identity}}}"), 0o600);
+        let defaults = load(&path).unwrap();
+        assert_eq!(persistent["sampleIntervalMs"].as_u64(), Some(defaults.sample_interval_ms));
+        assert_eq!(persistent["uploadIntervalMs"].as_u64(), Some(defaults.upload_interval_ms));
+        assert_eq!(persistent["requestTimeoutMs"].as_u64(), Some(defaults.request_timeout_ms));
+        assert_eq!(persistent["maxQueueSamples"].as_u64(), Some(defaults.max_queue_samples as u64));
+        assert_eq!(defaults.scope(), CollectionScope::default());
     }
 
     #[test]
