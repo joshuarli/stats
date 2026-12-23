@@ -134,7 +134,7 @@ function invalid(message: string): { ok: false } & ServiceProblem {
   return { ok: false, status: 400, code: "invalid_request", message };
 }
 
-function exactObject(value: unknown, keys: ReadonlySet<string>): Record<string, unknown> | null {
+export function exactObject(value: unknown, keys: ReadonlySet<string>): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   return Object.keys(record).every(key => keys.has(key)) ? record : null;
@@ -217,7 +217,7 @@ function parseMarker(body: unknown, now: number): ServiceResult<MarkerRequest> {
   return { ok: true, value: { markerId, version, message: annotation(message, MAX_MARKER_MESSAGE_LENGTH), hostIds, atMs } };
 }
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
@@ -236,10 +236,13 @@ function serviceRow(sql: SqlDatabase, name: string): ServiceRow | undefined {
   return sql.rows<ServiceRow>("SELECT * FROM services WHERE name = ?", name)[0];
 }
 
-function unusableHost(sql: SqlDatabase, hostIds: readonly string[]): string | null {
+const HOST_RULE = "is unknown, revoked, or retired";
+
+/** `listed` hosts already belong to the service: a retired one may stay, so its past work still joins its history. */
+function unusableHost(sql: SqlDatabase, hostIds: readonly string[], listed: ReadonlySet<string> = new Set()): string | null {
   for (const hostId of hostIds) {
-    const host = sql.rows<{ revoked_at_ms: number | null }>("SELECT revoked_at_ms FROM hosts WHERE host_id = ?", hostId)[0];
-    if (host === undefined || host.revoked_at_ms !== null) return hostId;
+    const host = sql.rows<{ revoked_at_ms: number | null; retired_at_ms: number | null }>("SELECT revoked_at_ms, retired_at_ms FROM hosts WHERE host_id = ?", hostId)[0];
+    if (host === undefined || (host.retired_at_ms === null ? host.revoked_at_ms !== null : !listed.has(hostId))) return hostId;
   }
   return null;
 }
@@ -279,7 +282,7 @@ export async function createService(sql: SqlDatabase, text: string | null, now: 
   return sql.transaction((): ServiceResult<CreatedService> => {
     if (serviceRow(sql, definition.name) !== undefined) return { ok: false, status: 409, code: "conflict", message: "a service with this name exists" };
     const unusable = unusableHost(sql, definition.hostIds);
-    if (unusable !== null) return invalid(`host ${unusable} is unknown or revoked`);
+    if (unusable !== null) return invalid(`host ${unusable} ${HOST_RULE}`);
     sql.run("INSERT INTO services (name, token_hash, ingest_token_hash, host_ids, health_url, unit, expected_producers, lifecycle, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", definition.name, deployHash, ingestHash, JSON.stringify(definition.hostIds), definition.healthUrl, definition.unit, definition.expectedProducers, definition.lifecycle, now);
     const created: Service = {
       name: definition.name, hostIds: definition.hostIds, healthUrl: definition.healthUrl, unit: definition.unit,
@@ -309,8 +312,8 @@ export function updateService(sql: SqlDatabase, name: string, text: string | nul
     const row = serviceRow(sql, name);
     if (row === undefined) return { ok: false, status: 404, code: "not_found", message: "service not found" };
     if (hostIds !== undefined) {
-      const unusable = unusableHost(sql, hostIds);
-      if (unusable !== null) return invalid(`host ${unusable} is unknown or revoked`);
+      const unusable = unusableHost(sql, hostIds, new Set(JSON.parse(row.host_ids) as string[]));
+      if (unusable !== null) return invalid(`host ${unusable} ${HOST_RULE}`);
     }
     const next = {
       host_ids: hostIds === undefined ? row.host_ids : JSON.stringify(hostIds),
@@ -420,7 +423,7 @@ export async function recordMarker(sql: SqlDatabase, name: string, text: string 
     const foreign = request.hostIds.find(hostId => !serviceHosts.has(hostId));
     if (foreign !== undefined) return invalid(`host ${foreign} is not a host of this service`);
     const unusable = unusableHost(sql, request.hostIds);
-    if (unusable !== null) return invalid(`host ${unusable} is unknown or revoked`);
+    if (unusable !== null) return invalid(`host ${unusable} ${HOST_RULE}`);
     const existing = sql.rows<MarkerRow>("SELECT marker_id, host_ids, payload FROM service_deployments WHERE service = ? AND marker_id = ?", name, request.markerId)[0];
     if (existing !== undefined) {
       const stored = markerOf(name, existing);

@@ -800,6 +800,7 @@ test("a host page whose id is missing from the host list reports Host not found 
     return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "host not found" } } });
   });
   await page.route("**/api/v1/hosts/*/system", route => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "host not found" } } }));
+  await page.route("**/api/v1/hosts/h_dddddddddddddddddddddddddddddddd", route => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "host not found" } } }));
   await page.goto("/#/host/h_dddddddddddddddddddddddddddddddd");
   await expect(page.getByText("Host not found")).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to hosts" })).toBeVisible();

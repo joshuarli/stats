@@ -3,12 +3,13 @@ import type { Tone } from "./components/ui";
 import { healthOf, LIMITS } from "./health";
 
 export interface HostStatus {
-  readonly label: "online" | "stale" | "offline" | "revoked" | "unknown" | "no samples";
+  readonly label: "online" | "stale" | "offline" | "revoked" | "retired" | "unknown" | "no samples";
   readonly tone: Tone;
 }
 
 export function statusFor(host: Host | undefined, latestAt: number | null): HostStatus {
   if (host === undefined) return { label: "unknown", tone: "warn" };
+  if (host.retired !== undefined) return { label: "retired", tone: "neutral" };
   if (host.revoked) return { label: "revoked", tone: "bad" };
   switch (host.freshness) {
     case "offline": return { label: "offline", tone: "bad" };

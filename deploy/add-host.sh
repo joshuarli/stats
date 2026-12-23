@@ -227,7 +227,7 @@ token=0
 if [ -n "$remote_host_id" ]; then
   host_id=$remote_host_id
   found_name=$(server_name "$host_id") || die "cannot read the host list"
-  [ -n "$found_name" ] || die "the config at $remote_config uses hostId $host_id, which $base does not know; move that file aside and rerun"
+  [ -n "$found_name" ] || die "the config at $remote_config uses hostId $host_id, which $base does not know or has retired; move that file aside and rerun to register this machine anew"
   [ "$found_name" = "$name" ] || die "$ssh_target is configured as '$found_name', not '$name'"
   if ! token_present; then
     echo "$name: token file is missing; rotating the token for $host_id"

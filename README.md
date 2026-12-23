@@ -39,8 +39,8 @@ Start it with one of:
 - No service manager: `agent/contrib/supervise.sh /etc/stats/agent.json`.
 
 Stop it with SIGTERM; the supervisor and service scripts stop the child and
-keep the configuration. Revoke the host credential before removing the binary,
-configuration, and token.
+keep the configuration. [Retire the host](docs/architecture.md#host-retirement), or revoke its
+credential if it may return, before removing the binary, configuration, and token.
 
 ## Install on macOS or Alpine
 

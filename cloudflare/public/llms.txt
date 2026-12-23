@@ -8,7 +8,7 @@ From a device on the owner's tailnet, send no credential:
 
     curl -s https://stats.17166969.xyz/api/v1/services
 
-A request that does not come through the gateway answers 401. Errors are `{"error":{"code","message"}}`. Do not call the `/admin/*` routes; they create, rotate, revoke, and purge hosts and services.
+A request that does not come through the gateway answers 401. Errors are `{"error":{"code","message"}}`. Do not call the `/admin/*` routes; they create, rotate, revoke, retire, and purge hosts and services.
 
 ## Native projects and application events
 

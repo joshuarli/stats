@@ -28,7 +28,7 @@ interface HostCounts {
 }
 
 const PAGE_SIZE = 10;
-const statusRank: Record<HostStatus["label"], number> = { online: 0, stale: 1, offline: 2, "no samples": 3, unknown: 4, revoked: 5 };
+const statusRank: Record<HostStatus["label"], number> = { online: 0, stale: 1, offline: 2, "no samples": 3, unknown: 4, revoked: 5, retired: 6 };
 const METRIC_KEYS: ReadonlySet<SortKey> = new Set<SortKey>(["cpu", "memory", "load", "diskSpace", "diskIO", "network"]);
 
 function isStatusLabel(label: string): label is StatusLabel {

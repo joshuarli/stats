@@ -35,6 +35,16 @@ test("the Node target renders a host the real server stored, with projects absen
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 
+  const retired = await request.post(`/api/v1/admin/hosts/${host.hostId}/retire`, { data: { reason: "worker destroyed" } });
+  expect(retired.status()).toBe(200);
+  await page.reload();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await expect(page.getByText(/Retired .*: worker destroyed\./u)).toBeVisible();
+  await expect(page.getByText("No samples were accepted in this range.")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name })).toHaveCount(0);
+
   await page.goto("/#/projects");
   await expect(page).toHaveURL(/#\/services/u);
   await expect(page.getByText("No services are configured.")).toBeVisible();

@@ -132,6 +132,35 @@ interval applies to the whole window, while stored rollups keep the coverage the
 written with. A window that spans the change can therefore show too little coverage, or
 gaps, on one side of it.
 
+## Host retirement
+
+A registration is one machine's life. A reboot keeps it; a new machine gets a new
+registration, also when it reuses a name, so the host ID is the identity.
+
+`POST /api/v1/admin/hosts/:id/retire` with `{ "reason": ... }` (1 to 200 printable
+characters) ends it. It needs the same authorization as the other host administration, so
+a host's own token cannot retire it, and Stats never retires a host by itself, however long
+it is silent.
+
+- The token is refused from then on. Uploads still queued on the host are lost, so retire
+  it after its last upload.
+- The host leaves `GET /api/v1/hosts`, which then carries `retiredHosts`, the number it
+  leaves out. `GET /api/v1/hosts/retired?name=&limit=&before=` pages the retired ones,
+  newest first, up to 500 at a time; `next` is the `before` of the next page.
+- `GET /api/v1/hosts/:id` and the host's latest, system and history reads keep working.
+- Retirement is final. Rotating the token or changing the profile answers `409`. A
+  repeated retirement answers the first time and reason, so it is safe to retry.
+- A service keeps a retired host it already lists, up to its limit of 64 hosts, and cannot
+  gain one. A deploy marker cannot name one.
+
+A controller reconciles after a crash or a lost answer by reading `GET /api/v1/hosts` and
+retiring each of its own hosts that its records do not hold as running. That includes a
+registration whose creation answer it never received.
+
+A retired host's samples and rollups expire by the same windows as any other host's. What
+stays is its registration, its last system facts and its history version, under 1 KB in
+total, until someone purges it.
+
 ## Worker
 
 The Cloudflare Worker and Node use the shared HTTP handler. Provider
@@ -226,7 +255,8 @@ Authorization boundaries:
   That route never checks gateway or Tailscale identity, like ingest.
 
 Revocation keeps the host row, verifier, and telemetry, so history stays
-readable. Purge deletes the host row, raw samples, and rollups in one
+readable. Rotating the token undoes it, while [retirement](#host-retirement) is final. Purge
+deletes the host row, raw samples, and rollups in one
 transaction.
 
 Responses carry a self-only CSP, `frame-ancestors 'none'`, `nosniff`, and
@@ -590,7 +620,7 @@ as `application/json`, at most 8 KiB, and needs the target's human auth:
 | Field | Rule |
 | --- | --- |
 | `name` | The project id charset: `^[a-z][a-z0-9-]{0,31}$`. A taken name answers `409 conflict`. |
-| `hostIds` | 1 to 64 distinct ids of existing, non-revoked hosts, stored sorted. |
+| `hostIds` | 1 to 64 distinct ids of existing hosts that are neither revoked nor [retired](#host-retirement), stored sorted. |
 | `lifecycle` | Optional: `continuous` (the default) or `finite`, for work that runs to an end. See [finite services](integration.md#finite-services). |
 | `healthUrl` | Required for a continuous service. See the [health contract](integration.md#4-health-semantics) for URL and response rules. |
 | `unit` | Optional. A systemd unit or container name: `^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$`. |
@@ -664,7 +694,7 @@ any write:
 | Body over 8 KiB, declared or streamed | `413 too_large` |
 | Unknown service, or a token that is not the service's | `401 unauthorized`; the two are indistinguishable |
 | Bad JSON, an unknown key, or a field outside its rule | `400 invalid_request` |
-| A host outside the service, or unknown or revoked | `400 invalid_request` |
+| A host outside the service, or unknown, revoked or retired | `400 invalid_request` |
 
 The body is `{ markerId, version, message?, hostIds, atMs? }`:
 
@@ -818,8 +848,9 @@ One Durable Object per installation holds the host tables below and the project
 tables in [Cloudflare projects](#cloudflare-projects), created with
 `CREATE TABLE IF NOT EXISTS` in `src/core/installation/schema.ts`:
 
-- `hosts`: credentials, revocation, last receipt, and the rate-limit window.
-- `host_history_versions`: a per-host version advanced by ingest and retention,
+- `hosts`: credentials, revocation, retirement (schema version 15), last receipt, and the
+  rate-limit window.
+- `host_history_versions`: a per-host version advanced by ingest and when retention removes rows of that host,
   used for history ETags.
 - `host_system`: the latest `system` object per host and when it arrived.
 - `samples`: raw samples for 48 hours, unique on `(hostId, bootId, seq)`. The

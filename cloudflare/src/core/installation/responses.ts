@@ -37,11 +37,13 @@ export function failure(code: ErrorCode, message: string, status: number, header
   return json({ error: { code, message } }, status, headers);
 }
 
-export function validName(name: string): boolean {
-  if (name.length < 1 || name.length > 64) return false;
-  for (const character of name) {
+export function printable(text: string, maximum: number): boolean {
+  if (text.length < 1 || text.length > maximum) return false;
+  for (const character of text) {
     const codePoint = character.codePointAt(0);
     if (codePoint === undefined || codePoint < 32 || codePoint === 0x7f) return false;
   }
   return true;
 }
+
+export const validName = (name: string): boolean => printable(name, 64);

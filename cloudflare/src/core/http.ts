@@ -47,6 +47,7 @@ const ASSET_CACHE = "private, max-age=31536000, immutable";
 const OBSERVE_PREFIX = "/api/observe";
 const MAX_OBSERVE_BODY_BYTES = 256;
 const SERVICE_MARKER_PATH = /^\/ingest\/services\/[^/]+\/deployments$/u;
+const HOST_RETIRE_SUFFIX = /^\/admin\/hosts\/[^/]+\/retire$/u;
 const SERVICE_DEPLOYMENTS_SUFFIX = /^\/services\/[^/]+\/deployments$/u;
 
 function secure(response: Response, cacheControl = "no-store"): Response {
@@ -290,7 +291,7 @@ export async function handleStatsRequest(request: Request, target: StatsTarget):
     if (suffix === "/admin/objects" || suffix.startsWith("/admin/objects/")) return secure(await maintainObject(request, target, suffix));
     if (!/^\/(hosts|admin\/hosts|projects|services|admin\/services)(\/[A-Za-z0-9:_-]+)*$/u.test(suffix)) return error(404, "not_found", "unknown API route");
     if (request.method === "POST" && SERVICE_DEPLOYMENTS_SUFFIX.test(suffix)) return error(405, "invalid_request", "post deploy markers to /ingest/services/NAME/deployments");
-    if (request.method === "POST" && (suffix === "/admin/hosts" || suffix === "/admin/services") && !isJson(request)) return error(415, "unsupported_media_type", "application/json required");
+    if (request.method === "POST" && (suffix === "/admin/hosts" || suffix === "/admin/services" || HOST_RETIRE_SUFFIX.test(suffix)) && !isJson(request)) return error(415, "unsupported_media_type", "application/json required");
     if (request.method === "PATCH" && (suffix.startsWith("/admin/services/") || suffix.startsWith("/admin/hosts/")) && !isJson(request)) return error(415, "unsupported_media_type", "application/json required");
     const response = await installationResponse(await target.installation(internal(request, suffix)));
     return secure(suffix.endsWith("/history") ? negotiated(request, response) : response);

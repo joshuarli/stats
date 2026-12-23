@@ -10,6 +10,7 @@ import type { Service } from "../core/installation/services.ts";
 import { decodeHostServiceResources, type HostServiceResources } from "../core/installation/service-resources-model.ts";
 import { decodeServiceHealthHistory, type ServiceHealthHistory } from "../core/installation/service-health-model.ts";
 import { isFreshnessState, type FreshnessState } from "../limits.ts";
+import type { HostRetirement } from "../core/installation/host-retirement.ts";
 import { decodeIssues } from "../observe/client/decode.ts";
 import type { IssueSummary, Page } from "../observe/core/store.ts";
 import type { ApplicationSummary, ApplicationTelemetry } from "../observe/application/telemetry.ts";
@@ -25,6 +26,8 @@ export interface Host {
   readonly online: boolean;
   /** Present only for a host registered with a collection profile. */
   readonly freshness?: FreshnessState;
+  /** Present only for a retired host, which the host list leaves out. */
+  readonly retired?: HostRetirement;
 }
 
 export interface CpuInfo {
@@ -109,7 +112,8 @@ function decodeHost(value: unknown): Host {
     revoked: boolean(entry.revoked),
     lastReceivedAtMs: entry.lastReceivedAtMs === null ? null : number(entry.lastReceivedAtMs),
     online: boolean(entry.online),
-    ...(entry.freshness === undefined ? {} : { freshness: freshnessState(record(entry.freshness).state) })
+    ...(entry.freshness === undefined ? {} : { freshness: freshnessState(record(entry.freshness).state) }),
+    ...(entry.retired === undefined ? {} : { retired: { atMs: number(record(entry.retired).atMs), reason: string(record(entry.retired).reason) } })
   };
 }
 
@@ -385,6 +389,16 @@ const hostPath = (hostId: string, suffix = "") => `/api/v1/hosts/${encodeURIComp
 
 export async function getHosts(signal: AbortSignal): Promise<readonly Host[]> {
   return getJson("/api/v1/hosts", value => array(record(value).hosts, decodeHost), signal);
+}
+
+/** One host by id, live or retired; null when the installation does not know it. */
+export async function getHost(hostId: string, signal: AbortSignal): Promise<Host | null> {
+  try {
+    return await getJson(hostPath(hostId, ""), decodeHost, signal);
+  } catch (error) {
+    if (error instanceof ApiFailure && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export type { Service };

@@ -25,7 +25,7 @@ await test("a database written by release 4ec18abadc83 reads byte for byte the s
     assert.equal(db.prepare("SELECT version FROM schema_version").get()!["version"], 13);
     const core = new InstallationCore({ sql: nodeSqlScopes(db), clock, scheduler, operations: { invocation: () => {}, operation: () => {} }, probesServices: true }, { projects: () => "[]", deploymentsEnabled: () => false });
     core.initialize();
-    assert.equal(db.prepare("SELECT version FROM schema_version").get()!["version"], 14);
+    assert.equal(db.prepare("SELECT version FROM schema_version").get()!["version"], 15);
 
     const times = [...new Set(recorded.reads.map(read => read.atMs))];
     const reads = await recordReads(core, ms => { nowMs = ms; }, times, Object.values(recorded.hosts), ["web", "batch"]);

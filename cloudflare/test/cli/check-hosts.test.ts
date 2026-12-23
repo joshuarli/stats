@@ -63,3 +63,58 @@ await test("check hosts judges a host with a collection profile by the server's 
     await origin.close();
   }
 });
+
+await test("check hosts reads the retired list only for a name the roster lacks, and a live host wins over a retired namesake", async () => {
+  const now = Date.now();
+  const live = { hostId: `h_${"1".repeat(32)}`, name: "worker", createdAtMs: 1, revoked: false, online: true, lastReceivedAtMs: now - 1000 };
+  const gone = { ...live, hostId: `h_${"2".repeat(32)}`, name: "box", revoked: true, online: false, lastReceivedAtMs: 5, retired: { atMs: 9, reason: "destroyed" } };
+  const origin = await fakeOrigin((request, response) => {
+    const url = new URL(request.url ?? "", "http://origin");
+    if (url.pathname === "/api/v1/hosts") return sendJson(response, { hosts: [live], retiredHosts: 2 });
+    sendJson(response, { hosts: url.searchParams.get("name") === "box" ? [gone] : [], next: null });
+  });
+  try {
+    const check = (expected: string) => runCli(["check", "hosts", "--origin", origin.origin, "--hosts", expected, "--json"]);
+    assert.equal((await check("worker")).code, 0);
+    assert.equal(origin.seen.length, 1);
+    const run = await check("worker,box,lost");
+    assert.equal(run.code, 7);
+    assert.deepEqual((JSON.parse(run.stdout) as { payload: { hosts: unknown } }).payload.hosts, [
+      { name: "worker", state: "reporting", lastReceivedAtMs: live.lastReceivedAtMs }, { name: "box", state: "retired", lastReceivedAtMs: 5 }, { name: "lost", state: "missing", lastReceivedAtMs: null }
+    ]);
+  } finally { await origin.close(); }
+});
+
+await test("hosts lists live hosts by id, pages the retired ones, and host retire takes an id and a reason", async () => {
+  const id = `h_${"3".repeat(32)}`;
+  const base = { hostId: id, name: "worker", createdAtMs: 1, revoked: false, online: false, lastReceivedAtMs: null };
+  const retired = { ...base, revoked: true, lastReceivedAtMs: 5, retired: { atMs: 9, reason: "job finished" } };
+  let posted = "";
+  const origin = await fakeOrigin((request, response) => {
+    if (request.method === "POST") {
+      request.setEncoding("utf8").on("data", (chunk: string) => { posted += chunk; }).on("end", () => { sendJson(response, retired); });
+      return;
+    }
+    if (request.url?.startsWith("/api/v1/hosts/retired")) return sendJson(response, { hosts: [retired], next: `9_${id}` });
+    sendJson(response, { retiredHosts: 1, hosts: [base, { ...base, name: "seen", lastReceivedAtMs: 7 }, { ...base, name: "on", online: true, lastReceivedAtMs: 7 }, { ...base, name: "eco", freshness: { state: "offline" } }, { ...base, name: "cut", revoked: true }] });
+  });
+  const run = (...args: string[]) => runCli([...args, "--origin", origin.origin], {});
+  const payload = (text: string) => (JSON.parse(text) as { payload: { hosts: { state: string }[]; retiredHosts: number | null; next: string | null } }).payload;
+  try {
+    const live = payload((await run("hosts", "--json")).stdout);
+    assert.deepEqual([live.hosts.map(host => host.state), live.retiredHosts, live.next], [["awaiting-first-observation", "stale", "reporting", "offline", "revoked"], 1, null]);
+    assert.equal(payload((await run("hosts", "--name", "eco", "--json")).stdout).hosts.length, 1);
+    assert.match((await run("hosts")).stdout, /1 retired, not listed/u);
+    const page = await run("hosts", "--retired", "--name", "worker", "--limit", "1");
+    assert.match(page.stdout, new RegExp(`job finished[^]*more: --before 9_${id}`, "u"));
+    assert.equal(origin.seen.at(-1)!.url, "/api/v1/hosts/retired?name=worker&limit=1");
+
+    const done = await run("host", "retire", "--host", id, "--reason", "job finished");
+    assert.equal(done.code, 0, done.stdout + done.stderr);
+    const last = origin.seen.at(-1)!;
+    assert.deepEqual([last.method, last.url, posted], ["POST", `/api/v1/admin/hosts/${id}/retire`, '{"reason":"job finished"}']);
+    const asked = origin.seen.length;
+    for (const args of [["host", "retire", "--host", "worker", "--reason", "x"], ["host", "retire", "--host", id], ["host", "retire", "--host", id, "--reason", " "], ["hosts", "--limit", "5"], ["hosts", "--retired", "--limit", "501"]]) assert.equal((await run(...args)).code, 2, args.join(" "));
+    assert.equal(origin.seen.length, asked);
+  } finally { await origin.close(); }
+});
