@@ -129,8 +129,8 @@ The body is `{ "events": [...], "producer": {...}, "intervals": [...] }`. `event
 holds 0 to 128 events; it may be empty only when `intervals` is present.
 `producer` is optional and is exactly `{ name, version }`: the producer package that built
 the batch. `name` matches `^[A-Za-z@][A-Za-z0-9@._/-]{0,63}$` and `version` matches
-`^[0-9][A-Za-z0-9._+-]{0,63}$`. Both shipped producers send it with their own package name
-(`@stats/producer` or `stats-producer`) and version from 0.4.0. A frame's `producer` (5a) is
+`^[0-9][A-Za-z0-9._+-]{0,63}$`. The shipped producers send it with their own package name:
+`@stats/producer` and `stats-producer` from version 0.4.0, and `stats-xsh` from its first. A frame's `producer` (5a) is
 a different thing: it identifies a process lifetime, not a package. The receiver keeps, per service,
 each distinct package name and version with its last time seen (the time moves at most
 every 5 minutes, so a steady producer adds no write to most batches), for 7 days and at most 16
@@ -690,6 +690,10 @@ CLI and protected publishing-service credentials. Pulls are public; publishing
 uses the private tailnet endpoint. The versions above define this contract.
 The sources are at 0.4.0, which adds the batch `producer` package field (section 5);
 0.4.0 is not published, so publish it before a consumer adopts it.
+
+The XSH producer `stats-xsh` is at 0.1.0 and is in no registry: a consumer copies its one file and pins the
+commit and digest ([copy step](../packages/xsh-producer/README.md#copy-it-into-a-consumer)). It sends events only,
+without interval frames or trace context.
 
 ## Infrastructure metrics
 

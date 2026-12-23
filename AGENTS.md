@@ -55,7 +55,7 @@ Roadmap: [docs/roadmap.md](docs/roadmap.md) holds all current and future work; i
 | Components, routes, auth, storage, rollups and frontend constraints | [Architecture](docs/architecture.md) |
 | Builds, deployments, CLI contract and cost reports | [Operations](docs/operations.md) |
 | Toolchain pins and dependency decisions | [Dependencies](docs/dependencies.md) |
-| Service/application integration and producers | [Contract](docs/integration.md), [TypeScript](packages/producer/README.md), [Rust](packages/stats-producer/README.md) |
+| Service/application integration and producers | [Contract](docs/integration.md), [TypeScript](packages/producer/README.md), [Rust](packages/stats-producer/README.md), [XSH](packages/xsh-producer/README.md) |
 | Native runtime spans, sampling and platform delivery | [Platform observations](docs/platform-observability.md) |
 | Deployment tracking and comparison | [Deployments](docs/deployments.md) |
 | Tests and screenshot verification | [Testing](docs/testing.md) |
