@@ -1,8 +1,9 @@
 import { describe, it as test } from "node:test";
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { LOG_CALL, untilExists, withWorkspace, type Outcome, type Script } from "./harness.ts";
 
-const BLOCKING = `${LOG_CALL}touch "$STUB_BLOCKED"\nsleep 1\n`;
+const BLOCKING = `${LOG_CALL}touch "$STUB_BLOCKED"\nturns=0\nwhile [ ! -e "$STUB_BLOCKED.signalled" ] && [ "$turns" -lt 300 ]; do sleep 0.1; turns=$((turns + 1)); done\n`;
 const MAKE = `${LOG_CALL}mkdir -p dist\nprintf 'bundle\\n' > dist/statsctl.mjs\n`;
 const IAC_SCRIPTS: readonly Script[] = ["deploy-host.sh", "observer/deploy.sh", "native/recovery-deploy.sh"];
 
@@ -20,6 +21,7 @@ async function interrupt(script: Script, args: readonly string[], signal: NodeJS
     return workspace.run(script, args, iac ? { IAC_ROOT: workspace.iacRoot } : {}, async (blocked, kill) => {
       await untilExists(blocked);
       kill(signal);
+      writeFileSync(`${blocked}.signalled`, "");
     });
   });
 }
