@@ -73,7 +73,8 @@ export class NodeObservations {
         externalProducers: service => { requireOwner(service); return maintained.externalProducers(name); },
         incident: service => { requireOwner(service); return maintained.incident(name, this.expectation(name)); },
         external: (service, filter) => { requireOwner(service); return maintained.external(name, filter); },
-        externalOperations: (service, filter) => { requireOwner(service); return maintained.externalOperations(name, filter); }
+        externalOperations: (service, filter) => { requireOwner(service); return maintained.externalOperations(name, filter); },
+        workloads: (service, query) => { requireOwner(service); return maintained.workloads(name, query); }
       };
       const stopCheckpoint = scheduleCheckpoint(db, result => this.runtime?.checkpoint(`observe:${name}`, result));
       this.stores.set(name, { db, sql, service, stopCheckpoint });

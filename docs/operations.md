@@ -792,6 +792,26 @@ host. A `statsctl` older than the profiles always uses its own age; give it
 reporting intervals during recovery and verify history for the affected
 range separately.
 
+### What the compute hosts did
+
+These commands answer questions about a service of finite work, here `boxes`. Each answer states its window, units,
+warnings, what each value is (`payload.values`) and what cannot be known (`payload.cannotKnow`).
+Counts are of received events: undelivered work is not included, and on a Boxes host
+`boxes receipts ls` shows what is pending, rejected or expired.
+
+| Question | Command after `statsctl` | What it cannot say |
+| --- | --- | --- |
+| Which hosts are available? | `hosts --json` | Whether a host accepts more work |
+| Which are permanent, economical or ephemeral? | `hosts --json` (`profile`; `default` means none was registered) | |
+| How many workloads ran on each host? | `observe application --service boxes --by host --backend any` | Work that was not delivered; the host ID is a claim |
+| Which succeeded, failed, timed out, were cancelled or lost? | the same with `--by outcome` | Boxes has no `timed_out`: a timeout inside a job is `failed` |
+| How long did they take? | the same with `--by operation` or `--by backend` | The duration of lost work |
+| Where are the bottlenecks? | `hosts --window 24h` (`use.constraints` by `constraintRule`) | Whether the network was one, or what a workload used |
+| Which backend is more efficient? | the same with `--by backend`, then `hosts --window 24h` | Work per CPU-second: no job is accounted for on its own |
+| How does the release compare with the previous one? | the same with `--by release` | Whether both ran the same work |
+| Which instances are missing telemetry? | `hosts --json`, then `--by host` (`hostsWithoutEvents`) | Machines that were never registered |
+| What useful work do I get? | `--by host`, then `hosts --window 24h` | Whether the work was useful |
+
 ## Services and deploy markers
 
 A service names the hosts a deployable runs on. A deploy script records each

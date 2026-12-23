@@ -621,6 +621,24 @@ Reads:
   each for two hours or less, otherwise wider with `stepMs` saying how much); unlike `observe operations`, it accepts any service that reports
   application telemetry, because it reads the service's own events, not
   Cloudflare tail observation.
+- <a id="workloads"></a>`GET /api/observe/:service/external/workloads?by=<field>&from=<ms>&to=<ms>` groups
+  the stored events of the half-open window by `host`, `release`, `backend`,
+  `operation` or `outcome`. `host`, `release`, `backend`, `operation` and `outcome` also
+  filter. Stats reads every matching event, so `totals` stays whole when `groups` is cut
+  at 100 (`groupCount` says how many there are). Each group has its outcomes, the time of its
+  first and last event, when Stats last received one, and the median, p95 and longest duration.
+  - **Received is not run.** Every figure covers events that arrived. Work that was not
+    delivered is not included, and Stats cannot count it; the producer's own record can.
+  - An event with `work.duration_unknown` 1 counts in `durations.unknown` and in no duration
+    figure. A percentile is a measured value (nearest rank).
+  - The backend comes from the operation name: `NAME.job.native` and `NAME.job.container` are
+    jobs, and any other operation has none. `backend=any` keeps every job.
+  - Raw events are kept for 7 days and at most 50,000 per service. `fromMs` moves to just after the
+    newest removed event, and `requestedFromMs` keeps what was asked. `sampled: true` means that
+    a producer sent only part of its events, so counts are lower bounds.
+
+  `statsctl observe application --service NAME --by host` reads it. It joins a host ID with its
+  registration only if the service lists that host, and says that the ID is the producer's claim.
 - <a id="producer-coverage"></a>**Producer coverage** says whether enough producers
   reported to judge a service. The incident read carries it as `coverage`, and a
   service comparison as `producerCoverage: { before, after, observed }`, `null` when

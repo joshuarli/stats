@@ -29,6 +29,18 @@ export const PRODUCER_PACKAGE_NAME = /^[A-Za-z@][A-Za-z0-9@._/-]{0,63}$/u;
 export const PRODUCER_PACKAGE_VERSION = /^[0-9][A-Za-z0-9._+-]{0,63}$/u;
 export const SUCCESS_OUTCOME = "ok";
 
+/** What a workload read can group its events by. */
+export const WORKLOAD_GROUPINGS = ["host", "release", "backend", "operation", "outcome"] as const;
+export type WorkloadGrouping = (typeof WORKLOAD_GROUPINGS)[number];
+/** An operation named `NAME.job.BACKEND` is a job that ran on that execution backend. Any other operation has no backend. */
+export const WORKLOAD_BACKENDS = ["native", "container"] as const;
+/** The backend filter that keeps every job, whichever backend ran it. */
+export const ANY_BACKEND = "any";
+export const MAX_WORKLOAD_GROUPS = 100;
+export const MAX_WORKLOAD_OUTCOMES = 16;
+export const MAX_WORKLOAD_RELEASES = 16;
+export const DURATION_UNKNOWN = "duration_unknown";
+
 export interface ExternalTrace {
   readonly traceId: string;
   readonly spanId: string;

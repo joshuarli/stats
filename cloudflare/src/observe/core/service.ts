@@ -18,6 +18,10 @@ import type { SqlStatements } from "../../core/sql.ts";
 import { readIncident, type ServiceExpectation } from "../application/incident.ts";
 import type { IncidentRead } from "../application/incident-model.ts";
 import { evaluateExternalOperations, readApplicationSummaryTimed, readApplicationTelemetry, readExternalOperations, type ApplicationSummaryRead, type ApplicationTelemetry } from "../application/telemetry.ts";
+import { readWorkloads, type WorkloadQuery, type WorkloadRead } from "../application/workloads.ts";
+
+/** Lets the event loop serve other work before a long read goes on. */
+const yieldLoop = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 export interface ServiceHealth extends Health {
   readonly databaseBytes: number;
@@ -43,6 +47,7 @@ export interface ObserveService {
   externalProducers(service: string): Promise<ExternalProducers>;
   incident(service: string, expectation?: ServiceExpectation): Promise<IncidentRead>;
   externalOperations(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ExternalOperationsWindow>;
+  workloads(service: string, query: WorkloadQuery): Promise<WorkloadRead>;
   applicationTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationTelemetry>;
   platformTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<PlatformTelemetry>;
   applicationSummary(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationSummaryRead>;
@@ -147,9 +152,10 @@ export function createObserveService(db: SqlStatements, clock: ServiceClock, pol
     externalOperations: async (service, filter) => {
       const read = readExternalOperations(db, service, clock.now(), filter);
       // The read took one consistent snapshot; evaluating it needs none of the store, so the loop serves other work between the two halves.
-      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      await yieldLoop();
       return evaluateExternalOperations(read);
     },
+    workloads: (service, query) => readWorkloads(db, service, clock.now(), query, yieldLoop),
     applicationTelemetry: async (service, filter) => readApplicationTelemetry(db, service, clock.now(), filter),
     platformTelemetry: async (service, filter) => readPlatformTelemetry(db, service, clock.now(), filter),
     applicationSummary: async (service, filter) => readApplicationSummaryTimed(db, service, clock.now(), filter, () => performance.now()),

@@ -1,7 +1,12 @@
+import type { Unknowable } from "./envelope.ts";
 import type { ProducerCoverage } from "../observe/application/producer-coverage.ts";
 
 export function timeText(atMs: number | null): string {
   return atMs === null ? "never" : new Date(atMs).toISOString();
+}
+
+export function cannotKnowText(limits: readonly Unknowable[]): string[] {
+  return limits.map(({ question, because }) => `cannot be known: ${question}, because ${because}`);
 }
 
 export function useColour(env: NodeJS.ProcessEnv, isTty: boolean, json: boolean): boolean {

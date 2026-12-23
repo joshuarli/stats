@@ -29,6 +29,7 @@ import { hostHistoryClass, hostHistoryExtent, OperationRun, projectHistoryClass,
 import type { Clock, Scheduler } from "../ports.ts";
 import type { SqlDatabase, SqlScopes } from "../sql.ts";
 import { MAX_RETIREMENT_BODY_BYTES, readRetiredHosts, RETIRED_PAGE_RULE, retiredQuery, RETIREMENT_RULE, retirementReason, type HostRetirement } from "./host-retirement.ts";
+import { hostUsage, usageWindow } from "./host-usage.ts";
 import { RawRowCache } from "./raw-rows.ts";
 import { rawWindowVolume, rolledWindowVolume } from "./window-volume.ts";
 import { etagMatches, failure, frameResponse, historyEtag, historyWindowKey, json, notModified, validName } from "./responses.ts";
@@ -916,6 +917,18 @@ export class InstallationCore {
           "SELECT bucket_ms, payload FROM rollups WHERE host_id = ? AND resolution = ? AND bucket_ms >= ? AND bucket_ms < ? ORDER BY bucket_ms", resources[1]!, window.resolution, window.fromMs, window.toMs
         ).map(row => ({ bucketMs: row.bucket_ms, payload: JSON.parse(row.payload) as RollupPayload }));
         return json(hostServiceResources(resources[1]!, window, rows));
+      }
+      const usage = /^\/hosts\/(h_[0-9a-f]{32})\/usage$/u.exec(path);
+      if (usage !== null && request.method === "GET") {
+        const host = this.host(sql, usage[1]!);
+        if (host === undefined) return failure("not_found", "host not found", 404);
+        const window = usageWindow(new URL(request.url).searchParams, this.now());
+        if (window === null) return failure("invalid_request", "fromMs and toMs must be epoch milliseconds that span at least one whole bucket inside retention", 400);
+        if (window.bucketMs === HOUR_MS) sql.transaction(() => this.finalizeHours(sql, host.host_id));
+        const payloads = sql.rows<{ payload: string }>(
+          "SELECT payload FROM rollups WHERE host_id = ? AND resolution = ? AND bucket_ms >= ? AND bucket_ms < ? ORDER BY bucket_ms", host.host_id, window.bucketMs === HOUR_MS ? "1h" : "1m", window.fromMs, window.toMs
+        ).map(row => JSON.parse(row.payload) as RollupPayload);
+        return json(hostUsage(host.host_id, window, { fromMs: host.created_at_ms, toMs: host.retired_at_ms ?? window.toMs }, hostCollection(host)?.sampleIntervalMs ?? null, payloads));
       }
       if (path === "/services" && request.method === "GET") {
         try { return json({ services: listServicesWithDeployments(sql, this.now(), error => reportError("deployments.api", error)) }); }
