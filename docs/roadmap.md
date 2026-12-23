@@ -69,7 +69,7 @@ Stats observes. Boxes executes. IaC owns the infrastructure lifecycle, and usr t
 | CO-4 | Retirement and churn: retire, reconcile, bounds on what retired hosts keep. | Hundreds of synthetic host lifetimes in sequence and together; same name with different machines; history still readable after retirement; a revoked token is refused. *Merged in #135 as `54b687eced4eac1d99b87e1e84f6bb05da10a939`, deployed with CO-6; [retirement](architecture.md#host-retirement). Retired hosts expire by the ordinary retention and keep only a registration, so no existing data is deleted.* |
 | CO-5 | `statsctl`: workloads by host, release, backend, operation and outcome, with real receiver queries, coverage and units; the agent skill. | The owner's ten questions are answered or honestly refused; missing never reads as zero; no total is computed from a truncated list. *Merged in #136 as `325523405daa0529e6e3e9fe889816c430330d3d`, deployed with CO-6; [workloads](integration.md#workloads), [which command answers what](operations.md#what-the-compute-hosts-did).* |
 | CO-6 | Production: `boxes` observed with the economical profile, Boxes registered, measured overhead, a comparison across releases or backends. | Within the budgets below, or the measured miss reported. *Deployed on 2026-12-23 as `327179ed8351`. Native and container jobs are compared; releases cannot be yet. After one hour every budget but traffic holds: about 40 MB a month instead of 20. The reading after 24 hours is open; [results](#co-6-deployment).* |
-| CO-7 | Short-lived hosts end to end in local disposable VMs. A cloud trial needs the owner's approval and a cost limit. | Create, enroll, observe, retire, and every failure between them. |
+| CO-7 | Short-lived hosts end to end in local disposable VMs. A cloud trial needs the owner's approval and a cost limit. | Create, enroll, observe, retire, and every failure between them. *Done in local VMs on 2026-12-23; [results](#co-7-short-lived-hosts). No cloud trial was made.* |
 
 Changes that delete production history need the owner's approval first. No per-job CPU, memory or I/O figure is reported unless a cgroup or process accounting of that job supports it.
 
@@ -142,6 +142,29 @@ ssh josh@boxes 'doas rc-service stats stop; doas rc-update del stats default'
 statsctl host retire --host h_499d9666037ba7a8245f9344253379e0 --reason co6-undone
 statsctl service token revoke --service boxes
 ```
+
+### CO-7 short-lived hosts
+
+Done on 2026-12-23 in local virtual machines, with a receiver of their own and no contact with production. [The driver](../bench/README.md#short-lived-hosts) uses `add-host.sh`, the x86_64 agent, Boxes and `statsctl` as they are.
+
+| Question | Result |
+| --- | --- |
+| What identifies a machine? | The host ID survives a reboot. A second machine with the same name gets its own ID, and the histories stay apart. |
+| What does a dead controller leave? | Killed after each of six steps, it left no virtual machine, because they end with it. It can leave a live registration, which the next controller finds with `statsctl hosts` and retires. |
+| Does a lost answer count twice? | No. The connection broke after the receiver had stored 10 operations and before the worker knew; sent again, they were still 10. |
+| What does a killed machine lose? | The operations it had not sent. The receiver cannot know their number and says so: `undelivered` is null and delivery is `not proven`. |
+| What does a host read as? | `awaiting-first-observation` with no use before its first sample, then `reporting`, `stale`, `offline`, and `revoked` or `retired`. A revoked token is refused. |
+| Does churn lose history? | No. After 3 machines at once and 20 in turn with one name, all 23 histories and 69 operations were readable among 323 retired hosts. |
+
+It found one defect. For a name that was registered, `add-host.sh` rotated the token and gave the new machine the dead one's host ID, against the contract above. It now refuses that for `ephemeral` hosts and names the host to retire. Other profiles still rotate, because a permanent machine may be reinstalled.
+
+Limits:
+
+- A controller must retire what it created, and look for live leftovers when it starts. Stats never retires a host by itself, so an abandoned one reads `offline` until then.
+- Send receipts before a machine is destroyed. Whatever is still pending is lost with its disk.
+- One `statsctl hosts --window` lists at most 100 retired hosts and reads the use of 50, and warns when it cuts. With more, ask with `--name`.
+- A service lists at most 64 live and 200 hosts in all, so many workers under one service need their retired ones removed from the list.
+- Only x86_64 Alpine guests on one host were tried: no cloud provider, no aarch64, and no real network between worker and receiver.
 
 ## Campaign: Stats Signal
 
