@@ -1,4 +1,4 @@
-import { HOST_ID, MARKER_ID, MARKER_VERSION, MAX_EXPECTED_PRODUCERS, type Service, type ServiceDeploymentHistory, type ServiceMarker } from "../../core/installation/services.ts";
+import { HOST_ID, MARKER_ID, MARKER_VERSION, MAX_EXPECTED_PRODUCERS, type Service, type ServiceDeploymentHistory, type ServiceLifecycle, type ServiceMarker } from "../../core/installation/services.ts";
 import { decodeService, decodeServiceDeploymentHistory, decodeServiceMarker, decodeServices } from "../../deployments/service-decode.ts";
 import type { Deployment } from "../../deployments/model.ts";
 import { credentialFileExists, credentialToken, prepareCredentialWrite, readCredentialJson, writeCredentialJson } from "../credential-file.ts";
@@ -8,6 +8,7 @@ import { CGROUP_LABEL, cgroupStatus, decodeHostCgroupReport, type CgroupStatus, 
 import { decodeHostServiceResources } from "../../core/installation/service-resources-model.ts";
 import { decodeProbeTransitions, type ServiceProbeTransitions } from "../../core/installation/service-probe-history.ts";
 import { RANGE_MS } from "../../limits.ts";
+import { FINITE_COMPLETENESS } from "../../observe/core/limits.ts";
 import type { IncidentRead, OperationIncident } from "../../observe/application/incident-model.ts";
 import { decodeExternalProducers, decodeIncident } from "../../observe/client/decode.ts";
 import type { ProducerPackageRecord } from "../../observe/ingest/model.ts";
@@ -76,6 +77,20 @@ function expectedProducersOption(raw: string): number | null {
   const value = Number(raw);
   if (!Number.isSafeInteger(value) || value < 1 || value > MAX_EXPECTED_PRODUCERS) throw usageError(`--expected-producers must be an integer from 1 to ${MAX_EXPECTED_PRODUCERS}, or none`);
   return value;
+}
+
+function lifecycleOption(raw: string | undefined): ServiceLifecycle | undefined {
+  if (raw === undefined || raw === "continuous" || raw === "finite") return raw;
+  throw usageError("--lifecycle must be continuous or finite");
+}
+
+const lifecycleLines = (service: Service): string[] => service.lifecycle === undefined ? [] : [`lifecycle: ${service.lifecycle}`];
+
+/** Health in a list or an inspection: a finite service without a URL has none by design, which is not the same as a missing one. */
+function healthText(service: Service): string {
+  if (service.healthUrl === null && service.lifecycle === "finite") return "finite, no probe";
+  if (service.health?.status === "down") return `down: ${service.health.reason ?? "health check failed"}`;
+  return service.health?.status ?? (service.healthUrl === null ? "missing" : "unprobed");
 }
 
 function requiredFile(context: CommandContext, option: string): string {
@@ -150,6 +165,9 @@ export interface ServiceCheckPayload {
   readonly healthUrl: string | null;
   readonly unit: string | null;
   readonly hostIds: readonly string[];
+  /** Present only for a finite service, with what Stats can say about whether its runs finished. */
+  readonly lifecycle?: "finite";
+  readonly completeness?: string;
   readonly latest: LatestServiceMarker | null;
   readonly probe: ServiceProbe;
   readonly health: Service["health"];
@@ -388,7 +406,7 @@ export const servicesCommand = defineCommand<ServicesPayload>({
   },
   render({ services }) {
     if (services.length === 0) return ["no services configured"];
-    return table([["service", "hosts", "unit", "health", "health url"], ...services.map(item => [item.name, String(item.hostIds.length), item.unit ?? "-", item.health?.status === "down" ? `down: ${item.health.reason ?? "health check failed"}` : item.health?.status ?? (item.healthUrl === null ? "missing" : "unprobed"), item.healthUrl ?? "-"])]);
+    return table([["service", "hosts", "unit", "health", "health url"], ...services.map(item => [item.name, String(item.hostIds.length), item.unit ?? "-", healthText(item), item.healthUrl ?? "-"])]);
   }
 });
 
@@ -440,12 +458,13 @@ export const serviceCreateCommand = defineCommand<ServiceCreatePayload>({
   options: {
     name: { type: "string", placeholder: "NAME", required: true, description: "service name: 1-32 lowercase letters, digits, or hyphens, starting with a letter" },
     host: { type: "string", placeholder: "ID[,ID...]", required: true, description: "host ids the service runs on, comma-separated" },
-    "health-url": { type: "string", placeholder: "URL", required: true, description: "https URL, or an http URL on the tailnet or loopback, probed for health" },
+    "health-url": { type: "string", placeholder: "URL", description: "https URL, or an http URL on the tailnet or loopback, probed for health; required unless --lifecycle finite" },
+    lifecycle: { type: "string", placeholder: "KIND", default: "continuous", description: "continuous for a service that keeps running, finite for a command or batch job that ends; a finite service needs no health URL and never reads as silent" },
     unit: { type: "string", placeholder: "UNIT", description: "service manager unit or cgroup name shown on the service page" },
     "expected-producers": { type: "string", placeholder: "N|none", description: "producer instances that should be reporting; fewer is insufficient coverage in service check and verify, and at least this many suppresses silence" },
     "credential-file": { type: "string", placeholder: "FILE", required: true, description: "new file to hold {name, hostIds, deployToken, ingestToken}, created mode 0600; never passed in argv" }
   },
-  examples: ["statsctl service create --name stats-node --host h_0123456789abcdef0123456789abcdef --health-url https://stats.example/health --credential-file .work/credentials/stats-node.json"],
+  examples: ["statsctl service create --name stats-node --host h_0123456789abcdef0123456789abcdef --health-url https://stats.example/health --credential-file .work/credentials/stats-node.json", "statsctl service create --name nightly-build --lifecycle finite --host h_0123456789abcdef0123456789abcdef --credential-file .work/credentials/nightly-build.json"],
   limitations: [
     "The server returns both credentials once; they cannot be read back from the service.",
     "If the file is lost, rotate both credentials with `statsctl service token rotate`; the service itself is not recreated."
@@ -454,8 +473,9 @@ export const serviceCreateCommand = defineCommand<ServiceCreatePayload>({
     const name = context.option("name");
     if (name === undefined || !PROJECT_ID.test(name)) throw usageError("--name must be 1-32 lowercase letters, digits, or hyphens, starting with a letter");
     const hostIds = hostList(context.option("host") ?? "");
+    const lifecycle = lifecycleOption(context.option("lifecycle"));
     const healthUrl = context.option("health-url");
-    if (healthUrl === undefined || healthUrl.length === 0 || healthUrl.length > 2048) throw usageError("--health-url is required and must be at most 2048 characters");
+    if (healthUrl === undefined ? lifecycle !== "finite" : healthUrl.length === 0 || healthUrl.length > 2048) throw usageError("--health-url is required unless --lifecycle is finite, and must be at most 2048 characters");
     const unit = context.option("unit");
     if (unit !== undefined && !UNIT.test(unit)) throw usageError("--unit must be 1-128 letters, digits, or ._@- starting with a letter or digit");
     const expectedRaw = context.option("expected-producers");
@@ -464,7 +484,8 @@ export const serviceCreateCommand = defineCommand<ServiceCreatePayload>({
     const created = await context.http.postJson("/api/v1/admin/services", {
       name,
       hostIds,
-      healthUrl,
+      ...(healthUrl === undefined ? {} : { healthUrl }),
+      ...(lifecycle === "finite" ? { lifecycle } : {}),
       ...(unit === undefined ? {} : { unit }),
       ...(expected === undefined ? {} : { expectedProducers: expected })
     }, decodeCreatedService);
@@ -484,6 +505,7 @@ export const serviceCreateCommand = defineCommand<ServiceCreatePayload>({
       `created ${payload.name} with ${payload.hostIds.length} host${payload.hostIds.length === 1 ? "" : "s"}`,
       `credentials written to ${payload.credentialFile} (mode 0600); tokens are not printed`,
       `health url: ${payload.healthUrl ?? "none"}`,
+      ...lifecycleLines(payload),
       `unit: ${payload.unit ?? "none"}`,
       `expected producers: ${payload.expectedProducers ?? "unset"}`
     ];
@@ -492,7 +514,7 @@ export const serviceCreateCommand = defineCommand<ServiceCreatePayload>({
 
 export const serviceUpdateCommand = defineCommand<Service>({
   name: "service update",
-  summary: "change a service's hosts, health URL, unit, or expected producer instances",
+  summary: "change a service's hosts, health URL, lifecycle, unit, or expected producer instances",
   description: [
     "MUTATION: changes one service through PATCH /api/v1/admin/services/NAME. Options that are not given keep their stored value.",
     "Credentials and deployment markers are unchanged. The Node server and the OpenOrange target probe the health URL."
@@ -502,7 +524,8 @@ export const serviceUpdateCommand = defineCommand<Service>({
   options: {
     service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" },
     host: { type: "string", placeholder: "ID[,ID...]", description: "replace the host ids the service runs on, comma-separated" },
-    "health-url": { type: "string", placeholder: "URL", description: "https URL, or an http URL on the tailnet or loopback, probed for health" },
+    "health-url": { type: "string", placeholder: "URL|none", description: "https URL, or an http URL on the tailnet or loopback, probed for health; none clears it on a finite service" },
+    lifecycle: { type: "string", placeholder: "KIND", description: "continuous or finite; a finite service needs no health URL and never reads as silent, and a continuous one needs a health URL" },
     unit: { type: "string", placeholder: "UNIT", description: "service manager unit or cgroup name shown on the service page" },
     "expected-producers": { type: "string", placeholder: "N|none", description: "producer instances that should be reporting; fewer is insufficient coverage in service check and verify, and at least this many suppresses silence; none clears it" }
   },
@@ -514,16 +537,18 @@ export const serviceUpdateCommand = defineCommand<Service>({
     if (healthUrl !== undefined && healthUrl.length > 2048) throw usageError("--health-url must be at most 2048 characters");
     const unit = context.option("unit");
     if (unit !== undefined && !UNIT.test(unit)) throw usageError("--unit must be 1-128 letters, digits, or ._@- starting with a letter or digit");
+    const lifecycle = lifecycleOption(context.option("lifecycle"));
     const host = context.option("host");
     const expectedRaw = context.option("expected-producers");
     const expected = expectedRaw === undefined ? undefined : expectedProducersOption(expectedRaw);
     const body = {
       ...(host === undefined ? {} : { hostIds: hostList(host) }),
-      ...(healthUrl === undefined ? {} : { healthUrl }),
+      ...(healthUrl === undefined ? {} : { healthUrl: healthUrl === "none" ? null : healthUrl }),
+      ...(lifecycle === undefined ? {} : { lifecycle }),
       ...(unit === undefined ? {} : { unit }),
       ...(expected === undefined ? {} : { expectedProducers: expected })
     };
-    if (Object.keys(body).length === 0) throw usageError("give at least one of --host, --health-url, --unit, or --expected-producers");
+    if (Object.keys(body).length === 0) throw usageError("give at least one of --host, --health-url, --lifecycle, --unit, or --expected-producers");
     const updated = await context.http.patchJson(`/api/v1/admin/services/${encodeURIComponent(name)}`, body, decodeService);
     if (updated.name !== name) throw transportError("contract", `the update answered for service ${updated.name}`);
     return { payload: updated };
@@ -533,6 +558,7 @@ export const serviceUpdateCommand = defineCommand<Service>({
       `updated ${payload.name}`,
       `hosts: ${payload.hostIds.join(", ")}`,
       `health url: ${payload.healthUrl ?? "none"}`,
+      ...lifecycleLines(payload),
       `unit: ${payload.unit ?? "none"}`,
       `expected producers: ${payload.expectedProducers ?? "unset"}`
     ];
@@ -556,7 +582,7 @@ export const serviceInspectCommand = defineCommand<ServiceInspectPayload>({
     const name = requireService(context);
     const [service, history] = await Promise.all([readServiceConfig(context, name), readServiceHistory(context, name)]);
     const [cgroup, producer] = await Promise.all([readServiceCgroups(context, service), readServiceProducer(context, name)]);
-    return { payload: { service, latest: latestServiceMarker(history), markers: history.markers.length, cgroup, producer }, exit: service.health?.status === "down" || service.health?.status === "missing" || service.healthUrl === null ? EXIT.regressed : EXIT.ok };
+    return { payload: { service, latest: latestServiceMarker(history), markers: history.markers.length, cgroup, producer }, exit: service.health?.status === "down" || service.health?.status === "missing" || (service.healthUrl === null && service.lifecycle !== "finite") ? EXIT.regressed : EXIT.ok };
   },
   render({ service, latest, markers, cgroup, producer }) {
     const lines = [
@@ -567,7 +593,8 @@ export const serviceInspectCommand = defineCommand<ServiceInspectPayload>({
         ["expected producers", service.expectedProducers === undefined ? "unset" : String(service.expectedProducers)],
         ...cgroup.map(host => [`cgroup ${host.hostId ?? "(no host)"}`, `${CGROUP_LABEL[host.state]}: ${host.detail}`]),
         ["health url", service.healthUrl ?? "-"],
-        ["health", service.health?.status === "down" ? `down: ${service.health.reason ?? "health check failed"}` : service.health?.status ?? (service.healthUrl === null ? "missing" : "unprobed")],
+        ...(service.lifecycle === undefined ? [] : [["lifecycle", service.lifecycle]]),
+        ["health", healthText(service)],
         ["producer", producer.state === "reported" ? `${producer.name} ${producer.version}, last batch ${timeText(producer.lastSeenAtMs ?? 0)}${producer.versions.length > 1 ? `; also seen: ${producer.versions.slice(1).map(item => `${item.name} ${item.version}`).join(", ")}` : ""}` : `unknown: ${producer.detail}`],
         ["created", timeText(service.createdAtMs)],
         ["markers", String(markers)]
@@ -733,7 +760,7 @@ export const serviceCheckCommand = defineCommand<ServiceCheckPayload>({
   description: [
     "Reads the service, its latest recorded health probe, its deployment history, and the probe's state changes of the last 7 days (time, status, HTTP status, reason).",
     "Also says whether an incident is happening now. incident.state is incident when an operation's failure share is far above its baseline and has stayed there for at least 3 minutes, with the onset, duration, current share, baseline, threshold and sample sizes; cancelling when cancellations jumped above their baseline without an incident; silent when a producer stopped sending interval frames without a final one and nothing replaced it; insufficient-coverage when fewer producers report than the service expects and none is known to have gone silent, so ok cannot be claimed; unknown when coverage cannot tell; stopped after a clean shutdown; idle when producers send only heartbeats; ok otherwise. A service with expected producer instances configured does not read silent while at least that many lifetimes report. incident.coverage gives the expected, reported and missing producers and the window, whatever the state.",
-    "Exit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending, a producer is silent, producer coverage is insufficient, or the incident state is unknown because an operation is failing at 50% or more with no baseline (unproven), and 0 otherwise. Exit 0 does not mean the incident state is known: read incident.state and the printed coverage note."
+    "Exit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending, a producer is silent, producer coverage is insufficient, or the incident state is unknown because an operation is failing at 50% or more with no baseline (unproven), and 0 otherwise. A finite service is one registered as ending by design: it never reads as silent, a missing health URL or marker is not pending, and completeness says that Stats alone cannot judge whether its runs finished. Exit 0 does not mean the incident state is known: read incident.state and the printed coverage note."
   ],
   access: "read",
   targets: ["orange", "node"],
@@ -745,19 +772,22 @@ export const serviceCheckCommand = defineCommand<ServiceCheckPayload>({
     const [service, history, transitions, incident] = await Promise.all([readServiceConfig(context, name), readServiceHistory(context, name), readProbeHistory(context, name), readServiceIncident(context, name)]);
     const health: NonNullable<Service["health"]> = service.health ?? (service.healthUrl === null ? { status: "missing" } : { status: "unprobed" });
     const probe: ServiceProbe = health.status === "unprobed" || health.status === "missing"
-      ? { state: health.status === "missing" ? "down" : "unavailable", status: null, ms: null, detail: health.status }
+      ? { state: health.status === "missing" ? "down" : "unavailable", status: null, ms: null, detail: service.lifecycle === "finite" && service.healthUrl === null ? "a finite service without a health URL is not probed" : health.status }
       : { state: health.status === "down" ? "down" : "up", status: health.httpStatus, ms: health.ms, detail: health.reason ?? health.status };
     const latest = latestServiceMarker(history);
+    const finite = service.lifecycle === "finite";
+    const unwatched = finite && service.healthUrl === null;
     const unproven = incident?.state === "unknown" && incident.operations.some(operation => operation.state === "unproven");
-    const exit = probe.state === "down" || incident?.state === "incident" ? EXIT.regressed : probe.state === "unavailable" || latest === null || incident?.state === "silent" || incident?.state === "insufficient-coverage" || unproven ? EXIT.pending : EXIT.ok;
+    const exit = probe.state === "down" || incident?.state === "incident" ? EXIT.regressed : unproven || (probe.state === "unavailable" && !unwatched) || (!finite && (latest === null || incident?.state === "silent" || incident?.state === "insufficient-coverage")) ? EXIT.pending : EXIT.ok;
     return {
-      payload: { name: service.name, healthUrl: service.healthUrl, unit: service.unit, hostIds: service.hostIds, latest, probe, health, transitions, incident },
+      payload: { name: service.name, healthUrl: service.healthUrl, unit: service.unit, hostIds: service.hostIds, ...(finite ? { lifecycle: "finite" as const, completeness: FINITE_COMPLETENESS } : {}), latest, probe, health, transitions, incident },
       exit
     };
   },
-  render({ name, healthUrl, unit, hostIds, latest, probe, transitions, incident }) {
+  render({ name, healthUrl, unit, hostIds, completeness, latest, probe, transitions, incident }) {
     const lines = [
       `service check ${name}`,
+      ...(completeness === undefined ? [] : [`completeness: ${completeness}`]),
       `health url: ${healthUrl ?? "none"}`,
       `probe: ${probe.state}${probe.status === null ? "" : `, status ${probe.status}`}${probe.ms === null ? "" : `, ${probe.ms} ms`} (${probe.detail})`,
       ...incidentLines(incident),

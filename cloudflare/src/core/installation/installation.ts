@@ -1,6 +1,7 @@
 import { handleMaintenance, maintenanceDenial } from "../export/http.ts";
 import { initializeMaintenance } from "../export/maintenance.ts";
 import { maintenanceState } from "../export/snapshot.ts";
+import { historyStepMs, hostFreshness, freshnessLimits, parseCollection, type Collection, type Freshness } from "../../collection.ts";
 import { bearerToken, constantTimeEqual, generateHostId, generateToken, tokenHash } from "../../auth.ts";
 import { canonicalJson, type Sample, type SystemInfo } from "../../protocol.ts";
 import { decodeFrame } from "../../ingest/frame.ts";
@@ -79,6 +80,8 @@ type HostRow = {
   readonly last_received_at_ms: number | null;
   readonly window_start_ms: number;
   readonly window_count: number;
+  readonly collection: string | null;
+  readonly last_rejected_at_ms: number | null;
 };
 
 type SampleRow = {
@@ -95,12 +98,32 @@ export interface HostSummary {
   readonly revoked: boolean;
   readonly lastReceivedAtMs: number | null;
   readonly online: boolean;
+  /** Present only for a host registered with a collection profile. */
+  readonly collection?: Collection;
+  readonly freshness?: Freshness;
+  /** The median interval between the host's newest samples by its own monotonic clock; null before two samples of one boot. */
+  readonly observedSampleIntervalMs?: number | null;
 }
 
 export interface LatestSample {
   readonly hostId: string;
   readonly receivedAtMs: number;
+  /** Present only for a host registered with a collection profile: the age past which this sample no longer describes the host. */
+  readonly staleAfterMs?: number;
   readonly sample: Sample;
+}
+
+interface CreatedHost {
+  readonly hostId: string;
+  readonly name: string;
+  readonly collection?: Collection;
+  readonly token: string;
+}
+
+const CADENCE_SAMPLES = 5;
+
+function hostCollection(host: HostRow | undefined): Collection | null {
+  return host === undefined || host.collection === null ? null : JSON.parse(host.collection) as Collection;
 }
 
 export type AdminResult<T> =
@@ -161,14 +184,36 @@ export class InstallationCore {
     return sql.rows<{ version: number }>("SELECT version FROM host_history_versions WHERE host_id = ?", hostId)[0]?.version ?? 0;
   }
 
-  async createHost(name: string): Promise<AdminResult<{ hostId: string; name: string; token: string }>> {
+  async createHost(name: string, requested?: unknown): Promise<AdminResult<CreatedHost>> {
     const trimmed = name.trim();
     if (!validName(trimmed)) return { ok: false, status: 400, code: "invalid_request", message: "host name must be 1-64 printable characters" };
+    const parsed = requested === undefined ? null : parseCollection(requested);
+    if (parsed?.ok === false) return { ok: false, status: 400, code: "invalid_request", message: parsed.message };
+    const collection = parsed?.collection;
     const hostId = generateHostId();
     const token = generateToken();
     const hash = await tokenHash(token);
-    this.unpublished().run("INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)", hostId, trimmed, hash, this.now());
-    return { ok: true, value: { hostId, name: trimmed, token } };
+    this.unpublished().run("INSERT INTO hosts (host_id, name, token_hash, created_at_ms, collection) VALUES (?, ?, ?, ?, ?)", hostId, trimmed, hash, this.now(), collection === undefined ? null : JSON.stringify(collection));
+    return { ok: true, value: { hostId, name: trimmed, ...(collection === undefined ? {} : { collection }), token } };
+  }
+
+  /** Replaces a host's registered collection settings; null returns it to the rules for a host without a profile. Stored rollups are not rewritten. */
+  updateHost(hostId: string, body: unknown): AdminResult<{ hostId: string; collection: Collection | null }> {
+    if (typeof body !== "object" || body === null || !("collection" in body) || Object.keys(body).length !== 1) return { ok: false, status: 400, code: "invalid_request", message: "body must be an object with collection, an object or null" };
+    const parsed = body.collection === null ? null : parseCollection(body.collection);
+    if (parsed?.ok === false) return { ok: false, status: 400, code: "invalid_request", message: parsed.message };
+    const collection = parsed?.collection ?? null;
+    return this.unpublished().transaction((): AdminResult<{ hostId: string; collection: Collection | null }> => {
+      const sql = this.unpublished();
+      if (this.host(sql, hostId) === undefined) return { ok: false, status: 404, code: "not_found", message: "host not found" };
+      sql.run("UPDATE hosts SET collection = ? WHERE host_id = ?", collection === null ? null : JSON.stringify(collection), hostId);
+      this.touchHistory(sql, hostId);
+      return { ok: true, value: { hostId, collection } };
+    });
+  }
+
+  private touchHistory(sql: SqlDatabase, hostId: string): void {
+    sql.run("INSERT INTO host_history_versions (host_id, version) VALUES (?, 1) ON CONFLICT(host_id) DO UPDATE SET version = version + 1", hostId);
   }
 
   async rotateHost(hostId: string): Promise<AdminResult<{ hostId: string; token: string }>> {
@@ -206,14 +251,21 @@ export class InstallationCore {
 
   async listHosts(): Promise<HostSummary[]> {
     const now = this.now();
-    return this.unpublished().rows<HostRow>("SELECT * FROM hosts ORDER BY host_id").map(host => ({
-      hostId: host.host_id,
-      name: host.name,
-      createdAtMs: host.created_at_ms,
-      revoked: host.revoked_at_ms !== null,
-      lastReceivedAtMs: host.last_received_at_ms,
-      online: host.revoked_at_ms === null && host.last_received_at_ms !== null && now - host.last_received_at_ms <= ONLINE_WINDOW_MS
-    }));
+    const sql = this.unpublished();
+    return sql.rows<HostRow>("SELECT * FROM hosts ORDER BY host_id").map(host => {
+      const collection = hostCollection(host);
+      const revoked = host.revoked_at_ms !== null;
+      const identity = { hostId: host.host_id, name: host.name, createdAtMs: host.created_at_ms, revoked, lastReceivedAtMs: host.last_received_at_ms };
+      if (collection === null) return { ...identity, online: !revoked && host.last_received_at_ms !== null && now - host.last_received_at_ms <= ONLINE_WINDOW_MS };
+      const freshness = hostFreshness(collection, { revoked, lastReceivedAtMs: host.last_received_at_ms, lastRejectedAtMs: host.last_rejected_at_ms }, now);
+      return { ...identity, online: freshness.state === "reporting", collection, freshness, observedSampleIntervalMs: this.observedSampleInterval(sql, host.host_id) };
+    });
+  }
+
+  private observedSampleInterval(sql: SqlDatabase, hostId: string): number | null {
+    const intervals = sql.rows<{ elapsed_ms: number }>("SELECT elapsed_ms FROM samples WHERE host_id = ? ORDER BY at_ms DESC LIMIT ?", hostId, CADENCE_SAMPLES)
+      .map(row => row.elapsed_ms).filter(elapsed => elapsed > 0).sort((left, right) => left - right);
+    return intervals[Math.floor(intervals.length / 2)] ?? null;
   }
 
   private latestSample(sql: SqlDatabase, hostId: string): LatestSample | null {
@@ -223,7 +275,10 @@ export class InstallationCore {
   }
 
   async latest(hostId: string): Promise<LatestSample | null> {
-    return this.latestSample(this.unpublished(), hostId);
+    const sql = this.unpublished();
+    const latest = this.latestSample(sql, hostId);
+    const collection = hostCollection(this.host(sql, hostId));
+    return latest === null || collection === null ? latest : { ...latest, staleAfterMs: freshnessLimits(collection).staleAfterMs };
   }
 
   async system(hostId: string): Promise<{ hostId: string; reportedAtMs: number; system: SystemInfo } | null> {
@@ -231,14 +286,14 @@ export class InstallationCore {
     return row === undefined ? null : { hostId, reportedAtMs: row.reported_at_ms, system: JSON.parse(row.payload) as SystemInfo };
   }
 
-  private rebuildMinute(sql: SqlDatabase, hostId: string, bucketMs: number): void {
+  private rebuildMinute(sql: SqlDatabase, hostId: string, bucketMs: number, sampleIntervalMs: number | null): void {
     const rows = sql.rows<{ payload: string; delta: string }>("SELECT payload, delta FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms < ? ORDER BY mono_ms", hostId, bucketMs, bucketMs + MINUTE_MS);
     if (rows.length === 0) {
       sql.run("DELETE FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms = ?", hostId, bucketMs);
       return;
     }
     const raw: RawRow[] = rows.map(row => ({ sample: JSON.parse(row.payload) as Sample, delta: parseDelta(row.delta) }));
-    const payload = rollupFromRaw(raw, bucketMs, MINUTE_MS);
+    const payload = rollupFromRaw(raw, bucketMs, MINUTE_MS, sampleIntervalMs);
     if (payload === null) {
       sql.run("DELETE FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms = ?", hostId, bucketMs);
       return;
@@ -249,7 +304,7 @@ export class InstallationCore {
   private rebuildHour(sql: SqlDatabase, hostId: string, hourMs: number): void {
     const rows = sql.rows<{ payload: string }>("SELECT payload FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms >= ? AND bucket_ms < ?", hostId, hourMs, hourMs + HOUR_MS);
     const payloads = rows.map(row => JSON.parse(row.payload) as RollupPayload);
-    const payload = combineRollups(payloads, hourMs, HOUR_MS);
+    const payload = combineRollups(payloads, hourMs, HOUR_MS, hostCollection(this.host(sql, hostId))?.sampleIntervalMs ?? null);
     if (payload === null) {
       sql.run("DELETE FROM rollups WHERE host_id = ? AND resolution = '1h' AND bucket_ms = ?", hostId, hourMs);
       return;
@@ -259,7 +314,8 @@ export class InstallationCore {
 
   private rebuildRollups(sql: SqlDatabase, hostId: string, minutes: readonly number[]): void {
     const unique = [...new Set(minutes)].sort((left, right) => left - right);
-    for (const minute of unique) this.rebuildMinute(sql, hostId, minute);
+    const sampleIntervalMs = hostCollection(this.host(sql, hostId))?.sampleIntervalMs ?? null;
+    for (const minute of unique) this.rebuildMinute(sql, hostId, minute, sampleIntervalMs);
     for (const hour of new Set(unique.map(minute => Math.floor(minute / HOUR_MS) * HOUR_MS))) {
       sql.run("INSERT OR IGNORE INTO rollup_pending_hours (host_id, hour_ms) VALUES (?, ?)", hostId, hour);
     }
@@ -301,11 +357,13 @@ export class InstallationCore {
   }
 
   private historyBuilder(sql: SqlDatabase, hostId: string, fromMs: number, toMs: number, range: { range?: RangeKey }, resolution: HostHistoryResolution, now: number): HistoryWindow {
-    const bucketMs = resolution === "raw" ? RAW_STEP_MS : resolution === "1m" ? MINUTE_MS : HOUR_MS;
+    const collection = hostCollection(this.host(sql, hostId));
+    const bucketMs = historyStepMs(resolution === "raw" ? RAW_STEP_MS : resolution === "1m" ? MINUTE_MS : HOUR_MS, collection);
     let pointsFor: (kind: HistoryKind) => HistoryPoints;
     let windowVolume: (sql: SqlDatabase) => Pick<HostVolume, "window" | "boundaryLimited">;
     if (resolution === "raw") {
-      const rows = this.rawRows.between(sql, hostId, fromMs, toMs, now);
+      const stored = this.rawRows.between(sql, hostId, fromMs, toMs, now);
+      const rows = collection === null ? stored : stored.map(row => ({ ...row, summary: { ...row.summary, coverageMs: Math.min(row.summary.coverageMs, collection.sampleIntervalMs) } }));
       pointsFor = kind => pointsFromRows(rows, kind);
       windowVolume = () => rawWindowVolume(rows);
     } else {
@@ -627,10 +685,10 @@ export class InstallationCore {
         }
         accepted += 1;
       }
-      if (accepted + duplicates === 0) sql.run("UPDATE hosts SET window_start_ms = ?, window_count = ? WHERE host_id = ?", window, count, parsed.hostId);
+      if (accepted + duplicates === 0) sql.run("UPDATE hosts SET window_start_ms = ?, window_count = ?, last_rejected_at_ms = ? WHERE host_id = ?", window, count, now, parsed.hostId);
       else {
         sql.run("UPDATE hosts SET window_start_ms = ?, window_count = ?, last_received_at_ms = ? WHERE host_id = ?", window, count, now, parsed.hostId);
-        sql.run("INSERT INTO host_history_versions (host_id, version) VALUES (?, 1) ON CONFLICT(host_id) DO UPDATE SET version = version + 1", parsed.hostId);
+        this.touchHistory(sql, parsed.hostId);
       }
       if (accepted + duplicates > 0 && parsed.system !== undefined) sql.run("INSERT OR REPLACE INTO host_system (host_id, reported_at_ms, payload) VALUES (?, ?, ?)", parsed.hostId, now, canonicalJson(normalizeSystem(parsed.system)));
       if (affectedMinutes.length > 0) this.rebuildRollups(sql, parsed.hostId, affectedMinutes);
@@ -738,7 +796,7 @@ export class InstallationCore {
           return failure("invalid_request", "body must be valid JSON", 400);
         }
         if (typeof body !== "object" || body === null || !("name" in body) || typeof body.name !== "string") return failure("invalid_request", "name is required", 400);
-        const result = await this.createHost(body.name);
+        const result = await this.createHost(body.name, "collection" in body ? body.collection : undefined);
         return result.ok ? json(result.value, 201) : failure(result.code, result.message, result.status);
       }
       if (path === "/admin/hosts" && request.method === "GET") return json({ hosts: await this.listHosts() });
@@ -748,6 +806,16 @@ export class InstallationCore {
         return result.ok ? json(result.value) : failure(result.code, result.message, result.status);
       }
       const revoke = /^\/admin\/hosts\/(h_[0-9a-f]{32})$/u.exec(path);
+      if (revoke !== null && request.method === "PATCH") {
+        let body: unknown;
+        try {
+          body = await request.json();
+        } catch {
+          return failure("invalid_request", "body must be valid JSON", 400);
+        }
+        const result = this.updateHost(revoke[1]!, body);
+        return result.ok ? json(result.value) : failure(result.code, result.message, result.status);
+      }
       if (revoke !== null && request.method === "DELETE") return (await this.revokeHost(revoke[1]!)) ? new Response(null, { status: 204 }) : failure("not_found", "host not found", 404);
       const purge = /^\/admin\/hosts\/(h_[0-9a-f]{32})\/purge$/u.exec(path);
       if (purge !== null && request.method === "DELETE") {
@@ -783,8 +851,9 @@ export class InstallationCore {
       }
       const resources = /^\/hosts\/(h_[0-9a-f]{32})\/services$/u.exec(path);
       if (resources !== null && request.method === "GET") {
-        if (this.host(sql, resources[1]!) === undefined) return failure("not_found", "host not found", 404);
-        const window = resourceWindow(new URL(request.url).searchParams, this.now());
+        const host = this.host(sql, resources[1]!);
+        if (host === undefined) return failure("not_found", "host not found", 404);
+        const window = resourceWindow(new URL(request.url).searchParams, this.now(), hostCollection(host)?.sampleIntervalMs);
         if (window === null) return failure("invalid_request", "fromMs and toMs must be epoch milliseconds with fromMs before toMs inside retention", 400);
         const rows = sql.rows<{ bucket_ms: number; payload: string }>(
           "SELECT bucket_ms, payload FROM rollups WHERE host_id = ? AND resolution = ? AND bucket_ms >= ? AND bucket_ms < ? ORDER BY bucket_ms", resources[1]!, window.resolution, window.fromMs, window.toMs

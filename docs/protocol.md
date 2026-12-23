@@ -434,7 +434,10 @@ Rejections never include credentials, token hashes, or request bodies.
 
 - `bootId` changes on reboot. `monoMs` is the interval clock; wall-clock
   jumps do not create or destroy rates.
-- Online means a sample was received by the server within 45 seconds. Display
+- Online means a sample was received by the server within 45 seconds, or within
+  the limit of the host's registered
+  [collection profile](architecture.md#collection-profiles). An upload never
+  states its own profile or interval. Display
   time uses `atMs`; freshness uses server receipt time. Neither is trusted for
   authorization.
 - Rates use consecutive samples of the same boot with strictly increasing

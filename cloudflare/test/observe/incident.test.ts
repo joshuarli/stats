@@ -79,7 +79,7 @@ async function readAt(db: TestDatabase, nowMs: number, expectedProducers?: numbe
     assert.equal(response.status, 200);
     body = await response.json();
   } else {
-    body = await service.incident(SERVICE, expectedProducers);
+    body = await service.incident(SERVICE, { expectedProducers });
   }
   assert.deepEqual(decodeIncident(body), body);
   return body as IncidentRead;
@@ -434,5 +434,29 @@ await test("the read takes no parameters", async () => {
   await withStore(async db => {
     const service = createObserveService(db, { now: () => ONSET, databaseBytes: () => 0 });
     assert.equal((await handleApi(new Request("https://observe.test/external/incident?from=1"), "/external/incident", service, SERVICE, ONSET)).status, 400);
+  });
+});
+
+await test("a finite service never reads as silent or short of producers, and an incident in it still does", async () => {
+  const nowMs = clock(20, 0);
+  const read = async (db: TestDatabase) => {
+    const incident = await createObserveService(db, { now: () => nowMs, databaseBytes: () => 0 }).incident(SERVICE, { finite: true });
+    assert.deepEqual(decodeIncident(incident), incident);
+    return incident;
+  };
+  await withStore(async db => {
+    await store(db, frames({ ...LIVE, endMs: nowMs - 30 * MINUTE }, () => ({ events: 1, failed: 0 })));
+    assert.equal((await readAt(db, nowMs)).state, "silent");
+    const ended = await read(db);
+    assert.equal(ended.state, "idle");
+    assert.match(ended.reason, /cannot say whether every run finished/u);
+    assert.deepEqual([ended.producers.state, ended.producers.stopped, ended.producers.silentCount, ended.producers.silent], ["stopped", 1, 0, []]);
+    assert.deepEqual([ended.coverage?.state, ended.coverage?.missing.count], ["unknown", 0]);
+  });
+  await withStore(async db => {
+    const never = await read(db);
+    assert.deepEqual([never.state, never.producers.state], ["idle", "unknown"]);
+    storeRollups(db, nowMs - 3 * HOUR, nowMs, atMs => ({ events: 50, failed: atMs >= nowMs - 10 * MINUTE ? 45 : 0 }));
+    assert.equal((await read(db)).state, "incident");
   });
 });

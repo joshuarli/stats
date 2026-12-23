@@ -1,6 +1,7 @@
 use crate::backoff::Backoff;
 use crate::cgroup;
 use crate::config::{load_token_file, AgentConfig, ConfigError};
+use crate::families::{Families, Family};
 use crate::model::{Block, BootId, Sample, Unavailable};
 use crate::queue::Queue;
 use crate::Sampler;
@@ -380,10 +381,12 @@ struct BlockSampling {
 }
 
 impl BlockSampling {
-    fn new() -> Self {
+    fn new(families: Families) -> Self {
+        #[cfg(not(all(target_os = "linux", feature = "block-latency")))]
+        let _ = families;
         Self {
             #[cfg(all(target_os = "linux", feature = "block-latency"))]
-            probe: crate::block_bpf::Probe::load(),
+            probe: if families.has(Family::Block) { crate::block_bpf::Probe::load() } else { None },
         }
     }
 
@@ -403,7 +406,7 @@ fn collect_sample(config: &AgentConfig, sampler: &mut Sampler, sampling: &mut Bl
     if let Some(block) = sampling.read() {
         sample.block = Some(block);
     }
-    if !config.services.is_empty() {
+    if config.families.has(Family::Services) && !config.services.is_empty() {
         match cgroup::read_services(cgroup::CgroupRoots { cgroups: Path::new(cgroup::ROOT), devices: Path::new("/sys/dev/block") }, &config.services) {
             Some(services) => sample.services = Some(services),
             None => sample.mark_unavailable(Unavailable::Services),
@@ -433,7 +436,7 @@ pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<R
     let mut report = RunReport::default();
     let interval = Duration::from_millis(config.sample_interval_ms);
     let mut sampler = Sampler::default();
-    let mut sampling = BlockSampling::new();
+    let mut sampling = BlockSampling::new(config.families);
     if let Some(sample) = collect_sample(config, &mut sampler, &mut sampling) {
         queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(sample);
         report.sampled += 1;

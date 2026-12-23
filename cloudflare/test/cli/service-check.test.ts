@@ -283,3 +283,34 @@ await test("service check fails missing health and reports pending markers or un
     await unreachable.close();
   }
 });
+
+await test("service check answers for a finite service without a probe or a marker, says what it cannot judge, and still fails an incident", async () => {
+  const target = await fixture();
+  target.service = { name: "web", hostIds: [HOST_A], healthUrl: null, unit: null, lifecycle: "finite", createdAtMs: 1_700_000_000_000, health: { status: "unprobed" } };
+  const toMs = Date.UTC(2026, 11, 19, 20, 19);
+  const producers = { state: "stopped", reporting: 0, stopped: 1, silentCount: 0, expected: null, silent: [] };
+  const calm = { state: "idle", reason: "no operation in the last 5 minutes", atMs: toMs, fromMs: toMs - 86_400_000, toMs, rule: INCIDENT_RULE, operations: [], moreOperations: false, producers, coverage: null, gaps: [], notDetected: INCIDENT_BLIND_SPOT };
+  const check = (...options: string[]) => runCli(["service", "check", "--service", "web", "--origin", target.origin, ...options], {});
+  try {
+    target.incident = calm;
+    const run = await check("--json");
+    assert.equal(run.code, 0, run.stdout + run.stderr);
+    const { payload } = JSON.parse(run.stdout) as { payload: { lifecycle: string; completeness: string; probe: { state: string }; latest: unknown } };
+    assert.deepEqual([payload.lifecycle, payload.probe.state, payload.latest], ["finite", "unavailable", null]);
+    assert.match(payload.completeness, /cannot say whether every run finished/u);
+    assert.match((await check()).stdout, /completeness: .*judge completeness from the run's own receipts/u);
+
+    for (const state of ["silent", "insufficient-coverage"]) {
+      target.incident = { ...calm, state };
+      assert.equal((await check()).code, 0, state);
+    }
+    target.incident = { ...calm, state: "incident" };
+    assert.equal((await check()).code, 7);
+
+    target.incident = calm;
+    target.service = { ...target.service, healthUrl: `${target.origin}/health` };
+    assert.equal((await check()).code, 5, "a finite service that has a health URL waits for its first probe");
+  } finally {
+    await target.close();
+  }
+});

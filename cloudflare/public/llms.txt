@@ -95,6 +95,7 @@ For cost, comparison, and deployment-verification questions, use `statsctl` inst
 Service administration writes one owner-only credential file and never prints either token:
 
     pnpm --dir cloudflare -s statsctl service create --name tansu --host h_0123456789abcdef0123456789abcdef --health-url https://lisa.tail1234.ts.net/health --credential-file .work/credentials/tansu.json
+    pnpm --dir cloudflare -s statsctl service create --name nightly --host h_0123456789abcdef0123456789abcdef --lifecycle finite --credential-file .work/credentials/nightly.json
     pnpm --dir cloudflare -s statsctl service inspect --service tansu
     pnpm --dir cloudflare -s statsctl service token rotate --service tansu --kind ingest --credential-file .work/credentials/tansu.json
     pnpm --dir cloudflare -s statsctl service check --service tansu

@@ -96,7 +96,7 @@ export function ServiceResourcesView(props: {
     color: colorOf().get(row.key) ?? 0,
     track: { times: row.points.map(point => point.atMs), values: row.points.map(pick) }
   }));
-  const stepMs = () => props.results?.[0]?.stepMs;
+  const stepMs = () => props.results?.reduce((widest, result) => Math.max(widest, result.stepMs), 0) || undefined;
   return (
     <>
       <Show when={props.error}>{message => <Notice tone="warn">{message()}</Notice>}</Show>

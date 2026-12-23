@@ -412,9 +412,15 @@ export function blockPoint(atMs: number, block: Block | BlockRollup): BlockPoint
   };
 }
 
-export function rollupFromRaw(rows: readonly RawRow[], bucketMs: number, spanMs: number): RollupPayload | null {
+/** The coverage a bucket has when no sample is missing: whole sample intervals, at least one. Without a registered cadence it is the whole bucket. */
+function fullCoverageMs(spanMs: number, sampleIntervalMs: number | null): number {
+  return sampleIntervalMs === null ? spanMs : Math.max(1, Math.floor(spanMs / sampleIntervalMs)) * sampleIntervalMs;
+}
+
+/** `sampleIntervalMs` is the host's registered cadence: one sample then covers at most that long, so a gap stays uncovered. */
+export function rollupFromRaw(rows: readonly RawRow[], bucketMs: number, spanMs: number, sampleIntervalMs: number | null = null): RollupPayload | null {
   if (rows.length === 0) return null;
-  const coverageMs = rows.reduce((total, row) => total + row.delta.intervalMs, 0);
+  const coverageMs = rows.reduce((total, row) => total + Math.min(row.delta.intervalMs, sampleIntervalMs ?? Infinity), 0);
   let cpu: Cpu | undefined;
   let swap: SwapRollup | undefined;
   let gpu: Gpu | undefined;
@@ -497,7 +503,7 @@ export function rollupFromRaw(rows: readonly RawRow[], bucketMs: number, spanMs:
     bucketMs,
     samples: rows.length,
     coverageMs,
-    partial: coverageMs < spanMs * 0.8,
+    partial: coverageMs < fullCoverageMs(spanMs, sampleIntervalMs) * 0.8,
     ...(cpu === undefined ? {} : { cpu }),
     ...(swap === undefined ? {} : { swap }),
     ...(gpu === undefined ? {} : { gpu }),
@@ -512,7 +518,7 @@ export function rollupFromRaw(rows: readonly RawRow[], bucketMs: number, spanMs:
   };
 }
 
-export function combineRollups(payloads: readonly RollupPayload[], bucketMs: number, spanMs: number): RollupPayload | null {
+export function combineRollups(payloads: readonly RollupPayload[], bucketMs: number, spanMs: number, sampleIntervalMs: number | null = null): RollupPayload | null {
   if (payloads.length === 0) return null;
   let cpu: Cpu | undefined;
   let swap: SwapRollup | undefined;
@@ -563,7 +569,7 @@ export function combineRollups(payloads: readonly RollupPayload[], bucketMs: num
     bucketMs,
     samples,
     coverageMs,
-    partial: coverageMs < spanMs * 0.8,
+    partial: coverageMs < fullCoverageMs(spanMs, sampleIntervalMs) * 0.8,
     ...(cpu === undefined ? {} : { cpu }),
     ...(swap === undefined ? {} : { swap }),
     ...(gpu === undefined ? {} : { gpu }),

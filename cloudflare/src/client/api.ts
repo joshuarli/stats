@@ -9,6 +9,7 @@ import { decodeServices } from "../deployments/service-decode.ts";
 import type { Service } from "../core/installation/services.ts";
 import { decodeHostServiceResources, type HostServiceResources } from "../core/installation/service-resources-model.ts";
 import { decodeServiceHealthHistory, type ServiceHealthHistory } from "../core/installation/service-health-model.ts";
+import { isFreshnessState, type FreshnessState } from "../limits.ts";
 import { decodeIssues } from "../observe/client/decode.ts";
 import type { IssueSummary, Page } from "../observe/core/store.ts";
 import type { ApplicationSummary, ApplicationTelemetry } from "../observe/application/telemetry.ts";
@@ -22,6 +23,8 @@ export interface Host {
   readonly revoked: boolean;
   readonly lastReceivedAtMs: number | null;
   readonly online: boolean;
+  /** Present only for a host registered with a collection profile. */
+  readonly freshness?: FreshnessState;
 }
 
 export interface CpuInfo {
@@ -105,8 +108,14 @@ function decodeHost(value: unknown): Host {
     createdAtMs: number(entry.createdAtMs),
     revoked: boolean(entry.revoked),
     lastReceivedAtMs: entry.lastReceivedAtMs === null ? null : number(entry.lastReceivedAtMs),
-    online: boolean(entry.online)
+    online: boolean(entry.online),
+    ...(entry.freshness === undefined ? {} : { freshness: freshnessState(record(entry.freshness).state) })
   };
+}
+
+function freshnessState(value: unknown): FreshnessState {
+  if (!isFreshnessState(value)) throw new Error("invalid host freshness state");
+  return value;
 }
 
 function decodeSystem(value: unknown): HostSystem {

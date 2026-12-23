@@ -6,8 +6,9 @@ umask 077
 repo=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 name=${1:-}
 ssh_target=${2:-}
+profile=${3:-}
 if [ -z "$name" ] || [ -z "$ssh_target" ]; then
-  echo "usage: deploy/add-host.sh <name> <user@host|local>" >&2
+  echo "usage: deploy/add-host.sh <name> <user@host|local> [collection profile]" >&2
   exit 2
 fi
 
@@ -213,6 +214,11 @@ if config_present; then
   remote_host_id=$(jaq -er '.hostId' "$work/remote-agent.json") || die "$remote_config has no hostId"
 fi
 
+register_profile() {
+  jaq -e --arg profile "$profile" '.collection.profile == $profile' "$1" >/dev/null || die "$base did not register the '$profile' profile for $host_id; it runs a release without collection profiles"
+  jaq '.collection' "$1" > "$work/collection.json"
+}
+
 server_name() {
   jaq -er --arg id "$1" '[.hosts[] | select(.hostId == $id)][0].name // ""' "$work/hosts.json"
 }
@@ -233,7 +239,7 @@ else
   matches=$(jaq -er --arg name "$name" '[.hosts[] | select(.name == $name)] | length' "$work/hosts.json") || die "cannot read the host list"
   case "$matches" in
     0)
-      body=$(jaq -nc --arg name "$name" '{name:$name}')
+      body=$(jaq -nc --arg name "$name" --arg profile "$profile" '{name:$name} + if $profile == "" then {} else {collection:{profile:$profile}} end')
       api -X POST -H 'content-type: application/json' --data "$body" "$base/api/v1/admin/hosts" > "$work/token.json" || die "cannot create the host"
       host_id=$(jaq -er '.hostId' "$work/token.json") || die "the create response has no hostId"
       jaq -jr '.token' "$work/token.json" > "$work/token"
@@ -253,6 +259,19 @@ else
   esac
 fi
 
+jaq --arg id "$host_id" '[.hosts[] | select(.hostId == $id)][0].collection' "$work/hosts.json" > "$work/collection.json"
+if [ -n "$profile" ] && jaq -e --arg id "$host_id" 'any(.hosts[]; .hostId == $id)' "$work/hosts.json" >/dev/null; then
+  registered=$(jaq -r '.profile // ""' "$work/collection.json")
+  if [ "$registered" != "$profile" ]; then
+    body=$(jaq -nc --arg profile "$profile" '{collection:{profile:$profile}}')
+    api -X PATCH -H 'content-type: application/json' --data "$body" "$base/api/v1/admin/hosts/$host_id" > "$work/registration.json" || die "cannot register the '$profile' profile for $host_id"
+    register_profile "$work/registration.json"
+  fi
+elif [ -n "$profile" ]; then
+  register_profile "$work/token.json"
+fi
+upload_ms=$(jaq -r '.uploadIntervalMs // 30000' "$work/collection.json")
+
 if [ -n "$remote_host_id" ]; then
   jaq --arg endpoint "$base" --arg hostId "$host_id" --arg tokenFile "$remote_token" \
     '. + {endpoint:$endpoint,hostId:$hostId,tokenFile:$tokenFile}' "$work/remote-agent.json" > "$work/agent.json"
@@ -260,6 +279,8 @@ else
   jaq -n --arg endpoint "$base" --arg hostId "$host_id" --arg tokenFile "$remote_token" \
     '{endpoint:$endpoint,hostId:$hostId,tokenFile:$tokenFile}' > "$work/agent.json"
 fi
+jaq --slurpfile collection "$work/collection.json" '. + ($collection[0] // {} | del(.profile))' "$work/agent.json" > "$work/agent-collection.json"
+mv "$work/agent-collection.json" "$work/agent.json"
 
 case "$platform" in
   launchd) sed "s|HOME_DIR|$home|g" "$plist_source" > "$work/unit" ;;
@@ -428,7 +449,8 @@ api_receipt() {
 }
 
 baseline=$(api_receipt) || die "cannot read the receipt for $host_id"
-deadline=$(( $(date +%s) + 90 ))
+wait_seconds=$(( upload_ms / 1000 + 60 ))
+deadline=$(( $(date +%s) + wait_seconds ))
 while :; do
   current=$(api_receipt) || current=0
   if [ "${current:-0}" -gt "$baseline" ]; then
@@ -437,7 +459,7 @@ while :; do
   fi
   if [ "$(date +%s)" -ge "$deadline" ]; then
     tail_log >&2 || true
-    die "no upload within 90s"
+    die "no upload within ${wait_seconds}s"
   fi
   sleep 5
 done

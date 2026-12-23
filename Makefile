@@ -68,7 +68,7 @@ agent-build-macos: work-ready
 	cd agent && TMPDIR='$(CURDIR)/.work/tmp' cargo build --release
 
 add-host-check:
-	@test -n '$(NAME)' || { echo 'usage: make add-host NAME=<label> [SSH=<user@host>|local]' >&2; exit 2; }
+	@test -n '$(NAME)' || { echo 'usage: make add-host NAME=<label> [SSH=<user@host>|local] [PROFILE=<persistent|economical|ephemeral>]' >&2; exit 2; }
 
 add-host: add-host-check
 	@set -eu; \
@@ -81,7 +81,7 @@ add-host: add-host-check
 	  *) echo "add-host: $(SSH) reported '$$os'; expected Darwin or Linux" >&2; exit 1 ;; \
 	esac; \
 	$(MAKE) --no-print-directory "$$build"; \
-	deploy/add-host.sh '$(NAME)' '$(SSH)'
+	deploy/add-host.sh '$(NAME)' '$(SSH)' '$(PROFILE)'
 
 cloudflare-test: work-ready node-ready
 	TMPDIR='$(CURDIR)/.work/tmp' pnpm --filter @stats/telemetry typecheck

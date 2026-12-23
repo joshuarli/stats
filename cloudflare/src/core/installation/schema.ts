@@ -123,8 +123,23 @@ const MIGRATIONS: readonly Migration[] = [
         sql.run("ALTER TABLE services ADD COLUMN expected_producers INTEGER CHECK (expected_producers IS NULL OR expected_producers BETWEEN 1 AND 256)");
       }
     }
+  },
+  {
+    version: 14,
+    statements: [],
+    apply: sql => {
+      addColumn(sql, "hosts", "collection", "TEXT");
+      addColumn(sql, "hosts", "last_rejected_at_ms", "INTEGER");
+      addColumn(sql, "services", "lifecycle", "TEXT NOT NULL DEFAULT 'continuous' CHECK (lifecycle IN ('continuous', 'finite'))");
+    }
   }
 ];
+
+function addColumn(sql: SqlDatabase, table: "hosts" | "services", column: string, definition: string): void {
+  if (!sql.rows<{ name: string }>(`PRAGMA table_info(${table})`).some(existing => existing.name === column)) {
+    sql.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
 
 export function retentionDelayMs(deleted: { readonly raw: number; readonly minute: number; readonly hour: number; readonly project?: number; readonly pendingHours?: number }): number {
   return Math.max(deleted.raw, deleted.minute, deleted.hour, deleted.project ?? 0, deleted.pendingHours ?? 0) >= 1000 ? 60_000 : 600_000;

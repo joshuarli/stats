@@ -111,7 +111,7 @@ export function NativeServicesPage(): JSX.Element {
 }
 
 function healthLabel(service: Service): string {
-  if (service.healthUrl === null) return "missing";
+  if (service.healthUrl === null) return service.lifecycle === "finite" ? "finite, no probe" : "missing";
   const health = service.health;
   if (health === undefined || health.status === "unprobed") return "health not probed yet";
   return health.status === "down" ? `down: ${health.reason ?? "health check failed"}` : health.status;
@@ -124,7 +124,7 @@ function ServiceResourcesSection(props: { readonly service: Service }): JSX.Elem
   const health = createServiceHealth(() => props.service.healthUrl === null ? null : props.service.name);
   return <>
     <Widget id="service-health" title="Health" meta={<span class="cell-note mono">{props.service.healthUrl ?? "no health URL"}</span>}>
-      <Show when={props.service.healthUrl !== null} fallback={<p class="cell-note">This service has no health URL. Set one with statsctl service update --health-url.</p>}>
+      <Show when={props.service.healthUrl !== null} fallback={<p class="cell-note">{props.service.lifecycle === "finite" ? "This service is finite, so it is not probed. Its receipts say whether a run finished." : "This service has no health URL. Set one with statsctl service update --health-url."}</p>}>
         <Show when={health.error()}>{message => <Notice tone="warn">{message()}</Notice>}</Show>
         <Show when={health.history()} fallback={<Skeleton rows={1} />}>{history => <HealthBars history={history()} label={`${props.service.name} health`} />}</Show>
       </Show>
@@ -166,7 +166,7 @@ function UsageCell(props: { readonly usage: ServiceUsage | undefined; readonly l
 
 function HealthCell(props: { readonly service: Service }): JSX.Element {
   const health = createServiceHealth(() => props.service.healthUrl === null ? null : props.service.name);
-  return <Show when={props.service.healthUrl !== null} fallback={<span class="cell-note">missing</span>}>
+  return <Show when={props.service.healthUrl !== null} fallback={<span class="cell-note">{healthLabel(props.service)}</span>}>
     <span class="cell-stack"><span>{healthLabel(props.service)}</span><Show when={health.history()} fallback={<span class="cell-note">{health.error() ?? "…"}</span>}>{history => <HealthBars history={history()} label={`${props.service.name} health`} compact />}</Show></span>
   </Show>;
 }

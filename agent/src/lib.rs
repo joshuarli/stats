@@ -4,6 +4,7 @@ pub mod block_bpf;
 pub mod block_fold;
 pub mod cgroup;
 pub mod config;
+pub mod families;
 pub mod model;
 #[cfg(any(target_os = "linux", test))]
 mod linux_power;
@@ -34,6 +35,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct CollectionScope {
     pub virtual_interfaces: bool,
     pub virtual_filesystems: bool,
+    pub families: families::Families,
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]

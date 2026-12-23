@@ -1,4 +1,5 @@
 use crate::CollectionScope;
+use crate::families::Family;
 use crate::model::{sequence_for, Disk, FileSystem, Load, Mem, Net, Psi, Sample, SwapActivity, SystemInfo, Unavailable};
 use crate::parse::{
     file_systems, fixed3, parse_cpu, parse_diskstats, clean_text, parse_cpuinfo, parse_meminfo, parse_mounts, parse_os_release, parse_psi, parse_vmstat_swap, statfs_facts,
@@ -280,51 +281,74 @@ impl Sampler {
         }
         let seq = sequence_for(mono_ms);
         let mut sample = Sample::empty(seq, at_ms, mono_ms);
+        let families = scope.families;
         let buffer = &mut self.buffer;
 
-        match read_bounded(Path::new("/proc/stat"), buffer, CPU_LIMIT).ok().and_then(|()| parse_cpu(buffer)) {
-            Some(cpu) => sample.cpu = Some(cpu),
-            None => sample.mark_unavailable(Unavailable::Cpu),
+        if families.has(Family::Cpu) {
+            match read_bounded(Path::new("/proc/stat"), buffer, CPU_LIMIT).ok().and_then(|()| parse_cpu(buffer)) {
+                Some(cpu) => sample.cpu = Some(cpu),
+                None => sample.mark_unavailable(Unavailable::Cpu),
+            }
         }
 
-        match read_mem(buffer) {
-            Some(mem) => sample.mem = Some(mem),
-            None => sample.mark_unavailable(Unavailable::Mem),
+        if families.has(Family::Mem) {
+            match read_mem(buffer) {
+                Some(mem) => sample.mem = Some(mem),
+                None => sample.mark_unavailable(Unavailable::Mem),
+            }
         }
 
-        match system_facts() {
+        let (load, uptime_ms) = match system_facts() {
             Some(facts) => {
-                sample.load = Some(facts.load);
-                sample.uptime_ms = Some(facts.uptime_ms);
                 sample.cpu_count = facts.cpu_count;
+                (Some(facts.load), Some(facts.uptime_ms))
             }
-            None => {
-                sample.mark_unavailable(Unavailable::Load);
-                sample.mark_unavailable(Unavailable::Uptime);
+            None => (None, None),
+        };
+        if families.has(Family::Load) {
+            match load {
+                Some(load) => sample.load = Some(load),
+                None => sample.mark_unavailable(Unavailable::Load),
+            }
+        }
+        if families.has(Family::Uptime) {
+            match uptime_ms {
+                Some(uptime_ms) => sample.uptime_ms = Some(uptime_ms),
+                None => sample.mark_unavailable(Unavailable::Uptime),
             }
         }
 
-        match read_disks(buffer) {
-            Some(disks) => sample.disks = Some(disks),
-            None => sample.mark_unavailable(Unavailable::Disks),
+        if families.has(Family::Disks) {
+            match read_disks(buffer) {
+                Some(disks) => sample.disks = Some(disks),
+                None => sample.mark_unavailable(Unavailable::Disks),
+            }
         }
 
-        match read_nets(scope.virtual_interfaces, buffer) {
-            Some(nets) => sample.nets = Some(nets),
-            None => sample.mark_unavailable(Unavailable::Nets),
+        if families.has(Family::Nets) {
+            match read_nets(scope.virtual_interfaces, buffer) {
+                Some(nets) => sample.nets = Some(nets),
+                None => sample.mark_unavailable(Unavailable::Nets),
+            }
         }
 
-        match read_psi(&mut self.pressure) {
-            Some(psi) => sample.psi = Some(psi),
-            None => sample.mark_unavailable(Unavailable::Psi),
+        if families.has(Family::Psi) {
+            match read_psi(&mut self.pressure) {
+                Some(psi) => sample.psi = Some(psi),
+                None => sample.mark_unavailable(Unavailable::Psi),
+            }
         }
 
-        match read_filesystems(buffer, scope.virtual_filesystems) {
-            Some(filesystems) => sample.filesystems = Some(filesystems),
-            None => sample.mark_unavailable(Unavailable::Filesystems),
+        if families.has(Family::Filesystems) {
+            match read_filesystems(buffer, scope.virtual_filesystems) {
+                Some(filesystems) => sample.filesystems = Some(filesystems),
+                None => sample.mark_unavailable(Unavailable::Filesystems),
+            }
         }
 
-        sample.power = self.power.sample(Path::new("/sys/class/powercap"), Path::new("/sys/class/power_supply"));
+        if families.has(Family::Power) {
+            sample.power = self.power.sample(Path::new("/sys/class/powercap"), Path::new("/sys/class/power_supply"));
+        }
 
         if !sample.has_metrics() {
             return None;
@@ -339,8 +363,20 @@ pub fn boot_identity() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::sampled_interfaces;
+    use super::{Sampler, sampled_interfaces};
+    use crate::CollectionScope;
+    use crate::families::Families;
     use std::cell::Cell;
+
+    #[test]
+    fn a_disabled_family_is_absent_and_not_unavailable() {
+        let scope = CollectionScope { families: Families::parse(&["uptime".to_owned()]).unwrap(), ..CollectionScope::default() };
+        let sample = Sampler::default().sample(scope).unwrap();
+        assert!(sample.uptime_ms.is_some());
+        assert_eq!(sample.unavailable, []);
+        assert!(sample.cpu.is_none() && sample.load.is_none() && sample.mem.is_none() && sample.disks.is_none() && sample.nets.is_none());
+        assert!(sample.psi.is_none() && sample.filesystems.is_none() && sample.power.is_none());
+    }
 
     #[test]
     fn physical_interfaces_come_before_virtual_ones_in_name_order() {

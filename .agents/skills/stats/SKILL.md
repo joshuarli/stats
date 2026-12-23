@@ -112,6 +112,8 @@ statsctl observe application --service NAME --window 1h --json
    `silent` (exit 5): a producer stopped sending frames without a final one; look for a crash, a dead host or a delivery
    failure. `insufficient-coverage` (exit 5): fewer producers report than the service expects; `coverage` lists the expected,
    reported and missing ones, and a clean read of the rest is not health. `idle` has heartbeats and no work, `stopped` ended cleanly, `unknown` names what coverage lacks in `gaps`.
+   A service registered as `finite` never reads `silent`: `service check` exits 0 without a probe or marker and
+   `payload.completeness` says to judge finished runs from their own receipts.
    Exit 0 does not mean the state is known. A failure at the edge never reaches the producer and is not detected here:
    check the service's external probe. [Rule and limits](../../../docs/integration.md#9-deployment-to-observation-correlation).
    Then look for failed counts by operation, a down probe, a stale host or incomplete `frames`.
@@ -137,7 +139,7 @@ statsctl service check --service NAME --json
 curl -fsS "$STATS_URL/api/observe/NAME/issues"
 curl -fsS "$STATS_URL/api/observe/NAME/issues/FINGERPRINT/occurrences?limit=20"
 curl -fsS "$STATS_URL/api/observe/NAME/external?from=FROM_MS&to=TO_MS&limit=50"
-statsctl check hosts --hosts HOSTNAME --max-age 2m --json
+statsctl check hosts --hosts HOSTNAME --json   # judged by the host's registered interval, or 2m without one
 statsctl service deployments --service NAME --json
 ```
 

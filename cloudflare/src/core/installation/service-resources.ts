@@ -4,7 +4,7 @@ import type { HostServiceResources, ResourceResolution, ResourceWindow } from ".
 
 export const SERVICE_RESOURCE_POINTS = 360;
 
-export function resourceWindow(params: URLSearchParams, now: number): ResourceWindow | null {
+export function resourceWindow(params: URLSearchParams, now: number, sampleIntervalMs = 0): ResourceWindow | null {
   if ([...params.keys()].some(key => key !== "fromMs" && key !== "toMs")) return null;
   const from = Number(params.get("fromMs"));
   const to = Number(params.get("toMs"));
@@ -14,7 +14,7 @@ export function resourceWindow(params: URLSearchParams, now: number): ResourceWi
   if (fromMs >= toMs) return null;
   const resolution: ResourceResolution = fromMs >= now - MINUTE_RETENTION_MS && toMs - fromMs <= 2 * 86_400_000 ? "1m" : "1h";
   const unit = resolution === "1m" ? MINUTE_MS : HOUR_MS;
-  const stepMs = Math.max(1, Math.ceil((toMs - fromMs) / SERVICE_RESOURCE_POINTS / unit)) * unit;
+  const stepMs = Math.max(1, Math.ceil(Math.max((toMs - fromMs) / SERVICE_RESOURCE_POINTS, sampleIntervalMs) / unit)) * unit;
   const alignedFrom = Math.floor(fromMs / stepMs) * stepMs;
   return { fromMs: alignedFrom, toMs, stepMs, resolution };
 }

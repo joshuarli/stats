@@ -188,3 +188,42 @@ await test("service health history buckets probe results into bars, counting fai
     installation.close();
   }
 });
+
+await test("a finite service needs no health URL, is never missing, and keeps its lifecycle through updates", async () => {
+  const harness = openHarness("[]", { probesServices: true });
+  try {
+    const host = await harness.core.createHost("box");
+    assert.ok(host.ok);
+    const send = async (method: string, path: string, body?: object): Promise<[number, Service]> => {
+      const response = await harness.core.fetch(new Request(`https://installation${path}`, { method, ...(body === undefined ? {} : { headers: JSON_HEADERS, body: JSON.stringify(body) }) }));
+      return [response.status, await response.json() as Service];
+    };
+    const create = (name: string, fields: object) => send("POST", "/admin/services", { name, hostIds: [host.value.hostId], ...fields });
+    const patch = (name: string, fields: object) => send("PATCH", `/admin/services/${name}`, fields);
+    assert.equal((await create("bad", { lifecycle: "sometimes" }))[0], 400);
+    assert.equal((await create("bad", { lifecycle: "finite", expectedProducers: 1 }))[0], 400);
+    assert.equal((await create("bad", { lifecycle: "continuous" }))[0], 400);
+
+    const [status, created] = await create("job", { lifecycle: "finite" });
+    assert.deepEqual([status, created.lifecycle, created.healthUrl], [201, "finite", null]);
+    const [, continuous] = await create("web", { healthUrl: "https://web.example/health", lifecycle: "continuous" });
+    assert.ok(!Object.hasOwn(continuous, "lifecycle"));
+    await harness.core.collectServiceProbes(async () => new Response(JSON.stringify({ service: "web", status: "ok", checks: {} }), { headers: JSON_HEADERS }));
+    const listed = (await harness.core.fetch(new Request("https://installation/services")).then(response => response.json()) as { services: Service[] }).services;
+    assert.deepEqual(listed.map(service => [service.name, service.lifecycle, service.health?.status]), [["job", "finite", "unprobed"], ["web", undefined, "ok"]]);
+
+    assert.equal((await patch("job", { unit: "job.service" }))[1].lifecycle, "finite");
+    assert.equal((await patch("job", { expectedProducers: 2 }))[0], 400);
+    assert.equal((await patch("job", { lifecycle: "continuous" }))[0], 400);
+    const [, probed] = await patch("job", { lifecycle: "continuous", healthUrl: "https://job.example/health" });
+    assert.deepEqual([probed.lifecycle, probed.healthUrl], [undefined, "https://job.example/health"]);
+    assert.equal((await patch("job", { expectedProducers: 2 }))[0], 200);
+    assert.equal((await patch("job", { lifecycle: "finite" }))[0], 400);
+    const [, finite] = await patch("job", { lifecycle: "finite", expectedProducers: null, healthUrl: null });
+    assert.deepEqual([finite.lifecycle, finite.healthUrl, finite.expectedProducers], ["finite", null, undefined]);
+
+    harness.db.exec("UPDATE services SET health_url = NULL WHERE name = 'web'");
+    assert.equal((await patch("web", { unit: "web.service" }))[0], 200);
+    assert.equal((await patch("web", { lifecycle: "continuous" }))[0], 400);
+  } finally { harness.close(); }
+});
