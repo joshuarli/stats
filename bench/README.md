@@ -355,3 +355,27 @@ command, and the peak combined RSS of the group, including orphaned members.
 Sampled CPU is a lower bound. It misses work after the last sample and
 processes shorter than one interval. Linux `ps` reports whole seconds.
 Do not compare elapsed time from an attributed run.
+
+## Short-lived hosts
+
+`short-lived-hosts.xsh` takes a virtual machine through the life of a short-lived host: create, enroll with
+`deploy/add-host.sh` as `ephemeral`, observe, run a Boxes job, retire. It then checks that the host's history and
+operations are still readable and that nothing was counted twice. The receiver is `local-receiver.ts`, with a new data
+directory for each run. The machine has no network: only a port on this machine's loopback leads to its SSH, and the
+receiver comes to it through that connection. Production is never contacted.
+
+It needs Linux with KVM, usr's VM modules, an image of the Boxes control host with the installer it was built with, and a
+Boxes bundle. In the `iac` repository `make -C boxes image bundle` makes them, below `~/alpine`. Build the agent and the receiver's assets
+first:
+
+```sh
+make agent-build AGENT_ARCH=x86_64
+pnpm install --frozen-lockfile && pnpm --dir cloudflare build:native
+assets=cloudflare/.cloudflare/output/v0/workers/default/assets
+mkdir -p $assets && cp -RL cloudflare/.cloudflare/native-assets/. $assets/
+sh ~/alpine/images/.usr/host/alpine/vm/module.sh run $PWD/bench/short-lived-hosts.xsh $PWD $PWD/.work/tmp/short-lived IMAGE ~/alpine/store/ISO_SHA256 ~/alpine/bundles/boxes-COMMIT.tar
+```
+
+`IMAGE` is a directory of `~/alpine/images`, and its `manifest.json` names the installer as `iso_sha256`. The first run
+unpacks the image and adds a throwaway key to an overlay of it, which later runs reuse. After a failure the files and logs
+stay in the directory that the script names.
