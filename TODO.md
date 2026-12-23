@@ -1,7 +1,16 @@
 Prefix: STA
-Next: 160
+Next: 161
 
 Production measurements quoted below are dated evidence, not a fresh account audit. Work in other repositories and owner acceptance remain open unless explicitly verified.
+
+### STA-160 · P2 · The outside watch runs hours apart, not every 15 minutes
+
+- **Area:** Operations · Alerting
+- **Where:** .github/workflows/outside-watch.yml; docs/operations.md#watch-from-outside-threadripper
+- **Problem:** The workflow asks GitHub for a run at 7, 22, 37 and 52 minutes past each hour. From 2026-12-22 15:10 to 2026-12-23 03:38 UTC GitHub started two scheduled runs, at 23:35 and 03:37, where about 50 were due. Both passed. An outage would have waited up to eight hours for its first probe. The probe, the issue it opens, the failed run and the automatic close all work: a manual run on 2026-12-22 opened #124 and the next one closed it.
+- **Recommendation:** Start the workflow from a scheduler that keeps time and does not depend on Threadripper, such as a cron entry on the `boxes` VM that calls `workflow_dispatch` every 15 minutes. Keep the probe and the issue in the workflow, and keep GitHub's schedule as the backup. The caller needs a fine-grained token with only Actions write access to this repository, which the owner must create. Accept with 24 hours in which no two runs start more than 20 minutes apart.
+- **Fix with:** none
+- **Effort:** S
 
 ### STA-128 · P2 · Qualify observation overhead on the prepared tenfold fixture
 

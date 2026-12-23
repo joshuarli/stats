@@ -379,7 +379,9 @@ object before and throughout the capture. Read the output with
 ### Watch from outside Threadripper
 
 `.github/workflows/outside-watch.yml` runs [`outside-watch.ts`](../.github/workflows/scripts/outside-watch.ts)
-about every 15 minutes on a GitHub runner, so it still works when Threadripper is down. It reads
+on a GitHub runner, so it still works when Threadripper is down. The schedule asks for a run every 15
+minutes, but GitHub started two in the first 12 hours, four hours apart, so an outage can go
+unnoticed for hours (STA-160). It reads
 the public crates, npm and PyPI catalogs and the OCI ping, all served from Threadripper. A response
 marked `x-stuff-served-by: replica` counts as a failure: Cloudflare answered because Threadripper
 did not. When one endpoint fails three times in a row it opens an issue labelled `outside-watch` that names the owner, and that run fails. GitHub
