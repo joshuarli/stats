@@ -65,10 +65,10 @@ Stats observes. Boxes executes. IaC owns the infrastructure lifecycle, and usr t
 | --- | --- | --- |
 | CO-1 | `packages/xsh-producer/`: encode, send, classify the answer, bounded flush. | The shared fixtures agree with the TypeScript and Rust producers on Linux musl and macOS arm64; a real local receiver answers acknowledged, duplicate, conflict and refused. |
 | CO-2 | Boxes, in the `iac` repository: receipts at the authoritative transitions, and one explicit command that settles ended jobs and sends. | **First vertical slice:** a real job ends once in a local receiver and is read with `statsctl` next to host history; sent again it is not counted twice; with Stats down Boxes behaves the same. *Merged in [iac #34](https://github.com/joshuarli/iac/pull/34) as `5926bfbf64bbc3a13dd0807fdf9a751557b90b01`.* |
-| CO-3 | Receiver and agent: profiles, freshness, finite services. | Two upload intervals, clock skew and delayed uploads give the right state; existing hosts read exactly as before. *Merged in #134 as `855e72ca14dd04317bdf55fee1cd8c6a4ce75754`, not deployed; [profiles](architecture.md#collection-profiles), [finite services](integration.md#finite-services). Hosts without a profile are proven unchanged against responses recorded from release `4ec18abadc83`.* |
-| CO-4 | Retirement and churn: retire, reconcile, bounds on what retired hosts keep. | Hundreds of synthetic host lifetimes in sequence and together; same name with different machines; history still readable after retirement; a revoked token is refused. *Merged in #135 as `54b687eced4eac1d99b87e1e84f6bb05da10a939`, not deployed; [retirement](architecture.md#host-retirement). Retired hosts expire by the ordinary retention and keep only a registration, so no existing data is deleted.* |
-| CO-5 | `statsctl`: workloads by host, release, backend, operation and outcome, with real receiver queries, coverage and units; the agent skill. | The owner's ten questions are answered or honestly refused; missing never reads as zero; no total is computed from a truncated list. *Merged in #136 as `325523405daa0529e6e3e9fe889816c430330d3d`, not deployed; [workloads](integration.md#workloads), [which command answers what](operations.md#what-the-compute-hosts-did).* |
-| CO-6 | Production: `boxes` observed with the economical profile, Boxes registered, measured overhead, a comparison across releases or backends. | Within the budgets below, or the measured miss reported. |
+| CO-3 | Receiver and agent: profiles, freshness, finite services. | Two upload intervals, clock skew and delayed uploads give the right state; existing hosts read exactly as before. *Merged in #134 as `855e72ca14dd04317bdf55fee1cd8c6a4ce75754`, deployed with CO-6; [profiles](architecture.md#collection-profiles), [finite services](integration.md#finite-services). Hosts without a profile are proven unchanged against responses recorded from release `4ec18abadc83`.* |
+| CO-4 | Retirement and churn: retire, reconcile, bounds on what retired hosts keep. | Hundreds of synthetic host lifetimes in sequence and together; same name with different machines; history still readable after retirement; a revoked token is refused. *Merged in #135 as `54b687eced4eac1d99b87e1e84f6bb05da10a939`, deployed with CO-6; [retirement](architecture.md#host-retirement). Retired hosts expire by the ordinary retention and keep only a registration, so no existing data is deleted.* |
+| CO-5 | `statsctl`: workloads by host, release, backend, operation and outcome, with real receiver queries, coverage and units; the agent skill. | The owner's ten questions are answered or honestly refused; missing never reads as zero; no total is computed from a truncated list. *Merged in #136 as `325523405daa0529e6e3e9fe889816c430330d3d`, deployed with CO-6; [workloads](integration.md#workloads), [which command answers what](operations.md#what-the-compute-hosts-did).* |
+| CO-6 | Production: `boxes` observed with the economical profile, Boxes registered, measured overhead, a comparison across releases or backends. | Within the budgets below, or the measured miss reported. *Deployed on 2026-12-23 as `327179ed8351`. Native and container jobs are compared; releases cannot be yet. After one hour every budget but traffic holds: about 40 MB a month instead of 20. The reading after 24 hours is open; [results](#co-6-deployment).* |
 | CO-7 | Short-lived hosts end to end in local disposable VMs. A cloud trial needs the owner's approval and a cost limit. | Create, enroll, observe, retire, and every failure between them. |
 
 Changes that delete production history need the owner's approval first. No per-job CPU, memory or I/O figure is reported unless a cgroup or process accounting of that job supports it.
@@ -77,144 +77,70 @@ Budgets, as targets and not claims: enabled telemetry adds at most 5 ms at p95 t
 
 ### CO-6 deployment
 
-Not started: every step from 2 on changes production and needs the owner's go-ahead. It creates no cloud resource and costs nothing.
+Done on 2026-12-23, except the reading after 24 hours. It created no cloud resource and cost nothing. The commands, step by step, are in this section as of `5c20fd0`.
 
-Rules for a rollback:
+| What | Result |
+| --- | --- |
+| Receiver | Release `327179ed8351` runs since 20:51 UTC. It was down for about 11 s for the backup. The five expected hosts and all services read as before; hosts without a profile stayed on `default` |
+| `boxes` | `h_499d9666037ba7a8245f9344253379e0`, `economical`, reporting |
+| Service `boxes` | `finite`, for `boxes` and Threadripper |
+| No duplicates | On `boxes` 7 receipts were acknowledged and Stats had 7 events, also after another send. On Threadripper it was 44 and 44 |
+| Outcomes seen | `ok`, `failed`, `cancelled` and `lost`. The last two came from jobs that ended before reporting was turned on, so the first send also reported those |
 
-- During a rollback of the receiver, administer no hosts (register, retire, rotate), because release `4ec18abadc83` can rotate the token of a retired host.
+Budgets:
+
+| Budget | Measured |
+| --- | --- |
+| At most 5 ms at p95 for a local Boxes command | 2.5 ms: 37.8 ms without receipts and 40.3 ms with them, 100 commands each |
+| At most 5% latency for a workload | 1.1% at most: the median of three runs was 4.49 s before the agent, then 4.50 s and an hour later 4.54 s with it |
+| At most 16 MiB of memory | 3.6 MB (`VmHWM` 3,572 kB) |
+| At most 1 millicore | 0.03 millicores: 11 ticks in 3,664 s |
+| Below 20 MB a month | **Missed: about 40 MB a month.** 56,424 bytes left in 3,664 s, 12 uploads |
+| No additional daemon | The hourly send uses the crond that runs on `boxes` anyway: [iac #39](https://github.com/joshuarli/iac/pull/39), not installed yet |
+
+The figures for CPU and traffic come from one hour, not a day, so they are early.
+
+An upload sends about 4.3 KB. Each one opens a new TLS connection, because five minutes lie between them, and five reads of `/health` with `wget` sent 2.6 KB each, so probably more than half of it is the connection and not the samples. Nothing was changed for this. The choices are to accept 40 MB, which is 4% of the 1 GB a month that Google lets out for free, or to upload less often, which also makes `boxes` read stale later. By that estimate, an upload every 15 minutes would still send about 22 MB.
+
+Native and container jobs on Threadripper, 20 each of `sha256sum` over 56 MB, all `ok`: the median was 302 ms native and 214 ms in a container, p95 351 ms and 439 ms. This does not say which backend is faster: the host was busy, the runs were few, and the two had different limits. Durations include starting the job.
+
+The [ten questions](operations.md#what-the-compute-hosts-did) were asked of production. Eight have an answer. Two are refused, with the reason: the work per CPU-second of a backend, because no job is accounted for on its own, and the comparison with the previous release, because only 0.5.0 has sent anything.
+
+Found on the way:
+
+- `make add-host` fails for a Linux host on a machine that cannot run aarch64 programs, such as Threadripper, because `make agent-build` builds both architectures. After the x86_64 half is built, run `deploy/add-host.sh NAME SSH PROFILE`, which the target would call.
+- Boxes names an operation `boxes.job.detach` but never sends it. The job's own end is reported, so no work is missing.
+- `boxes receipts send` ends with status 0 when another send is at work, so `receipts ls` can still count pending ones right after it.
+
+What remains:
+
+1. The reading after 24 hours, from 21:20 UTC on 2026-12-24. Compare it with the start: pid 45246, time 1798060778, 3 ticks, 41,602 bytes. At 100 ticks a second, 1 millicore is 8,640 ticks a day; 20 MB a month is 666,000 bytes a day. The counter does not include SSH, because Tailscale answers that itself: 2 MB sent over SSH added nothing. Start again if the pid changed.
+
+   ```sh
+   ssh josh@boxes 'pid=$(cat /run/stats.pid); echo "pid $pid"; date +%s; awk "{print \$14 + \$15}" "/proc/$pid/stat"; grep -E "VmHWM|VmRSS" "/proc/$pid/status"; cat /sys/class/net/tailscale0/statistics/tx_bytes'
+   ```
+
+2. Removing the backup, 4.1 GB, once the owner approves:
+
+   ```sh
+   sh deploy/native/guest-ssh.sh 'rm -r /var/lib/stats-node/pre-co6'
+   ```
+
+3. Comparing releases, once a Boxes version after 0.5.0 has run.
+
+Rules for a rollback of the receiver, `make stats-rollback RELEASE=4ec18abadc83`:
+
+- During it, administer no hosts (register, retire, rotate), because release `4ec18abadc83` can rotate the token of a retired host.
 - A release before the 200-host list cannot show services in its dashboard or `statsctl` once one service lists more than 64 hosts. Shorten that list before rolling back.
 - Release `4ec18abadc83` opens the new database, but it ignores profiles and lifecycles: `boxes` reads offline between uploads until the receiver goes forward again.
 
-Run everything on Threadripper, in one shell, at the root of the clean primary checkout on `master`.
-
-**1. Check the start (reads only).** Stop if a command fails or the receiver is not `ok`.
-
-```sh
-cd ~/repos/stats && git switch master && git pull --ff-only && git status --short
-export IAC_ROOT=$HOME/repos/iac PATH=/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin:$PATH
-statsctl() { node --experimental-strip-types cloudflare/src/cli/statsctl.ts "$@"; }
-online=stuff-primary,stats-recovery-vm,sentry,threadripper,m1-max   # `tim` and `lisa` were already offline on 2026-12-23
-gh run list --branch master --limit 3
-make stats-deploy-check
-statsctl check hosts --hosts "$online" --json
-sh deploy/native/guest-ssh.sh 'du -sk /var/lib/stats-node/main; df -k /var/lib/stats-node; ls /var/lib/stats-node'
-ssh josh@boxes 'boxes --version && boxes ls && test ! -e /var/lib/boxes/stats.json && free -m'
-```
-
-The free space must exceed twice the data directory, and `pre-co6` must not exist.
-
-**2. Back up the stopped receiver.** Ingest is down while it copies, about 15 s for 3.8 GB; the `trap` starts it again if the copy fails.
-
-```sh
-NATIVE_GUEST_TIMEOUT=600 sh deploy/native/guest-ssh.sh 'set -eu; test ! -e /var/lib/stats-node/pre-co6; trap "rc-service stats-node.main start" EXIT; rc-service stats-node.main stop; cp -a /var/lib/stats-node/main /var/lib/stats-node/pre-co6'
-```
-
-**3. Deploy the receiver and check that nothing changed for the present hosts.**
-
-```sh
-make stats-deploy
-curl -fsS https://stats.17166969.xyz/health
-make smoke-deployed
-statsctl check hosts --hosts "$online" --json
-statsctl hosts --window 1h
-statsctl services
-statsctl observe application --service stuff --by outcome --window 1h
-```
-
-If one of the hosts or services reads worse than in step 1, run `make stats-rollback RELEASE=4ec18abadc83` and stop. Nothing is registered yet, so the rollback loses nothing.
-
-**4. Measure `boxes` before it has an agent.** The first command compares boxes with and without receipts in its own two data directories; its receipts go nowhere. The second is a workload to repeat with the agent.
-
-```sh
-scp bench/boxes-receipts.xsh josh@boxes:
-ssh josh@boxes 'set -eu; mkdir co6-measure; tools=$(sed -n "s|^exec \(.*\)/bin/boxes .*|\1/boxes/.tools/bin|p" /usr/local/bin/boxes); "$tools/xsh" boxes-receipts.xsh -- /usr/local/bin/boxes "$HOME/co6-measure" 50; rm -r co6-measure boxes-receipts.xsh'
-workload='time sh -c "i=0; while [ \$i -lt 20 ]; do cat /opt/boxes*/boxes/.tools/bin/xsh | sha256sum >/dev/null; i=\$((i + 1)); done"'
-for round in 1 2 3; do ssh josh@boxes "$workload"; sleep 60; done
-```
-
-The budget is 5 ms between the two p95 values. Repeat a run whose two maxima differ wildly: the VM shares its CPU and is throttled after a burst.
-
-**5. Register `boxes` and install the agent.**
-
-```sh
-make add-host NAME=boxes SSH=josh@boxes PROFILE=economical
-statsctl hosts --name boxes --json
-host=$(statsctl hosts --name boxes --json | jaq -er '.payload.hosts | if length == 1 then .[0].hostId else error("not one host") end')
-```
-
-The host must read `reporting` with the profile `economical`.
-
-**6. Register the service and turn receipts on.** No token is printed. The service also lists Threadripper, for step 8.
-
-```sh
-threadripper=h_86a98a784c7124f81bf544462d520e49
-credential=$HOME/.config/stats/services/boxes.json
-statsctl service create --name boxes --lifecycle finite --host "$host,$threadripper" --credential-file "$credential"
-jaq -j .ingestToken "$credential" | ssh josh@boxes 'umask 077; mkdir -p ~/.config/boxes; cat > ~/.config/boxes/stats-token'
-configuration() { jaq -n --arg host "$1" '{endpoint: "https://stats.17166969.xyz", service: "boxes", host: $host, token_file: "/home/josh/.config/boxes/stats-token"}'; }
-configuration "$host" | ssh josh@boxes 'umask 077; cat > /var/lib/boxes/stats.json.new && mv /var/lib/boxes/stats.json.new /var/lib/boxes/stats.json'
-ssh josh@boxes 'boxes receipts ls --json'
-```
-
-The last answer must say `configured` and an empty `problem`.
-
-**7. Run one real job, and send it again.** The second `send` must not change what Stats has.
-
-```sh
-ssh josh@boxes 'set -eu; boxes new co6 --template native; boxes exec co6 --detach -- sha256sum /opt/boxes/boxes/.tools/bin/xsh; boxes jobs wait co6 1; boxes rm co6 --discard; boxes receipts send; boxes receipts ls'
-statsctl observe application --service boxes --by operation --window 1h
-ssh josh@boxes 'boxes receipts send; boxes receipts ls'
-statsctl observe application --service boxes --by operation --window 1h
-```
-
-Stats must have received as many operations as `receipts ls` counts as acknowledged: `boxes.env.create`, `boxes.job.detach`, `boxes.job.native` and `boxes.env.remove`, once each.
-
-**8. Compare the backends, on Threadripper.** `boxes` has no container engine, so it can only run native jobs. Releases cannot be compared yet either: 0.4.0 never sent a receipt, so that needs the version after 0.5.0. This runs the same small job 20 times with each backend, in a data directory of its own.
-
-```sh
-export BOXES_DATA=$HOME/.local/share/boxes-co6; boxes=$IAC_ROOT/bin/boxes
-mkdir "$BOXES_DATA" && touch "$BOXES_DATA/.boxes-data"
-(umask 077; mkdir -p ~/.config/boxes; jaq -j .ingestToken "$credential" > ~/.config/boxes/stats-token; configuration "$threadripper" > "$BOXES_DATA/stats.json")
-input=$HOME/alpine/bundles/boxes-5926bfbf64bbc3a13dd0807fdf9a751557b90b01.tar
-for template in native container; do "$boxes" new "co6-$template" --template "$template"; "$boxes" exec "co6-$template" -- sh -c 'cat > input.tar' < "$input"; done
-for job in $(seq 20); do for template in native container; do "$boxes" exec "co6-$template" --detach -- sha256sum input.tar; "$boxes" jobs wait "co6-$template" "$job"; done; done
-for template in native container; do "$boxes" rm "co6-$template" --discard; done
-"$boxes" receipts send; "$boxes" receipts ls
-statsctl observe application --service boxes --by backend --backend any --host "$threadripper" --window 1h
-unset BOXES_DATA
-```
-
-Report jobs, success and durations. Durations include starting the job; no figure per CPU-second can be given.
-
-**9. Measure the agent over a day.** Take the reading twice, 24 hours apart, then repeat the workload of step 4.
-
-```sh
-ssh josh@boxes 'pid=$(cat /run/stats.pid); date +%s; awk "{print \$14 + \$15}" "/proc/$pid/stat"; grep -E "VmHWM|VmRSS" "/proc/$pid/status"; cat /sys/class/net/tailscale0/statistics/tx_bytes'
-for round in 1 2 3; do ssh josh@boxes "$workload"; sleep 60; done
-```
-
-| Budget | How to read it |
-| --- | --- |
-| 16 MiB of memory | `VmHWM` |
-| 1 millicore | At most 8,640 ticks more after 24 hours (100 ticks a second); start again if the pid changed |
-| 20 MB a month | At most 666,000 bytes more after 24 hours. Tailscale answers SSH itself, so this counter holds little but the traffic to Stats. This budget is at risk: five `wget` reads of `/health` sent 13 KB on 2026-12-23, and at that rate 8,640 uploads a month need 23 MB before their content |
-| 5% latency for a workload | The median of the workload's three times, against step 4 |
-
-**10. Answer the ten questions** with the commands in [operations](operations.md#what-the-compute-hosts-did), record the results here and in CO-6, and remove the backup with the owner's approval:
-
-```sh
-sh deploy/native/guest-ssh.sh 'rm -r /var/lib/stats-node/pre-co6'
-```
-
-**Undo, from the last step to the first.** Skip what was not done. Revoking the token deletes the service registration, not its events. Retire the host before a receiver rollback, not during it.
+To take `boxes` out again, before any receiver rollback. Revoking the token deletes the service registration, not its events:
 
 ```sh
 ssh josh@boxes 'rm -f /var/lib/boxes/stats.json ~/.config/boxes/stats-token'
-rm -f ~/.local/share/boxes-co6/stats.json ~/.config/boxes/stats-token
 ssh josh@boxes 'doas rc-service stats stop; doas rc-update del stats default'
-statsctl host retire --host "$host" --reason co-6-undone
+statsctl host retire --host h_499d9666037ba7a8245f9344253379e0 --reason co6-undone
 statsctl service token revoke --service boxes
-make stats-rollback RELEASE=4ec18abadc83
 ```
 
 ## Campaign: Stats Signal
