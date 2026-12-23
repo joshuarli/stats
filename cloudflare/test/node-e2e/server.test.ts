@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { AddressInfo } from "node:net";
+import { comparisonBounds } from "../../src/deployments/compare.ts";
 import { encodeFrame, type SourceBatch } from "../../src/ingest/encode.ts";
+import { histogramBucket } from "../../src/observe/ingest/frames.ts";
+import type { IntervalFrame } from "../../src/observe/ingest/model.ts";
 import { agentDeliversABatch } from "../agent-e2e/flow.ts";
 import { identityProxy } from "../cli/node-server.ts";
+import { runCli } from "../cli/support.ts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const SCRATCH = resolve(ROOT, "../.work/tmp");
@@ -318,6 +322,62 @@ await test("startup identity exposes its release on health and full details on t
     assert.equal((JSON.parse(health) as { release: string }).release, "release-123");
     assert.doesNotMatch(health, /abcdef1234567890|node|schema/u);
   } finally {
+    server.child.kill("SIGTERM");
+    await server.exited();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+function minuteFrames(window: { readonly fromMs: number; readonly toMs: number }, id: string, durationMs: number): IntervalFrame[] {
+  const frames: IntervalFrame[] = [];
+  for (let fromMs = window.fromMs; fromMs < window.toMs; fromMs += 60_000) {
+    const sequence = frames.length + 1;
+    frames.push({
+      schemaVersion: 1, producer: { id, startedAtMs: window.fromMs }, sequence, fromMs, toMs: fromMs + 60_000, final: fromMs + 60_000 === window.toMs,
+      totals: { recorded: 2 * sequence, failed: 0, invalid: 0, sampledOut: 0, eventsDropped: 0 },
+      series: [{ release: "1.0.0", operation: "note.save", outcome: "ok", count: 2, kept: 2, durationMsSum: 2 * durationMs, durationMsMax: durationMs, buckets: [[histogramBucket(durationMs), 2]], work: {} }],
+      overflow: { series: 0, count: 0, failed: 0 }
+    });
+  }
+  return frames;
+}
+
+await test("statsctl verify passes a faster release only when every expected producer reported to the server", async () => {
+  const dataDir = mkdtempSync(join(SCRATCH, "node-e2e-coverage-"));
+  const server = await start(dataDir);
+  const proxy = await identityProxy(Number(new URL(server.origin).port), []);
+  const origin = `http://localhost:${(proxy.address() as AddressInfo).port}`;
+  const post = async (path: string, body: unknown, token?: string): Promise<unknown> => {
+    const response = await fetch(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) });
+    const text = await response.text();
+    assert.ok(response.ok, `${path}: ${response.status} ${text}`);
+    return JSON.parse(text);
+  };
+  try {
+    const { hostId } = await post("/api/v1/admin/hosts", { name: "coverage" }) as { hostId: string };
+    const releasedAtMs = Date.now() - 3 * 3_600_000;
+    const { before, after } = comparisonBounds(releasedAtMs, "1h");
+    for (const [service, reportedAfter, code, verdict] of [["whole", ["c", "d"], 0, "improved"], ["short", ["c"], 5, "insufficient-coverage"]] as const) {
+      const tokens = await post("/api/v1/admin/services", { name: service, hostIds: [hostId], healthUrl: `${server.origin}/health` }) as { deployToken: string; ingestToken: string };
+      const declared = await runCli(["service", "update", "--service", service, "--expected-producers", "2", "--origin", origin]);
+      assert.equal(declared.code, 0, declared.stderr);
+      for (const [version, atMs] of [["1.0.0", releasedAtMs - 3 * 3_600_000], ["1.1.0", releasedAtMs]] as const) {
+        await post(`/ingest/services/${service}/deployments`, { markerId: version, version, hostIds: [hostId], atMs }, tokens.deployToken);
+      }
+      for (const [window, ids, durationMs] of [[before, ["a", "b"], 20], [after, reportedAfter, 10]] as const) {
+        for (const id of ids) await post(`/ingest/observe/v1/${service}/batches`, { events: [], intervals: minuteFrames(window, id, durationMs) }, tokens.ingestToken);
+      }
+      const policy = join(dataDir, `${service}.json`);
+      writeFileSync(policy, JSON.stringify({ schema: "statsctl-policy/1", id: "coverage", hypothesis: "The new build saves notes faster than the old one.", service, metric: "application.duration", operation: "note.save", direction: "decrease", minChangePercent: 10, floor: 1, window: "1h" }));
+      const run = await runCli(["verify", "--service", service, "--deployment", "latest", "--policy", policy, "--origin", origin, "--json"]);
+      assert.equal(run.code, code, run.stdout + run.stderr);
+      const { payload } = JSON.parse(run.stdout) as { payload: { verdict: string; producerCoverage: { after: { state: string; expected: number; basis: string; reported: number } } } };
+      assert.equal(payload.verdict, verdict);
+      const coverage = payload.producerCoverage.after;
+      assert.deepEqual([coverage.state, coverage.expected, coverage.basis, coverage.reported], [code === 0 ? "sufficient" : "insufficient", 2, "declared", reportedAfter.length]);
+    }
+  } finally {
+    proxy.close();
     server.child.kill("SIGTERM");
     await server.exited();
     rmSync(dataDir, { recursive: true, force: true });

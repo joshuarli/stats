@@ -43,7 +43,7 @@ macOS, or Linux with user and network namespaces enabled.
 | Producer APIs (TypeScript and Rust) | `cloudflare/test/producer/`, `packages/stats-producer/` tests; fleet consumers: discover and tansu |
 | STB2/STA2 wire and stored history | `fixtures/v2/`, `agent/tests/conformance.rs`, `cloudflare/test/ingest/`, `cloudflare/test/binary/` |
 | Ingest, auth, health, history, projects and observation endpoints | `cloudflare/test/api.test.ts`, `cloudflare/test/node/`, `cloudflare/test/observe-e2e/` |
-| Ongoing incident, silent producers and producer coverage | `cloudflare/test/observe/incident.test.ts` (fixtures shaped like the 2026-12-19 outage), `cloudflare/test/cli/service-check.test.ts`, `cloudflare/test/cli/verify-service.test.ts`, `deploy/observer/observer.test.mts` |
+| Ongoing incident, silent producers and producer coverage | `cloudflare/test/observe/incident.test.ts` (fixtures shaped like the 2026-12-19 outage), `cloudflare/test/cli/service-check.test.ts`, `cloudflare/test/cli/verify-service.test.ts`, `cloudflare/test/node-e2e/server.test.ts` (`statsctl verify` against a running server), `deploy/observer/observer.test.mts` |
 | Config, migration and persisted state | `cloudflare/test/migration.test.ts`, `cloudflare/test/local/upgrade.test.ts` (needs the baseline build) |
 | Dashboard behavior and assets | `cloudflare/test/ui/` |
 | Performance | `make ingest-bench`, `make dashboard-bench`, [benchmarks](../bench/README.md) |

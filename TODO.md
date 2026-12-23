@@ -15,9 +15,9 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 ### STA-161 · P2 · The observer's public registry probes do not take the public path
 
 - **Area:** Operations · Observer
-- **Where:** deploy/observer/stuff-content.json; deploy/observer/observer.mjs (`contentCheck`); docs/openorange.md#independent-observer
-- **Problem:** The 14 content targets with `"path": "public"` set no `resolve` address, so the observer uses the host's resolver. Since 2026-12-21 Threadripper's `/etc/hosts` sends the Stuff names to its tailnet address `100.98.145.91`. On 2026-12-23 an unpinned request from that host connected there and got no `cf-ray` header, while a pinned one reached Cloudflare. The public targets therefore repeat the 14 `direct` ones, and `content.jsonl` records them as `public`: a Cloudflare or tunnel outage would look healthy. The `crates`, `npm`, `pypi` and `mirror` checks in `--http` have the same fault.
-- **Recommendation:** Choose one. (1) Look the addresses up at a public resolver and pin them, and fail an answer without `cf-ray`; Cloudflare can change the addresses, so do not write them into the file. Lengthen the interval in the same change. At 15 seconds the 12 targets under 256 KiB would send 69,120 requests a day through the `stuff-failover` Worker, whose free quota is 100,000 for the whole account; the other two add 576 and the `--http` checks 5,760. All 14 every five minutes send 4,032. (2) Drop the public targets, or label them `direct`, and leave the public path to Stuff's registry watch and the outside watch. Until then, do not read `public` rows since 2026-12-21 as evidence about Cloudflare or the tunnel. These figures come from the configuration and measured body sizes, not from Cloudflare's own count.
+- **Where:** deploy/observer/stuff-content.json; docs/openorange.md#public-path-records-since-2026-12-21; IaC `inventory/workloads/stats.toml` (`--http`)
+- **Problem:** Since 2026-12-21 Threadripper's `/etc/hosts` sends the Stuff names to its tailnet address, so the deployed observer's 14 `public` content targets repeat the `direct` ones, and its `crates`, `npm`, `pypi` and `mirror` checks in `--http` take the same path. The source no longer has `public` targets and refuses them.
+- **Recommendation:** Remove those four `--http` checks in IaC, leaving `niceforge`, and deploy the observer. The content targets already cover their URLs.
 - **Fix with:** none
 - **Effort:** S
 
