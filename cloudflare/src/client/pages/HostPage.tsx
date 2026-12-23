@@ -2,10 +2,10 @@ import { createEffect, createMemo, createSignal, Errored, For, Loading, refresh,
 import type { JSX } from "@solidjs/web";
 import { useParams } from "@solidjs/router";
 import type { HostHistories } from "../history";
-import { getHostHistories, getSummary, getSystem, type Host } from "../api";
+import { getHost, getHostHistories, getSummary, getSystem, type Host } from "../api";
 import { createServiceResources, ServiceResourcesView } from "../components/ServiceResources";
 import { lastCell } from "../metrics";
-import { errorMessage } from "../format";
+import { dateTime, errorMessage } from "../format";
 import { duration } from "../health";
 import { createUpdateEffect } from "../effect";
 import { createListQuery, createRefreshRetention, loadQuery, loadServices } from "../queries";
@@ -64,7 +64,10 @@ function HostLoader(props: { readonly hostId: string }): JSX.Element {
   const { hosts, range } = useTelemetry();
   const hostId = props.hostId;
   const queries = createHostQueries(hostId);
-  const host = createMemo(() => hosts().find(candidate => candidate.hostId === hostId));
+  const listed = createMemo(() => hosts().find(candidate => candidate.hostId === hostId));
+  const isListed = createMemo(() => listed() !== undefined);
+  const unlisted = createMemo(() => isListed() ? null : loadQuery(signal => getHost(hostId, signal)));
+  const host = createMemo(() => listed() ?? unlisted() ?? undefined);
   return (
     <Show
       when={host()?.hostId}
@@ -78,7 +81,7 @@ function HostLoader(props: { readonly hostId: string }): JSX.Element {
         />
       }
     >
-      {id => <HostView host={hosts().find(candidate => candidate.hostId === id)!} queries={queries} />}
+      {_id => <HostView host={host()!} queries={queries} />}
     </Show>
   );
 }
@@ -164,6 +167,9 @@ function HostView(props: { readonly host: Host; readonly queries: ReturnType<typ
         }
       >
       </PageHeader>
+      <Show when={props.host.retired}>
+        {retired => <Notice>Retired {dateTime(retired().atMs)}: {retired().reason}. Its history stays here until it expires.</Notice>}
+      </Show>
       <Show when={hostsError() === null ? refreshError() : errorMessage(hostsError())}>
         {(message) => <Notice tone="warn">{message()}</Notice>}
       </Show>

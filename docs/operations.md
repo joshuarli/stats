@@ -750,6 +750,19 @@ Schema version 14 adds the profile and the service lifecycle. The release before
 45-second rule, so an economical host reads offline between uploads, and a finite service
 without a health URL reads `missing`. The registrations are still there after rolling
 forward again.
+
+Retire a machine that is gone for good, by ID because names repeat:
+
+```sh
+statsctl hosts --json
+statsctl host retire --host h_... --reason worker-destroyed
+statsctl hosts --retired --json
+```
+
+[Host retirement](architecture.md#host-retirement) says what that keeps and refuses. Schema
+version 15 adds it. Release `4ec18abadc83` opens such a database, lists retired hosts as
+revoked and refuses their tokens. If that release rotates such a token, the token works until
+the newer release runs again, which refuses it.
 `make node-e2e` runs `deploy/deployed-smoke.sh` and the real agent against a
 local instance.
 
@@ -769,7 +782,7 @@ pnpm --dir cloudflare -s statsctl check hosts --hosts threadripper --max-age 2m 
 ```
 
 Exit 7 means at least one expected host is missing, ambiguous, revoked,
-or stale. The check uses the server receipt timestamp, so a dashboard
+retired, or stale. Take a retired host out of the expected list. The check uses the server receipt timestamp, so a dashboard
 snapshot can return HTTP 200 while this check fails. A host with a
 [collection profile](architecture.md#collection-profiles) is judged by its registered
 interval, and can also be `offline`, `awaiting-first-observation` or `unknown`. An explicit

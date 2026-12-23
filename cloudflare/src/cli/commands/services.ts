@@ -530,7 +530,7 @@ export const serviceUpdateCommand = defineCommand<Service>({
     "expected-producers": { type: "string", placeholder: "N|none", description: "producer instances that should be reporting; fewer is insufficient coverage in service check and verify, and at least this many suppresses silence; none clears it" }
   },
   examples: ["statsctl service update --service discover --health-url https://hq.17166969.xyz/healthz"],
-  limitations: ["A host that is unknown or revoked is rejected and nothing changes."],
+  limitations: ["A host that is unknown or revoked is rejected and nothing changes. A retired host can stay in the list it is already in, but cannot be added."],
   async run(context) {
     const name = requireService(context);
     const healthUrl = context.option("health-url");

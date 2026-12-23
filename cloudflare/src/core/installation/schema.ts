@@ -132,6 +132,16 @@ const MIGRATIONS: readonly Migration[] = [
       addColumn(sql, "hosts", "last_rejected_at_ms", "INTEGER");
       addColumn(sql, "services", "lifecycle", "TEXT NOT NULL DEFAULT 'continuous' CHECK (lifecycle IN ('continuous', 'finite'))");
     }
+  },
+  {
+    version: 15,
+    statements: [],
+    apply: sql => {
+      addColumn(sql, "hosts", "retired_at_ms", "INTEGER");
+      addColumn(sql, "hosts", "retired_reason", "TEXT");
+      sql.run("CREATE INDEX IF NOT EXISTS hosts_active ON hosts (host_id) WHERE retired_at_ms IS NULL");
+      sql.run("CREATE INDEX IF NOT EXISTS hosts_by_retirement ON hosts (retired_at_ms, host_id) WHERE retired_at_ms IS NOT NULL");
+    }
   }
 ];
 

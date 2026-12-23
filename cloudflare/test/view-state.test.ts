@@ -65,6 +65,7 @@ describe("host status", () => {
     expect(statusFor({ ...host, online: true, freshness: "reporting" }, now).label).toBe("online");
     expect((["stale", "offline", "unknown", "awaiting-first-observation"] as const).map(freshness => statusFor({ ...host, freshness }, now).label)).toEqual(["stale", "offline", "unknown", "no samples"]);
     expect(statusFor({ ...host, revoked: true, freshness: "unknown" }, now).label).toBe("revoked");
+    expect(statusFor({ ...host, revoked: true, retired: { atMs: now, reason: "destroyed" } }, now).label).toBe("retired");
   });
 
   it("keeps the earlier states for a host without one", () => {

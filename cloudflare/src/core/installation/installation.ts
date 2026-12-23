@@ -25,9 +25,10 @@ import { UUID, type DeploymentHistory, type DeploymentPoll } from "../../deploym
 import { hasSettledWindow, rememberSettledWindow, initializeDeployments, purgeDeployments, readDeployments, readLatestDeployment, readDeploymentSync, readVersions, readVersionIds, saveDeploymentPoll } from "../../deployments/store.ts";
 import { readLimitedBytes, readLimitedText } from "../../body.ts";
 import { reportError } from "../../observe/producer/report.ts";
-import { hostHistoryClass, hostHistoryExtent, OperationRun, projectHistoryClass, projectHistoryExtent, affectedBy, type HostHistoryResolution, type OperationSink } from "../../operations.ts";
+import { hostHistoryClass, hostHistoryExtent, OperationRun, projectHistoryClass, projectHistoryExtent, type HostHistoryResolution, type OperationSink } from "../../operations.ts";
 import type { Clock, Scheduler } from "../ports.ts";
 import type { SqlDatabase, SqlScopes } from "../sql.ts";
+import { MAX_RETIREMENT_BODY_BYTES, readRetiredHosts, RETIRED_PAGE_RULE, retiredQuery, RETIREMENT_RULE, retirementReason, type HostRetirement } from "./host-retirement.ts";
 import { RawRowCache } from "./raw-rows.ts";
 import { rawWindowVolume, rolledWindowVolume } from "./window-volume.ts";
 import { etagMatches, failure, frameResponse, historyEtag, historyWindowKey, json, notModified, validName } from "./responses.ts";
@@ -82,6 +83,8 @@ type HostRow = {
   readonly window_count: number;
   readonly collection: string | null;
   readonly last_rejected_at_ms: number | null;
+  readonly retired_at_ms: number | null;
+  readonly retired_reason: string | null;
 };
 
 type SampleRow = {
@@ -103,13 +106,19 @@ export interface HostSummary {
   readonly freshness?: Freshness;
   /** The median interval between the host's newest samples by its own monotonic clock; null before two samples of one boot. */
   readonly observedSampleIntervalMs?: number | null;
+  /** Present only for a retired host, which has no freshness. */
+  readonly retired?: HostRetirement;
 }
+
+const RETIRED_CONFLICT = { ok: false, status: 409, code: "conflict", message: "the host is retired; register a new host instead" } as const;
 
 export interface LatestSample {
   readonly hostId: string;
   readonly receivedAtMs: number;
   /** Present only for a host registered with a collection profile: the age past which this sample no longer describes the host. */
   readonly staleAfterMs?: number;
+  /** Present only for a retired host. */
+  readonly retired?: HostRetirement;
   readonly sample: Sample;
 }
 
@@ -124,6 +133,10 @@ const CADENCE_SAMPLES = 5;
 
 function hostCollection(host: HostRow | undefined): Collection | null {
   return host === undefined || host.collection === null ? null : JSON.parse(host.collection) as Collection;
+}
+
+function hostRetirement(host: HostRow | undefined): HostRetirement | null {
+  return host === undefined || host.retired_at_ms === null ? null : { atMs: host.retired_at_ms, reason: host.retired_reason ?? "" };
 }
 
 export type AdminResult<T> =
@@ -205,7 +218,9 @@ export class InstallationCore {
     const collection = parsed?.collection ?? null;
     return this.unpublished().transaction((): AdminResult<{ hostId: string; collection: Collection | null }> => {
       const sql = this.unpublished();
-      if (this.host(sql, hostId) === undefined) return { ok: false, status: 404, code: "not_found", message: "host not found" };
+      const host = this.host(sql, hostId);
+      if (host === undefined) return { ok: false, status: 404, code: "not_found", message: "host not found" };
+      if (host.retired_at_ms !== null) return RETIRED_CONFLICT;
       sql.run("UPDATE hosts SET collection = ? WHERE host_id = ?", collection === null ? null : JSON.stringify(collection), hostId);
       this.touchHistory(sql, hostId);
       return { ok: true, value: { hostId, collection } };
@@ -221,8 +236,19 @@ export class InstallationCore {
     if (host === undefined) return { ok: false, status: 404, code: "not_found", message: "host not found" };
     const token = generateToken();
     const hash = await tokenHash(token);
-    this.unpublished().run("UPDATE hosts SET token_hash = ?, revoked_at_ms = NULL WHERE host_id = ?", hash, hostId);
-    return { ok: true, value: { hostId, token } };
+    const rotated = this.unpublished().rows("UPDATE hosts SET token_hash = ?, revoked_at_ms = NULL WHERE host_id = ? AND retired_at_ms IS NULL RETURNING host_id", hash, hostId);
+    return rotated.length === 0 ? RETIRED_CONFLICT : { ok: true, value: { hostId, token } };
+  }
+
+  /** Records the end of a host's life. A repeat answers the first retirement unchanged, so a controller can retry after a lost answer. */
+  retireHost(hostId: string, text: string | null): AdminResult<HostSummary> {
+    const reason = text === null ? null : retirementReason(text);
+    if (reason === null) return { ok: false, status: 400, code: "invalid_request", message: RETIREMENT_RULE };
+    const sql = this.unpublished();
+    const now = this.now();
+    sql.run("UPDATE hosts SET retired_at_ms = ?, retired_reason = ?, revoked_at_ms = COALESCE(revoked_at_ms, ?) WHERE host_id = ? AND retired_at_ms IS NULL", now, reason, now, hostId);
+    const host = this.host(sql, hostId);
+    return host === undefined ? { ok: false, status: 404, code: "not_found", message: "host not found" } : { ok: true, value: this.hostSummary(sql, host, now) };
   }
 
   async revokeHost(hostId: string): Promise<boolean> {
@@ -252,14 +278,24 @@ export class InstallationCore {
   async listHosts(): Promise<HostSummary[]> {
     const now = this.now();
     const sql = this.unpublished();
-    return sql.rows<HostRow>("SELECT * FROM hosts ORDER BY host_id").map(host => {
-      const collection = hostCollection(host);
-      const revoked = host.revoked_at_ms !== null;
-      const identity = { hostId: host.host_id, name: host.name, createdAtMs: host.created_at_ms, revoked, lastReceivedAtMs: host.last_received_at_ms };
-      if (collection === null) return { ...identity, online: !revoked && host.last_received_at_ms !== null && now - host.last_received_at_ms <= ONLINE_WINDOW_MS };
-      const freshness = hostFreshness(collection, { revoked, lastReceivedAtMs: host.last_received_at_ms, lastRejectedAtMs: host.last_rejected_at_ms }, now);
-      return { ...identity, online: freshness.state === "reporting", collection, freshness, observedSampleIntervalMs: this.observedSampleInterval(sql, host.host_id) };
-    });
+    return sql.rows<HostRow>("SELECT * FROM hosts WHERE retired_at_ms IS NULL ORDER BY host_id").map(host => this.hostSummary(sql, host, now));
+  }
+
+  /** The hosts that are not retired. `retiredHosts` counts the others, so an omission is visible; it is absent when there are none. */
+  private async hostList(): Promise<{ hosts: HostSummary[]; retiredHosts?: number }> {
+    const retired = this.unpublished().rows<{ n: number }>("SELECT count(*) AS n FROM hosts WHERE retired_at_ms IS NOT NULL")[0]!.n;
+    return { hosts: await this.listHosts(), ...(retired === 0 ? {} : { retiredHosts: retired }) };
+  }
+
+  private hostSummary(sql: SqlDatabase, host: HostRow, now: number): HostSummary {
+    const collection = hostCollection(host);
+    const retired = hostRetirement(host);
+    const revoked = retired !== null || host.revoked_at_ms !== null;
+    const identity = { hostId: host.host_id, name: host.name, createdAtMs: host.created_at_ms, revoked, lastReceivedAtMs: host.last_received_at_ms };
+    if (retired !== null) return { ...identity, online: false, ...(collection === null ? {} : { collection }), retired };
+    if (collection === null) return { ...identity, online: !revoked && host.last_received_at_ms !== null && now - host.last_received_at_ms <= ONLINE_WINDOW_MS };
+    const freshness = hostFreshness(collection, { revoked, lastReceivedAtMs: host.last_received_at_ms, lastRejectedAtMs: host.last_rejected_at_ms }, now);
+    return { ...identity, online: freshness.state === "reporting", collection, freshness, observedSampleIntervalMs: this.observedSampleInterval(sql, host.host_id) };
   }
 
   private observedSampleInterval(sql: SqlDatabase, hostId: string): number | null {
@@ -277,8 +313,11 @@ export class InstallationCore {
   async latest(hostId: string): Promise<LatestSample | null> {
     const sql = this.unpublished();
     const latest = this.latestSample(sql, hostId);
-    const collection = hostCollection(this.host(sql, hostId));
-    return latest === null || collection === null ? latest : { ...latest, staleAfterMs: freshnessLimits(collection).staleAfterMs };
+    if (latest === null) return null;
+    const host = this.host(sql, hostId);
+    const collection = hostCollection(host);
+    const retired = hostRetirement(host);
+    return { ...latest, ...(collection === null ? {} : { staleAfterMs: freshnessLimits(collection).staleAfterMs }), ...(retired === null ? {} : { retired }) };
   }
 
   async system(hostId: string): Promise<{ hostId: string; reportedAtMs: number; system: SystemInfo } | null> {
@@ -574,17 +613,19 @@ export class InstallationCore {
     try {
       const now = this.now();
       const finalized = sql.transaction(() => this.finalizeHours(sql, null));
-      const raw = affectedBy(sql, "DELETE FROM samples WHERE rowid IN (SELECT rowid FROM samples WHERE received_at_ms < ? LIMIT 1000)", now - RAW_RETENTION_MS);
-      const minute = affectedBy(sql, "DELETE FROM rollups WHERE rowid IN (SELECT rowid FROM rollups WHERE resolution = '1m' AND bucket_ms < ? LIMIT 1000)", now - MINUTE_RETENTION_MS);
-      const hour = affectedBy(sql, "DELETE FROM rollups WHERE rowid IN (SELECT rowid FROM rollups WHERE resolution = '1h' AND bucket_ms < ? LIMIT 1000)", now - HOUR_RETENTION_MS);
+      const { raw, minute, hour } = sql.transaction(() => {
+        const expire = (query: string, cutoff: number) => sql.rows<{ host_id: string }>(`${query} RETURNING host_id`, cutoff).map(row => row.host_id);
+        const samples = expire("DELETE FROM samples WHERE rowid IN (SELECT rowid FROM samples WHERE received_at_ms < ? LIMIT 1000)", now - RAW_RETENTION_MS);
+        const minutes = expire("DELETE FROM rollups WHERE rowid IN (SELECT rowid FROM rollups WHERE resolution = '1m' AND bucket_ms < ? LIMIT 1000)", now - MINUTE_RETENTION_MS);
+        const hours = expire("DELETE FROM rollups WHERE rowid IN (SELECT rowid FROM rollups WHERE resolution = '1h' AND bucket_ms < ? LIMIT 1000)", now - HOUR_RETENTION_MS);
+        for (const hostId of new Set([...samples, ...minutes, ...hours])) this.touchHistory(sql, hostId);
+        return { raw: samples.length, minute: minutes.length, hour: hours.length };
+      });
       const projectRows = purgeExpired(sql, now);
       const project = Math.max(projectRows.samples, projectRows.hours);
       expired = raw + minute + hour + projectRows.samples + projectRows.hours;
       backlog = [raw, minute, hour, projectRows.samples, projectRows.hours].filter(deleted => deleted >= RETENTION_BACKLOG_ROWS).length;
-      if (raw + minute + hour > 0) {
-        sql.run("UPDATE host_history_versions SET version = version + 1");
-        this.invalidateHistory();
-      }
+      if (raw + minute + hour > 0) this.invalidateHistory();
       await this.ports.scheduler.at(now + retentionDelayMs({ raw, minute, hour, project, pendingHours: finalized }));
     } catch (error) {
       console.error(JSON.stringify({ event: "alarm_failed", code: "internal" }));
@@ -594,7 +635,7 @@ export class InstallationCore {
 
   private authorize(sql: SqlDatabase, hostId: string, hash: string): { host: HostRow } | { code: "unauthorized" | "forbidden"; status: number } {
     const host = this.host(sql, hostId);
-    if (host === undefined || host.revoked_at_ms !== null || !constantTimeEqual(host.token_hash, hash)) return { code: "unauthorized", status: 401 };
+    if (host === undefined || host.revoked_at_ms !== null || host.retired_at_ms !== null || !constantTimeEqual(host.token_hash, hash)) return { code: "unauthorized", status: 401 };
     return { host };
   }
 
@@ -736,7 +777,18 @@ export class InstallationCore {
         return json({ lastRoundAtMs: row?.completed_at_ms ?? null });
       }
       if (path === "/ingest") return await this.ingest(request, operation);
-      if (path === "/hosts" && request.method === "GET") return json({ hosts: await this.listHosts() });
+      if (path === "/hosts" && request.method === "GET") return json(await this.hostList());
+      if (path === "/hosts/retired" && request.method === "GET") {
+        const query = retiredQuery(new URL(request.url).searchParams);
+        if (query === null) return failure("invalid_request", RETIRED_PAGE_RULE, 400);
+        const { rows, next } = readRetiredHosts<HostRow>(sql, query);
+        return json({ hosts: rows.map(host => this.hostSummary(sql, host, this.now())), next });
+      }
+      const single = /^\/hosts\/(h_[0-9a-f]{32})$/u.exec(path);
+      if (single !== null && request.method === "GET") {
+        const host = this.host(sql, single[1]!);
+        return host === undefined ? failure("not_found", "host not found", 404) : json(this.hostSummary(sql, host, this.now()));
+      }
       const latest = /^\/hosts\/(h_[0-9a-f]{32})\/latest$/u.exec(path);
       if (latest !== null && request.method === "GET") {
         const sample = await this.latest(latest[1]!);
@@ -799,7 +851,12 @@ export class InstallationCore {
         const result = await this.createHost(body.name, "collection" in body ? body.collection : undefined);
         return result.ok ? json(result.value, 201) : failure(result.code, result.message, result.status);
       }
-      if (path === "/admin/hosts" && request.method === "GET") return json({ hosts: await this.listHosts() });
+      if (path === "/admin/hosts" && request.method === "GET") return json(await this.hostList());
+      const retire = /^\/admin\/hosts\/(h_[0-9a-f]{32})\/retire$/u.exec(path);
+      if (retire !== null && request.method === "POST") {
+        const result = this.retireHost(retire[1]!, await readLimitedText(request, MAX_RETIREMENT_BODY_BYTES));
+        return result.ok ? json(result.value) : failure(result.code, result.message, result.status);
+      }
       const rotate = /^\/admin\/hosts\/(h_[0-9a-f]{32})\/rotate$/u.exec(path);
       if (rotate !== null && request.method === "POST") {
         const result = await this.rotateHost(rotate[1]!);

@@ -22,7 +22,7 @@ whose relative paths start in `cloudflare/`). `statsctl help workflow` and each 
   `warnings` and `payload.frames` before the numbers. `moreOperations`, `next` and a full `limit` mean
   the read is truncated; narrow the window, never loop it. Event reads take `limit` 1 to 5000: read the
   summary first. Reads cover whole minutes ending at the last completed minute.
-- **Diagnostics never mutate.** Only `service create|update|token rotate|token revoke`, `deploy mark` and
+- **Diagnostics never mutate.** Only `host retire`, `service create|update|token rotate|token revoke`, `deploy mark` and
   `backup *` change state, and only with the owner's authority for that environment. Never deploy, rotate
   credentials or resolve issues from an investigation. Tokens live in 0600 credential files, never in argv,
   logs or chat.

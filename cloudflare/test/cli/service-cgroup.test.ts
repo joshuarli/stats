@@ -68,6 +68,9 @@ await test("a host agent's newest sample says why a service has no cgroup data",
   const slower = (ageMs: number) => state("stats", "openrc.stats", false, { report: decodeHostCgroupReport({ receivedAtMs: NOW - ageMs, staleAfterMs: 450_000, sample: SAMPLES[LINUX] }) });
   assert.deepEqual([slower(450_000), slower(450_001)], ["not_in_window", "stale"]);
   assert.throws(() => decodeHostCgroupReport({ receivedAtMs: 1, staleAfterMs: "45s", sample: {} }), /invalid latest host staleAfterMs/u);
+  const gone = cgroupStatus({ service: "stats", unit: "openrc.stats", reported: false, host: { report: decodeHostCgroupReport({ receivedAtMs: NOW, retired: { atMs: NOW, reason: "gone" }, sample: SAMPLES[LINUX] }) }, nowMs: NOW });
+  assert.equal(gone.state, "stale");
+  assert.match(gone.detail, /the host was retired at/u);
   assert.throws(() => decodeHostCgroupReport({ receivedAtMs: 1 }), /invalid latest host sample/u);
 });
 

@@ -25,6 +25,8 @@ export interface HostCgroupReport {
   readonly receivedAtMs: number;
   /** The age past which this sample no longer describes the host; the online window unless the host is registered with a slower cadence. */
   readonly staleAfterMs: number;
+  /** When the host was retired; null while it is live. */
+  readonly retiredAtMs: number | null;
   readonly noHierarchy: boolean;
   readonly listed: ReadonlyMap<string, "measured" | "unavailable">;
 }
@@ -36,6 +38,9 @@ export function decodeHostCgroupReport(value: unknown): HostCgroupReport {
   if (typeof receivedAtMs !== "number" || !Number.isFinite(receivedAtMs)) throw new Error("invalid latest host receivedAtMs");
   const staleAfterMs = (value as { staleAfterMs?: unknown }).staleAfterMs ?? ONLINE_WINDOW_MS;
   if (typeof staleAfterMs !== "number" || !Number.isSafeInteger(staleAfterMs) || staleAfterMs <= 0) throw new Error("invalid latest host staleAfterMs");
+  const retired = (value as { retired?: { atMs?: unknown } }).retired;
+  const retiredAtMs = retired === undefined ? null : retired.atMs;
+  if (retiredAtMs !== null && (typeof retiredAtMs !== "number" || !Number.isSafeInteger(retiredAtMs))) throw new Error("invalid latest host retirement");
   const sample = (value as { sample?: unknown } | null)?.sample as { services?: unknown; unavailable?: unknown } | null | undefined;
   if (typeof sample !== "object" || sample === null) throw new Error("invalid latest host sample");
   const listed = new Map<string, "measured" | "unavailable">();
@@ -48,7 +53,7 @@ export function decodeHostCgroupReport(value: unknown): HostCgroupReport {
     }
   }
   if (sample.unavailable !== undefined && !Array.isArray(sample.unavailable)) throw new Error("invalid latest host unavailable groups");
-  return { receivedAtMs, staleAfterMs, noHierarchy: (sample.unavailable as unknown[] | undefined)?.includes("services") === true, listed };
+  return { receivedAtMs, staleAfterMs, retiredAtMs, noHierarchy: (sample.unavailable as unknown[] | undefined)?.includes("services") === true, listed };
 }
 
 /** Mirrors the host agent's unit_cgroup in agent/src/cgroup.rs: true when the agent can map the unit to a cgroup path. */
@@ -95,6 +100,7 @@ export function cgroupStatus(input: { readonly service: string; readonly unit: s
   if (reported === null) return { state: "no_usage_read", detail: "the service's usage could not be read, so the reason is unknown" };
   const { report } = host;
   if (report === null) return { state: "no_sample", detail: "the host's newest sample could not be read, so the reason is unknown" };
+  if (report.retiredAtMs !== null) return { state: "stale", detail: `the host was retired at ${new Date(report.retiredAtMs).toISOString()}, so it reports nothing any more` };
   const age = nowMs - report.receivedAtMs;
   if (age > report.staleAfterMs) return { state: "stale", detail: `the host's newest sample is ${ageText(age)} old (${new Date(report.receivedAtMs).toISOString()}), so the host is offline or not uploading and the reason is unknown` };
   if (report.noHierarchy) return { state: "not_applicable", detail: "the host agent has no cgroup v2 hierarchy to read, so no service has cgroup data on this host" };
