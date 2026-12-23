@@ -66,7 +66,9 @@ both cases it creates the host when the label is new, rotates the token when
 the server has the host but the target has no config, installs the binary,
 config, token, and service unit, and waits for a fresh receipt. It needs a
 tailnet device and SSH access to the target; `SSH=local`
-installs on the machine running the command. A rerun updates only the binary,
+installs on the machine running the command. With the `ephemeral` profile, on the
+command line or registered, it refuses to rotate instead: a target without a config is
+a new machine, so retire the host that has its name and rerun. A rerun updates only the binary,
 config, or service unit that changed. `PROFILE=economical` registers that
 [collection profile](architecture.md#collection-profiles) and writes the settings the
 server resolved into the agent's config; a later run without `PROFILE` keeps the

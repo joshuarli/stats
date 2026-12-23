@@ -42,7 +42,7 @@ process.stderr.write("\\n" + marker + "0\\n");
 await test("add-host registers a collection profile and installs the settings the receiver resolved", async () => {
   const settings = { sampleIntervalMs: 60_000, uploadIntervalMs: 300_000, requestTimeoutMs: 10_000, maxQueueSamples: 120, families: ["cpu", "load"] };
   const economical = { profile: "economical", ...settings };
-  const provision = async (options: { existing: boolean; known: object | null; registered: object | null; args: string[] }) => {
+  const provision = async (options: { existing: boolean; listed?: boolean; known: object | null; registered: object | null; args: string[] }) => {
     let installed: Record<string, unknown> | null = null;
     let requests: string[] = [];
     const result = await withWorkspace(async workspace => {
@@ -66,7 +66,7 @@ process.stderr.write("\\n" + marker + status + "\\n");
 *POST*|*PATCH*) printf '%s\\n' "$*" >> "$STUB_STATE/requests"; cat "$STUB_STATE/registered.json"; exit 0;;
 esac
 n=$(cat "$STUB_STATE/receipts" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_STATE/receipts"
-if [ "$n" = 1 ] && [ '${options.existing}' = false ]; then echo '{"hosts":[]}'; exit 0; fi
+if [ "$n" = 1 ] && [ '${options.listed ?? options.existing}' = false ]; then echo '{"hosts":[]}'; exit 0; fi
 printf '{"hosts":[%s]}\\n' "$(printf '%s' '${host}' | jaq -c --argjson n "$n" '. + {lastReceivedAtMs:$n}')"`);
       const outcome = await workspace.run("add-host.sh", options.args, {});
       const read = (name: string) => { try { return readFileSync(join(workspace.state, name), "utf8"); } catch { return null; } };
@@ -95,4 +95,16 @@ printf '{"hosts":[%s]}\\n' "$(printf '%s' '${host}' | jaq -c --argjson n "$n" '.
   assert.equal(older.result.code, 1);
   assert.match(older.result.stderr, /did not register the 'economical' profile/u);
   assert.equal(older.installed, null);
+
+  const ephemeral = { profile: "ephemeral", ...settings };
+  for (const [known, args] of [[ephemeral, ["lab", "root@lab"]], [economical, ["lab", "root@lab", "ephemeral"]]] as const) {
+    const replacement = await provision({ existing: false, listed: true, known, registered: ephemeral, args: [...args] });
+    assert.equal(replacement.result.code, 1);
+    assert.match(replacement.result.stderr, /host retire --host h1/u);
+    assert.deepEqual([replacement.requests, replacement.installed], [[], null]);
+  }
+
+  const reinstalled = await provision({ existing: false, listed: true, known: economical, registered: economical, args: ["lab", "root@lab"] });
+  assert.equal(reinstalled.result.code, 0, reinstalled.result.stderr);
+  assert.match(reinstalled.requests.join("\n"), /admin\/hosts\/h1\/rotate/u);
 });
