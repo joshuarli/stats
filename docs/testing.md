@@ -40,7 +40,7 @@ macOS, or Linux with user and network namespaces enabled.
 | --- | --- |
 | Agent CLI, config and exit behavior | `agent/tests/`, `agent/src/config.rs`; installer: `cloudflare/test/scripts/installer.test.ts` |
 | statsctl flags, exit codes and outputs | `cloudflare/test/cli/`, `cloudflare/test/cli-worker.test.ts` |
-| Producer APIs (TypeScript and Rust) | `cloudflare/test/producer/`, `packages/stats-producer/` tests; fleet consumers: discover and tansu |
+| Producer APIs (TypeScript, Rust and XSH) | `cloudflare/test/producer/`, `packages/stats-producer/` tests, `packages/xsh-producer/tests/` (run by `cloudflare/test/producer/xsh-producer.test.ts`); fleet consumers: discover and tansu |
 | STB2/STA2 wire and stored history | `fixtures/v2/`, `agent/tests/conformance.rs`, `cloudflare/test/ingest/`, `cloudflare/test/binary/` |
 | Ingest, auth, health, history, projects and observation endpoints | `cloudflare/test/api.test.ts`, `cloudflare/test/node/`, `cloudflare/test/observe-e2e/` |
 | Ongoing incident, silent producers and producer coverage | `cloudflare/test/observe/incident.test.ts` (fixtures shaped like the 2026-12-19 outage), `cloudflare/test/cli/service-check.test.ts`, `cloudflare/test/cli/verify-service.test.ts`, `cloudflare/test/node-e2e/server.test.ts` (`statsctl verify` against a running server), `deploy/observer/observer.test.mts` |
