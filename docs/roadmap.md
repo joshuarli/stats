@@ -67,13 +67,18 @@ Stats observes. Boxes executes. IaC owns the infrastructure lifecycle, and usr t
 | CO-2 | Boxes, in the `iac` repository: receipts at the authoritative transitions, and one explicit command that settles ended jobs and sends. | **First vertical slice:** a real job ends once in a local receiver and is read with `statsctl` next to host history; sent again it is not counted twice; with Stats down Boxes behaves the same. *Merged in [iac #34](https://github.com/joshuarli/iac/pull/34) as `5926bfbf64bbc3a13dd0807fdf9a751557b90b01`.* |
 | CO-3 | Receiver and agent: profiles, freshness, finite services. | Two upload intervals, clock skew and delayed uploads give the right state; existing hosts read exactly as before. *Merged in #134 as `855e72ca14dd04317bdf55fee1cd8c6a4ce75754`, not deployed; [profiles](architecture.md#collection-profiles), [finite services](integration.md#finite-services). Hosts without a profile are proven unchanged against responses recorded from release `4ec18abadc83`.* |
 | CO-4 | Retirement and churn: retire, reconcile, bounds on what retired hosts keep. | Hundreds of synthetic host lifetimes in sequence and together; same name with different machines; history still readable after retirement; a revoked token is refused. *Merged in #135 as `54b687eced4eac1d99b87e1e84f6bb05da10a939`, not deployed; [retirement](architecture.md#host-retirement). Retired hosts expire by the ordinary retention and keep only a registration, so no existing data is deleted.* |
-| CO-5 | `statsctl`: workloads by host, release, backend, operation and outcome, with real receiver queries, coverage and units; the agent skill. | The owner's ten questions are answered or honestly refused; missing never reads as zero; no total is computed from a truncated list. *Implemented on `feat/workload-reads`, not deployed; [workloads](integration.md#workloads), [which command answers what](operations.md#what-the-compute-hosts-did).* |
+| CO-5 | `statsctl`: workloads by host, release, backend, operation and outcome, with real receiver queries, coverage and units; the agent skill. | The owner's ten questions are answered or honestly refused; missing never reads as zero; no total is computed from a truncated list. *Merged in #136 as `325523405daa0529e6e3e9fe889816c430330d3d`, not deployed; [workloads](integration.md#workloads), [which command answers what](operations.md#what-the-compute-hosts-did).* |
 | CO-6 | Production: `boxes` observed with the economical profile, Boxes registered, measured overhead, a comparison across releases or backends. | Within the budgets below, or the measured miss reported. |
 | CO-7 | Short-lived hosts end to end in local disposable VMs. A cloud trial needs the owner's approval and a cost limit. | Create, enroll, observe, retire, and every failure between them. |
 
 Changes that delete production history need the owner's approval first. No per-job CPU, memory or I/O figure is reported unless a cgroup or process accounting of that job supports it.
 
 Budgets, as targets and not claims: enabled telemetry adds at most 5 ms at p95 to a local Boxes command; below 3% CPU and 5% latency for a workload; the agent on `boxes` uses at most 16 MiB of memory and 1 millicore, and sends below 20 MB a month; no additional daemon; zero duplicate workloads.
+
+### CO-6 deployment
+
+- During a rollback of the receiver, administer no hosts (register, retire, rotate), because release `4ec18abadc83` can rotate the token of a retired host.
+- A release before the 200-host list cannot show services in its dashboard or `statsctl` once one service lists more than 64 hosts. Shorten that list before rolling back.
 
 ## Campaign: Stats Signal
 

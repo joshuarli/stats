@@ -60,7 +60,8 @@ A service's `hostIds` are registered agent hosts. Each is `h_` followed by 32
 lowercase hex digits. They are stored sorted, contain 1 to 64 distinct ids, and
 must be existing hosts, neither revoked nor retired, when the service is created or a marker is
 recorded. A service keeps a host that is
-[retired](architecture.md#host-retirement) later, so past events still join its history.
+[retired](architecture.md#host-retirement) later, so past events still join its history. Retired
+hosts do not count towards the 64, and the whole list holds at most 200.
 
 - A deploy marker's `hostIds` is a non-empty subset of the service's hosts.
 - The deploy credential file's `hostIds` is the default marker host set.

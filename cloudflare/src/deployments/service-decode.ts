@@ -1,4 +1,4 @@
-import { HOST_ID, MARKER_ID, MARKER_VERSION, MAX_EXPECTED_PRODUCERS, type Service, type ServiceHealth, type ServiceDeploymentHistory, type ServiceMarker } from "../core/installation/services.ts";
+import { HOST_ID, MARKER_ID, MARKER_VERSION, MAX_EXPECTED_PRODUCERS, MAX_LISTED_HOSTS, type Service, type ServiceHealth, type ServiceDeploymentHistory, type ServiceMarker } from "../core/installation/services.ts";
 import { decodeProducerCoverage } from "../observe/client/decode.ts";
 import { decodeDeploymentComparison, decodeMetric } from "./decode.ts";
 import type { ComparisonWindow } from "./compare.ts";
@@ -26,7 +26,7 @@ function list<T>(value: unknown, limit: number, decode: (item: unknown) => T): T
 }
 
 function hostIds(value: unknown): string[] {
-  return list(value, 64, item => {
+  return list(value, MAX_LISTED_HOSTS, item => {
     const id = string(item, 34);
     if (!HOST_ID.test(id)) throw new Error("invalid service host id");
     return id;
