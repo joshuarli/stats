@@ -72,12 +72,12 @@ test('named checks parse strictly and report reachability', async () => {
   assert.deepEqual(await httpCheck(`http://127.0.0.1:${port}/ok`), { ok: false });
 });
 
-test('content checks verify full bodies, digests and truncation by path', async () => {
+test('content checks verify full bodies, digests and truncation at the pinned address', async () => {
   const body = 'z'.repeat(100_000);
   const sha256 = createHash('sha256').update(body).digest('hex');
   const server = createServer((request, response) => {
     if (request.url === '/truncated') { response.writeHead(200, { 'content-length': String(body.length) }); response.write(body.slice(0, 1000)); response.destroy(); return; }
-    response.writeHead(request.url === '/missing' ? 404 : 200, { 'content-length': String(body.length), 'cf-cache-status': 'HIT' });
+    response.writeHead(request.url === '/missing' ? 404 : 200, { 'content-length': String(body.length) });
     response.end(body);
   });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
@@ -87,15 +87,16 @@ test('content checks verify full bodies, digests and truncation by path', async 
     const good = await contentCheck(target('/blob', sha256));
     assert.equal(good.ok, true);
     assert.equal(good.bytes, body.length);
-    assert.equal(good.cache, 'HIT');
     assert.equal(good.path, 'direct');
     assert.equal((await contentCheck(target('/blob', '0'.repeat(64)))).ok, false);
     const truncated = await contentCheck(target('/truncated'));
     assert.equal(truncated.ok, false);
     assert.equal((await contentCheck(target('/missing'))).ok, false);
   } finally { await new Promise(done => server.close(done)); }
-  assert.throws(() => parseContentTargets('[{"name":"a","url":"https://x.test","path":"cdn"}]'), /path public or direct/);
-  assert.throws(() => parseContentTargets('[{"name":"a","url":"https://x.test","path":"public","sha256":"zz"}]'), /invalid sha256/);
+  for (const pin of ['"path":"public"', '"path":"public","resolve":"127.0.0.1"', '"path":"direct"', '"resolve":"127.0.0.1"']) {
+    assert.throws(() => parseContentTargets(`[{"name":"a","url":"https://x.test",${pin}}]`), /needs path direct and a resolve address/, pin);
+  }
+  assert.throws(() => parseContentTargets('[{"name":"a","url":"https://x.test","path":"direct","resolve":"127.0.0.1","sha256":"zz"}]'), /invalid sha256/);
 });
 
 test('evidence rotates with a digest checkpoint and prunes old files', () => {
@@ -115,16 +116,19 @@ test('evidence rotates with a digest checkpoint and prunes old files', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('public and direct content paths use separate connections', async () => {
-  const sockets = new Set();
-  const server = createServer((request, response) => { sockets.add(request.socket); response.end('ok'); });
+test('the shipped content targets are valid and none repeats another', () => {
+  const targets: { url: string }[] = parseContentTargets(readFileSync('deploy/observer/stuff-content.json', 'utf8'));
+  assert.equal(new Set(targets.map(target => target.url)).size, targets.length);
+});
+
+test('a content check never reuses a connection to another pinned address', async () => {
+  const server = createServer((_request, response) => { response.end('ok'); });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   const { port } = server.address() as AddressInfo;
   try {
-    const url = `http://127.0.0.1:${port}/blob`;
-    assert.equal((await contentCheck({ name: 'a', path: 'public', url })).ok, true);
-    assert.equal((await contentCheck({ name: 'b', path: 'direct', url })).ok, true);
-    assert.equal(sockets.size, 2);
+    const url = `http://origin.test:${port}/blob`;
+    assert.equal((await contentCheck({ name: 'a', path: 'direct', url, resolve: '127.0.0.1' })).ok, true);
+    assert.equal((await contentCheck({ name: 'b', path: 'direct', url, resolve: '127.0.0.2' }, 1000)).ok, false);
   } finally { server.closeAllConnections(); await new Promise(done => server.close(done)); }
 });
 
@@ -144,8 +148,8 @@ test('Stats health requires the contract and rejects redirects and wrong service
 });
 
 test('content target intervals are positive seconds', () => {
-  assert.equal(parseContentTargets('[{"name":"a","url":"https://x.test","path":"public","intervalS":300}]')[0].intervalS, 300);
-  assert.throws(() => parseContentTargets('[{"name":"a","url":"https://x.test","path":"public","intervalS":0}]'), /interval/);
+  assert.equal(parseContentTargets('[{"name":"a","url":"https://x.test","path":"direct","resolve":"127.0.0.1","intervalS":300}]')[0].intervalS, 300);
+  assert.throws(() => parseContentTargets('[{"name":"a","url":"https://x.test","path":"direct","resolve":"127.0.0.1","intervalS":0}]'), /interval/);
 });
 
 test('main continues alert transitions when evidence reaches its reserve', async () => {
@@ -198,7 +202,7 @@ test('content scheduling slows large bodies and respects target intervals', asyn
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   const { port } = server.address() as AddressInfo;
   const targets = resolve(dir, 'targets.json');
-  writeFileSync(targets, JSON.stringify(['large', 'small', 'custom'].map(name => ({ name, path: 'public', url: `http://127.0.0.1:${port}/${name}`, ...(name === 'custom' ? { intervalS: 300 } : {}) }))));
+  writeFileSync(targets, JSON.stringify(['large', 'small', 'custom'].map(name => ({ name, path: 'direct', resolve: '127.0.0.1', url: `http://127.0.0.1:${port}/${name}`, ...(name === 'custom' ? { intervalS: 300 } : {}) }))));
   const child = spawn(process.execPath, ['deploy/observer/observer.mjs', '--state-dir', state, '--candidate-dir', candidate, '--statsctl', ctl, '--hosts', 'h', '--health', `http://127.0.0.1:${port}/health`, '--interval-s', '0.05', '--content-file', targets, '--content-interval-s', '0.05'], { stdio: 'ignore' });
   try {
     const deadline = Date.now() + 5000;
@@ -224,7 +228,7 @@ test('a main failure exits even while the content loop is active', async () => {
   const server = createServer(() => {});
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   const { port } = server.address() as AddressInfo;
-  writeFileSync(targets, JSON.stringify([{ name: 'pending', path: 'public', url: `http://127.0.0.1:${port}/` }]));
+  writeFileSync(targets, JSON.stringify([{ name: 'pending', path: 'direct', resolve: '127.0.0.1', url: `http://127.0.0.1:${port}/` }]));
   const child = spawn(process.execPath, ['--import', preload, 'deploy/observer/observer.mjs', '--state-dir', state, '--candidate-dir', candidate, '--statsctl', '/unused', '--hosts', 'h', '--health', `http://127.0.0.1:${port}/health`, '--interval-s', '1', '--content-file', targets], { stdio: 'ignore' });
   const timer = setTimeout(() => child.kill('SIGKILL'), 3000);
   try {

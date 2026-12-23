@@ -516,7 +516,9 @@ and take an export before the first start to restore the earlier state. The
 earlier release opens the migrated store and ignores the column, so services
 work unchanged without an expectation. The observation frame digest keeps its
 table definition and adds the cancelled count as a trailing field of each
-operation tuple; an upgrade rebuilds it from stored frames, and the earlier
+operation tuple; the first start after the upgrade rebuilds it from stored
+frames before listening (2.3 s for 15,000 frames and 11 s for the 50,000 cap on
+Threadripper, 2026-12-23), and the earlier
 release reads the first five fields it expects, so rolling back the receiver
 works without restoring the observation store.
 
@@ -698,21 +700,21 @@ before and after the host freshness check, including process continuity.
 round. Optional
 `--http NAME=URL,...` and `--tcp NAME=HOST:PORT,...` lists add named checks;
 on Threadripper they cover the Niceforge forge's public health (`niceforge`),
-its Git SSH port (`niceforge-ssh`), and one public read from each Stuff
-registry Lisa serves (`crates`, `npm`, `pypi`, `mirror`), added after the
-2026-11-21 registry outage. `--content-file PATH` adds a separate loop
+and its Git SSH port (`niceforge-ssh`). `--http` names go through the host's
+own resolver. `--content-file PATH` adds a separate loop
 (`--content-interval-s`, 15 s on Threadripper, at most four probes at a time)
 that downloads each target completely and records status, bytes, SHA-256,
-completeness, time to first byte, `cf-cache-status` and `x-stuff-served-by`
-to `content.jsonl`. Each target names its path: `public` goes through
-Cloudflare, `direct` pins the hostname to Lisa's tailnet Caddy
-(`100.68.104.43`) and so bypasses the edge cache. A target with `sha256`
+completeness and time to first byte
+to `content.jsonl`. Every target is `"path": "direct"` with a `resolve` address,
+which pins the hostname to Threadripper's tailnet Caddy (`100.98.145.91`); the
+observer refuses any other target at startup. It does not check the public path
+(see [what covers it](#public-path-records-since-2026-12-21)). A target with `sha256`
 fails on any other digest; content-addressed artifacts carry one, mutable
 pages only need a complete 200. A target may set `intervalS` in seconds.
 Without an override, an artifact larger than 256 KiB is fetched every five
 minutes after its size is observed. Threadripper's targets are
-[`stuff-content.json`](../deploy/observer/stuff-content.json): two each of
-the Cargo config, index entry and `.crate`, npm packument and tarball, PyPI
+[`stuff-content.json`](../deploy/observer/stuff-content.json): the two
+Cargo configs, an index entry and a `.crate`, npm index, packument and tarball, PyPI
 simple, project and wheel, OCI ping, tags and a 1.9 MB blob, mirror sums and
 an artifact, and `llms.txt`. Evidence files rotate at 64 MiB into
 `NAME-TIMESTAMP.jsonl`; the new file starts with a checkpoint naming the
@@ -743,6 +745,26 @@ so the containment check compares paths lexically. `make observer-deploy`
 builds `statsctl` and runs `iac package` and `iac deploy` for `stats:observer`;
 the unit with its arguments lives in IaC's workload record, which sets
 `--candidate-dir /var/lib/stats-recovery-vm`.
+
+### Public path records since 2026-12-21
+
+At 2026-12-21 01:32 UTC Threadripper's `/etc/hosts` began to send the Stuff
+names to its own tailnet address. From then until the first observer release
+without them, these records describe the tailnet path, not Cloudflare or the
+tunnel:
+
+- in `content.jsonl`, every row with `"path":"public"`. Its `cache` is `null`,
+  while an answer through Cloudflare has a `cf-cache-status`.
+- in `evidence.jsonl`, the `crates`, `npm`, `pypi` and `mirror` rows, until IaC
+  drops those `--http` checks. The content targets cover the same URLs.
+- in `alerts.jsonl`, the transitions of those conditions and of
+  `content:NAME.public`. One that was open when its check was removed never
+  resolves.
+
+The public path belongs to Stuff's registry watch and the
+[outside watch](operations.md#watch-from-outside-threadripper). They read
+`stuff`, `crates`, `npm`, `pypi`, `oci` and `mirror`. Neither reads
+`crates-blobs` or `oci-blobs`, so nothing checks those two through Cloudflare.
 
 The workstation's launchd observer is retired; its evidence through 2026-11-21 01:08 UTC stays in
 `~/.local/state/stats-observer/`.
