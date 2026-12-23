@@ -5,7 +5,8 @@ import type { ObserveService } from "../core/service.ts";
 import { MAX_ARTIFACT_BYTES, MAX_LABEL_BYTES, MAX_PAGE_SIZE, MAX_ROLLOUTS_PER_BATCH, OPERATION_BUCKET_MS, RETENTION_MS } from "../core/limits.ts";
 import { ARTIFACT_FILE, VERSION, type ObservedRollout, type VersionLabel } from "../core/model.ts";
 import { decodeBatch } from "../ingest/codec.ts";
-import { MAX_BATCH_BYTES, type ExternalFilter } from "../ingest/model.ts";
+import { ANY_BACKEND, HOST, MAX_BATCH_BYTES, OPERATION, OUTCOME, RELEASE, WORKLOAD_BACKENDS, WORKLOAD_GROUPINGS, type ExternalFilter } from "../ingest/model.ts";
+import type { WorkloadFilter, WorkloadQuery } from "../application/workloads.ts";
 import { readLimitedText } from "../../body.ts";
 
 
@@ -122,6 +123,31 @@ function traceFilter(values: Map<string, string>): TraceFilter {
     filter.failed = failed === "true";
   }
   return filter;
+}
+
+const WORKLOAD_FILTERS: Readonly<Record<keyof WorkloadFilter, (value: string) => boolean>> = {
+  host: value => HOST.test(value),
+  release: value => RELEASE.test(value),
+  backend: value => value === ANY_BACKEND || (WORKLOAD_BACKENDS as readonly string[]).includes(value),
+  operation: value => OPERATION.test(value),
+  outcome: value => OUTCOME.test(value)
+};
+
+function workloadQuery(url: URL): WorkloadQuery {
+  const names = Object.keys(WORKLOAD_FILTERS) as (keyof WorkloadFilter)[];
+  const values = params(url, ["from", "to", "by", ...names]);
+  const by = WORKLOAD_GROUPINGS.find(grouping => grouping === values.get("by"));
+  if (by === undefined) throw new BadRequest(`by must be one of ${WORKLOAD_GROUPINGS.join(", ")}`);
+  const filter: { -readonly [K in keyof WorkloadFilter]: WorkloadFilter[K] } = {};
+  for (const name of names) {
+    const value = values.get(name);
+    if (value === undefined) continue;
+    if (!WORKLOAD_FILTERS[name](value)) throw new BadRequest(`invalid ${name}`);
+    filter[name] = value;
+  }
+  const fromMs = milliseconds(values, "from");
+  const toMs = milliseconds(values, "to");
+  return { by, filter, ...(fromMs === undefined ? {} : { fromMs }), ...(toMs === undefined ? {} : { toMs }) };
 }
 
 function fields(value: unknown, allowed: readonly string[], what: string): Record<string, unknown> {
@@ -295,6 +321,7 @@ export async function handleApi(request: Request, path: string, store: ObserveSe
       const toMs = milliseconds(values, "to");
       return json(await store.externalOperations(service, { ...(fromMs === undefined ? {} : { fromMs }), ...(toMs === undefined ? {} : { toMs }) }));
     }
+    if (path === "/external/workloads") return json(await store.workloads(service, workloadQuery(url)));
     if (path === "/external") {
       const values = params(url, ["from", "to", "limit"]);
       const filter: { -readonly [K in keyof ExternalFilter]: ExternalFilter[K] } = {};

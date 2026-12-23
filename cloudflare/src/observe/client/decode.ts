@@ -7,7 +7,8 @@ import { OCCURRENCE_SOURCES, OPERATION, OUTCOME_CLASSES, type InvocationKind, ty
 import { OPERATION_IDS } from "../producer/channel.ts";
 import type { FailureShare, IncidentRead, IncidentSource, IncidentState, OperationIncidentState, ProducersState, SilentProducer } from "../application/incident-model.ts";
 import type { ProducerCoverage, ProducerCoverageBasis, ProducerCoverageState } from "../application/producer-coverage.ts";
-import { PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, type ExternalProducers } from "../ingest/model.ts";
+import { MAX_WORKLOAD_GROUPS, MAX_WORKLOAD_OUTCOMES, MAX_WORKLOAD_RELEASES, PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, PROVENANCE, type ExternalProducers, type WorkloadGrouping } from "../ingest/model.ts";
+import type { WorkloadMeasures, WorkloadRead } from "../application/workloads.ts";
 
 export interface ObserveHealth extends Health {
   readonly databaseBytes: number;
@@ -672,5 +673,46 @@ export function decodeExternalOperations(value: unknown): ExternalOperationsWind
       };
     }, "external operations"),
     ...(fields["frames"] === undefined ? {} : { frames: frameCoverage(fields["frames"]) })
+  };
+}
+
+function workloadMeasures(value: unknown): WorkloadMeasures {
+  const fields = record(value, "workload measures");
+  const durations = record(fields["durations"], "workload durations");
+  return {
+    events: integer(fields["events"], "workload events"),
+    ok: integer(fields["ok"], "workload successes"),
+    outcomes: list(fields["outcomes"], MAX_WORKLOAD_OUTCOMES, item => {
+      const row = record(item, "workload outcome");
+      return { outcome: text(row["outcome"], "workload outcome", 32), events: integer(row["events"], "workload outcome events") };
+    }, "workload outcomes"),
+    moreOutcomes: fields["moreOutcomes"] === true,
+    durations: {
+      known: integer(durations["known"], "known durations"), unknown: integer(durations["unknown"], "unknown durations"),
+      medianMs: nullableInteger(durations["medianMs"], "median duration"), p95Ms: nullableInteger(durations["p95Ms"], "p95 duration"), maxMs: nullableInteger(durations["maxMs"], "longest duration")
+    },
+    firstAtMs: integer(fields["firstAtMs"], "first workload"),
+    lastAtMs: integer(fields["lastAtMs"], "last workload"),
+    lastReceivedAtMs: integer(fields["lastReceivedAtMs"], "last workload receipt")
+  };
+}
+
+export function decodeWorkloads(value: unknown, by: WorkloadGrouping): WorkloadRead {
+  const fields = record(value, "workloads");
+  if (fields["by"] !== by || fields["provenance"] !== PROVENANCE) fail("workload grouping");
+  return {
+    provenance: PROVENANCE, by,
+    fromMs: integer(fields["fromMs"], "workloads from"),
+    toMs: integer(fields["toMs"], "workloads to"),
+    requestedFromMs: integer(fields["requestedFromMs"], "workloads requested from"),
+    sampled: fields["sampled"] === true,
+    totals: fields["totals"] === null ? null : workloadMeasures(fields["totals"]),
+    groups: list(fields["groups"], MAX_WORKLOAD_GROUPS, item => ({ key: nullableText(record(item, "workload group")["key"], "workload group key", 128), ...workloadMeasures(item) }), "workload groups"),
+    groupCount: integer(fields["groupCount"], "workload group count"),
+    releases: list(fields["releases"], MAX_WORKLOAD_RELEASES, item => {
+      const row = record(item, "workload release");
+      return { release: text(row["release"], "workload release", 64), events: integer(row["events"], "workload release events") };
+    }, "workload releases"),
+    releaseCount: integer(fields["releaseCount"], "workload release count")
   };
 }

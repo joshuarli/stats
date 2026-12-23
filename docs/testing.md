@@ -46,6 +46,7 @@ macOS, or Linux with user and network namespaces enabled.
 | Ongoing incident, silent producers and producer coverage | `cloudflare/test/observe/incident.test.ts` (fixtures shaped like the 2026-12-19 outage), `cloudflare/test/cli/service-check.test.ts`, `cloudflare/test/cli/verify-service.test.ts`, `cloudflare/test/node-e2e/server.test.ts` (`statsctl verify` against a running server), `deploy/observer/observer.test.mts` |
 | Collection profiles, host freshness and mixed cadences | `fixtures/collection/settings.json` (read by the agent and the receiver tests), `cloudflare/test/node/host-cadence.test.ts`, `cloudflare/test/cli/check-hosts.test.ts`, `cloudflare/test/scripts/provision.test.ts` |
 | Host retirement, reconciliation and churn | `cloudflare/test/node/host-retirement.test.ts`, `cloudflare/test/cli/check-hosts.test.ts`, `cloudflare/test/ui/node.spec.ts` |
+| Workloads by host, release, backend, operation and outcome; host use | `cloudflare/test/observe/workloads.test.ts`, `cloudflare/test/node/host-usage.test.ts`, `cloudflare/test/cli/workloads.test.ts` (a local node with four hosts and receipts shaped like those of Boxes) |
 | Upgrade from an earlier release with unchanged reads | `cloudflare/test/node/release-upgrade.test.ts`, against a database and responses recorded from release `4ec18abadc83` in `fixtures/release-4ec18abadc83/` |
 | Config, migration and persisted state | `cloudflare/test/migration.test.ts`, `cloudflare/test/local/upgrade.test.ts` (needs the baseline build) |
 | Dashboard behavior and assets | `cloudflare/test/ui/` |

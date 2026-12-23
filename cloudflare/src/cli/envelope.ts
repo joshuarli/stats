@@ -12,6 +12,15 @@ export interface Warning {
   readonly message: string;
 }
 
+/** How a value came to be: read from telemetry, taken from a registration, stated by the sender alone, or derived; or why it is incomplete or missing. */
+export type ValueKind = "measured" | "registered" | "claimed" | "inferred" | "truncated" | "unavailable";
+
+/** A question the read cannot answer, so an absent figure is not taken for a zero. */
+export interface Unknowable {
+  readonly question: string;
+  readonly because: string;
+}
+
 export interface Identities {
   readonly deploymentIds: readonly string[];
   readonly versionIds: readonly string[];

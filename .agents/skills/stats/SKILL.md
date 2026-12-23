@@ -162,5 +162,31 @@ statsctl service deployments --service NAME --json
    `--wait`: rerun it after the window settles. Report the verdict, its sample sizes and any pending or unavailable
    source; do not call pending a fix.
 
+## Investigate Boxes work and compute hosts (read-only)
+
+Boxes is a `finite` service: one event is one finished operation, sent from the host's own receipts.
+
+1. **Hosts.** State, profile and what limited each machine; hosts retired in the window are included:
+
+```sh
+statsctl hosts --window 24h --json
+```
+
+2. **Workloads.** Group by `host`, `release`, `backend`, `operation` or `outcome`, and filter with `--host`, `--release`,
+   `--backend`, `--operation` and `--outcome`. `--backend any` keeps jobs only:
+
+```sh
+statsctl observe application --service boxes --by outcome --backend any --window 24h --json
+statsctl observe application --service boxes --by operation --outcome failed --window 24h --json
+```
+
+3. **Read the limits before the numbers**: `warnings`, `payload.values`, `payload.cannotKnow`. **Received is not run**:
+   undelivered work is in no count. `boxes receipts ls` on the host shows what is pending, rejected or expired; `hostsWithoutEvents` does
+   not prove that a host was idle. `durations.unknown` is lost work, never 0 ms. Boxes has no `timed_out`: a timeout inside a job
+   is `failed`.
+4. **Do not go further than the evidence.** Host levels beside a workload are correlated with the machine. Compare backends
+   and releases by finished jobs, success and durations, and refuse a per-CPU or money figure.
+   [Which command answers what](../../../docs/operations.md#what-the-compute-hosts-did).
+
 Report: the window and command that chose the failure, the evidence read with its provenance and truncation, the
 owning release, the test that reproduced it, the deployed marker, and the verdict.

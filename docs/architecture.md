@@ -153,6 +153,17 @@ it is silent.
 - A service keeps a retired host it already lists, up to its limit of 64 hosts, and cannot
   gain one. A deploy marker cannot name one.
 
+### Host use
+
+`GET /api/v1/hosts/:id/usage?fromMs=&toMs=` summarizes one host over a window: mean and peak
+of CPU, memory, pressure, and its busiest disk, filesystem and network interface. It reads every stored
+rollup, minutes for up to a day and hours for more, because `/history` leaves points out to fit a
+chart. `coveredMs` of `expectedMs` says how much samples cover while the host was registered and
+not retired. A level that no sample carried is null and listed in `unavailable`. These are the
+whole machine's levels, never one workload's.
+
+### Reconciling registrations
+
 A controller reconciles after a crash or a lost answer by reading `GET /api/v1/hosts` and
 retiring each of its own hosts that its records do not hold as running. That includes a
 registration whose creation answer it never received.
