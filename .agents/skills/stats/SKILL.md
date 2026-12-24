@@ -8,8 +8,8 @@ description: Use to instrument a service with Stats telemetry and verify it on t
 Stats is the fleet's production evidence layer. This skill is the agent path for two jobs: onboard a
 service, and investigate from evidence to a verified fix. It links the contracts instead of copying
 them: [integration](../../../docs/integration.md), [operations](../../../docs/operations.md),
-[testing](../../../docs/testing.md), the [TypeScript](../../../packages/producer/README.md) and
-[Rust](../../../packages/stats-producer/README.md) producers. For a performance or cost win chosen from
+[testing](../../../docs/testing.md), the [TypeScript](../../../packages/producer/README.md),
+[Rust](../../../packages/stats-producer/README.md) and [XSH](../../../packages/xsh-producer/README.md) producers. For a performance or cost win chosen from
 metrics, use the usr `stats-improve` skill; this skill owns onboarding and incident evidence.
 
 Run from the stats repository root; read its `AGENTS.md` first. Below, `statsctl` is
@@ -43,7 +43,9 @@ whose relative paths start in `cloudflare/`). `statsctl help workflow` and each 
 statsctl init --service NAME --language typescript --workload long-lived
 ```
 
-   `--language` is `typescript` or `rust`; `--workload` is `long-lived`, `short-lived` or `worker`.
+   `--language` is `typescript`, `rust` or `xsh`; `--workload` is `long-lived`, `short-lived` or `worker`. XSH fits only
+   `short-lived`: copy and pin one file, register the service as `finite`, and follow the steps `init` prints. Steps 2, 3 and 5
+   below are for the other two.
 2. Choose per workload. Long-lived: `frames` on, and `sample` only for the one or two operations that
    dominate event volume (a rate from 0 to 1; there is no universal default; failures follow their own rule, the first 5 a minute
    per operation and code, then 1 in 100; counts stay exact). Short-lived: frames on, `shutdown()` must run so the final frame is sent. Worker: frames off.
