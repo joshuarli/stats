@@ -41,9 +41,14 @@ Preserve exact acknowledged data, authentication, bounded queues and gap semanti
 
 ### Objective and scope
 
-Owner-requested 2026-12-23. Make `statsctl` answer what the fleet's compute does: which hosts are available, what ran where, how it ended, how long it took, and what limited it. It must work for permanent machines, the small `boxes` control host, short-lived cloud workers, and short-lived XSH commands. Boxes is the only consumer for now.
+Owner-requested 2026-12-23. Make `statsctl` answer what the fleet's compute does: which hosts are available, what ran where, how it ended, how long it took, and what limited it. It must work for permanent machines, the small `boxes` control host, short-lived cloud workers, and short-lived XSH commands. Boxes is the first consumer of `stats-xsh`, and `agent-admit` in `usr` the second.
 
 Stats observes. Boxes executes. IaC owns the infrastructure lifecycle, and usr the host configuration. Reuse the receiver, its database, the agent, the registrations and both wire protocols. No other telemetry backend, queue, daemon or plugin system. The paused performance work stays paused, and hosts that run today keep their behavior.
+
+Owner decision, 2026-12-24: `agent-admit` sends its finished jobs, and there is no SDK layer around `stats-xsh` for now.
+
+- **Waiting for a consumer:** automatic hooks, sampling, queues and interval frames wait for a long-running XSH service that needs them. Trace fields come when one operation crosses two XSH programs.
+- **Rejected:** breadcrumbs, free-form context, stack traces and automatic error names. The receiver takes only fixed fields, and XSH keeps error names out of programs.
 
 ### Shared contract
 

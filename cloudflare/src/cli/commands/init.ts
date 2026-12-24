@@ -3,9 +3,11 @@ import { defineCommand } from "../registry.ts";
 import { PROJECT_ID } from "./deployments.ts";
 
 export const PRODUCER_VERSION = "0.4.0";
-const LANGUAGES = ["typescript", "rust"] as const;
+export const XSH_PRODUCER_VERSION = "0.1.0";
+const LANGUAGES = ["typescript", "rust", "xsh"] as const;
 const WORKLOADS = ["long-lived", "short-lived", "worker"] as const;
 type Language = typeof LANGUAGES[number];
+type PackageLanguage = Exclude<Language, "xsh">;
 type Workload = typeof WORKLOADS[number];
 
 export interface InitStep {
@@ -29,7 +31,7 @@ export interface InitPayload {
 
 const CRED = (service: string): string => `.work/credentials/${service}.json`;
 
-function configuration(service: string, language: Language, frames: boolean): string {
+function configuration(service: string, language: PackageLanguage, frames: boolean): string {
   if (language === "typescript") {
     return [
       'import { createProducer } from "@stats/producer";',
@@ -55,7 +57,92 @@ function configuration(service: string, language: Language, frames: boolean): st
   ].join("\n");
 }
 
+function xshProgram(service: string): string {
+  return [
+    "use stats_producer",
+    "",
+    `let config = stats_producer.load(fp"{env.get("HOME")?}/.config/${service}/stats.json")?`,
+    "if config != null {",
+    "  let ended_ms = time.now()",
+    "  let finished = stats_producer.Operation(",
+    '    id: stats_producer.event_id(config, "DURABLE_ID"), ended_ms:, name: "OPERATION", outcome: "failed",',
+    '    duration_ms: 1200, work: {}, release: "RELEASE", error_code: "closed.set.code",  # error_code: null when outcome is "ok"',
+    "  )",
+    "  let event = stats_producer.build(config, finished, ended_ms)?",
+    "  # Store event.id and event.json durably here, then send, and settle the event by the answer.",
+    "  for batch in stats_producer.batches([event])? {",
+    "    match stats_producer.send(config, batch, deadline: 5s) {",
+    '      stats_producer.Acknowledged(stored) => print f"{stored.accepted} new, {stored.duplicate} known"',
+    '      else => eprint "not acknowledged: see the table of answers in the README"',
+    "    }",
+    "  }",
+    "}"
+  ].join("\n");
+}
+
+function xshSteps(service: string): InitPayload {
+  const directory = `~/.config/${service}`;
+  return {
+    service, language: "xsh", workload: "short-lived", producerVersion: XSH_PRODUCER_VERSION, frames: false,
+    steps: [
+      {
+        id: "register", title: "Register the service as finite", mutates: true,
+        commands: [
+          "statsctl services usage --json   # payload.hosts[].hostId names the hosts a service can run on",
+          `statsctl service create --name ${service} --lifecycle finite --host HOST_ID --credential-file ${CRED(service)}`
+        ],
+        snippet: null,
+        note: "Writes both tokens to a new mode-0600 file and prints neither; the file is the only copy. A finite service runs to an end, so it needs no health URL and never reads as silent."
+      },
+      {
+        id: "install", title: `Copy and pin stats-xsh v${XSH_PRODUCER_VERSION}`, mutates: true,
+        commands: [
+          'revision=$(git -C "$STATS" rev-parse HEAD)',
+          'git -C "$STATS" show "$revision:packages/xsh-producer/stats_producer.xsh" > lib/stats_producer.xsh',
+          "digest=$(sha256sum < lib/stats_producer.xsh)",
+          "printf '%s %s\\n' \"$revision\" \"${digest%% *}\" > lib/stats_producer.lock"
+        ],
+        snippet: null,
+        note: "Run in the program's repository, with STATS the path of a Stats checkout on master. No registry has this producer. Add the test in packages/xsh-producer/README.md#copy-it-into-a-consumer, which fails when the copy is edited."
+      },
+      {
+        id: "configure", title: "Write the private configuration and send finished operations", mutates: true,
+        commands: [
+          "umask 077",
+          `mkdir -p ${directory}`,
+          `jaq -r .ingestToken ${CRED(service)} > ${directory}/stats-token`,
+          `printf '{"endpoint": "%s", "service": "%s", "host": "%s", "token_file": "%s"}\\n' https://stats.17166969.xyz ${service} HOST_ID ${directory}/stats-token > ${directory}/stats.json`
+        ],
+        snippet: xshProgram(service),
+        note: "Both files must be closed to other users. Without stats.json the program sends nothing. DURABLE_ID is the operation's own lasting id, so that sending it twice counts once. The module keeps no queue and never retries: packages/xsh-producer/README.md says what each answer means. Operation, outcome and error codes are low-cardinality fixed labels; never a message, path or user text."
+      },
+      {
+        id: "verify-locally", title: "Verify against the local stack", mutates: false,
+        commands: [
+          "node --experimental-strip-types cloudflare/test/support/local-node.ts --state .work/tmp/local-stats   # prints statsUrl, ingestOrigin, hostId",
+          "export STATS_URL=STATS_URL_FROM_ABOVE STATSCTL_TARGET=node",
+          `statsctl service create --name ${service} --lifecycle finite --host LOCAL_HOST_ID --credential-file .work/tmp/${service}.json`,
+          "# run the program with a second configuration that names ingestOrigin, LOCAL_HOST_ID and this token, then wait for the next whole minute",
+          `statsctl observe application --service ${service} --by outcome --window 1h --json`
+        ],
+        snippet: null,
+        note: "Loopback only. A read covers whole minutes, so events from the current minute appear after it ends. Run the program twice with one DURABLE_ID: the count must not change."
+      },
+      {
+        id: "verify", title: "Verify in production", mutates: false,
+        commands: [
+          `statsctl service check --service ${service} --json`,
+          `statsctl observe application --service ${service} --by outcome --window 1h --json`
+        ],
+        snippet: null,
+        note: "A finite service needs no deploy marker. Stats counts the events it received, not the work that ran: only the program's own record can say what was not sent."
+      }
+    ]
+  };
+}
+
 export function initSteps(service: string, language: Language, workload: Workload): InitPayload {
+  if (language === "xsh") return xshSteps(service);
   const frames = workload !== "worker";
   const workloadNote = {
     "long-lived": "Frames on. Set sample only for the one or two operations that dominate event volume; leave the rest unsampled.",
@@ -128,23 +215,24 @@ export const initCommand = defineCommand<InitPayload>({
   name: "init",
   summary: "print the steps to instrument a named service; changes nothing",
   description: [
-    "Prints the registration command, the producer install line, a minimal producer configuration, the local verification commands, the deploy marker and the post-deploy checks for one service and language.",
+    "Prints the registration command, how to add the producer, a minimal producer configuration, the local verification commands, the deploy marker for a deployed service and the last checks, for one service and language.",
     "It makes no request and writes no file; every command it prints is for you to review and run. The producer version, frames and sampling advice follow the workload."
   ],
   access: "read",
   targets: ["orange", "node"],
   options: {
     service: { type: "string", placeholder: "NAME", required: true, description: "service name: 1-32 lowercase letters, digits, or hyphens, starting with a letter" },
-    language: { type: "string", placeholder: "typescript|rust", required: true, description: "the service's language" },
-    workload: { type: "string", placeholder: "long-lived|short-lived|worker", default: "long-lived", description: "long-lived process, short-lived job, or Cloudflare Worker isolate" }
+    language: { type: "string", placeholder: "typescript|rust|xsh", required: true, description: "the service's language" },
+    workload: { type: "string", placeholder: "long-lived|short-lived|worker", description: "long-lived process, short-lived job, or Cloudflare Worker isolate (default: long-lived; short-lived for xsh, which fits nothing else)" }
   },
-  examples: ["statsctl init --service shop --language typescript", "statsctl init --service shop --language rust --workload short-lived --json"],
+  examples: ["statsctl init --service shop --language typescript", "statsctl init --service shop --language rust --workload short-lived --json", "statsctl init --service nightly-build --language xsh"],
   limitations: ["Placeholders in capitals (HOST_ID, HEALTH_URL, RELEASE, POLICY.json) are yours to fill.", "It does not inspect the service or check that the name is free; the registration step reports a taken name."],
   async run(context) {
     const service = context.option("service");
     if (service === undefined || !PROJECT_ID.test(service)) throw usageError("--service must be 1-32 lowercase letters, digits, or hyphens, starting with a letter");
     const language = oneOf("language", context.option("language"), LANGUAGES, undefined);
-    const workload = oneOf("workload", context.option("workload"), WORKLOADS, "long-lived");
+    const workload = oneOf("workload", context.option("workload"), WORKLOADS, language === "xsh" ? "short-lived" : "long-lived");
+    if (language === "xsh" && workload !== "short-lived") throw usageError(`--workload ${workload} does not fit the XSH producer: it sends finished operations, without the interval frames that show a running service is alive. Use --workload short-lived, or the TypeScript or Rust producer`);
     if (workload === "worker" && language !== "typescript") throw usageError("--workload worker is for the TypeScript producer; the Rust producer has no Worker form");
     return { payload: initSteps(service, language, workload) };
   },
