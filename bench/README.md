@@ -358,11 +358,11 @@ Do not compare elapsed time from an attributed run.
 
 ## Short-lived hosts
 
-`short-lived-hosts.xsh` takes a virtual machine through the life of a short-lived host: create, enroll with
+`short-lived-hosts.xsh` takes virtual machines through the life of a short-lived host: create, enroll with
 `deploy/add-host.sh` as `ephemeral`, observe, run a Boxes job, retire. It then checks that the host's history and
 operations are still readable and that nothing was counted twice. The receiver is `local-receiver.ts`, with a new data
-directory for each run. The machine has no network: only a port on this machine's loopback leads to its SSH, and the
-receiver comes to it through that connection. Production is never contacted.
+directory for each run. A machine has no network: only a port on this machine's loopback leads to its SSH, and the
+receiver comes to it through that connection. Production is never contacted. At most three machines run at once.
 
 It needs Linux with KVM, usr's VM modules, an image of the Boxes control host with the installer it was built with, and a
 Boxes bundle. In the `iac` repository `make -C boxes image bundle` makes them, below `~/alpine`. Build the agent and the receiver's assets
@@ -379,3 +379,13 @@ sh ~/alpine/images/.usr/host/alpine/vm/module.sh run $PWD/bench/short-lived-host
 `IMAGE` is a directory of `~/alpine/images`, and its `manifest.json` names the installer as `iso_sha256`. The first run
 unpacks the image and adds a throwaway key to an overlay of it, which later runs reuse. After a failure the files and logs
 stay in the directory that the script names.
+
+Without a scenario it runs all three; add a name to the command to run one.
+
+| Scenario | What it shows |
+| --- | --- |
+| `identity` | A reboot keeps the host ID. A new machine with a dead one's name does not get its registration, and their histories stay apart. |
+| `failures` | A host that never reports; a controller killed after each step of a life; a connection cut after the receiver stored the operations and before it answered; a killed machine with unsent operations; a revoked token. |
+| `churn` | Three machines at once, twenty in turn with one name, and 300 registrations that are only made and retired. |
+
+Give the reservation 3 GiB: `agent-admit --class agent --memory-max 3G -- sh ...`. `churn` is the longest, at about twenty minutes on a busy host.

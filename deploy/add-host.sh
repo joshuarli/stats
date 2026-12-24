@@ -248,6 +248,9 @@ else
       ;;
     1)
       host_id=$(jaq -er --arg name "$name" '[.hosts[] | select(.name == $name)][0].hostId' "$work/hosts.json")
+      if jaq -e --arg id "$host_id" --arg profile "$profile" '[$profile, (.hosts[] | select(.hostId == $id).collection.profile)] | any(. == "ephemeral")' "$work/hosts.json" >/dev/null; then
+        die "$host_id has this name and this machine has no config of it, so it is another machine; run statsctl host retire --host $host_id --reason REASON, then rerun to register this one"
+      fi
       echo "$name: no local config; rotating the token for existing host $host_id"
       api -X POST "$base/api/v1/admin/hosts/$host_id/rotate" > "$work/token.json" || die "cannot rotate the token for $host_id"
       jaq -jr '.token' "$work/token.json" > "$work/token"
