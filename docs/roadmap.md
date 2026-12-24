@@ -47,8 +47,8 @@ Stats observes. Boxes executes. IaC owns the infrastructure lifecycle, and usr t
 
 Owner decision, 2026-12-24: `agent-admit` sends its finished jobs, and there is no SDK layer around `stats-xsh` for now.
 
-- **Waiting for a consumer:** automatic hooks, sampling, queues and interval frames wait for a long-running XSH service that needs them. Trace fields come when one operation crosses two XSH programs.
-- **Rejected:** breadcrumbs, free-form context, stack traces and automatic error names. The receiver takes only fixed fields, and XSH keeps error names out of programs.
+- **Waiting for a consumer:** automatic hooks, sampling, queues and interval frames wait for a long-running XSH service that needs them. Trace fields come when one operation crosses two XSH programs. Error identity and source locations wait for an XSH program that runs regularly and fails in ways Stats cannot tell apart. The receiver can be extended for them, as SIG-4 plans for stack frames, and XSH already knows both when a script fails. `xfx` is the likely first one. It never sends prompts, model output or tool output.
+- **Rejected:** breadcrumbs and free-form context, because they can carry private data.
 
 ### Shared contract
 
@@ -82,7 +82,7 @@ Budgets, as targets and not claims: enabled telemetry adds at most 5 ms at p95 t
 
 ### CO-6 deployment
 
-Done on 2026-12-23, except the reading after 24 hours. It created no cloud resource and cost nothing. The commands, step by step, are in this section as of `5c20fd0`.
+Done on 2026-12-23, with the reading after 24 hours on 2026-12-24. It created no cloud resource and cost nothing. The commands, step by step, are in this section as of `5c20fd0`.
 
 | What | Result |
 | --- | --- |
@@ -103,7 +103,7 @@ Budgets:
 | Below 20 MB a month | **Missed: about 40 MB a month.** 56,424 bytes left in 3,664 s, 12 uploads |
 | No additional daemon | The hourly send uses the crond that runs on `boxes` anyway: [iac #39](https://github.com/joshuarli/iac/pull/39), not installed yet |
 
-The figures for CPU and traffic come from one hour, not a day, so they are early.
+These figures come from the first hour. **The reading after 24 hours confirms them** (21:19:39 UTC on 2026-12-24, the same process): 239 CPU ticks of the 8,640 that one millicore allows, 3.6 MB of memory, and 1,248,921 bytes sent, or about 37 MB a month. That is within the 40 MB that the owner accepted.
 
 An upload sends about 4.3 KB. Each one opens a new TLS connection, because five minutes lie between them, and five reads of `/health` with `wget` sent 2.6 KB each, so probably more than half of it is the connection and not the samples. Nothing was changed for this. The choices are to accept 40 MB, which is 4% of the 1 GB a month that Google lets out for free, or to upload less often, which also makes `boxes` read stale later. By that estimate, an upload every 15 minutes would still send about 22 MB.
 
@@ -119,19 +119,13 @@ Found on the way:
 
 What remains:
 
-1. The reading after 24 hours, from 21:20 UTC on 2026-12-24. Compare it with the start: pid 45246, time 1798060778, 3 ticks, 41,602 bytes. At 100 ticks a second, 1 millicore is 8,640 ticks a day; 20 MB a month is 666,000 bytes a day. The counter does not include SSH, because Tailscale answers that itself: 2 MB sent over SSH added nothing. Start again if the pid changed.
-
-   ```sh
-   ssh josh@boxes 'pid=$(cat /run/stats.pid); echo "pid $pid"; date +%s; awk "{print \$14 + \$15}" "/proc/$pid/stat"; grep -E "VmHWM|VmRSS" "/proc/$pid/status"; cat /sys/class/net/tailscale0/statistics/tx_bytes'
-   ```
-
-2. Removing the backup, 4.1 GB, once the owner approves:
+1. Removing the backup, 4.1 GB, once the owner approves:
 
    ```sh
    sh deploy/native/guest-ssh.sh 'rm -r /var/lib/stats-node/pre-co6'
    ```
 
-3. Comparing releases, once a Boxes version after 0.5.0 has run.
+2. Comparing releases, once a Boxes version after 0.5.0 has run.
 
 Rules for a rollback of the receiver, `make stats-rollback RELEASE=4ec18abadc83`:
 
