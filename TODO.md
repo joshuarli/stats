@@ -1,5 +1,5 @@
 Prefix: STA
-Next: 162
+Next: 163
 
 Production measurements quoted below are dated evidence, not a fresh account audit. Work in other repositories and owner acceptance remain open unless explicitly verified.
 
@@ -122,6 +122,16 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Problem:** After the idle polling fix the upload path is the agent's largest steady-state cost. Traced on 2026-12-05 in an alpine aarch64 container over plain TCP: each upload opens a new socket (the client sends `Connection: close`) and makes about 20 `sendto` and 23 `setsockopt` calls for a 266-byte body, 650 of the 3,312 syscalls in a 150 s run; over HTTPS each upload also pays a TLS handshake. Both behaviours live in `h12tiny-client-sync` and are filed there as SMOL-31 (request head written a token at a time) and SMOL-32 (no connection reuse).
 - **Recommendation:** When a smolith release carries SMOL-31 or SMOL-32, bump `h12tiny-client-sync`, opt in to reuse if it is opt-in, and trace the daemon again. Acceptance: the same 150 s strace shows at most 3 `sendto` per upload and, with reuse, one socket for the run; `make agent-test` and `make agent-build` pass.
 - **Fix with:** make-it-fast
+- **Effort:** S
+
+### STA-162 · P3 · Terminal version output omits the maintainer footer
+
+- **Area:** Owned-tool CLI
+- **Where:** `agent/src/main.rs`; `agent/tests/cli_help.rs`; https://github.com/joshuarli/usr/blob/728d4a2b/dotfiles/base/.agents/standards/design-cli.md#owned-tools
+- **Problem:** `stats --version` prints its version without the maintainer footer that the owned-tool contract asks for on a terminal.
+- **Recommendation:** On a terminal, end the version output with the maintainer footer once. Keep the redirected output as it is, because scripts read it. Test both on a PTY and redirected.
+- **Acceptance:** A PTY test and a redirected test cover the version output, and the next release prints it.
+- **Fix with:** none
 - **Effort:** S
 
 ### STA-145 · P4 · Compare and display native runtime series
