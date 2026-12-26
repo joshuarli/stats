@@ -487,6 +487,14 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     return encodeBatch(batch.events, batch.frames.map(frame => frame.json));
   }
 
+  /** A conflict stores nothing of its batch and does not say which item it was, so the batch goes out again in two parts until that item is alone. */
+  function parts(batch: { events: OperationEvent[]; frames: BuiltFrame[] }): { events: OperationEvent[]; frames: BuiltFrame[] }[] {
+    if (batch.events.length > 0 && batch.frames.length > 0) return [{ events: [], frames: batch.frames }, { events: batch.events, frames: [] }];
+    const half = (length: number): number => Math.ceil(length / 2);
+    const events = half(batch.events.length), frames = half(batch.frames.length);
+    return [{ events: batch.events.slice(0, events), frames: batch.frames.slice(0, frames) }, { events: batch.events.slice(events), frames: batch.frames.slice(frames) }];
+  }
+
   async function send(batch: { events: OperationEvent[]; frames: BuiltFrame[] }): Promise<void> {
     const body = encodeBody(batch);
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
@@ -560,6 +568,10 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
         await sleep(backoff(attempt, retryAfter));
         retries += 1;
         continue;
+      }
+      if (response.status === 409 && batch.events.length + batch.frames.length > 1) {
+        for (const part of parts(batch)) await send(part);
+        return;
       }
       drop(batch, `http_${response.status}`);
       return;

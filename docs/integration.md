@@ -413,7 +413,8 @@ Telemetry must never fail or block the application operation that produced it.
   never exceeds the 128-event or 64 KiB protocol cap.
 - Requests time out after 5 seconds. Retryable failures are retried 5 times
   with exponential backoff and jitter; `429` honours `Retry-After`. Permanent
-  `4xx` responses, including `413`, are not retried. A malformed `2xx` body is
+  `4xx` responses, including `413`, are not retried; after a `409` the batch is
+  sent again in halves, so that only the conflicting event is lost. A malformed `2xx` body is
   retried a bounded number of times and then dropped.
 - A `401` or `403` is retried once when the token provider or `replace_token`
   returns a different token, so rotation needs no restart.

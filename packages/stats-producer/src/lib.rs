@@ -667,7 +667,15 @@ fn run(inner: Arc<Inner>) {
             }
         };
         if !batch.events.is_empty() || batch.intervals.as_ref().is_some_and(|frames| !frames.is_empty()) {
-            if let Err(error) = send_batch(&client, &inner, &config, &batch) {
+            let mut parts = vec![batch];
+            while let Some(mut batch) = parts.pop() {
+                let Err(error) = send_batch(&client, &inner, &config, &batch) else { continue };
+                if error == "http_409" {
+                    if let Some(rest) = split_batch(&mut batch) {
+                        parts.extend([rest, batch]);
+                        continue;
+                    }
+                }
                 let event_count = batch.events.len() as u64;
                 inner.dropped.fetch_add(event_count, Ordering::Relaxed);
                 if event_count > 0 {
@@ -765,6 +773,17 @@ fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
         }
     }
     WireBatch { events, intervals: if frames.is_empty() { None } else { Some(frames) }, producer: Some(WireProducer::current()) }
+}
+
+/// A conflict stores nothing of its batch and does not say which item it was, so the batch goes out again in two parts until that item is alone.
+fn split_batch(batch: &mut WireBatch) -> Option<WireBatch> {
+    let frames = batch.intervals.as_ref().map_or(0, Vec::len);
+    if batch.events.len() + frames < 2 {
+        return None;
+    }
+    let (events_kept, frames_kept) = if batch.events.is_empty() || frames == 0 { (batch.events.len().div_ceil(2), frames.div_ceil(2)) } else { (0, frames) };
+    let intervals = batch.intervals.as_mut().map(|frames| frames.split_off(frames_kept)).filter(|frames| !frames.is_empty());
+    Some(WireBatch { events: batch.events.split_off(events_kept), intervals, producer: batch.producer.clone() })
 }
 
 fn send_batch(client: &Client, inner: &Inner, config: &Config, batch: &WireBatch) -> Result<(), String> {

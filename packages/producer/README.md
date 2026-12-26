@@ -58,6 +58,8 @@ The caller must keep `flush()` alive through its runtime's background-task API.
   not add up to the events and frames sent is malformed.
 - 400, 404, 413, 415 and other permanent 4xx responses are not retried. A
   malformed body is never retried after the final attempt.
+- A 409 means that one event id or frame of the batch is already stored with
+  other content. The batch goes out again in halves, so only that one is dropped.
 - A 401 or 403 retries once when the token provider returns a different value,
   so a rotated token is picked up without a restart.
 - `flush()` waits for attempts on events accepted before the call, including

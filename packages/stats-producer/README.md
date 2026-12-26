@@ -60,6 +60,8 @@ disabled: it opens no connection and `record` is a no-op.
   backoff and jitter; 429 honours `Retry-After`. A success body whose counts do
   not add up to the events and frames sent is malformed.
 - 400, 404, 413, 415 and other permanent 4xx responses are not retried.
+- A 409 means that one event id or frame of the batch is already stored with
+  other content. The batch goes out again in halves, so only that one is dropped.
 - A 401 or 403 retries once when `replace_token` changed the token, so a rotated
   token is picked up without a restart.
 - `flush()` and `shutdown()` return `Ok` even when the final batch was dropped;

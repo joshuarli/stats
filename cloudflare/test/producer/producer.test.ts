@@ -1040,3 +1040,33 @@ await test("a frame that ends too far in the future does not take the events rec
     await server.close();
   }
 });
+
+await test("an event id already stored with other content costs that event alone, with and without frames", async () => {
+  const nowMs = 1793966400000;
+  for (const frames of [false, true]) {
+    const stored = new Map<string, string>([["taken", "stored earlier with other content"]]);
+    const server = await serve((request, _index, response) => {
+      const decoded = decodeBatch(request.body, { service: SERVICE, nowMs });
+      assert.ok(decoded.ok, request.body);
+      const items = [...decoded.batch.events.map(({ delivery: _delivery, ...event }) => [event.eventId, JSON.stringify(event)] as const), ...(decoded.batch.intervals ?? []).map(frame => [`frame ${frame.sequence}`, JSON.stringify(frame)] as const)];
+      if (items.some(([id, content]) => stored.has(id) && stored.get(id) !== content)) {
+        json(response, { error: { code: "event_conflict", message: "stored with different content" } }, 409);
+        return;
+      }
+      const fresh = items.filter(([id]) => !stored.has(id));
+      for (const [id, content] of fresh) stored.set(id, content);
+      json(response, { accepted: fresh.length, duplicate: items.length - fresh.length }, 202);
+    });
+    try {
+      const producer = createProducer(configure(server.endpoint, { frames, now: () => nowMs, sleep: noSleep }));
+      for (let index = 0; index < 64; index += 1) producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: index === 20 ? "taken" : `good-${index}` });
+      await producer.shutdown();
+      const { sent, dropped, lastError } = producer.stats();
+      assert.deepEqual({ sent, dropped, lastError }, { sent: frames ? 64 : 63, dropped: 1, lastError: "http_409" });
+      assert.equal(stored.size, frames ? 65 : 64);
+      assert.ok(server.received.length <= 14, `${server.received.length} requests`);
+    } finally {
+      await server.close();
+    }
+  }
+});

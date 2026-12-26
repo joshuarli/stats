@@ -1208,3 +1208,28 @@ fn a_frame_that_ends_too_far_in_the_future_goes_apart_from_events() {
     assert_eq!(bodies.each_ref().map(|body| (event_ids(body).len(), body.contains(r#""intervals":"#))), [(0, true), (1, false)]);
     assert_eq!(producer.stats().dropped, 0);
 }
+
+#[test]
+fn an_event_id_already_stored_with_other_content_costs_that_event_alone() {
+    let now = 1_793_966_400_000_u64;
+    let (clock, _) = clock();
+    clock.store(now, Ordering::Relaxed);
+    let conflict = || response("409 Conflict", "{}");
+    // All; the frame; the events; two events; the one that conflicts; the one beside it; the last event.
+    let receiver = receiver(vec![conflict(), stored_all(), conflict(), conflict(), conflict(), stored_all(), stored_all()]);
+    let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-conflict-1")).unwrap();
+    for id in ["taken", "good-1", "good-2"] {
+        let mut event = ok_event("note.save", 1);
+        event.event_id = Some(id.to_owned());
+        event.at_ms = Some(now);
+        producer.record(event);
+    }
+    producer.shutdown().unwrap();
+    let bodies = [(); 7].map(|()| split(&receiver.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
+    assert_eq!(bodies.each_ref().map(|body| (event_ids(body).join(" "), body.contains(r#""intervals":"#))), [
+        ("good-1 good-2 taken".to_owned(), true), (String::new(), true), ("good-1 good-2 taken".to_owned(), false), ("good-1 taken".to_owned(), false),
+        ("taken".to_owned(), false), ("good-1".to_owned(), false), ("good-2".to_owned(), false),
+    ]);
+    let stats = producer.stats();
+    assert_eq!((stats.sent, stats.dropped, stats.last_error.as_deref()), (3, 1, Some("http_409")));
+}
