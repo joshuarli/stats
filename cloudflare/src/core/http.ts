@@ -2,7 +2,7 @@ import { INFRA_METRICS_INGEST_PATH, INFRA_METRICS_MEDIA_TYPE, INFRA_SERVICE } fr
 import { MAX_METRIC_BATCH_BYTES } from "../metrics/codec.ts";
 import type { RuntimeCapabilities } from "./capabilities.ts";
 import { bearerToken } from "../auth.ts";
-import { HISTORY_CONTENT_TYPE } from "../binary/history.ts";
+import { HISTORY_CONTENT_TYPE, HISTORY_TAIL_TYPE } from "../binary/history.ts";
 import { readLimitedText } from "../body.ts";
 import { INGEST_PATH, RETIRED_INGEST_PATHS, mediaProblem } from "../ingest/http.ts";
 import { MAX_BODY_BYTES } from "../limits.ts";
@@ -45,7 +45,7 @@ const SECURITY: Record<string, string> = {
 };
 
 const ASSET_CACHE = "private, max-age=31536000, immutable";
-const COMPRESSED_TYPES: ReadonlySet<string | undefined> = new Set([HISTORY_CONTENT_TYPE, "application/json"]);
+const COMPRESSED_TYPES: ReadonlySet<string | undefined> = new Set([HISTORY_CONTENT_TYPE, HISTORY_TAIL_TYPE, "application/json"]);
 const OBSERVE_PREFIX = "/api/observe";
 const MAX_OBSERVE_BODY_BYTES = 256;
 const SERVICE_MARKER_PATH = /^\/ingest\/services\/[^/]+\/deployments$/u;

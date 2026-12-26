@@ -3,7 +3,7 @@ import { UI_JOURNEY_HEADER } from "../observe/application/journey.ts";
 import { decodeCapabilities } from "../core/capabilities.ts";
 import { decodeLatestProjectDeployment } from "../deployments/decode.ts";
 import type { LatestDeployment } from "../deployments/model.ts";
-import { HISTORY_CONTENT_TYPE, openHistory, type HistoryView } from "../binary/history.ts";
+import { HISTORY_CONTENT_TYPE, HISTORY_TAIL_TYPE, openHistory, type HistoryView } from "../binary/history.ts";
 import { decodeProject, type ProjectSummary } from "./project-model.ts";
 import { decodeServices } from "../deployments/service-decode.ts";
 import type { Service } from "../core/installation/services.ts";
@@ -16,7 +16,7 @@ import type { IssueSummary, Page } from "../observe/core/store.ts";
 import type { ApplicationSummary } from "../observe/application/telemetry.ts";
 import type { ExternalEventRecord } from "../observe/ingest/model.ts";
 import { projectHistoryPath, windowParams, type HistoryQuery } from "./history-path.ts";
-import { decodeFleetHistories, decodeHostHistories, decodeProjectHistories, decodeSummary, type FleetHistories, type HostHistories, type ProjectHistories, type SummaryHistory } from "./history.ts";
+import { advanceFleet, advanceHost, decodeFleetHistories, decodeHostHistories, decodeProjectHistories, decodeSummary, type FleetHistories, type HostHistories, type ProjectHistories, type SummaryHistory } from "./history.ts";
 
 export interface Host {
   readonly hostId: string;
@@ -335,15 +335,18 @@ async function getJson<T>(path: string, decode: (value: unknown) => T, signal: A
   }
 }
 
+type Refresh<T> = (previous: T, tail: T | undefined, toMs: number, volume: string | null) => { value: T; bytes: number };
+
 export async function getHistory<T>(
   path: string,
   decode: (root: HistoryView) => T,
   cache: ConditionalCache<T>,
-  signal: AbortSignal
+  signal: AbortSignal,
+  refresh?: Refresh<T>
 ): Promise<T> {
   const seq = cache.begin(path);
   try {
-    return await fetchHistory(path, decode, cache, seq, signal);
+    return await fetchHistory(path, decode, cache, seq, signal, refresh);
   } finally {
     cache.finish(path, seq);
   }
@@ -354,10 +357,23 @@ async function fetchHistory<T>(
   decode: (root: HistoryView) => T,
   cache: ConditionalCache<T>,
   seq: number,
-  signal: AbortSignal
+  signal: AbortSignal,
+  refresh?: Refresh<T>
 ): Promise<T> {
   const cached = cache.peek(path);
-  let response = await send(path, cached === undefined ? {} : { "If-None-Match": cached.etag }, signal);
+  let response = await send(path, {
+    ...(cached === undefined ? {} : { "If-None-Match": cached.etag }),
+    ...(refresh === undefined ? {} : { "Stats-Refresh": "1" })
+  }, signal);
+  function advance(tail?: T, frameBytes = 0): T {
+    const end = response.headers.get("Stats-Window-End");
+    const etag = response.headers.get("Stats-Validator");
+    if (!refresh || !cached || !end || !etag || signal.aborted) throw new ApiFailure(0, "Unexpected history refresh.");
+    const result = contract(() => refresh(cached.value, tail, Number(end), response.headers.get("Stats-Volume")));
+    cache.remember(path, seq, etag, result.value, result.bytes + frameBytes);
+    return result.value;
+  }
+  if (response.status === 204) return advance();
   if (response.status === 304) {
     if (cached === undefined) throw new ApiFailure(0, "The response was not modified but no cached copy exists.");
     const responseEtag = response.headers.get("etag");
@@ -371,7 +387,8 @@ async function fetchHistory<T>(
     }
   }
   if (!response.ok) throw await failureForResponse(response, statusMessage(response.status));
-  if ((response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase() !== HISTORY_CONTENT_TYPE) {
+  const media = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+  if (media !== HISTORY_CONTENT_TYPE && media !== HISTORY_TAIL_TYPE) {
     throw await failureForResponse(response, "The response was not telemetry history. Open Stats from a device on the tailnet.", 0);
   }
   let bytes: ArrayBuffer | Uint8Array;
@@ -385,6 +402,7 @@ async function fetchHistory<T>(
   }
   const { value, retainedBytes } = contract(() => openHistoryFrame(bytes, decode));
   const etag = response.headers.get("etag");
+  if (media === HISTORY_TAIL_TYPE) return advance(value, retainedBytes);
   if (etag !== null) cache.remember(path, seq, etag, value, retainedBytes);
   return value;
 }
@@ -450,11 +468,11 @@ export function getSummary(hostId: string, query: HistoryQuery, signal: AbortSig
 }
 
 export function getHostHistories(hostId: string, query: HistoryQuery, signal: AbortSignal): Promise<HostHistories> {
-  return getHistory(`${historyUrl(hostId, query)}&kinds=summary,disks,nets,filesystems,block&volume=1`, decodeHostHistories, hostCache, signal);
+  return getHistory(`${historyUrl(hostId, query)}&kinds=summary,disks,nets,filesystems,block&volume=1`, decodeHostHistories, hostCache, signal, "range" in query ? advanceHost : undefined);
 }
 
 export function getFleetHistories(hostId: string, query: HistoryQuery, signal: AbortSignal): Promise<FleetHistories> {
-  return getHistory(`${historyUrl(hostId, query)}&kinds=summary,disks,nets,filesystems`, decodeFleetHistories, fleetCache, signal);
+  return getHistory(`${historyUrl(hostId, query)}&kinds=summary,disks,nets,filesystems`, decodeFleetHistories, fleetCache, signal, "range" in query ? advanceFleet : undefined);
 }
 
 export function getServiceHealth(service: string, fromMs: number, toMs: number, signal: AbortSignal): Promise<ServiceHealthHistory> {

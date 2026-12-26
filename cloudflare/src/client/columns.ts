@@ -50,6 +50,45 @@ export class Table<Field extends string> {
     return new Table<Field>(view.rows, times, new Map(view.columns.map(column => [column.name, column])), new Map());
   }
 
+  /** Copy just the retained interval and the new cells. Never chain references to old frames. */
+  advance(fromMs: number, tail?: Table<Field>): Table<Field> {
+    const offset = this.times.findIndex(time => time >= fromMs);
+    if (offset < 0) return tail ?? new Table(0, [], new Map(), new Map());
+    if (offset === 0 && !tail?.rows) return this;
+    const times = this.times.slice(offset).concat(tail?.times ?? []);
+    const columns = new Map<string, ColumnView>();
+    for (const name of new Set([...this.names(), ...tail?.names() ?? []])) {
+      const before = this.columns.get(name);
+      const after = tail?.columns.get(name);
+      const type = before?.type ?? after?.type;
+      if (type !== "f64" && type !== "u8") throw new Error("invalid history column");
+      const values = type === "f64" ? new Float64Array(times.length) : new Uint8Array(times.length);
+      const validity = new Uint8Array(Math.ceil(times.length / 8));
+      let count = 0;
+      for (let i = 0; i < times.length; i++) {
+        const old = i + offset < this.rows;
+        const source = old ? before : after;
+        const at = i + offset - (old ? 0 : this.rows);
+        if (source === undefined || !isPresent(source, at)) continue;
+        if (source.type !== type) throw new Error("history column changed type");
+        values[i] = source.values[at]!;
+        validity[i >> 3]! |= 1 << (i & 7);
+        count++;
+      }
+      if (count === 0) continue;
+      const mask = count === times.length ? null : validity;
+      columns.set(name, values instanceof Float64Array ? { name, type: "f64", values, validity: mask }
+        : { name, type: "u8", values, validity: mask });
+    }
+    return new Table(times.length, times, columns, new Map());
+  }
+
+  get storageBytes(): number {
+    let bytes = this.times.length * 8;
+    for (const column of this.columns.values()) bytes += column.values.byteLength + (column.validity?.byteLength ?? 0);
+    return bytes;
+  }
+
   has(field: Field): boolean {
     const column = this.columns.get(field);
     return column !== undefined && (column.validity === null ? this.rows > 0 : column.validity.some(byte => byte !== 0));

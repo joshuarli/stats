@@ -1,4 +1,5 @@
 import type { HostVolume } from "../host-volume.ts";
+import { hostVolume } from "../binary/history.ts";
 import type { BundleView, HistoryView, HostField, HostKind, ObjectValue, ProjectMetricKind, SingleView, SummaryField } from "../binary/history.ts";
 import { RANGES, type RangeKey } from "../limits.ts";
 import { gridAxis, hostAxis, Table, type Track } from "./columns.ts";
@@ -45,6 +46,44 @@ export interface HostHistories {
 }
 
 export type FleetHistories = Pick<HostHistories, "summary" | "disks" | "nets" | "filesystems">;
+
+function advanceDevices<K extends DeviceKind>(before: DeviceHistory<K>, tail: DeviceHistory<K> | undefined, window: { fromMs: number; toMs: number }, keepEmpty = false): DeviceHistory<K> {
+  const added = new Map(tail?.series.map(device => [device.id, device]));
+  const series: DeviceSeries<K>[] = [];
+  for (const device of before.series) {
+    const next = added.get(device.id);
+    const table = device.table.advance(window.fromMs, next?.table);
+    if (table.rows > 0 || keepEmpty) series.push({ ...next ?? device, table });
+    added.delete(device.id);
+  }
+  series.push(...added.values());
+  return { ...before, ...window, series: series.sort((a, b) => a.id.localeCompare(b.id)) };
+}
+
+export function advanceFleet(before: FleetHistories, tail: FleetHistories | undefined, toMs: number) {
+  const old = before.summary;
+  const fromMs = old.fromMs + (toMs - old.toMs);
+  if (old.resolution !== "raw" || old.range === undefined || !Number.isSafeInteger(toMs) || toMs < old.toMs ||
+      (tail !== undefined && (tail.summary.toMs !== toMs || tail.summary.hostId !== old.hostId || tail.summary.fromMs !== fromMs ||
+        tail.summary.resolution !== old.resolution || tail.summary.range !== old.range || tail.summary.stepMs !== old.stepMs))) {
+    throw new Error("incompatible history refresh");
+  }
+  const window = { fromMs, toMs };
+  const summary = { ...old, ...window, table: old.table.advance(fromMs, tail?.summary.table) };
+  const disks = advanceDevices(before.disks, tail?.disks, window);
+  const nets = advanceDevices(before.nets, tail?.nets, window);
+  const filesystems = advanceDevices(before.filesystems, tail?.filesystems, window);
+  const bytes = summary.table.storageBytes + [...disks.series, ...nets.series, ...filesystems.series].reduce((n, series) => n + series.table.storageBytes, 0);
+  return { value: { summary, disks, nets, filesystems }, bytes };
+}
+
+export function advanceHost(before: HostHistories, tail: HostHistories | undefined, toMs: number, totals: string | null) {
+  const volume = tail === undefined && totals !== null ? hostVolume(JSON.parse(totals)) : tail?.volume;
+  if (volume === undefined) throw new Error("missing volume totals");
+  const { value, bytes } = advanceFleet(before, tail, toMs);
+  const block = advanceDevices(before.block, tail?.block, { fromMs: value.summary.fromMs, toMs }, true);
+  return { value: { ...value, block, volume }, bytes: bytes + block.series.reduce((n, series) => n + series.table.storageBytes, 0) };
+}
 
 export interface MetricHistory {
   readonly projectId: string;

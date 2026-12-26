@@ -106,6 +106,10 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 
 ### STA-163 · P3 · Live refresh downloads whole histories again
 
+Candidate for raw Fleet and Host bundles in `cloudflare/test/node/live-history.test.ts`.
+Keep open for the matched visible-tab measurement on the original hosts.
+Rollups retain full revalidation for closed-minute corrections.
+
 - **Area:** Performance · Frontend · History
 - **Where:** cloudflare/src/client/state.ts (`LIVE_INTERVAL_MS`); cloudflare/src/client/pages/FleetPage.tsx and HostPage.tsx; cloudflare/src/core/installation/installation.ts (`historyEtag`)
 - **Problem:** Every 15 s a visible page reads its full history windows to gain at most one or two samples. The ETag includes the window end, which moves with the 15-second step, so a poll that finds no new upload rarely gets a `304`; persistent agents upload every 30 s. Measured on production on 2026-12-26 with the 1h range: the Hosts page moved 290 KB and 20 requests a minute, about 417 MB a day in an always-visible tab, and a Host page 171 KB and 16 requests.

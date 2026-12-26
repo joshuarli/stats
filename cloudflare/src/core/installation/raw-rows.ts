@@ -17,6 +17,7 @@ interface HostRawRows {
   lookbackMs: number;
   through: number;
   readonly rows: CachedRow[];
+  refresh?: { key: string; etag: string; fromMs: number; toMs: number; rows: readonly RowPoints[] };
 }
 
 type RawSampleRow = {
@@ -55,6 +56,23 @@ export class RawRowCache {
 
   forget(hostId: string): void {
     this.rows.delete(hostId);
+  }
+
+  /** The raw cache replaces row objects on corrections. Only reuse an identical retained prefix. */
+  overlap(hostId: string, key: string, etag: string, validator: string | null, fromMs: number, toMs: number, rows: readonly RowPoints[]): number | undefined {
+    const host = this.rows.get(hostId);
+    if (host === undefined) return;
+    const previous = host.refresh;
+    host.refresh = { key, etag, fromMs, toMs, rows };
+    if (previous === undefined || previous.key !== key || previous.etag !== validator ||
+      previous.fromMs > fromMs || previous.toMs > toMs) return;
+    let kept = 0;
+    for (const row of previous.rows) {
+      if (row.atMs < fromMs) continue;
+      if (row !== rows[kept]) return;
+      kept++;
+    }
+    return kept;
   }
 
   between(sql: SqlDatabase, hostId: string, fromMs: number, toMs: number, now: number): readonly RowPoints[] {

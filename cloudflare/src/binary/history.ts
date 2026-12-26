@@ -2,6 +2,7 @@ import { HOST_BYTE_FIELDS, type ByteTotals, type HostVolume } from "../host-volu
 import type { HistoryKind } from "../limits.ts";
 import { decodeColumns, isPresent, type ColumnView, type FrameView, type TableView } from "./columns.ts";
 
+export const HISTORY_TAIL_TYPE = "application/vnd.stats.history-tail.v1";
 export const HISTORY_CONTENT_TYPE = "application/vnd.stats.history.v1";
 export type FieldKind = "number" | "boolean" | "object";
 
@@ -99,7 +100,7 @@ function volumeTotals(value: unknown): ByteTotals {
   return totals;
 }
 
-function hostVolume(value: unknown): HostVolume {
+export function hostVolume(value: unknown): HostVolume {
   const found = object(value);
   exact(found, ["window", "sinceBoot", "boundaryLimited", "uptimeMs"]);
   const { boundaryLimited, uptimeMs } = found;

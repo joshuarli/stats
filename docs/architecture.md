@@ -935,14 +935,30 @@ objects; a request serializes those columns, and the frame is not cached. The da
 one batched history request on each refresh. Summary points carry `cpuCount` and
 `uptimeMs`; the dashboard reads a fall in uptime as a reboot.
 
-History responses carry an `ETag` derived from the last host ingest or the last
+Full history responses carry an `ETag` derived from the last host ingest or the last
 collector run, plus the requested window and kinds (a host's range window also
 carries its resolved end and resolution) and the frame format
 (`:stc1`), so a validator never matches a different representation. The match
 is weak, so a `W/` prefix added by an intermediary still revalidates. The
-dashboard sends `If-None-Match` and reuses its decoded history on `304` (retaining at most 32 entries and 8 MiB per history cache), so a
-poll that finds no new source data returns before building history. The `304`
+dashboard sends `If-None-Match` and reuses its decoded history on `304` (retaining at most 32 entries and 8 MiB per history cache). The `304`
 carries `ETag` and `Vary: Accept-Encoding`, never `Content-Encoding`.
+
+Fleet and Host opt in to incremental raw range bundles with
+`Stats-Refresh: 1`. Each host's raw cache remembers one previous window.
+The request validator, range, collection settings, kinds and volume choice
+must match. The server checks that every unexpired row is still the same
+object in the same position. A repaired successor invalidates the raw cache.
+An evicted cache, changed overlap, backwards clock, downsampled history or
+rollup uses the full path. Fixed windows and older clients are unchanged.
+
+For a verified overlap, `Stats-Window-End` advances the window and
+`Stats-Validator` identifies the resulting complete representation for
+the next request. A `204` has no body. Host volume totals, when requested,
+travel in `Stats-Volume` as JSON. A `200` of type
+`application/vnd.stats.history-tail.v1` carries only appended rows in the
+usual frame layout, with full window bounds and totals. The client expires
+old cells, appends the tail and keeps gaps. Only ordinary full frames
+carry a body ETag.
 
 ### History frames
 
