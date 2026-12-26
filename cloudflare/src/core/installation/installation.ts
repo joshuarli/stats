@@ -765,7 +765,8 @@ export class InstallationCore {
         });
         if (maintained !== null) return maintained;
       }
-      const denied = maintenanceDenial(operation.sql, request.method);
+      // The credential check for service events is a POST that only reads.
+      const denied = maintenanceDenial(operation.sql, url.pathname === "/ingest/observe-auth" ? "GET" : request.method);
       if (denied !== null) return denied;
       if (deployments !== null) return await this.deploymentsApi(request, url, deployments, operation);
       return await this.route(request, operation);

@@ -378,7 +378,8 @@ infer it from the collection flags.
 ## 6. Credential scope
 
 Each credential authenticates exactly one capability. A credential presented on
-another capability's route is `401`, indistinguishably from a wrong token.
+another capability's route is `401`, indistinguishably from a wrong token. A
+token that cannot be checked at the moment, such as during a restore, is `503`.
 
 | Credential | Route | Cannot |
 | --- | --- | --- |
