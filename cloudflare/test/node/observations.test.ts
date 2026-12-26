@@ -184,3 +184,35 @@ await test("the observation store reads the service's expected producer count fr
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+await test("a store that cannot remove its old rows neither stops the other stores nor the server's start", async t => {
+  const directory = scratchDirectory("observe-cleanup-failure");
+  const path = join(directory, "stats.sqlite");
+  const legacy = new DatabaseSync(path);
+  initializeStore(nodeSqlScopes(legacy).open());
+  let now = T;
+  const clock = { now: () => now };
+  const reported: string[] = [];
+  t.mock.method(console, "error", (line: string) => { reported.push(line); });
+  let registry = new NodeObservations(legacy, path, clock);
+  const stored = (service: string): unknown => {
+    const db = new DatabaseSync(join(`${path}.observe`, `${service}.sqlite`));
+    try { return db.prepare("SELECT COUNT(*) AS n FROM observe_external_events").get()!["n"]; } finally { db.close(); }
+  };
+  try {
+    for (const service of ["alpha", "beta"]) await registry.forService(service).ingestExternal(service, [event(service)]);
+    registry.close();
+    const alpha = new DatabaseSync(join(`${path}.observe`, "alpha.sqlite"));
+    alpha.exec("CREATE TRIGGER refuse_removal BEFORE DELETE ON observe_external_events BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    alpha.close();
+    now += RETENTION_MS + 1;
+    registry = new NodeObservations(legacy, path, clock);
+    registry.close();
+    assert.deepEqual({ alpha: stored("alpha"), beta: stored("beta") }, { alpha: 1, beta: 0 });
+    assert.deepEqual(reported.map(line => JSON.parse(line) as unknown), [{ event: "observe_cleanup_failed", service: "alpha", name: "Error" }]);
+  } finally {
+    registry.close();
+    legacy.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

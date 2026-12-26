@@ -155,9 +155,14 @@ export class NodeObservations {
 
   private maintain(): void {
     let next = this.clock.now() + MAINTENANCE_MS;
-    for (const { service } of this.stores.values()) {
-      const result = service.cleanup();
-      if (result.nextAtMs !== null) next = Math.min(next, result.nextAtMs);
+    for (const [name, { service }] of this.stores) {
+      try {
+        const result = service.cleanup();
+        if (result.nextAtMs !== null) next = Math.min(next, result.nextAtMs);
+      } catch (error) {
+        // One store that cannot remove its old rows, for example on a full disk, must not stop the others or the server's start.
+        console.error(JSON.stringify({ event: "observe_cleanup_failed", service: name, name: error instanceof Error ? error.name : typeof error }));
+      }
     }
     void this.scheduler.at(next);
   }
