@@ -59,15 +59,6 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** error-model
 - **Effort:** S
 
-### STA-137 · P3 · Typecheck the canary and qualification harness
-
-- **Area:** qualification harness
-- **Where:** deploy/orange/tsconfig.json (`include`); deploy/orange/canary/*.mts; deploy/orange/qualification/promotion.mts; docs/testing.md (runtime artifact qualification)
-- **Problem:** The OpenOrange harness remains in use for local runtime qualification. Its NodeNext tsconfig includes `qualification/manifest.mts` and `qualification/identity.mts` but omits the canary modules and `promotion.mts`. The November 22 probe reported eight harness diagnostics involving session narrowing, spawn overloads, a digest type, typed arrays and collector-child typing. It also reported four module-resolution diagnostics in imported history-frame code. The recovery header defect from that probe was fixed in `e8e4d4c`.
-- **Recommendation:** Re-run the expanded typecheck to refresh the diagnostics. Resolve any conflicts between the deploy harness and the imported Cloudflare modules, include the canary and promotion modules in the checked project, and fix the resulting errors while preserving harness behavior.
-- **Fix with:** typing-audit
-- **Effort:** M
-
 ### STA-142 · P3 · Design per-service disk usage
 
 - **Area:** Agent · Protocol · Design
