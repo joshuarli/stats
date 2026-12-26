@@ -87,6 +87,7 @@ type HostRow = {
   readonly last_rejected_at_ms: number | null;
   readonly retired_at_ms: number | null;
   readonly retired_reason: string | null;
+  readonly guest_of: string | null;
 };
 
 type SampleRow = {
@@ -110,6 +111,8 @@ export interface HostSummary {
   readonly observedSampleIntervalMs?: number | null;
   /** Present only for a retired host, which has no freshness. */
   readonly retired?: HostRetirement;
+  /** The host whose hardware this one runs on; present only for a virtual machine registered as a guest. */
+  readonly guestOf?: string;
 }
 
 const RETIRED_CONFLICT = { ok: false, status: 409, code: "conflict", message: "the host is retired; register a new host instead" } as const;
@@ -212,9 +215,36 @@ export class InstallationCore {
     return { ok: true, value: { hostId, name: trimmed, ...(collection === undefined ? {} : { collection }), token } };
   }
 
+  updateHost(hostId: string, body: unknown): AdminResult<{ hostId: string; collection: Collection | null } | { hostId: string; guestOf: string | null }> {
+    if (typeof body === "object" && body !== null && Object.keys(body).length === 1) {
+      if ("collection" in body) return this.updateCollection(hostId, body);
+      if ("guestOf" in body && (body.guestOf === null || typeof body.guestOf === "string")) return this.updateGuest(hostId, body.guestOf);
+    }
+    return { ok: false, status: 400, code: "invalid_request", message: "body must be an object with collection, an object or null, or guestOf, a host id or null" };
+  }
+
+  /** Records the machine a virtual host runs on. One level only, so a guest is never counted under another guest. */
+  private updateGuest(hostId: string, guestOf: string | null): AdminResult<{ hostId: string; guestOf: string | null }> {
+    const sql = this.unpublished();
+    return sql.transaction((): AdminResult<{ hostId: string; guestOf: string | null }> => {
+      const host = this.host(sql, hostId);
+      if (host === undefined) return { ok: false, status: 404, code: "not_found", message: "host not found" };
+      if (host.retired_at_ms !== null) return RETIRED_CONFLICT;
+      if (guestOf !== null) {
+        const parent = this.host(sql, guestOf);
+        const refused = parent === undefined || parent.retired_at_ms !== null ? "guestOf must name a registered host that is not retired"
+          : guestOf === hostId ? "a host cannot be its own guest"
+          : parent.guest_of !== null ? "guestOf names a host that is a guest itself"
+          : sql.rows("SELECT 1 FROM hosts WHERE guest_of = ? AND retired_at_ms IS NULL LIMIT 1", hostId).length > 0 ? "this host has guests of its own" : null;
+        if (refused !== null) return { ok: false, status: 400, code: "invalid_request", message: refused };
+      }
+      sql.run("UPDATE hosts SET guest_of = ? WHERE host_id = ?", guestOf, hostId);
+      return { ok: true, value: { hostId, guestOf } };
+    });
+  }
+
   /** Replaces a host's registered collection settings; null returns it to the rules for a host without a profile. Stored rollups are not rewritten. */
-  updateHost(hostId: string, body: unknown): AdminResult<{ hostId: string; collection: Collection | null }> {
-    if (typeof body !== "object" || body === null || !("collection" in body) || Object.keys(body).length !== 1) return { ok: false, status: 400, code: "invalid_request", message: "body must be an object with collection, an object or null" };
+  private updateCollection(hostId: string, body: { readonly collection: unknown }): AdminResult<{ hostId: string; collection: Collection | null }> {
     const parsed = body.collection === null ? null : parseCollection(body.collection);
     if (parsed?.ok === false) return { ok: false, status: 400, code: "invalid_request", message: parsed.message };
     const collection = parsed?.collection ?? null;
@@ -271,6 +301,7 @@ export class InstallationCore {
       sql.run("DELETE FROM rollup_pending_hours WHERE host_id = ?", hostId);
       sql.run("DELETE FROM host_system WHERE host_id = ?", hostId);
       sql.run("DELETE FROM host_history_versions WHERE host_id = ?", hostId);
+      sql.run("UPDATE hosts SET guest_of = NULL WHERE guest_of = ?", hostId);
       sql.run("DELETE FROM hosts WHERE host_id = ?", hostId);
       this.invalidateHistory();
     });
@@ -293,7 +324,7 @@ export class InstallationCore {
     const collection = hostCollection(host);
     const retired = hostRetirement(host);
     const revoked = retired !== null || host.revoked_at_ms !== null;
-    const identity = { hostId: host.host_id, name: host.name, createdAtMs: host.created_at_ms, revoked, lastReceivedAtMs: host.last_received_at_ms };
+    const identity = { hostId: host.host_id, name: host.name, createdAtMs: host.created_at_ms, revoked, lastReceivedAtMs: host.last_received_at_ms, ...(host.guest_of === null ? {} : { guestOf: host.guest_of }) };
     if (retired !== null) return { ...identity, online: false, ...(collection === null ? {} : { collection }), retired };
     if (collection === null) return { ...identity, online: !revoked && host.last_received_at_ms !== null && now - host.last_received_at_ms <= ONLINE_WINDOW_MS };
     const freshness = hostFreshness(collection, { revoked, lastReceivedAtMs: host.last_received_at_ms, lastRejectedAtMs: host.last_rejected_at_ms }, now);
