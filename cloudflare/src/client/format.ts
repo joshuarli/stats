@@ -61,6 +61,15 @@ export function milliseconds(value: number | undefined): string {
   return isFiniteNumber(value) ? `${count(value)} ms` : count(value);
 }
 
+/** A duration in the unit a person would say it in. */
+export function elapsed(ms: number | null | undefined): string {
+  if (!isFiniteNumber(ms)) return unavailableText;
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ${Math.floor(ms % 60_000 / 1000)}s`;
+  return `${(ms / 3_600_000).toFixed(1)} h`;
+}
+
 export function minutes(value: number | undefined): string {
   return isFiniteNumber(value) ? `${count(value)} min` : count(value);
 }

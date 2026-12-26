@@ -6,6 +6,10 @@
 .project-nav-item.active, .project-nav-item[aria-current="page"] { background: var(--hover); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
 .project-nav-title { font-weight: 600; font-size: var(--fs-body, 14px); color: inherit; }
 .project-nav-summary { color: var(--muted); font-size: var(--fs-meta); min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+.section-tabs button { min-height: var(--control-sm); padding: 0 var(--space-md); border-radius: var(--radius-md); color: var(--text-2); }
+.section-tabs button:hover { color: var(--text); background: var(--hover); }
+.section-tabs button[aria-current="page"] { color: var(--text); font-weight: 500; background: var(--hover); }
 .project-content { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .project-content > .charts { margin-top: 0; }
 .project-pills { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-left: auto; }

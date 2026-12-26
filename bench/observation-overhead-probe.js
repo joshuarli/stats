@@ -28,8 +28,8 @@
     return response;
   };
   window.addEventListener("stats:project-journey", event => {
-    const overview = document.querySelector(".native-overview[aria-busy=false]");
-    journeys.push({ ...event.detail, at: performance.now(), dom: overview ? { fromMs: Number(overview.dataset.fromMs), toMs: Number(overview.dataset.toMs), charts: overview.querySelectorAll("canvas").length, counts: [...overview.querySelectorAll(".native-summary-item strong")].map(element => element.textContent) } : null });
+    const overview = document.querySelector(".service-overview[aria-busy=false]");
+    journeys.push({ ...event.detail, at: performance.now(), dom: overview ? { fromMs: Number(overview.dataset.fromMs), toMs: Number(overview.dataset.toMs), charts: overview.querySelectorAll(".event-plot canvas").length, counts: Object.fromEntries([...overview.querySelectorAll(".strip-cell")].map(cell => [cell.querySelector(".tile-label").textContent, { value: cell.querySelector(".tile-value").textContent, detail: cell.querySelector(".tile-detail").textContent }])) } : null });
   });
   const wait = async (condition, label) => {
     const deadline = performance.now() + 60000;
@@ -48,7 +48,7 @@
     action();
     const event = await wait(() => journeys.slice(previous).find(item => item.range === name), name);
     context.event = { range: event.range, source: event.source, cache: event.cache, outcome: event.outcome, at: event.at, dom: event.dom };
-    if (event.outcome !== "ok" || event.cache !== cached || !event.dom || event.dom.charts !== 3) throw new Error(`incomplete ${name} journey`);
+    if (event.outcome !== "ok" || event.cache !== cached || !event.dom || event.dom.charts !== 1) throw new Error(`incomplete ${name} journey`);
     if (cached) {
       if (reads.length !== requests) throw new Error("cached selection fetched");
       if (JSON.stringify(event.dom) !== JSON.stringify(expected.get(name))) throw new Error("cached selection changed the rendered summary");
@@ -58,7 +58,8 @@
       const data = read.data, dom = event.dom;
       if (read.status !== 200 || !data || !data.buckets.length || !data.operations.length || data.fromMs !== dom.fromMs || data.toMs !== dom.toMs) throw new Error("summary or rendered window changed");
       const http = data.totals.requests > 0, fmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-      if (dom.counts[0] !== fmt.format(http ? data.totals.requests : data.totals.events) || dom.counts[1] !== fmt.format(http ? data.totals.status5xx : data.totals.failed - data.totals.cancelled) || dom.counts[3] !== fmt.format(data.openIssues)) throw new Error("rendered totals changed");
+      const total = fmt.format(http ? data.totals.requests : data.totals.events), failures = fmt.format(http ? data.totals.status5xx : data.totals.failed - data.totals.cancelled);
+      if (dom.counts[http ? "Requests" : "Work"]?.value !== total || dom.counts.Failing?.detail !== `${failures} of ${total}` || dom.counts["Open issues"]?.value !== fmt.format(data.openIssues)) throw new Error("rendered totals changed");
       expected.set(name, dom);
       samples.push({ range: name, cached, journeyMs: event.durationMs, clickToCompleteMs: event.at - started, latencyMs: read.bodyMs, serverTiming: read.serverTiming, status: read.status, fromMs: data.fromMs, toMs: data.toMs, events: data.totals.events, sha256: read.sha256 });
       return;

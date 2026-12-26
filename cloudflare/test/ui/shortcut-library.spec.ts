@@ -14,7 +14,7 @@ test("library menu and select typeahead do not trigger dashboard shortcuts", asy
   const output = mkdtempSync(join(scratchRoot, "shortcut-controls-"));
   try {
     await build({ configFile: false, root, logLevel: "silent", build: { outDir: output, emptyOutDir: true, lib: { entry: resolve(root, "test/ui/shortcut-controls.mjs"), name: "ShortcutControls", formats: ["iife"], fileName: () => "controls.js" } } });
-    await page.route("**/api/v1/hosts", route => route.fulfill({ json: { hosts: [] } }));
+    await page.route("**/api/v1/hosts", route => route.fulfill({ json: { hosts: Array.from({ length: 11 }, (_, index) => ({ hostId: `h_${index.toString(16).padStart(32, "0")}`, name: `host-${index}`, createdAtMs: 0, revoked: false, lastReceivedAtMs: 0, online: false })) } }));
     await page.goto("/#/");
     const search = page.getByRole("searchbox", { name: "Search hosts" });
     await expect(search).toBeVisible();

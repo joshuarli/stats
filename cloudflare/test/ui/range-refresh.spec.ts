@@ -20,7 +20,7 @@ for (const section of ["overview", "platform"] as const) {
       await route.fulfill({ json: section === "overview" ? summary : platform });
     });
     await page.goto(`/#/project/stats?section=${section}`);
-    await expect(page.getByRole("heading", { name: section === "overview" ? "Application overview" : "Observed platform operations", exact: true })).toBeVisible();
+    await expect(page.getByText(section === "overview" ? "No application events in this window" : "Observed platform operations", { exact: true })).toBeVisible();
     expect(requests).toBe(1);
     pending = true;
     await page.getByRole("button", { name: "6h", exact: true }).click();
@@ -28,7 +28,7 @@ for (const section of ["overview", "platform"] as const) {
     await page.clock.fastForward(20000);
     await expect.poll(() => requests).toBe(2);
     await held[0]!.fulfill({ json: section === "overview" ? summary : platform });
-    await expect(page.getByRole("heading", { name: section === "overview" ? "Application overview" : "Observed platform operations", exact: true })).toBeVisible();
+    await expect(page.getByText(section === "overview" ? "No application events in this window" : "Observed platform operations", { exact: true })).toBeVisible();
     expect(requests).toBe(2);
     pending = false;
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -50,18 +50,20 @@ test("@mobile recent summary ranges reuse their completed windows until refresh"
     const totals = { events: n, failed: 0, cancelled: 0, requests: n, requestDurationMsSum: n, requestDurationMsMax: 1, status2xx: n, status3xx: 0, status4xx: 0, status5xx: 0, durationMsSum: n, durationMsMax: 1, firstAtMs: fromMs + 1000, lastAtMs: fromMs + 1000 };
     await route.fulfill({ json: { ...summary, fromMs, toMs, stepMs: Math.max(1000, Math.ceil((toMs - fromMs) / 120000) * 1000), totals, buckets: [{ ...totals, atMs: fromMs }], operations: [{ ...totals, operation: "http.get.fixture" }] } });
   });
+  await page.route("**/api/observe/stats/external?*", route => route.fulfill({ json: { events: [] } }));
+  const requestCount = page.getByRole("region", { name: "Service summary" }).locator(".strip-cell", { hasText: "Requests" }).locator(".tile-value");
   await page.goto("/#/project/stats");
-  await expect(page.getByRole("button", { name: "1 HTTP requests", exact: true })).toBeVisible();
+  await expect(requestCount).toHaveText("1");
   for (const [label, hours] of [["6h", 6], ["24h", 24], ["7d", 168], ["30d", 168]] as const) {
     await page.getByRole("button", { name: label, exact: true }).click();
-    await expect(page.getByRole("button", { name: `${hours} HTTP requests`, exact: true })).toBeVisible();
+    await expect(requestCount).toHaveText(String(hours));
   }
   expect(requests).toBe(5);
   hold = true;
   for (let round = 0; round < 5; round++) {
     for (const [label, hours] of [["1h", 1], ["6h", 6], ["24h", 24], ["7d", 168], ["30d", 168]] as const) {
       await page.getByRole("button", { name: label, exact: true }).click();
-      await expect(page.getByRole("button", { name: `${hours} HTTP requests`, exact: true })).toBeVisible();
+      await expect(requestCount).toHaveText(String(hours));
     }
   }
   await page.clock.fastForward(20000);
@@ -70,6 +72,6 @@ test("@mobile recent summary ranges reuse their completed windows until refresh"
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect.poll(() => requests).toBe(6);
   await page.getByRole("button", { name: "6h", exact: true }).click();
-  await expect(page.getByRole("button", { name: "6 HTTP requests", exact: true })).toBeVisible();
+  await expect(requestCount).toHaveText("6");
   expect(requests).toBe(7);
 });

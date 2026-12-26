@@ -304,9 +304,12 @@ test("charts support resize, cross-chart cursor sync, tooltips, keyboard navigat
   await ramKey.click({ modifiers: ["Shift"] });
   await expect(ramKey).toHaveAttribute("aria-pressed", "true");
 
-  await page.mouse.move(box.x + 20, box.y + 20);
+  await cpuOver.scrollIntoViewIfNeeded();
+  const settled = await cpuOver.boundingBox();
+  if (settled === null) throw new Error("missing cpu plot bounding box");
+  await page.mouse.move(settled.x + 20, settled.y + 20);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width - 20, box.y + 20, { steps: 5 });
+  await page.mouse.move(settled.x + settled.width - 20, settled.y + 20, { steps: 5 });
   await page.mouse.up();
   await expect(page.getByRole("button", { name: /^Reset/u })).toBeVisible();
 

@@ -1,0 +1,13 @@
+.fleet-trends .data-table { min-width: 860px; }
+.fleet-trends th:first-child { width: 15%; }
+.fleet-trends th:nth-child(3) { width: 16%; }
+.fleet-trends .entity-cell { align-items: flex-start; }
+.trend-guest { padding-left: 28px; }
+.trend-guests { position: relative; z-index: 1; margin-left: 32px; padding: 0; font-size: var(--fs-meta); }
+.strip-meter { display: flex; align-items: center; height: 100%; padding-inline: var(--inset); }
+.strip-meter .ui-meter { width: 100%; }
+.fleet-away { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-lg); padding: var(--space-md) var(--inset); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-meta); }
+.fleet-away a { display: inline-flex; align-items: center; gap: var(--space-xs); color: var(--text); }
+@media (max-width: 760px) {
+  .fleet-trends .data-table { min-width: 960px; }
+}

@@ -16,14 +16,14 @@
       let ready = false;
       for (let attempt = 0; attempt < 1200; attempt++) {
         await new Promise(done => setTimeout(done, 50));
-        if (state.pending === 0 && document.querySelector(".native-overview[aria-busy=false]") && document.querySelectorAll(".native-overview canvas").length === 3) { ready = true; break; }
+        if (state.pending === 0 && document.querySelector(".service-overview[aria-busy=false]") && document.querySelector(".event-plot canvas")) { ready = true; break; }
       }
       if (!ready) throw new Error("warmup did not complete");
     }
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0))));
     const ms = performance.now() - started, pill = document.querySelector(".project-pills button")?.textContent;
-    if (!pill || !document.querySelector(".native-overview[aria-busy=false]") || document.querySelectorAll(".native-overview canvas").length !== 3) throw new Error("overview incomplete");
-    const overview = document.querySelector(".native-overview"), windowKey = `${overview.dataset.fromMs}:${overview.dataset.toMs}`;
+    if (!pill || !document.querySelector(".service-overview[aria-busy=false]") || !document.querySelector(".event-plot canvas")) throw new Error("overview incomplete");
+    const overview = document.querySelector(".service-overview"), windowKey = `${overview.dataset.fromMs}:${overview.dataset.toMs}`;
     if (warming) state.expected[name] = { pill, windowKey };
     else {
       if (pill !== state.expected[name].pill || windowKey !== state.expected[name].windowKey || state.reads !== reads) throw new Error("cache output changed or fetched");
@@ -34,7 +34,7 @@
   state.run = async count => {
     const before = state.records.length;
     for (let n = 0; n < count; n++) await state.step(["1h", "6h", "24h", "7d", "30d"][n % 5]);
-    return { records: state.records.slice(before), reads: state.reads, heapBytes: performance.memory?.usedJSHeapSize, graphs: document.querySelectorAll(".native-overview canvas").length };
+    return { records: state.records.slice(before), reads: state.reads, heapBytes: performance.memory?.usedJSHeapSize, graphs: document.querySelectorAll(".service-overview canvas").length };
   };
   return "installed";
 })();

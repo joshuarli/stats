@@ -40,6 +40,7 @@ function hostBundle(hostId: string, range: string, cpuUser: number) {
           atMs: fromMs + (index + 1) * step,
           coverageMs: step,
           partial: false,
+          cpuCount: 16,
           uptimeMs: 3_600_000 + index * step,
           cpu: { user: cpuUser, system: 2, idle: 100 - cpuUser - 2, iowait: 0, steal: 0 },
           load: { one: cpuUser / 10, five: 0.5, fifteen: 0.4 },
@@ -658,6 +659,8 @@ test("fleet refresh reports a row failure, clears it on recovery, and dedupes a 
 
 test("fleet requests /system only on mount and manual refresh, and filtering or sorting issues no host requests", async ({ page }) => {
   await installBaseRoutes(page);
+  const quiet = Array.from({ length: 10 }, (_, index) => ({ hostId: `h_${index.toString(16).padStart(32, "0")}`, name: `quiet-${index}`, createdAtMs: NOW - 86_400_000, revoked: false, lastReceivedAtMs: NOW - 86_400_000, online: false }));
+  await page.route("**/api/v1/hosts", route => route.fulfill({ json: { hosts: [...THREE_HOSTS, ...quiet] } }));
   let systemCalls = 0;
   let historyCalls = 0;
 
@@ -706,6 +709,31 @@ test("fleet requests /system only on mount and manual refresh, and filtering or 
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect.poll(() => historyCalls).toBe(9);
   await expect.poll(() => systemCalls).toBe(6);
+});
+
+test("virtual machines stay folded under their host, uncounted and unread until opened @mobile", async ({ page }) => {
+  await installBaseRoutes(page);
+  await page.route("**/api/v1/hosts", route => route.fulfill({ json: { hosts: THREE_HOSTS.map(host => host.hostId === HOST_A ? host : { ...host, guestOf: HOST_A }) } }));
+  const read = new Set<string>();
+  await page.route("**/api/v1/hosts/*/history*", async route => {
+    const id = /\/hosts\/([^/]+)\/history/u.exec(route.request().url())?.[1] ?? HOST_A;
+    read.add(id);
+    const bundle = new URL(route.request().url()).searchParams.get("kinds")?.includes("block") === true ? hostBundle : fleetBundle;
+    await fulfillHistory(route, bundle(id, "1h", 48));
+  });
+  await page.goto("/#/");
+  const table = page.getByRole("table", { name: "Fleet hosts" });
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "All hosts" })).toContainText("8 of 16 cores");
+  expect([...read]).toEqual([HOST_A]);
+  await table.getByRole("button", { name: "Show 2 guests" }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(3);
+  await expect(table.getByRole("row", { name: /bravo-node/u })).toContainText("guest, already counted");
+  await expect(page.getByRole("region", { name: "All hosts" })).toContainText("8 of 16 cores");
+  await table.getByRole("button", { name: "Hide 2 guests" }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await table.getByRole("link", { name: "alpha-node" }).click();
+  await expect(page.getByRole("link", { name: "charlie-node", exact: true })).toBeVisible();
 });
 
 test("fleet metric sort fetches each host history once per tick and once per manual refresh", async ({ page }) => {

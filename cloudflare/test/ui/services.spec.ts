@@ -140,17 +140,17 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("the Services page lists each service with its hosts, probe, and last deploy", async ({ page }) => {
+test("the Services page lists each service with its health check, work and last deploy", async ({ page }) => {
   await page.goto(`${origin}/#/services`);
   const table = page.getByRole("table", { name: "Services" });
   await expect(table.getByRole("link", { name: "web", exact: true })).toBeVisible();
   const web = table.getByRole("row", { name: /^web\s/u });
-  await expect(web).toContainText("100% up");
-  await expect(web).toContainText("0.50");
-  await expect(web).toContainText("1.1.0");
+  await expect(web).toContainText("100%up");
+  await expect(web).toContainText("5events0%failed");
+  await expect(web).toContainText("2h ago");
   const batch = table.getByRole("row", { name: /^batch\s/u });
-  await expect(batch).toContainText("missing");
-  await expect(batch).toContainText("2.1.0");
+  await expect(batch).toContainText("Not probed");
+  await expect(page.getByRole("region", { name: "All services" })).toContainText("1 of 1");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.locator("main.content")).toHaveScreenshot("services-list.webp");
 });
@@ -167,41 +167,11 @@ test("the Services page shows current health and a failing reason", async ({ pag
   });
   await page.goto(`${origin}/#/services`);
   const table = page.getByRole("table", { name: "Services", exact: true });
-  await expect(table.getByRole("row", { name: /^web\s/u })).toContainText("ok");
-  await expect(table.getByRole("row", { name: /^degraded\s/u })).toContainText("degraded");
-  await expect(table.getByRole("row", { name: /^down\s/u })).toContainText("down: http 302");
-  await expect(table.getByRole("row", { name: /^batch\s/u })).toContainText("missing");
-});
-
-test("the Services page groups each service under its hosts, busiest host first, on one CPU scale", async ({ page }) => {
-  const hosts = (await (await page.request.get(`${origin}/api/v1/hosts`)).json() as { hosts: { hostId: string; name: string }[] }).hosts;
-  const web = hosts.find(host => host.name === "web-1")!.hostId;
-  const batch = hosts.find(host => host.name === "batch-1")!.hostId;
-  const cpu: Record<string, Record<string, number>> = { [web]: { web: 0.5, cache: 0.1 }, [batch]: { batch: 2, cache: 0.3 } };
-  await page.route("**/api/v1/services", async route => {
-    const body = await (await route.fetch()).json() as { services: { name: string; hostIds: string[]; unit: string | null }[] };
-    const template = body.services.find(service => service.name === "batch")!;
-    await route.fulfill({ json: { services: [...body.services, { ...template, name: "cache", unit: null, hostIds: [web, batch] }] } });
-  });
-  await page.route(/\/api\/v1\/hosts\/[^/]+\/services\?/u, async route => {
-    const url = new URL(route.request().url());
-    const hostId = url.pathname.split("/")[4]!;
-    const toMs = Number(url.searchParams.get("toMs"));
-    const services = Object.entries(cpu[hostId] ?? {}).map(([name, cores]) => ({ name, points: [2, 1].map(back => ({ atMs: toMs - back * 60_000, cpuCores: cores, memoryBytes: 1_048_576, ioBytesPerSec: 0 })) }));
-    await route.fulfill({ json: { hostId, fromMs: Number(url.searchParams.get("fromMs")), toMs, stepMs: 60_000, resolution: "1m", services } });
-  });
-  await page.goto(`${origin}/#/services`);
-  const table = page.getByRole("table", { name: "Services" });
-  const groups = table.locator("tbody");
-  await expect(groups).toHaveCount(2);
-  await expect(groups.nth(0)).toHaveAccessibleName("batch-1 services");
-  await expect(groups.nth(0).getByRole("rowheader")).toContainText("2 services · 2.30 cores");
-  await expect(groups.nth(1)).toHaveAccessibleName("web-1 services");
-  const shares = async (group: number) => await groups.nth(group).getByRole("meter").evaluateAll(meters => meters.map(meter => [meter.getAttribute("aria-label"), meter.getAttribute("aria-valuenow")]));
-  expect(await shares(0)).toEqual([["batch on batch-1 CPU relative to the busiest service", "100"], ["cache on batch-1 CPU relative to the busiest service", "15"]]);
-  expect(await shares(1)).toEqual([["web on web-1 CPU relative to the busiest service", "25"], ["cache on web-1 CPU relative to the busiest service", "5"]]);
-  await groups.nth(0).getByRole("link", { name: "batch-1" }).click();
-  await expect(page).toHaveURL(new RegExp(`#/host/${batch}`, "u"));
+  await expect(table.locator("tbody").getByRole("link")).toHaveText(["down", "degraded", "web", "batch"]);
+  await expect(table.getByRole("row", { name: /^down\s/u })).toContainText("down, answers 302");
+  await expect(table.getByRole("row", { name: /^web\s/u })).toContainText("up");
+  await expect(page.getByRole("region", { name: "All services" })).toContainText("1 of 3");
+  await expect(page.getByRole("region", { name: "All services" })).toContainText("1 down, 1 degraded");
 });
 
 test("the Services list does not load the project search stylesheet", async ({ page }) => {
@@ -326,9 +296,9 @@ test("the services list renders the latest deployment from the list summary and 
   page.on("request", request => { if (/\/api\/v1\/services\/[^/]+\/deployments$/u.test(new URL(request.url()).pathname)) deploymentRequests += 1; });
   await page.goto(`${origin}/#/services`);
   const row = page.getByRole("table", { name: "Services" }).getByRole("row", { name: /^web\s/u });
-  await expect(row).toContainText("1.1.0");
+  await expect(row).toContainText("2h ago");
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await expect(row).toContainText("1.1.0");
+  await expect(row).toContainText("2h ago");
   expect(deploymentRequests).toBe(0);
 });
 
@@ -392,7 +362,7 @@ test("refreshing a service does not repeat its requests when the service list up
   const initialComparisons = comparisonRequests;
   expect(initialHistories).toBe(1);
   expect(initialComparisons).toBe(1);
-  const facts = await page.locator(".project-layout").elementHandle();
+  const facts = await page.locator(".project-content").elementHandle();
   expect(facts).not.toBeNull();
   try {
     const history = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/services/web/deployments");
@@ -521,24 +491,21 @@ test("native projects show service deployments, application requests, errors and
   await expect(page.getByRole("table", { name: "Services" }).getByRole("link", { name: "web", exact: true })).toBeVisible();
   await page.getByRole("table", { name: "Services" }).getByRole("link", { name: "web", exact: true }).click();
   reads.length = 0;
-  await expect(page.getByRole("heading", { name: "Application overview" })).toBeVisible();
-  await expect(page.getByText("GET notes", { exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: /^HTTP requests per minute/u })).toBeVisible();
-  await expect(page.getByRole("img", { name: /^HTTP response wall time/u })).toBeVisible();
-  expect(reads.some(path => path.endsWith("/comparison") || path.endsWith("/health") || path.endsWith("/issues"))).toBe(false);
-  await page.getByRole("button", { name: /^Deployments release markers/u }).click();
+  const sections = page.getByRole("navigation", { name: "Service sections" });
+  await expect(page.locator(".event-inspect")).toContainText("503");
+  const operations = page.getByRole("table", { name: "Results by operation" });
+  await expect(operations.getByRole("row", { name: /POST notes/u })).toContainText("1 (100%)");
+  await expect(operations.getByRole("row", { name: /GET notes/u })).toContainText("17 ms");
+  expect(reads.some(path => path.endsWith("/comparison") || path.endsWith("/issues"))).toBe(false);
+  await sections.getByRole("button", { name: "Deployments" }).click();
   await expect(page.getByRole("button", { name: /1.1.0/u }).first()).toBeVisible();
-  await page.getByRole("button", { name: /^Requests HTTP/u }).click();
-  const recent = page.getByRole("table", { name: "Recent application events" });
-  await expect(recent.getByRole("row", { name: /http.post.notes/u })).toContainText("http_status: 503");
-  await expect(recent.getByRole("row", { name: /http.get.notes/u })).toContainText("17");
-  await page.getByRole("button", { name: /^Signals events/u }).click();
+  await sections.getByRole("button", { name: "Signals" }).click();
   await expect(page.getByRole("img", { name: /^Application event counts/u })).toBeVisible();
   await expect(page.getByRole("img", { name: /^HTTP response status/u })).toBeVisible();
   await expect(page.getByRole("img", { name: /^Application event mean wall time/u })).toBeVisible();
-  await page.getByRole("button", { name: /^Errors issues/u }).click();
+  await sections.getByRole("button", { name: "Errors" }).click();
   await expect(page.getByText("notes.failed", { exact: true }).first()).toBeVisible();
-  expect(reads.some(path => path.endsWith("/external/telemetry"))).toBe(true);
+  expect(reads.some(path => path.endsWith("/external"))).toBe(true);
   expect(reads.some(path => path.startsWith("/api/v1/projects") || /\/(explore|traces|rollouts)(\/|$)/u.test(path))).toBe(false);
 });
 
@@ -553,13 +520,13 @@ test("refreshing a native project keeps its requests scoped to one detail view",
   });
   page.on("request", request => { if (request.url().includes("/api/")) requests.push(new URL(request.url()).pathname); });
   await page.goto(`${origin}/#/project/web?range=6h`);
-  await expect(page.getByRole("heading", { name: "Application overview" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Service summary" })).toBeVisible();
   await expect.poll(() => requests.filter(path => path.endsWith("/external/telemetry/summary")).length).toBe(1);
   requests.length = 0;
   holdServices = true;
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect.poll(() => requests.filter(path => path.endsWith("/external/telemetry/summary")).length).toBe(1);
-  await expect(page.getByRole("heading", { name: "Application overview" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Service summary" })).toBeVisible();
   const servicesLoaded = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/services");
   release!();
   await servicesLoaded;
@@ -571,20 +538,21 @@ test("refreshing a native project keeps its requests scoped to one detail view",
 
 test("a failed native overview refresh preserves its last successful charts", async ({ page }) => {
   await page.goto(`${origin}/#/project/web?range=6h`);
-  const overview = page.locator(".native-overview");
-  await expect(overview.getByRole("heading", { name: "Application overview" })).toBeVisible();
-  const countBefore = await overview.locator(".native-summary-item strong").first().textContent();
+  const overview = page.locator(".service-overview");
+  await expect(overview.locator(".event-plot canvas")).toBeVisible();
+  const work = overview.locator(".strip-cell", { hasText: /Requests|Work/u }).locator(".tile-value");
+  const countBefore = await work.textContent();
   await page.route("**/external/telemetry/summary?*", route => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "summary unavailable" } } }));
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByText("The telemetry service is not configured correctly.")).toBeVisible();
-  await expect(overview.locator(".native-summary-item strong").first()).toHaveText(countBefore!);
-  await expect(overview.locator(".uplot")).toHaveCount(3);
+  await expect(work).toHaveText(countBefore!);
+  await expect(overview.locator(".event-plot canvas")).toBeVisible();
   await expect(overview).toHaveAttribute("aria-busy", "false");
 });
 
 test("returning to a native overview range before its replacement loads reads fresh data", async ({ page }) => {
   await page.goto(`${origin}/#/project/web?range=6h`);
-  await expect(page.locator(".native-overview")).toBeVisible();
+  await expect(page.locator(".service-overview")).toBeVisible();
   let release: (() => void) | undefined;
   const held = new Promise<void>(resolve => { release = resolve; });
   let count = 0;
@@ -597,7 +565,7 @@ test("returning to a native overview range before its replacement loads reads fr
     await page.getByRole("button", { name: "1h", exact: true }).click();
     await expect.poll(() => count).toBe(1);
     await page.getByRole("button", { name: "6h", exact: true }).click();
-    await expect(page.locator(".native-overview")).toBeVisible();
+    await expect(page.locator(".service-overview")).toBeVisible();
     expect(count).toBe(2);
   } finally { release!(); }
 });
@@ -627,7 +595,7 @@ for (const section of ['services', 'projects']) {
     changed = true;
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expect(page.locator('.notice-warn')).toHaveCount(0);
-    await expect(row.locator('td').nth(1)).toHaveText('missing');
+    await expect(row.locator('td').nth(1)).toHaveText('Not probed');
     expect(await original!.evaluate(node => node.isConnected)).toBe(true);
   });
 }

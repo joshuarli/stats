@@ -1,22 +1,21 @@
 import { createEffect, createMemo, createRoot, createSignal, Errored, For, isPending, latest, Loading, onCleanup, refresh, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { LIMITS, loadLimits } from "../health";
-import { age, bytes, count, errorMessage, isFiniteNumber, percent, rate } from "../format";
-import { alignTracks, sumTracks, worstTrack } from "../chart-data";
-import { cpuUsed, lastCell, lastValue, memoryUsed, sumLatest, usedShare } from "../metrics";
+import { age, errorMessage } from "../format";
 import { createRefreshRetention, loadFleetMetrics, loadFleetRows, type FleetMetrics, type FleetRow, type FleetRowCache } from "../queries";
 import { statusFor, type HostStatus } from "../status";
 import { useTelemetry } from "../state";
 import type { Host } from "../api";
-import { EmptyState, Icon, Meter, Pagination, Skeleton } from "@laputa-systems/ui-dashboard";
-import { Sparkline } from "../components/Sparkline";
-import { OsLogo } from "../components/OsLogo";
-import { EntityCell, ErrorState, Notice, Widget } from "../components/ui";
-import { osFamily } from "../os";
+import { EmptyState, Icon, Pagination, Skeleton } from "@laputa-systems/ui-dashboard";
+import { ErrorState, Notice, Widget } from "../components/ui";
 import { createUpdateEffect } from "../effect";
 import { compareSortValues, createSort, SortHeader, type Sort } from "../components/sort";
 import { hostStatusFilters as statusLabels, restoreListFocus, type HostSortKey as SortKey, type HostStatusFilter as StatusLabel } from "../list-state";
 import { routeWithRange } from "../urlState";
+import { FleetStrip } from "./fleet/FleetStrip";
+import { HostRow } from "./fleet/HostRow";
+import { fleetScale, headline, machine, type Scale } from "./fleet/machine";
+import "../styles/trend-table.css";
+import "./fleet/fleet.css";
 
 interface HostCounts {
   readonly online: number;
@@ -28,7 +27,6 @@ interface HostCounts {
 }
 
 const PAGE_SIZE = 10;
-const statusRank: Record<HostStatus["label"], number> = { online: 0, stale: 1, offline: 2, "no samples": 3, unknown: 4, revoked: 5, retired: 6 };
 const METRIC_KEYS: ReadonlySet<SortKey> = new Set<SortKey>(["cpu", "memory", "load", "diskSpace", "diskIO", "network"]);
 
 function isStatusLabel(label: string): label is StatusLabel {
@@ -39,44 +37,29 @@ function hostStatus(host: Host): HostStatus {
   return statusFor(host, host.lastReceivedAtMs);
 }
 
-function fleetDiskSpace(row: FleetMetrics): number | undefined {
-  const trend = worstTrack(row.filesystems.map(entry => ({ times: entry.table.times, values: usedShare(entry.table) })), row.filesystemStepMs);
-  return lastValue(trend.values);
-}
-
-function metricValue(row: FleetMetrics, key: SortKey): number | null {
-  switch (key) {
-    case "cpu": return lastCell(cpuUsed(row.summary)) ?? null;
-    case "memory": return lastCell(memoryUsed(row.summary)) ?? null;
-    case "load": return lastCell(row.summary.cells("load.one")) ?? null;
-    case "diskSpace": return fleetDiskSpace(row) ?? null;
-    case "diskIO": return sumLatest(row.disks, entry => entry.table.cells("readBytesPerSec")) ?? null;
-    case "network": return sumLatest(row.nets, entry => entry.table.cells("rxBytesPerSec")) ?? null;
-    case "name":
-    case "status": return null;
-  }
-}
-
 function compareHosts(sort: Sort<SortKey>, metricRows: ReadonlyMap<string, FleetMetrics>): (left: Host, right: Host) => number {
   return (left, right) => {
     const byName = left.name.localeCompare(right.name);
-    const key = sort.key;
-    if (METRIC_KEYS.has(key)) {
-      const leftRow = metricRows.get(left.hostId);
-      const rightRow = metricRows.get(right.hostId);
-      const leftValue = leftRow === undefined ? null : metricValue(leftRow, key);
-      const rightValue = rightRow === undefined ? null : metricValue(rightRow, key);
-      if (leftValue === null || rightValue === null) {
-        if (leftValue === null && rightValue === null) return byName;
-        return leftValue === null ? 1 : -1;
-      }
-      return compareSortValues(leftValue, rightValue) * sort.direction || byName;
-    }
-    const result = key === "name"
-      ? byName
-      : statusRank[hostStatus(left).label] - statusRank[hostStatus(right).label] || byName;
-    return result * sort.direction;
+    if (sort.key === "size") return byName;
+    if (sort.key === "name") return byName * sort.direction;
+    const value = (host: Host) => { const row = metricRows.get(host.hostId); return row === undefined ? undefined : headline(machine(row), sort.key); };
+    const leftValue = value(left), rightValue = value(right);
+    if (leftValue === undefined || rightValue === undefined) return leftValue === rightValue ? byName : leftValue === undefined ? 1 : -1;
+    return compareSortValues(leftValue, rightValue) * sort.direction || byName;
   };
+}
+
+/** The hosts a filter leaves, split by where the page shows them. A guest is listed under its host while that host is in the table. */
+function placeHosts(matching: readonly Host[]) {
+  const online = matching.filter(host => hostStatus(host).label === "online");
+  const listed = new Set(online.map(host => host.hostId));
+  const rows: Host[] = [];
+  const guests = new Map<string, Host[]>();
+  for (const host of online) {
+    if (host.guestOf === undefined || !listed.has(host.guestOf)) rows.push(host);
+    else guests.set(host.guestOf, [...guests.get(host.guestOf) ?? [], host]);
+  }
+  return { rows, guests, away: matching.filter(host => !listed.has(host.hostId)) };
 }
 
 export function FleetPage(): JSX.Element {
@@ -116,13 +99,15 @@ export function FleetPage(): JSX.Element {
     });
   });
 
+  const placed = createMemo(() => placeHosts(matching()));
+
   const rowsRetention = createRefreshRetention();
   const metricRetention = createRefreshRetention();
   const [metricRows, setMetricRows] = createSignal<readonly FleetMetrics[]>([]);
   const [sortPending, setSortPending] = createSignal(false);
   const [sortError, setSortError] = createSignal<string | null>(null);
   createEffect(
-    () => ({ key: sort().key, hosts: matching(), query: query(), epoch: rowsEpoch() }),
+    () => ({ key: sort().key, hosts: placed().rows, query: query(), epoch: rowsEpoch() }),
     ({ key, hosts, query: queryKey }) => {
       if (!METRIC_KEYS.has(key)) {
         setMetricRows([]);
@@ -154,7 +139,7 @@ export function FleetPage(): JSX.Element {
   const sorted = createMemo(() => {
     const rowsByKey = new Map<string, FleetMetrics>();
     if (METRIC_KEYS.has(sort().key)) for (const row of metricRows()) rowsByKey.set(row.host.hostId, row);
-    return [...matching()].sort(compareHosts(sort(), rowsByKey));
+    return [...placed().rows].sort(compareHosts(sort(), rowsByKey));
   });
 
   const pages = createMemo(() => Math.max(1, Math.ceil(sorted().length / PAGE_SIZE)));
@@ -214,6 +199,11 @@ export function FleetPage(): JSX.Element {
         <Loading fallback={<FleetSkeleton />}>
           <FleetDashboard
             rows={latest(rows)}
+            guests={placed().guests}
+            away={placed().away}
+            cache={rowCache}
+            epoch={rowsEpoch()}
+            onRowsError={setRowsError}
             total={sorted().length}
             allTotal={counts().all}
             counts={counts()}
@@ -270,6 +260,11 @@ function StatusChips(props: {
 
 function FleetDashboard(props: {
   readonly rows: readonly FleetRow[];
+  readonly guests: ReadonlyMap<string, readonly Host[]>;
+  readonly away: readonly Host[];
+  readonly cache: FleetRowCache;
+  readonly epoch: number;
+  readonly onRowsError: (message: string | null) => void;
   readonly total: number;
   readonly allTotal: number;
   readonly counts: HostCounts;
@@ -292,26 +287,39 @@ function FleetDashboard(props: {
 }): JSX.Element {
   const from = () => props.total === 0 ? 0 : (props.page - 1) * PAGE_SIZE + 1;
   const to = () => Math.min(props.total, props.page * PAGE_SIZE);
+  const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set<string>());
+  const toggleGuests = (id: string) => setOpen(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
+  const entries = createMemo(() => {
+    const all = props.rows.map(row => ({ row, machine: machine(row) }));
+    return props.sort.key === "size" ? all.sort((left, right) => (right.machine.cores ?? 0) - (left.machine.cores ?? 0) || left.machine.name.localeCompare(right.machine.name)) : all;
+  });
+  const machines = createMemo(() => entries().map(entry => entry.machine));
+  const scale = createMemo(() => fleetScale(machines()));
+  const filtered = () => props.search.trim().length > 0 || props.selected.size > 0;
   return (
     <>
+      <Show when={props.pages === 1 && !filtered() && machines().length > 0}><FleetStrip machines={machines()} /></Show>
       <Widget
         title="Hosts"
+        meta={<span class="cell-note">Every column shares one scale. Shading is each host's capacity.</span>}
         class={props.pending ? "widget-pending" : undefined}
         bodyClass="flush"
       >
-        <div class="table-toolbar">
-          <StatusChips counts={props.counts} selected={props.selected} toggle={props.toggle} />
-          <label class="search">
-            <span class="ui-sr-only">Search hosts</span>
-            <span class="search-icon"><Icon name="search" size={13} /></span>
-            <input type="search" placeholder="Filter hosts" value={props.search} onInput={event => props.setSearch(event.currentTarget.value)} />
-          </label>
-        </div>
+        <Show when={props.allTotal > PAGE_SIZE || filtered()}>
+          <div class="table-toolbar">
+            <StatusChips counts={props.counts} selected={props.selected} toggle={props.toggle} />
+            <label class="search">
+              <span class="ui-sr-only">Search hosts</span>
+              <span class="search-icon"><Icon name="search" size={13} /></span>
+              <input type="search" placeholder="Filter hosts" value={props.search} onInput={event => props.setSearch(event.currentTarget.value)} />
+            </label>
+          </div>
+        </Show>
         <Show when={props.sortPending}><p class="panel-label fleet-sort-status" role="status">Loading all matching hosts for sorting…</p></Show>
         <Show when={props.sortError}>{message => <div role="alert"><Notice tone="warn">Could not sort all matching hosts: {message()}</Notice></div>}</Show>
         <Show
           when={props.rows.length > 0}
-          fallback={
+          fallback={props.away.length > 0 ? null :
             <EmptyState
               title={props.allTotal === 0 ? "No telemetry hosts are provisioned." : "No hosts match this view."}
               detail={props.allTotal === 0 ? "Provision a host through the admin API to start collecting counters." : "Clear the search or choose another status filter."}
@@ -320,205 +328,66 @@ function FleetDashboard(props: {
             />
           }
         >
-          <div class="table-scroll fleet-table-scroll" role="region" aria-label="Fleet hosts table">
+          <div class="table-scroll trend-table fleet-trends" role="region" aria-label="Fleet hosts table">
             <table class="data-table" aria-label="Fleet hosts" aria-busy={props.sortPending ? "true" : "false"}>
               <thead>
                 <tr>
                   <SortHeader label="Host" sortKey="name" sort={props.sort} onSort={props.sortBy} />
                   <SortHeader label="CPU" sortKey="cpu" sort={props.sort} onSort={props.sortBy} />
                   <SortHeader label="Memory" sortKey="memory" sort={props.sort} onSort={props.sortBy} />
-                  <SortHeader label="Load 1m / 5m / 15m" sortKey="load" sort={props.sort} onSort={props.sortBy} />
-                  <SortHeader label="Disk space" sortKey="diskSpace" sort={props.sort} onSort={props.sortBy} />
+                  <SortHeader label="Load" sortKey="load" sort={props.sort} onSort={props.sortBy} />
                   <SortHeader label="Disk read / write" sortKey="diskIO" sort={props.sort} onSort={props.sortBy} />
                   <SortHeader label="Network in / out" sortKey="network" sort={props.sort} onSort={props.sortBy} />
+                  <SortHeader label="Disk space" sortKey="diskSpace" sort={props.sort} onSort={props.sortBy} />
                 </tr>
               </thead>
               <tbody>
-                <For each={props.rows} keyed={row => row.host.hostId}>
-                  {(row) => <FleetTableRow row={row()} now={props.now} onNavigate={props.onHostNavigate} onMount={props.onHostMount} />}
-                </For>
+                <For each={entries()} keyed={entry => entry.machine.id}>{entry => {
+                  const guests = () => props.guests.get(entry().machine.id) ?? [];
+                  const expanded = () => guests().length > 0 && open().has(entry().machine.id);
+                  return <>
+                    <HostRow row={entry().row} machine={entry().machine} scale={scale()} guests={guests().length} open={expanded()} onToggle={() => toggleGuests(entry().machine.id)} onNavigate={props.onHostNavigate} onMount={props.onHostMount} />
+                    <Show when={expanded()}><GuestRows hosts={guests()} scale={scale()} cache={props.cache} epoch={props.epoch} onError={props.onRowsError} onNavigate={props.onHostNavigate} onMount={props.onHostMount} /></Show>
+                  </>;
+                }}</For>
               </tbody>
             </table>
           </div>
-          <Pagination page={props.page} pages={props.pages} from={from()} to={to()} total={props.total} onChange={props.setPage} />
+          <Show when={props.pages > 1}><Pagination page={props.page} pages={props.pages} from={from()} to={to()} total={props.total} onChange={props.setPage} /></Show>
         </Show>
+        <AwayHosts hosts={props.away} now={props.now} onNavigate={props.onHostNavigate} onMount={props.onHostMount} />
       </Widget>
     </>
   );
 }
 
-function FleetTableRow(props: { readonly row: FleetRow; readonly now: number; readonly onNavigate: (id: string) => void; readonly onMount: (id: string, link: HTMLAnchorElement) => void }): JSX.Element {
-  const { range } = useTelemetry();
-  const table = () => props.row.summary;
-  const timeWindow = createMemo(() => ({ fromMs: props.row.fromMs, toMs: props.row.toMs }));
-  const status = createMemo(() => hostStatus(props.row.host));
-  const info = createMemo(() => props.row.system?.system);
-  const stepMs = () => props.row.stepMs;
-  const cpuTrend = createMemo(() => alignTracks([{ times: table().times, values: cpuUsed(table()) }], stepMs()));
-  const memoryTrend = createMemo(() => alignTracks([{ times: table().times, values: memoryUsed(table()) }], stepMs()));
-  const loadTrend = createMemo(() => alignTracks([table().track("load.one"), table().track("load.five"), table().track("load.fifteen")], stepMs()));
-  const cpu = createMemo(() => lastCell(cpuUsed(table())));
-  const memory = createMemo(() => lastCell(memoryUsed(table())));
-  const free = createMemo(() => lastCell(table().cells("mem.available")));
-  const total = createMemo(() => lastCell(table().cells("mem.total")));
-  const cpuCount = createMemo(() => lastCell(table().cells("cpuCount")));
-  const diskRead = createMemo(() => sumLatest(props.row.disks, entry => entry.table.cells("readBytesPerSec")));
-  const diskWrite = createMemo(() => sumLatest(props.row.disks, entry => entry.table.cells("writeBytesPerSec")));
-  const netIn = createMemo(() => sumLatest(props.row.nets, entry => entry.table.cells("rxBytesPerSec")));
-  const netOut = createMemo(() => sumLatest(props.row.nets, entry => entry.table.cells("txBytesPerSec")));
-  const diskTrend = createMemo(() => alignTracks([
-    sumTracks(props.row.disks.map(entry => entry.table.track("readBytesPerSec"))),
-    sumTracks(props.row.disks.map(entry => entry.table.track("writeBytesPerSec")))
-  ], stepMs()));
-  const netTrend = createMemo(() => alignTracks([
-    sumTracks(props.row.nets.map(entry => entry.table.track("rxBytesPerSec"))),
-    sumTracks(props.row.nets.map(entry => entry.table.track("txBytesPerSec")))
-  ], stepMs()));
-  const diskSpaceTrend = createMemo(() => worstTrack(props.row.filesystems.map(entry => ({ times: entry.table.times, values: usedShare(entry.table) })), props.row.filesystemStepMs));
-  const diskSpace = createMemo(() => lastValue(diskSpaceTrend().values));
-  const diskSpaceUsage = createMemo(() => {
-    let worst: { readonly share: number; readonly usedBytes: number; readonly totalBytes: number } | undefined;
-    for (const entry of props.row.filesystems) {
-      const shares = usedShare(entry.table);
-      for (let row = shares.length - 1; row >= 0; row -= 1) {
-        const share = shares[row];
-        const total = entry.table.at("total", row);
-        const available = entry.table.at("available", row);
-        if (!isFiniteNumber(share) || !isFiniteNumber(total) || !isFiniteNumber(available)) continue;
-        if (worst === undefined || share > worst.share) worst = { share, usedBytes: Math.max(0, total - available), totalBytes: total };
-        break;
-      }
-    }
-    return worst;
-  });
-  const diskSpaceNote = createMemo(() => {
-    const usage = diskSpaceUsage();
-    return usage === undefined ? "unavailable" : `${bytes(usage.usedBytes)} used of ${bytes(usage.totalBytes)}`;
-  });
-  const cpuNote = createMemo(() => {
-    const cores = info()?.cpu.cores ?? cpuCount();
-    const threads = info()?.cpu.threads;
-    return [
-      cores === undefined ? undefined : `${count(cores)} cores`,
-      threads === undefined || threads === cores ? undefined : `${count(threads)} threads`
-    ].filter((part): part is string => part !== undefined).join(" · ");
-  });
-  const cpuModel = createMemo(() => info()?.cpu.model);
-  const osNote = createMemo(() => {
-    const system = info();
-    if (system === undefined) return undefined;
-    const parts = [system.os, system.kernel.length === 0 ? undefined : `kernel ${system.kernel}`].filter((part): part is string => part !== undefined);
-    return parts.length === 0 ? undefined : parts.join(" · ");
-  });
-  const reporting = () => status().label === "online";
+function GuestRows(props: { readonly hosts: readonly Host[]; readonly scale: Scale; readonly cache: FleetRowCache; readonly epoch: number; readonly onError: (message: string | null) => void; readonly onNavigate: (id: string) => void; readonly onMount: (id: string, link: HTMLAnchorElement) => void }): JSX.Element {
+  const { query } = useTelemetry();
+  const retention = createRefreshRetention();
+  const rows = createMemo<readonly FleetRow[]>(previous => loadFleetRows(props.hosts, query(), { previous, retention, onError: error => { if (error !== null) props.onError(errorMessage(error)); } }, props.cache));
+  createUpdateEffect(() => props.epoch, () => { void refresh(rows); });
   return (
-    <tr>
-      <td>
-        <EntityCell
-          marker={
-            <span class="host-mark">
-              <Show when={osFamily(info()?.os)} fallback={<span class="host-mark-empty"><Icon name="host" size={13} /></span>}>
-                <OsLogo os={info()?.os} size={14} tile />
-              </Show>
-              <span class={`status-dot marker-status tone-${status().tone}`} role="img" aria-label={status().label} title={status().label} />
-            </span>
-          }
-          name={props.row.host.name}
-          href={routeWithRange(`#/host/${props.row.host.hostId}`, range())}
-          id={props.row.host.hostId}
-          note={osNote()}
-          onNavigate={() => props.onNavigate(props.row.host.hostId)}
-          onLinkMount={link => props.onMount(props.row.host.hostId, link)}
-        />
-        <Show when={cpuModel()}>
-          {(model) => <span class="cell-note wrap-note">{model()}</span>}
-        </Show>
-        <Show when={!reporting()}>
-          <span class="cell-note">{age(props.row.host.lastReceivedAtMs, props.now)}</span>
-        </Show>
-      </td>
-      <td>
-        <div class="cell-stack">
-          <div class="cpu-cell">
-            <span class="metric-value-small">{percent(cpu())}</span>
-            <Meter value={cpu()} warn={LIMITS.cpuPercent.elevated} bad={LIMITS.cpuPercent.critical} />
-            <Sparkline series={[{ values: cpuTrend().columns[0] ?? [] }]} times={cpuTrend().times} window={timeWindow()} label={`${props.row.host.name} CPU trend`} class="spark-inline" limits={LIMITS.cpuPercent} />
-          </div>
-          <Show when={cpuNote()}>
-            {(note) => <span class="cell-note">{note()}</span>}
-          </Show>
-        </div>
-      </td>
-      <td>
-        <div class="cell-stack">
-          <div class="cpu-cell">
-            <span class="metric-value-small">{percent(memory())}</span>
-            <Meter value={memory()} warn={LIMITS.memoryUsedPercent.elevated} bad={LIMITS.memoryUsedPercent.critical} />
-            <Sparkline series={[{ values: memoryTrend().columns[0] ?? [] }]} times={memoryTrend().times} window={timeWindow()} label={`${props.row.host.name} memory trend`} class="spark-inline" limits={LIMITS.memoryUsedPercent} />
-          </div>
-          <span class="cell-note">{free() === undefined || total() === undefined ? "unavailable" : `${bytes(free())} free of ${bytes(total())}`}</span>
-        </div>
-      </td>
-      <td>
-        <div class="cpu-cell">
-          <span><span class="cell-strong">{count(lastCell(table().cells("load.one")))}</span><span class="cell-note"> / {count(lastCell(table().cells("load.five")))} / {count(lastCell(table().cells("load.fifteen")))}</span></span>
-          <Sparkline
-            series={[
-              { values: loadTrend().columns[0] ?? [], class: "viz-ramp-5" },
-              { values: loadTrend().columns[1] ?? [], class: "viz-ramp-3" },
-              { values: loadTrend().columns[2] ?? [], class: "viz-ramp-1" }
-            ]}
-            times={loadTrend().times}
-            window={timeWindow()}
-            label={`${props.row.host.name} load trend`}
-            class="spark-inline"
-            limits={loadLimits(cpuCount())}
-          />
-        </div>
-      </td>
-      <td>
-        <div class="cell-stack">
-          <div class="cpu-cell">
-            <span class="metric-value-small">{percent(diskSpace())}</span>
-            <Meter value={diskSpace()} warn={LIMITS.filesystemUsedPercent.elevated} bad={LIMITS.filesystemUsedPercent.critical} />
-            <Sparkline series={[{ values: diskSpaceTrend().values }]} times={diskSpaceTrend().times} window={timeWindow()} label={`${props.row.host.name} disk space trend`} class="spark-inline" limits={LIMITS.filesystemUsedPercent} />
-          </div>
-          <span class="cell-note">{diskSpaceNote()}</span>
-        </div>
-      </td>
-      <td>
-        <div class="cpu-cell">
-          <span><span class="cell-strong">{rate(diskRead())}</span><span class="cell-note"> / {rate(diskWrite())}</span></span>
-          <Sparkline
-            series={[
-              { values: diskTrend().columns[0]!, class: "viz-blue" },
-              { values: diskTrend().columns[1]!, class: "viz-aqua", mirror: true }
-            ]}
-            times={diskTrend().times}
-            window={timeWindow()}
-            zeroBased
-            label={`${props.row.host.name} disk throughput trend`}
-            class="spark-inline"
-          />
-        </div>
-      </td>
-      <td>
-        <div class="cpu-cell">
-          <span><span class="cell-strong">{rate(netIn())}</span><span class="cell-note"> / {rate(netOut())}</span></span>
-          <Sparkline
-            series={[
-              { values: netTrend().columns[0]!, class: "viz-blue" },
-              { values: netTrend().columns[1]!, class: "viz-aqua", mirror: true }
-            ]}
-            times={netTrend().times}
-            window={timeWindow()}
-            zeroBased
-            label={`${props.row.host.name} network throughput trend`}
-            class="spark-inline"
-          />
-        </div>
-      </td>
-    </tr>
+    <Errored fallback={error => <tr><td colspan="7"><span class="trend-none">Guests could not be loaded: {errorMessage(error())}</span></td></tr>}>
+      <Loading fallback={<tr><td colspan="7"><Skeleton rows={props.hosts.length} /></td></tr>}>
+        <For each={latest(rows)} keyed={row => row.host.hostId}>{row => <HostRow row={row()} machine={machine(row())} scale={props.scale} guest onNavigate={props.onNavigate} onMount={props.onMount} />}</For>
+      </Loading>
+    </Errored>
+  );
+}
+
+function AwayHosts(props: { readonly hosts: readonly Host[]; readonly now: number; readonly onNavigate: (id: string) => void; readonly onMount: (id: string, link: HTMLAnchorElement) => void }): JSX.Element {
+  const { range } = useTelemetry();
+  const sorted = () => [...props.hosts].sort((left, right) => left.name.localeCompare(right.name));
+  return (
+    <Show when={props.hosts.length > 0}>
+      <div class="fleet-away" role="group" aria-label="Hosts not reporting">
+        Not reporting
+        <For each={sorted()} keyed={host => host.hostId}>{host => {
+          const status = () => hostStatus(host());
+          return <a ref={element => props.onMount(host().hostId, element)} href={routeWithRange(`#/host/${host().hostId}`, range())} onClick={() => props.onNavigate(host().hostId)}><span class={`status-dot tone-${status().tone}`} aria-hidden="true" />{host().name} <span class="cell-note">{status().label}{host().lastReceivedAtMs === null ? "" : `, ${age(host().lastReceivedAtMs, props.now)}`}</span></a>;
+        }}</For>
+      </div>
+    </Show>
   );
 }
 

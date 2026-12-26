@@ -16,8 +16,8 @@
   };
   window.addEventListener('stats:project-journey', event => {
     const { source, range, cache, outcome, durationMs, work, trace } = event.detail;
-    const overview = document.querySelector('.native-overview[aria-busy="false"]');
-    state.events.push({ at: performance.now(), source, range, cache, outcome, durationMs, work, trace: trace.traceId, dom: overview ? { fromMs: Number(overview.dataset.fromMs), toMs: Number(overview.dataset.toMs), charts: overview.querySelectorAll('.native-overview-charts canvas').length, counts: [...overview.querySelectorAll('.native-summary-item strong')].map(item => item.textContent) } : null });
+    const overview = document.querySelector('.service-overview[aria-busy="false"]');
+    state.events.push({ at: performance.now(), source, range, cache, outcome, durationMs, work, trace: trace.traceId, dom: overview ? { fromMs: Number(overview.dataset.fromMs), toMs: Number(overview.dataset.toMs), charts: overview.querySelectorAll('.event-plot canvas').length, counts: Object.fromEntries([...overview.querySelectorAll('.strip-cell')].map(cell => [cell.querySelector('.tile-label').textContent, { value: cell.querySelector('.tile-value').textContent, detail: cell.querySelector('.tile-detail').textContent }])) } : null });
   });
   const wait = async (test, label) => {
     const deadline = performance.now() + 60000;
@@ -38,7 +38,7 @@
       const count = http ? totals.requests : totals?.events ?? 0;
       const failed = http ? totals.status5xx : (totals?.failed ?? 0) - (totals?.cancelled ?? 0);
       const fmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-      const checks = { cache: event.cache === false, status: read.status === 200, response: !!data, nonbusy: !!dom, charts: dom?.charts === 3, window: !!data && dom?.fromMs === data.fromMs && dom?.toMs === data.toMs, clamped: !!data && data.fromMs >= read.fromMs && data.toMs <= read.toMs && data.fromMs < data.toMs, count: dom?.counts[0] === fmt.format(count), failures: dom?.counts[1] === fmt.format(failed), issues: dom?.counts[3] === fmt.format(data?.openIssues) };
+      const checks = { cache: event.cache === false, status: read.status === 200, response: !!data, nonbusy: !!dom, charts: dom?.charts === 1, window: !!data && dom?.fromMs === data.fromMs && dom?.toMs === data.toMs, clamped: !!data && data.fromMs >= read.fromMs && data.toMs <= read.toMs && data.fromMs < data.toMs, count: dom?.counts[http ? 'Requests' : 'Work']?.value === fmt.format(count), failures: dom?.counts.Failing?.detail === `${fmt.format(failed)} of ${fmt.format(count)}`, issues: dom?.counts['Open issues']?.value === fmt.format(data?.openIssues) };
       checks.exactWindow = !!data && data.toMs === read.toMs && (read.toMs - read.fromMs < 604800000 ? data.fromMs === read.fromMs : data.fromMs - read.fromMs <= 12000 + read.responseAt - read.at);
       if (Object.values(checks).some(value => !value)) throw new Error(`validation: ${JSON.stringify(checks)}`);
       result.ok = true; result.clickToCompleteMs = event.at - start; result.journeyMs = event.durationMs; result.work = event.work;

@@ -67,7 +67,6 @@
   --dot: var(--ui-dot);
   --dot-sm: var(--ui-dot-sm);
   --topbar-height: 48px;
-  --section-bar-height: calc(var(--control) + 2 * var(--space-xs) + 1px);
   --row-height: var(--ui-row-height);
   --row-height-compact: 32px;
   --page-width: 1480px;
@@ -88,7 +87,6 @@
 
   --z-raised: 1;
   --z-tip: 3;
-  --z-section-bar: 19;
   --z-topbar: 20;
   --z-popover: 30;
   --z-veil: var(--ui-z-veil);
