@@ -41,7 +41,7 @@
 @media (max-width: 640px) {
   .topbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); padding: var(--space-sm) var(--space-lg); }
   .topbar-start { gap: var(--space-md); }
-  .breadcrumb { flex: 1; overflow: hidden; }
+  .breadcrumb { flex: 1; overflow: hidden; min-height: calc(var(--control-sm) + 2 * var(--space-xs)); }
   .host-switcher { max-width: min(55vw, 220px); }
   .timebar { width: 100%; min-width: 0; gap: var(--space-sm); justify-content: space-between; }
   .timebar .segmented { flex: 1 1 160px; min-width: 0; }
