@@ -11,7 +11,7 @@
     "test:unit": "node scripts/run-tests.mjs --file test/binary --file test/ingest --file test/deployments --file test/cost --file test/scripts --file test/observe --file test/node",
     "test:ui": "playwright test",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test",
-    "typecheck": "tsrs -p tsconfig.json --noEmit --fast && tsrs -p binary.tsconfig.json --noEmit --fast && tsrs -p deployments.tsconfig.json --noEmit --fast && tsrs -p observe.tsconfig.json --noEmit --fast",
+    "typecheck": "tsrs -p tsconfig.json --noEmit --fast && tsrs -p binary.tsconfig.json --noEmit --fast && tsrs -p deployments.tsconfig.json --noEmit --fast && tsrs -p observe.tsconfig.json --noEmit --fast && tsrs -p ../deploy/orange/tsconfig.json --noEmit --fast",
     "lint": "oxlint --type-aware src test bench scripts/*.ts observe-worker vite.config.ts vite.assets.config.ts playwright.config.ts",
     "build": "node scripts/ensure-build.ts --target stats",
     "build:native": "node scripts/ensure-build.ts --target assets --target node",

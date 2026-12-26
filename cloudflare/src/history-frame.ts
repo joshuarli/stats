@@ -1,9 +1,9 @@
 import type { HostVolume } from "./host-volume.ts";
-import type { BlockPoint, DiskPoint, FilesystemPoint, NetPoint, Series, SummaryPoint } from "./aggregate";
+import type { BlockPoint, DiskPoint, FilesystemPoint, NetPoint, Series, SummaryPoint } from "./aggregate.ts";
 import { encodeColumns, type ColumnView, type TableView } from "./binary/columns.ts";
 import { SCHEMAS, type HostField, type HostKind, type ObjectValue } from "./binary/history.ts";
-import type { RangeKey } from "./limits";
-import type { ProjectHistory } from "./projects/history";
+import type { RangeKey } from "./limits.ts";
+import type { ProjectHistory } from "./projects/history.ts";
 
 interface HostHistoryBase {
   readonly hostId: string;

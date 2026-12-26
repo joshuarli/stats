@@ -43,7 +43,7 @@ orange-pilot: work-ready orange-ready worker-bundle observe-bundle
 	TMPDIR='$(CURDIR)/.work/tmp' node --experimental-strip-types --test deploy/orange/pilot.test.mts
 
 orange-test: work-ready orange-ready worker-bundle observe-bundle
-	TMPDIR='$(CURDIR)/.work/tmp' node --experimental-strip-types --test --test-concurrency=1 $(wildcard deploy/orange/*.test.mts deploy/orange/qualification/*.test.mts)
+	TMPDIR='$(CURDIR)/.work/tmp' node --experimental-strip-types --test --test-concurrency=1 $(wildcard deploy/orange/*.test.mts deploy/orange/canary/*.test.mts deploy/orange/qualification/*.test.mts)
 
 .PHONY: native-test
 native-test: work-ready node-ready

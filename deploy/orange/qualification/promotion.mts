@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { spawn, spawnSync, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import { closeSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { parseArgs } from "node:util";
@@ -79,7 +79,7 @@ try {
     [candidate, { runtime: right.artifact.releaseId, app: right.appArtifact.artifactDigest.replace(/^sha256:/, "").slice(0, 12) }],
   ]);
   const sideOf = (stack: Stack) => sides.get(stack)!;
-  const launchCollector = (stack: Stack) => {
+  const launchCollector = (stack: Stack): ChildProcess => {
     if (!("containerName" in stack.session) || !("metricsPort" in stack.session)) throw new Error("collector requires a container session");
     const tokenFile = join(stack.stateDir, "collector-token"), releaseFile = join(stack.stateDir, "collector-release.json"), config = join(stack.stateDir, "collector.json");
     writeFileSync(tokenFile, token, { mode: 0o600 });
