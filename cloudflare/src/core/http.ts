@@ -158,7 +158,7 @@ async function observe(request: Request, target: StatsTarget, path: string): Pro
   const url = new URL(request.url);
   const service = `https://observe${path.slice(OBSERVE_PREFIX.length)}${url.search}`;
   if (request.method === "GET") {
-    if (!APPLICATION_SUMMARY_PATH.test(path)) return secure(await target.observe(service));
+    if (!APPLICATION_SUMMARY_PATH.test(path)) return secure(negotiated(request, await target.observe(service)));
     const started = performance.now();
     const response = await target.observe(service);
     const headers = new Headers(response.headers);

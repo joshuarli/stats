@@ -66,17 +66,18 @@ function createServiceEntries() {
     const work = data?.totals == null ? undefined : applicationOverview(data);
     return { service, data, work, state: serviceState(service, work) };
   }).sort((left, right) => left.state.rank - right.state.rank || (right.work?.events ?? 0) - (left.work?.events ?? 0) || left.service.name.localeCompare(right.service.name)));
-  return { entries, settled, error, listError };
+  const listed = createMemo(() => services().length > 0);
+  return { entries, listed, settled, error, listError };
 }
 
 export function NativeServicesPage(): JSX.Element {
-  const { entries, settled, error, listError } = createServiceEntries();
+  const { entries, listed, settled, error, listError } = createServiceEntries();
   return (
     <Errored fallback={(failure, reset) => <ErrorState error={failure()} retry={reset} />}>
       <Show when={listError() !== null}><Notice tone="warn">{errorMessage(listError())}</Notice></Show>
       <Show when={error()}>{message => <Notice tone="warn">Some work could not be read: {message()}</Notice>}</Show>
       <Loading fallback={<Widget title="Services"><Skeleton rows={6} /></Widget>}>
-        <Show when={entries().length > 0} fallback={<Widget title="Services"><EmptyState title="No services are configured." detail="Create one with statsctl service create; see docs/operations.md." /></Widget>}>
+        <Show when={listed()} fallback={<Widget title="Services"><EmptyState title="No services are configured." detail="Create one with statsctl service create; see docs/operations.md." /></Widget>}>
           <ServicesStrip entries={entries()} />
           <Widget title="Services" bodyClass="flush">
             <div class="table-scroll trend-table services-trends" role="region" aria-label="Services table">
