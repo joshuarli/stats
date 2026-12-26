@@ -3,16 +3,6 @@ Next: 163
 
 Production measurements quoted below are dated evidence, not a fresh account audit. Work in other repositories and owner acceptance remain open unless explicitly verified.
 
-### STA-160 · P2 · Threadripper being down can go unnoticed for hours
-
-- **Area:** Operations · Alerting
-- **Where:** .github/workflows/outside-watch.yml; docs/operations.md#watch-from-outside-threadripper
-- **Problem:** Stuff's registry watch, a cron job on Threadripper, now starts the outside watch within minutes when a public registry read fails. It stops with Threadripper, its network or its cron, and then only GitHub's schedule is left. That schedule asks for a run at 7, 22, 37 and 52 minutes past each hour, but from 2026-12-22 15:10 to 2026-12-23 10:59 UTC GitHub started three, at 23:35, 03:37 and 10:58, where about 80 were due. The probe, the issue it opens, the failed run and the automatic close all work: a manual run on 2026-12-22 opened #124 and the next one closed it.
-- **Recommendation:** Have the `boxes` VM call `workflow_dispatch` every 15 minutes. It does not depend on Threadripper and reaches `api.github.com` over IPv4 since 2026-12-23. It needs a credential that can only start this workflow. The GitHub CLI's login covers the whole account and cannot be narrowed, and the CLI cannot create a fine-grained token, so it must not be copied to that host. Keep the probe and the issue in the workflow, and GitHub's schedule as the backup. Accept with 24 hours in which no two runs start more than 20 minutes apart.
-- **Blocked by:** owner: a fine-grained token with only Actions read and write on this repository. Deferred by the owner on 2026-12-23.
-- **Fix with:** none
-- **Effort:** S
-
 ### STA-128 · P2 · Qualify observation overhead on the prepared tenfold fixture
 
 - **Area:** Performance
@@ -27,7 +17,10 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Area:** Operations · Service registry
 - **Where:** service registrations; docs/integration.md (sections 4 and 9)
 - **Problem:** On 2026-12-19, of 15 registered services (10 since the five retired `oo-*` registrations were removed that day), 8 had no deployment marker (Stats among them, so `verify --service stats` exits 4), 7 had no health URL, 5 answered HTTP 200 with a body Stats rejects and so read as down, and 2 reported a cgroup. No read exposes the producer package version, so a stale producer cannot be found.
-- **Recommendation:** Mark each Stats activation from its deploy, and correct the five health bodies in their own repositories. Acceptance: `statsctl service check` exits 0 for every service kept.
+- **Recommendation:** Mark each Stats activation from its deploy, and correct the five health bodies in their own repositories. Acceptance: `statsctl service check` exits 0 for every service kept. **Remains:** redeploy discover (all three sites) and nanoshop through their own workflows so that their checks exit 0. Deploy the smolrunners observer so it records its first marker. Owner actions for cgroup data, in the host agent config `/etc/stats/agent.json` (an iac secret): add `{"name":"tansu","unit":"openrc.tansu"}`, drop the decommissioned `agentctl-node`, and for `smolrunners-macos` either list `openrc.smolrunners-macos` and register that unit or leave it unlisted; `stuff` is registered without a unit while its host lists `stuff-publisher` and `stuff-reader-a`/`-b`, so those names need a decision. Deploy Stats with this change, then publish `@stats/producer` and `stats-producer` 0.4.0 (`statsctl init` already names 0.4.0) and move services to them. Acceptance is not met: 3 of 8 checks exit 0.
+- **Fix with:** none
+- **Effort:** M
+
 - **Progress (2026-12-20):** `deploy/native/deploy.sh` now marks each Stats deploy (#106); the first marker lands with the next deploy, using the `stats` deploy token rotated into its default `~/.config/stats/services/stats.json` (no token was on the host before). Stats' health URL is now the in-guest `http://127.0.0.1:8080/health`, which answers ok. discover (joshuarli/discover#81, Artists and Wine) and nanoshop (joshuarli/nanoshop#16) answer the health contract on merged main and take effect at their next deploys. smolrunners-macos records a marker at its next observer deploy (the documented deploy now ends with `statsctl deploy mark`, joshuarli/niceforge `0256c1de`). `agentctl` and `agentctl-node` were decommissioned and, with the owner's approval, deleted by the coordinator with `service token revoke` on 2026-12-20.
 - **Reconciliation (2026-12-21, read-only, 00:00–00:05 UTC against `stats-node-5ca0b420ddce`):** `statsctl services`, then `service check`, `service deployments` and `service inspect` with `--json` for each service, `services usage --window 1h|24h|7d`, and each health URL's body. Eight services are registered. `agentctl` and `agentctl-node` answer 404 `not_found`, so they are no longer registered (the coordinator revoked them on 2026-12-20 with owner approval); nothing remains to revoke. Each latest marker names the release that the service reports in its own health body. For `tansu` the host's `/opt/tansu/current` agrees, and for `stats` the deploy record does. No read exposes a producer package version for any service.
 
@@ -46,9 +39,16 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Progress (2026-12-21, branch `feat/sta-154-cgroup-producer-version`):** both engineering items are done in the PR and need a Stats deploy to reach production.
   - **cgroup.** The collector is correct: `unit_cgroup("openrc.tansu")` is `/sys/fs/cgroup/openrc.tansu`, which exists on Threadripper and is world-readable with `cpu.stat`, `memory.current` and `io.stat`. The miss is configuration. A registered `unit` is display metadata; a host reports only the `services` in its own agent config, matched by `name`. Threadripper's newest sample (`/api/v1/hosts/HOST/latest`, read-only) lists `niceforge-forge` and `agentctl-node` (both unavailable) and `stats`, not `tansu`. An unlisted service left no rollup, so every read said "no cgroup data" whatever the cause. `smolrunners-macos` is registered on Threadripper with unit `smolrunners-macos`, which is not a cgroup unit (use `openrc.NAME`, `NAME.service`, `NAME.scope` or `NAME.slice`); its observer runs as OpenRC service `smolrunners-macos` on Threadripper (cgroup `openrc.smolrunners-macos` exists) and watches macOS runners. `services usage` and `service inspect` now give each service's reason per host: `reported`, `not_listed` (naming the entry to add), `unavailable`, `invalid_unit`, `not_applicable` (the host agent has no cgroup hierarchy, as on macOS), `no_host` (the service has no host), `stale` (the host's newest sample is older than the 45 s online window, so it gives no reason), `no_sample` (that sample could not be read) or `no_usage_read` (the service's usage read failed). Against production `tansu` reads `not_listed` and `smolrunners-macos` `invalid_unit`. No macOS-specific code was added.
   - **Producer version.** Both producers (0.4.0) send `producer: { name, version }` in every batch. The receiver stores each package version per service (last seen, 7 days, at most 16; the higher version first on a tie) and serves `GET /api/observe/SERVICE/external/producers`; `service inspect` prints the newest package and other versions seen, or `unknown` for a producer that omits it. Older producers are accepted unchanged. A receiver older than this change rejects a 0.4.0 producer's batches, so deploy the receiver before adopting 0.4.0. `service check` is unchanged: a stale producer needs a reference version, which nothing defines yet.
-- **Remains:** redeploy discover (all three sites) and nanoshop through their own workflows so that their checks exit 0. Deploy the smolrunners observer so it records its first marker. Owner actions for cgroup data, in the host agent config `/etc/stats/agent.json` (an iac secret): add `{"name":"tansu","unit":"openrc.tansu"}`, drop the decommissioned `agentctl-node`, and for `smolrunners-macos` either list `openrc.smolrunners-macos` and register that unit or leave it unlisted; `stuff` is registered without a unit while its host lists `stuff-publisher` and `stuff-reader-a`/`-b`, so those names need a decision. Deploy Stats with this change, then publish `@stats/producer` and `stats-producer` 0.4.0 (`statsctl init` already names 0.4.0) and move services to them. Acceptance is not met: 3 of 8 checks exit 0.
+
+### STA-160 · P2 · Threadripper being down can go unnoticed for hours
+
+- **Area:** Operations · Alerting
+- **Where:** .github/workflows/outside-watch.yml; docs/operations.md#watch-from-outside-threadripper
+- **Problem:** Stuff's registry watch, a cron job on Threadripper, now starts the outside watch within minutes when a public registry read fails. It stops with Threadripper, its network or its cron, and then only GitHub's schedule is left. That schedule asks for a run at 7, 22, 37 and 52 minutes past each hour, but from 2026-12-22 15:10 to 2026-12-23 10:59 UTC GitHub started three, at 23:35, 03:37 and 10:58, where about 80 were due. The probe, the issue it opens, the failed run and the automatic close all work: a manual run on 2026-12-22 opened #124 and the next one closed it.
+- **Recommendation:** Have the `boxes` VM call `workflow_dispatch` every 15 minutes. It does not depend on Threadripper and reaches `api.github.com` over IPv4 since 2026-12-23. It needs a credential that can only start this workflow. The GitHub CLI's login covers the whole account and cannot be narrowed, and the CLI cannot create a fine-grained token, so it must not be copied to that host. Keep the probe and the issue in the workflow, and GitHub's schedule as the backup. Accept with 24 hours in which no two runs start more than 20 minutes apart.
+- **Blocked by:** owner: a fine-grained token with only Actions read and write on this repository. Deferred by the owner on 2026-12-23.
 - **Fix with:** none
-- **Effort:** M
+- **Effort:** S
 
 ### STA-130 · P3 · Deliver observer alerts
 
@@ -86,17 +86,6 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** none
 - **Effort:** M
 
-### STA-159 · P3 · Producers do not carry the root's sampling decision across services
-
-- **Area:** Producers · Tracing
-- **Where:** producer package (sampling, trace API); Stuff reader to publisher hop (laputa-systems/stuff crates/stuff-worker)
-- **Problem:** The keep decision is a hash of the trace id against each service's own rate. Same id and same rate agree, but a downstream service with a different rate does not inherit the root's decision: offline with a child at 5%, only 19.8% of kept traces were whole (#113). Stuff passes no trace context at all, so each process samples by counter. The #109 item "downstream services honor the propagated root sampling decision" is false today.
-- **Recommendation:** Carry the root's keep decision (the W3C `sampled` flag) in the producer API and honor it downstream; then have Stuff's reader parse or create `traceparent`, forward it to the publisher and pass `trace`. Acceptance: the offline two-producer test keeps whole traces at unequal rates.
-- **Progress (2026-12-21, branch `feat/sta-159-root-sampling`):** both producers (folded into the unpublished 0.4.0) take the root's decision: `trace.sampled` (`Trace.sampled` in Rust) read with `traceFlagsSampled`/`trace_flags_sampled`, sent by a root with `sampledTraceFlags`/`sampled_trace_flags` from `producer.sampled(operation, traceId)`, which reuses the root's configured rate. Downstream, an operation with a configured rate keeps or drops its success detail as the root decided; a root without `sampled` decides by its own rate, and the wire is unchanged. Offline, a 100%/5%, 5%/100%, 1%/50%, 50%/1% and 10%/10% pair keep identical traces over 1,000 (Rust) and 6,000 (TypeScript) traces (`cloudflare/test/producer/root-sampling.test.ts`, `packages/stats-producer/tests/producer.rs`, vectors in `fixtures/observe-ingest/root-sampling.json`). Stats' own server does not adopt the bit: its browser client sends flags `00` on every read. A service at the edge of untrusted callers must stay a root (an external `-01` forces 100% retention).
-- **Remains (Stuff, not touched here):** in laputa-systems/stuff `crates/stuff-worker`, have the reader parse or create `traceparent` (the root decides with `trace_sampled` at its `registry.request` rate and sends `sampled_trace_flags`), forward it to the publisher, and have both pass `Trace` with `sampled` set from the incoming flags; this needs the producer release that carries this change.
-- **Fix with:** none
-- **Effort:** M
-
 ### STA-146 · P3 · Host history rebuilds and service reads repeatedly parse rollup payloads
 
 - **Area:** Performance · History
@@ -123,6 +112,17 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Recommendation:** When a smolith release carries SMOL-31 or SMOL-32, bump `h12tiny-client-sync`, opt in to reuse if it is opt-in, and trace the daemon again. Acceptance: the same 150 s strace shows at most 3 `sendto` per upload and, with reuse, one socket for the run; `make agent-test` and `make agent-build` pass.
 - **Fix with:** make-it-fast
 - **Effort:** S
+
+### STA-159 · P3 · Producers do not carry the root's sampling decision across services
+
+- **Area:** Producers · Tracing
+- **Where:** producer package (sampling, trace API); Stuff reader to publisher hop (laputa-systems/stuff crates/stuff-worker)
+- **Problem:** The keep decision is a hash of the trace id against each service's own rate. Same id and same rate agree, but a downstream service with a different rate does not inherit the root's decision: offline with a child at 5%, only 19.8% of kept traces were whole (#113). Stuff passes no trace context at all, so each process samples by counter. The #109 item "downstream services honor the propagated root sampling decision" is false today.
+- **Recommendation:** Carry the root's keep decision (the W3C `sampled` flag) in the producer API and honor it downstream; then have Stuff's reader parse or create `traceparent`, forward it to the publisher and pass `trace`. Acceptance: the offline two-producer test keeps whole traces at unequal rates. **Remains (Stuff, not touched here):** in laputa-systems/stuff `crates/stuff-worker`, have the reader parse or create `traceparent` (the root decides with `trace_sampled` at its `registry.request` rate and sends `sampled_trace_flags`), forward it to the publisher, and have both pass `Trace` with `sampled` set from the incoming flags; this needs the producer release that carries this change.
+- **Fix with:** none
+- **Effort:** M
+
+- **Progress (2026-12-21, branch `feat/sta-159-root-sampling`):** both producers (folded into the unpublished 0.4.0) take the root's decision: `trace.sampled` (`Trace.sampled` in Rust) read with `traceFlagsSampled`/`trace_flags_sampled`, sent by a root with `sampledTraceFlags`/`sampled_trace_flags` from `producer.sampled(operation, traceId)`, which reuses the root's configured rate. Downstream, an operation with a configured rate keeps or drops its success detail as the root decided; a root without `sampled` decides by its own rate, and the wire is unchanged. Offline, a 100%/5%, 5%/100%, 1%/50%, 50%/1% and 10%/10% pair keep identical traces over 1,000 (Rust) and 6,000 (TypeScript) traces (`cloudflare/test/producer/root-sampling.test.ts`, `packages/stats-producer/tests/producer.rs`, vectors in `fixtures/observe-ingest/root-sampling.json`). Stats' own server does not adopt the bit: its browser client sends flags `00` on every read. A service at the edge of untrusted callers must stay a root (an external `-01` forces 100% retention).
 
 ### STA-162 · P3 · Terminal version output omits the maintainer footer
 
