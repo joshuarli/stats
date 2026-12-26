@@ -1,5 +1,5 @@
 import {
-  encodeBatch, encodeEvent, ERROR_CODE, EVENT_ID, HOST, INSTANCE, MAX_BATCH_BYTES, MAX_DURATION_MS, MAX_EVENTS, OPERATION, OUTCOME, PRODUCER_FIELD_BYTES, RELEASE, SERVICE, SUCCESS_OUTCOME, TRACE_ID, SPAN_ID,
+  encodeBatch, encodeEvent, ERROR_CODE, EVENT_ID, HOST, INSTANCE, MAX_BATCH_BYTES, MAX_DURATION_MS, MAX_EVENTS, MAX_FUTURE_SKEW_MS, OPERATION, OUTCOME, PRODUCER_FIELD_BYTES, RELEASE, RETENTION_MS, SERVICE, SUCCESS_OUTCOME, TRACE_ID, SPAN_ID,
   boundedDiagnostics, workOf, type Diagnostics, type OperationEvent, type Trace
 } from "./protocol.ts";
 import {
@@ -193,7 +193,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
   let accepted = 0;
   const successQueue: { event: OperationEvent; size: number }[] = [];
   const failureQueue: { event: OperationEvent; size: number }[] = [];
-  interface BuiltFrame { readonly sequence: number; readonly json: string; readonly size: number; }
+  interface BuiltFrame { readonly sequence: number; readonly toMs: number; readonly json: string; readonly size: number; }
   const frameQueue: BuiltFrame[] = [];
   const totals: FrameTotals = { recorded: 0, failed: 0, invalid: 0, sampledOut: 0, eventsDropped: 0 };
   let frameFromMs = startedAtMs;
@@ -261,7 +261,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     nextFrameSequence += 1;
     const json = encodeIntervalFrame(frame);
     if (frameQueue.length >= FRAME_QUEUE_LIMIT) frameQueue.shift();
-    frameQueue.push({ sequence: frame.sequence, json, size: json.length });
+    frameQueue.push({ sequence: frame.sequence, toMs: end, json, size: json.length });
     frameSeries = new Map();
     frameFromMs = end;
   }
@@ -380,14 +380,24 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     return { queue: failureQueue, entry: failure! };
   }
 
+  /**
+   * The receiver refuses a whole batch for one time outside its window or one event id that appears twice. So what it would refuse never
+   * shares a batch with what it takes, and an event recorded again waits for the next batch, where it counts as a duplicate.
+   */
   function takeBatch(boundary: number, frameBoundary: number): { events: OperationEvent[]; frames: BuiltFrame[] } | null {
     const events: OperationEvent[] = [];
     const frames: BuiltFrame[] = [];
+    const eventIds = new Set<string>();
+    const atMs = now();
+    const latestMs = atMs + MAX_FUTURE_SKEW_MS;
+    const timely = (ms: number): boolean => ms > atMs - RETENTION_MS && ms <= latestMs;
+    let batchTimely: boolean | null = null;
+    const shares = (itemTimely: boolean): boolean => (batchTimely ??= itemTimely) === itemTimely;
     let size = 13 + PRODUCER_FIELD_BYTES; // {"events":[]} and the producer field
     while (frameQueue.length > 0 && frameQueue[0]!.sequence <= frameBoundary) {
       const next = frameQueue[0]!;
       const added = next.size + (frames.length === 0 ? 15 : 1);
-      if (size + added > MAX_BATCH_BYTES) break;
+      if (size + added > MAX_BATCH_BYTES || !shares(timely(next.toMs) && startedAtMs <= latestMs)) break;
       size += added;
       frames.push(frameQueue.shift()!);
     }
@@ -405,11 +415,13 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
         }
         break;
       }
+      const { eventId, atMs: eventAtMs } = next.entry.event;
+      if (eventIds.has(eventId) || !shares(timely(eventAtMs))) break;
+      eventIds.add(eventId);
       size += added;
       events.push(next.queue.shift()!.event);
     }
     if (events.length === 0 && frames.length === 0) return null;
-    const atMs = now();
     const queued = queueLength();
     const snapshot = events.map(event => ({
       ...event,

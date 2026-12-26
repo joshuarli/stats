@@ -49,6 +49,9 @@ disabled: it opens no connection and `record` is a no-op.
   sum of both queues.
 - A batch holds at most 64 events by default and never exceeds 128 events or
   64 KiB.
+- The receiver refuses a whole batch for one event outside its time window (7
+  days back, 5 minutes ahead) or one event id that appears twice. Such an event
+  is sent apart from the good ones, and a repeated one in a later batch.
 - The automatic flush deadline starts when an empty queue receives an event.
   Later arrivals do not postpone it; a full batch or explicit flush wakes the
   sender sooner.

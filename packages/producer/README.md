@@ -49,6 +49,9 @@ The caller must keep `flush()` alive through its runtime's background-task API.
   sum of both queues.
 - A batch holds at most 64 events by default and never exceeds the protocol
   limits of 128 events or 64 KiB.
+- The receiver refuses a whole batch for one event outside its time window (7
+  days back, 5 minutes ahead) or one event id that appears twice. Such an event
+  is sent apart from the good ones, and a repeated one in a later batch.
 - Requests time out after 5 s. Retryable failures (network, timeout, 408, 425,
   429, 5xx, or a malformed success body) are retried 5 times with exponential
   backoff and jitter; 429 honours `Retry-After`.

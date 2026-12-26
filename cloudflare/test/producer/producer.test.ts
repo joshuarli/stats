@@ -962,3 +962,50 @@ await test("events recorded after the clock is set back are stored, with and wit
     }
   }
 });
+
+await test("an event the receiver refuses, or one recorded again, does not take the good events of its batch with it", async () => {
+  const nowMs = 1793966400000;
+  const day = 86_400_000;
+  const cases = [
+    { again: "good-3", atMs: nowMs, dropped: 0, duplicates: 1 },
+    { again: "too-old", atMs: nowMs - 8 * day, dropped: 1, duplicates: 0 },
+    { again: "in-the-future", atMs: nowMs + 600_000, dropped: 1, duplicates: 0 }
+  ];
+  for (const frames of [false, true]) {
+    for (const { again, atMs, dropped, duplicates } of cases) {
+      const stored = new Set<string>();
+      const server = await serve((request, _index, response) => { receiverAnswer(response, request.body, nowMs, stored); });
+      try {
+        const producer = createProducer(configure(server.endpoint, { frames, now: () => nowMs, sleep: noSleep }));
+        const good = Array.from({ length: 8 }, (_, index) => `good-${index}`);
+        for (const [index, eventId] of good.entries()) {
+          producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId });
+          if (index === 4) producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: again, atMs });
+        }
+        await producer.shutdown();
+        const stats = producer.stats();
+        assert.deepEqual({ stored: [...stored].filter(id => !id.startsWith("frame")).sort(), dropped: stats.dropped, duplicates: stats.duplicates }, { stored: good, dropped, duplicates }, `${again}, frames ${frames}`);
+        assert.equal(stored.size, good.length + (frames ? 1 : 0));
+      } finally {
+        await server.close();
+      }
+    }
+  }
+});
+
+await test("a frame that ends too far in the future does not take the events recorded after the clock was set back with it", async () => {
+  const nowMs = 1793966400000;
+  const stored = new Set<string>();
+  const server = await serve((request, _index, response) => { receiverAnswer(response, request.body, nowMs, stored); });
+  let current = nowMs + 3_600_000;
+  try {
+    const producer = createProducer(configure(server.endpoint, { frames: true, now: () => current, sleep: noSleep }));
+    current = nowMs;
+    producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: "good" });
+    await producer.shutdown();
+    assert.deepEqual([...stored], ["good"]);
+    assert.equal(producer.stats().dropped, 0);
+  } finally {
+    await server.close();
+  }
+});

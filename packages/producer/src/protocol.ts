@@ -4,6 +4,9 @@ export const MAX_EVENTS = 128;
 export const MAX_WORK_MEASUREMENTS = 16;
 export const MAX_DURATION_MS = 86_400_000;
 export const MAX_WORK_VALUE = 1_000_000_000_000;
+/** The receiver takes times after now less the retention and up to the skew ahead of now. */
+export const RETENTION_MS = 7 * 86_400_000;
+export const MAX_FUTURE_SKEW_MS = 300_000;
 
 export const SERVICE = /^[a-z][a-z0-9-]{0,31}$/u;
 export const EVENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u;

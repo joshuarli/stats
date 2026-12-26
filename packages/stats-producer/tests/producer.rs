@@ -1125,3 +1125,44 @@ fn a_delivery_snapshot_never_comes_from_before_its_start_when_the_clock_is_set_b
     }
     producer.shutdown().unwrap();
 }
+
+#[test]
+fn an_event_the_receiver_refuses_or_one_recorded_again_goes_apart_from_the_good_ones() {
+    let now = 1_793_966_400_000_u64;
+    let day = 86_400_000;
+    for (id, at_ms) in [("good-1", now), ("too-old", now - 8 * day), ("in-the-future", now + 600_000)] {
+        let (clock, _) = clock();
+        clock.store(now, Ordering::Relaxed);
+        let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":3,"duplicate":0}"#), response("400 Bad Request", "{}"), response("202 Accepted", r#"{"accepted":1,"duplicate":0}"#)]);
+        let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-apart-1")).unwrap();
+        for good in ["good-0", "good-1"] {
+            let mut event = ok_event("note.save", 1);
+            event.event_id = Some(good.to_owned());
+            producer.record(event);
+        }
+        let mut apart = ok_event("note.save", 1);
+        apart.event_id = Some(id.to_owned());
+        apart.at_ms = Some(at_ms);
+        producer.record(apart);
+        producer.shutdown().unwrap();
+        let bodies = [(); 2].map(|()| split(&receiver.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
+        assert_eq!(bodies.each_ref().map(|body| event_ids(body)), [vec!["good-0".to_owned(), "good-1".to_owned()], vec![id.to_owned()]]);
+        assert_eq!(bodies.each_ref().map(|body| body.contains(r#""intervals":"#)), [true, false]);
+        assert_eq!(producer.stats().dropped, 1);
+    }
+}
+
+#[test]
+fn a_frame_that_ends_too_far_in_the_future_goes_apart_from_events() {
+    let now = 1_793_966_400_000_u64;
+    let (clock, _) = clock();
+    clock.store(now + 3_600_000, Ordering::Relaxed);
+    let receiver = receiver(vec![response("400 Bad Request", "{}"), response("202 Accepted", r#"{"accepted":1,"duplicate":0}"#)]);
+    let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-apart-2")).unwrap();
+    clock.store(now, Ordering::Relaxed);
+    producer.record(ok_event("note.save", 1));
+    producer.shutdown().unwrap();
+    let bodies = [(); 2].map(|()| split(&receiver.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
+    assert_eq!(bodies.each_ref().map(|body| (event_ids(body).len(), body.contains(r#""intervals":"#))), [(0, true), (1, false)]);
+    assert_eq!(producer.stats().dropped, 0);
+}
