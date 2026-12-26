@@ -9,6 +9,14 @@ function sliceColumn(column: ColumnView, end: number | undefined, validity = col
   }
 }
 
+function retainValidity(validity: Uint8Array | null, rows: number): Uint8Array | null {
+  if (validity === null) return null;
+  const retained = validity.slice(0, Math.ceil(rows / 8));
+  const partial = rows % 8;
+  if (partial !== 0) retained[retained.length - 1]! &= (1 << partial) - 1;
+  return retained;
+}
+
 export async function faultProxy(origin: string, mode: "body" | "missing-history" | "corrupt-history" = "body") {
   let altered = false;
   const server = createServer((incoming, outgoing) => {
@@ -30,7 +38,7 @@ export async function faultProxy(origin: string, mode: "body" | "missing-history
           const frame = decodeColumns(body);
           const tables = frame.tables.map(table => {
             if (table.rows < 2) throw new Error("history fault requires two rows");
-            if (mode === "missing-history") return { ...table, rows: table.rows - 1, columns: table.columns.map(column => sliceColumn(column, -1, column.validity === null ? null : Uint8Array.from([column.validity[0]! & ((1 << (table.rows - 1)) - 1)]))) };
+            if (mode === "missing-history") return { ...table, rows: table.rows - 1, columns: table.columns.map(column => sliceColumn(column, -1, retainValidity(column.validity, table.rows - 1))) };
             return { ...table, columns: table.columns.map(column => {
               if (column.name !== "cpuCount") return column;
               const copied = sliceColumn(column, undefined);
