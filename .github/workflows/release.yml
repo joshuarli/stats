@@ -111,7 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Setup Node
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .node-version
       - name: Setup pnpm
@@ -164,7 +164,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           printf 'releasing %s\n' "$tag"
       - name: Create release
-        uses: softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@v3.1.1
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           files: release/*

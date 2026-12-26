@@ -11,6 +11,10 @@ concurrency:
   group: outside-watch
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
 jobs:
   probe:
     runs-on: ubuntu-26.04-arm

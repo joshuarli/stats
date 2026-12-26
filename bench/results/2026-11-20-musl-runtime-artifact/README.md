@@ -4,15 +4,7 @@ The runtime was built on macOS arm64 with Docker's linux/amd64 emulation. The im
 
 ## Artifacts
 
-The following commands exited 0, with `TMPDIR=$PWD/.work/tmp`:
-
-```sh
-sh deploy/orange/runtime-artifact/build.sh --out .work/tmp/artifact-baseline
-sh deploy/orange/runtime-artifact/build.sh --candidate "$HOME/.local/share/openorange-releases/open-orange-1.0.2-laputa.1/open-orange-1.0.2-laputa.1.tgz" --out .work/tmp/artifact-A
-sh deploy/orange/runtime-artifact/build.sh --candidate "$HOME/.local/share/openorange-releases/open-orange-1.0.2-laputa.1/open-orange-1.0.2-laputa.1.tgz" --out .work/tmp/artifact-B
-cmp .work/tmp/artifact-A/artifact.json .work/tmp/artifact-B/artifact.json
-cmp .work/tmp/artifact-A/runtime.tar .work/tmp/artifact-B/runtime.tar
-```
+The [historical builder](https://github.com/joshuarli/stats/blob/6bfb00d5b71448aff19b76bbc526b298c1c48b6c/deploy/orange/runtime-artifact/build.sh) exited 0 for the baseline and twice for the candidate, with `TMPDIR=$PWD/.work/tmp`. Both candidate runs used the local OpenOrange 1.0.2-laputa.1 release tarball. Comparisons of their `artifact.json` and `runtime.tar` files also exited 0. The [original record](https://github.com/joshuarli/stats/blob/6bfb00d5b71448aff19b76bbc526b298c1c48b6c/bench/results/2026-11-20-musl-runtime-artifact/README.md#artifacts) retains the exact commands.
 
 The baseline closure digest was `sha256:13b896622da56c58cbf63d7f399d4a0b446cbe201d8dce4b0c7ad78a9ce8e6f8`, matching the live standby's read-only digest. Its tar SHA-256 was `63efb17d23ddc101b6e6b8ac96fbe92c0c62844a5a8e966e175cfd8ca7fa59da`. The live and built identity fields matched: package SHA-256 `905ea47add0faa162bb8402882a9051f6ebaaafefd6b1f835f0ccad4a9a91d9f`, lock SHA-256 `13eafaa9b99d47e67fc1bc1df5c249c9d174756165d93118a62e37f24159104a`, entry point SHA-256 `d91f5934167f41d0f4f976b558bdea980c0324787ab8092b118b92814672ecdd`, OpenOrange `1.0.2`, rivetkit `3.1.2-rc.1`, and musl addon SHA-256 `4f74803b8b73adf56488f2e84ffdb0a30715cbc06d4c782bbe6c8058c483c07e`.
 
@@ -22,8 +14,6 @@ Both candidate closure digests were `sha256:4f8480e3299b926ba32d88f6cff81b33f58c
 
 `make worker-bundle observe-bundle` exited 0. The paired canary uses extracted archives mounted read-only into separate Alpine containers. It runs the shared workload, observes delivery and resources, checks state-copy recovery, and uses the actual `statsctl verify release` and replay. Its candidate manifest includes the candidate `runtime-closure` digest. A separate container runs the external Engine from the candidate closure and checks metrics for both `stats` and `stats-observe`.
 
-```sh
-TMPDIR="$PWD/.work/tmp" node --experimental-strip-types --test deploy/orange/runtime-artifact.test.mts
-```
+The [historical canary test](https://github.com/joshuarli/stats/blob/6bfb00d5b71448aff19b76bbc526b298c1c48b6c/deploy/orange/runtime-artifact.test.mts) ran under Node with `--experimental-strip-types --test` and `TMPDIR=$PWD/.work/tmp`.
 
 The test exited 0. Both verdict and replay were `pass`; both Worker metrics contained the expected worker identity and start time. The final run took 100.7 seconds wall time. An earlier run passed the release verdict and replay but failed the host metrics fetch because the listener was container-local. The final probe runs inside the container. This is an emulated local qualification, not a performance comparison. The test prints the retained evidence directory under `.work/tmp` for replay. No live standby mutation or rollout was performed.
