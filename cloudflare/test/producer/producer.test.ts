@@ -900,3 +900,28 @@ await test("idle producers emit an empty frame for each five minutes of elapsed 
   ]);
   await producer.shutdown();
 });
+
+await test("a clock that starts at 1970 and is then set does not hold up record, and leaves the sequence as if every idle frame had been built", async () => {
+  const bodies: string[] = [];
+  const start = 60_000;
+  const set = 1793966400000;
+  let current = start;
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: "producer-clock-set-1", frames: true, now: () => current, sleep: noSleep,
+    fetch: async (_input, init) => {
+      bodies.push(bodyOfInit(init));
+      return Response.json({ accepted: 0, duplicate: 0 });
+    }
+  }));
+  current = set;
+  const before = performance.now();
+  producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: "after-the-set" });
+  const heldMs = performance.now() - before;
+  await producer.shutdown();
+  const frames = framesInBodies(bodies);
+  const last = Math.ceil((set - start) / 300_000);
+  assert.deepEqual(frames.map(frame => [frame.sequence, frame.final]), [...Array.from({ length: 14 }, (_, index) => [last - 13 + index, false]), [last + 1, true]]);
+  assert.deepEqual(frames.slice(0, 13).map(frame => (frame.toMs - start) / 300_000), frames.slice(0, 13).map(frame => frame.sequence));
+  assert.equal(frames[13]!.toMs, set);
+  assert.ok(heldMs < 1000, `record took ${heldMs} ms`);
+});

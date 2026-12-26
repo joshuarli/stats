@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 struct Receiver {
     endpoint: String,
@@ -1080,4 +1080,27 @@ fn idle_producers_emit_an_empty_frame_for_each_five_minutes() {
     assert_eq!(final_frames.len(), 1);
     assert!(final_frames[0].is_final);
     assert_eq!(final_frames[0].sequence, 3);
+}
+
+#[test]
+fn a_clock_that_starts_at_1970_and_is_then_set_does_not_hold_up_record() {
+    let (clock, _) = clock();
+    let start = 60_000_u64;
+    let set = 1_793_966_400_000_u64;
+    clock.store(start, Ordering::Relaxed);
+    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-clock-set-1")).unwrap();
+    clock.store(set, Ordering::Relaxed);
+    let before = Instant::now();
+    producer.record(ok_event("note.save", 1));
+    let held = before.elapsed();
+    producer.shutdown().unwrap();
+    let request = receiver.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let frames = parse_frames(&split(&request).1);
+    let last = (set - start).div_ceil(300_000);
+    assert_eq!(frames.iter().map(|frame| frame.sequence).collect::<Vec<_>>(), (last - 13..=last + 1).collect::<Vec<_>>());
+    assert!(frames[..13].iter().all(|frame| frame.to_ms == start + frame.sequence * 300_000));
+    assert_eq!(frames[13].to_ms, set);
+    assert!(frames[14].is_final);
+    assert!(held < Duration::from_secs(1), "record took {held:?}");
 }

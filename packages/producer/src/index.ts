@@ -266,6 +266,21 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     frameFromMs = end;
   }
 
+  /**
+   * Fills idle time with empty frames while at least `leastMs` is left before `target`. Only frames the queue can still hold are built:
+   * when a clock that started at 1970 is set, the others are millions, and each would be dropped for a later one.
+   */
+  function fillIdle(target: number, leastMs: number): boolean {
+    const skipped = Math.floor((target - frameFromMs) / FRAME_IDLE_MS) - FRAME_QUEUE_LIMIT - 1;
+    if (skipped > 0) {
+      nextFrameSequence += skipped;
+      frameFromMs += skipped * FRAME_IDLE_MS;
+    }
+    let emitted = false;
+    while (target - frameFromMs >= leastMs) { emitFrame(frameFromMs + FRAME_IDLE_MS, false); emitted = true; }
+    return emitted;
+  }
+
   function rollForRecord(t: number): void {
     if (!framesEnabled || frameFinalized) return;
     if (frameSeries.size > 0) {
@@ -275,7 +290,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     }
     const target = minuteStartOf(t);
     if (target > frameFromMs) {
-      while (target - frameFromMs > FRAME_IDLE_MS) emitFrame(frameFromMs + FRAME_IDLE_MS, false);
+      fillIdle(target, FRAME_IDLE_MS + 1);
       if (target > frameFromMs) emitFrame(target, false);
     }
   }
@@ -288,10 +303,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
       if (t >= minuteEnd) { emitFrame(minuteEnd, false); emitted = true; }
       else return false;
     }
-    if (t > frameFromMs) {
-      while (t - frameFromMs >= FRAME_IDLE_MS) { emitFrame(frameFromMs + FRAME_IDLE_MS, false); emitted = true; }
-    }
-    return emitted;
+    return fillIdle(t, FRAME_IDLE_MS) || emitted;
   }
 
   function rollFinal(t: number): void {
@@ -303,7 +315,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
       emitFrame(minuteEnd, false);
     }
     if (t <= frameFromMs) { emitFrame(frameFromMs + 1, true); return; }
-    while (t - frameFromMs > FRAME_IDLE_MS) emitFrame(frameFromMs + FRAME_IDLE_MS, false);
+    fillIdle(t, FRAME_IDLE_MS + 1);
     emitFrame(t, true);
   }
 
