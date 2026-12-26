@@ -96,3 +96,44 @@ for (const rows of [2, 8, 9, 10, 16, 17, 18, 33]) {
     }
   });
 }
+
+for (const mode of ["missing-history", "corrupt-history"] as const) {
+  test(`the ${mode} proxy rejects unusable fault inputs without claiming an alteration`, async () => {
+    const single = encodeColumns({
+      metadata: { test: true },
+      tables: [{ name: "samples", rows: 1, columns: [
+        { name: "cpuCount", type: "f64", values: Float64Array.of(2), validity: null },
+      ] }],
+    });
+    const upstream = createServer((request, response) => {
+      const body = request.url?.includes("invalid") ? Buffer.from("not a frame") : request.url?.includes("single") ? single : bytes;
+      response.writeHead(200).end(body);
+    });
+    await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve));
+    const address = upstream.address();
+    assert.ok(address !== null && typeof address !== "string");
+    let proxy: Awaited<ReturnType<typeof faultProxy>> | undefined;
+    try {
+      proxy = await faultProxy(`http://127.0.0.1:${address.port}`, mode);
+      for (const [query, diagnostic] of [["invalid", /stats columns:/], ["single", /history fault requires two rows/]] as const) {
+        const refused: Response = await fetch(proxy.origin + "/history?" + query, { signal: AbortSignal.timeout(5000) });
+        assert.equal(refused.status, 502);
+        assert.match(await refused.text(), diagnostic);
+        assert.equal(proxy.altered(), false);
+      }
+      const other = await fetch(proxy.origin + "/unrelated", { signal: AbortSignal.timeout(5000) });
+      assert.deepEqual(new Uint8Array(await other.arrayBuffer()), bytes);
+      assert.equal(proxy.altered(), false);
+
+      const valid = proxy.origin + "/history?valid";
+      const altered = new Uint8Array(await (await fetch(valid, { signal: AbortSignal.timeout(5000) })).arrayBuffer());
+      assert.notDeepEqual(altered, bytes);
+      assert.equal(proxy.altered(), true);
+      assert.deepEqual(new Uint8Array(await (await fetch(valid, { signal: AbortSignal.timeout(5000) })).arrayBuffer()), bytes);
+    } finally {
+      await proxy?.stop();
+      upstream.closeAllConnections();
+      await new Promise<void>(resolve => upstream.close(() => resolve()));
+    }
+  });
+}

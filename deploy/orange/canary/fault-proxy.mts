@@ -35,18 +35,24 @@ export async function faultProxy(origin: string, mode: "body" | "missing-history
           headers["content-length"] = String(body.length);
         }
         if (!altered && mode !== "body" && response.statusCode === 200 && incoming.url?.includes("/history?")) {
-          const frame = decodeColumns(body);
-          const tables = frame.tables.map(table => {
-            if (table.rows < 2) throw new Error("history fault requires two rows");
-            if (mode === "missing-history") return { ...table, rows: table.rows - 1, columns: table.columns.map(column => sliceColumn(column, -1, retainValidity(column.validity, table.rows - 1))) };
-            return { ...table, columns: table.columns.map(column => {
-              if (column.name !== "cpuCount") return column;
-              const copied = sliceColumn(column, undefined);
-              if (copied.type === "f64") copied.values[0] = copied.values[0]! + 1;
-              return copied;
-            }) };
-          });
-          body = Buffer.from(encodeColumns({ metadata: frame.metadata, tables }));
+          try {
+            const frame = decodeColumns(body);
+            const tables = frame.tables.map(table => {
+              if (table.rows < 2) throw new Error("history fault requires two rows");
+              if (mode === "missing-history") return { ...table, rows: table.rows - 1, columns: table.columns.map(column => sliceColumn(column, -1, retainValidity(column.validity, table.rows - 1))) };
+              return { ...table, columns: table.columns.map(column => {
+                if (column.name !== "cpuCount") return column;
+                const copied = sliceColumn(column, undefined);
+                if (copied.type === "f64") copied.values[0] = copied.values[0]! + 1;
+                return copied;
+              }) };
+            });
+            body = Buffer.from(encodeColumns({ metadata: frame.metadata, tables }));
+          } catch (error) {
+            const diagnostic = Buffer.from(`history fault injection failed: ${error instanceof Error ? error.message : String(error)}`);
+            outgoing.writeHead(502, { "content-type": "text/plain; charset=utf-8", "content-length": String(diagnostic.length) }).end(diagnostic);
+            return;
+          }
           altered = true;
           delete headers["content-encoding"];
           delete headers["transfer-encoding"];
