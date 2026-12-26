@@ -1,5 +1,13 @@
 import { createServer, request } from "node:http";
-import { decodeColumns, encodeColumns } from "../../../cloudflare/src/binary/columns.ts";
+import { decodeColumns, encodeColumns, type ColumnView } from "../../../cloudflare/src/binary/columns.ts";
+
+function sliceColumn(column: ColumnView, end: number | undefined, validity = column.validity): ColumnView {
+  switch (column.type) {
+    case "f64": return { ...column, validity, values: column.values.slice(0, end) };
+    case "u64": return { ...column, validity, values: column.values.slice(0, end) };
+    case "u8": return { ...column, validity, values: column.values.slice(0, end) };
+  }
+}
 
 export async function faultProxy(origin: string, mode: "body" | "missing-history" | "corrupt-history" = "body") {
   let altered = false;
@@ -22,12 +30,12 @@ export async function faultProxy(origin: string, mode: "body" | "missing-history
           const frame = decodeColumns(body);
           const tables = frame.tables.map(table => {
             if (table.rows < 2) throw new Error("history fault requires two rows");
-            if (mode === "missing-history") return { ...table, rows: table.rows - 1, columns: table.columns.map(column => ({ ...column, values: column.values.slice(0, -1), validity: column.validity === null ? null : Uint8Array.from([column.validity[0]! & ((1 << (table.rows - 1)) - 1)]) })) };
+            if (mode === "missing-history") return { ...table, rows: table.rows - 1, columns: table.columns.map(column => sliceColumn(column, -1, column.validity === null ? null : Uint8Array.from([column.validity[0]! & ((1 << (table.rows - 1)) - 1)]))) };
             return { ...table, columns: table.columns.map(column => {
               if (column.name !== "cpuCount") return column;
-              const values = column.values.slice();
-              if (values instanceof Float64Array) values[0] = values[0]! + 1;
-              return { ...column, values };
+              const copied = sliceColumn(column, undefined);
+              if (copied.type === "f64") copied.values[0] = copied.values[0]! + 1;
+              return copied;
             }) };
           });
           body = Buffer.from(encodeColumns({ metadata: frame.metadata, tables }));
