@@ -1,5 +1,5 @@
 import { createServer, request } from "node:http";
-import { decodeColumns, encodeColumns, type ColumnView } from "../../../cloudflare/src/binary/columns.ts";
+import { decodeColumns, encodeColumns, isPresent, type ColumnView } from "../../../cloudflare/src/binary/columns.ts";
 
 function sliceColumn(column: ColumnView, end: number | undefined, validity = column.validity): ColumnView {
   switch (column.type) {
@@ -23,6 +23,7 @@ export async function faultProxy(origin: string, mode: "body" | "missing-history
     const target = new URL(incoming.url!, origin);
     const upstream = request(target, { method: incoming.method, headers: { ...incoming.headers, host: target.host } }, response => {
       const chunks: Buffer[] = [];
+      response.on("error", error => outgoing.destroy(error));
       response.on("data", chunk => chunks.push(chunk));
       response.on("end", () => {
         let body = Buffer.concat(chunks);
@@ -37,16 +38,22 @@ export async function faultProxy(origin: string, mode: "body" | "missing-history
         if (!altered && mode !== "body" && response.statusCode === 200 && incoming.url?.includes("/history?")) {
           try {
             const frame = decodeColumns(body);
+            let corrupted = false;
             const tables = frame.tables.map(table => {
               if (table.rows < 2) throw new Error("history fault requires two rows");
               if (mode === "missing-history") return { ...table, rows: table.rows - 1, columns: table.columns.map(column => sliceColumn(column, -1, retainValidity(column.validity, table.rows - 1))) };
               return { ...table, columns: table.columns.map(column => {
-                if (column.name !== "cpuCount") return column;
-                const copied = sliceColumn(column, undefined);
-                if (copied.type === "f64") copied.values[0] = copied.values[0]! + 1;
-                return copied;
+                if (column.name !== "cpuCount" || column.type !== "f64" || !isPresent(column, 0)) return column;
+                const original = column.values[0]!;
+                const next = original + 1;
+                if (next === original || !Number.isFinite(next)) return column;
+                const values = column.values.slice();
+                values[0] = next;
+                corrupted = true;
+                return { ...column, values };
               }) };
             });
+            if (mode === "corrupt-history" && !corrupted) throw new Error("history corruption requires a present, mutable f64 cpuCount in the first row");
             body = Buffer.from(encodeColumns({ metadata: frame.metadata, tables }));
           } catch (error) {
             const diagnostic = Buffer.from(`history fault injection failed: ${error instanceof Error ? error.message : String(error)}`);
