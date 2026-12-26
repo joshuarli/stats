@@ -618,7 +618,8 @@ export class InstallationCore {
       const { raw, minute, hour } = sql.transaction(() => {
         const expire = (query: string, cutoff: number) => sql.rows<{ host_id: string }>(`${query} RETURNING host_id`, cutoff).map(row => row.host_id);
         const samples = expire("DELETE FROM samples WHERE rowid IN (SELECT rowid FROM samples WHERE received_at_ms < ? LIMIT 1000)", now - RAW_RETENTION_MS);
-        const minutes = expire("DELETE FROM rollups WHERE rowid IN (SELECT rowid FROM rollups WHERE resolution = '1m' AND bucket_ms < ? LIMIT 1000)", now - MINUTE_RETENTION_MS);
+        // A full pass may have left hours that still need their minutes; the next pass is a minute away.
+        const minutes = finalized >= PENDING_HOURS_PER_PASS ? [] : expire("DELETE FROM rollups WHERE rowid IN (SELECT rowid FROM rollups WHERE resolution = '1m' AND bucket_ms < ? LIMIT 1000)", now - MINUTE_RETENTION_MS);
         const hours = expire("DELETE FROM rollups WHERE rowid IN (SELECT rowid FROM rollups WHERE resolution = '1h' AND bucket_ms < ? LIMIT 1000)", now - HOUR_RETENTION_MS);
         for (const hostId of new Set([...samples, ...minutes, ...hours])) this.touchHistory(sql, hostId);
         return { raw: samples.length, minute: minutes.length, hour: hours.length };
