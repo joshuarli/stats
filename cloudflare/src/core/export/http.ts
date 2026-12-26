@@ -13,6 +13,8 @@ export interface MaintainedObject {
   readonly now: () => number;
   readonly alarmAtMs: () => Promise<number | null>;
   readonly rearm: () => Promise<void>;
+  /** Stores the work a read would otherwise finish later, so that nothing changes a fenced object. */
+  readonly settle?: () => void;
 }
 
 function json(value: unknown, status = 200): Response {
@@ -59,7 +61,11 @@ export async function handleMaintenance(request: Request, path: string, object: 
     if (route === "maintenance" && request.method === "POST") {
       const value = await body(request, 256) as { fenced?: unknown };
       if (typeof value?.fenced !== "boolean") throw new SnapshotError("invalid", "fenced must be a boolean");
-      const state = setFence(sql, value.fenced);
+      const { fenced } = value;
+      const state = sql.transaction(() => {
+        if (fenced && maintenanceState(sql) === "open") object.settle?.();
+        return setFence(sql, fenced);
+      });
       if (state === "open") await object.rearm();
       return json({ object: object.name, state });
     }

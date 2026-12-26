@@ -1,6 +1,6 @@
 import { handleMaintenance, maintenanceDenial } from "../export/http.ts";
 import { initializeMaintenance } from "../export/maintenance.ts";
-import { maintenanceState } from "../export/snapshot.ts";
+import { maintenanceState, type SnapshotPolicy } from "../export/snapshot.ts";
 import { historyStepMs, hostFreshness, freshnessLimits, parseCollection, type Collection, type Freshness } from "../../collection.ts";
 import { bearerToken, constantTimeEqual, generateHostId, generateToken, tokenHash } from "../../auth.ts";
 import { canonicalJson, type Sample, type SystemInfo } from "../../protocol.ts";
@@ -49,6 +49,7 @@ const MAX_REQUESTS_PER_WINDOW = 6;
 const HISTORY_WINDOWS_KEPT = 4;
 const RETENTION_BACKLOG_ROWS = 1000;
 const PENDING_HOURS_PER_PASS = 1000;
+const SNAPSHOT_POLICY: SnapshotPolicy = { derivedTables: new Set(), replacedTables: new Set(["service_probe_round"]) };
 const COMPARISON_METRICS_SQL = "SELECT metric, bucket_ms, value FROM project_samples WHERE project = ? AND bucket_ms >= ? AND bucket_ms < ? AND (metric IN ('worker.invocations', 'worker.cpuMsSum', 'worker.status.5xx', 'do.invocations', 'do.cpuMsSum', 'do.wallMsSum', 'd1.queries', 'd1.rowsRead', 'd1.rowsWritten') OR metric LIKE 'route.%.invocations' OR metric LIKE 'r2.%.ops.%' OR metric LIKE 'probe.%.up' OR metric LIKE 'probe.%.ms')";
 
 export interface InstallationPorts {
@@ -667,6 +668,9 @@ export class InstallationCore {
     const hash = await tokenHash(token);
     const authorized = this.authorize(sql, parsed.hostId, hash);
     if ("code" in authorized) return this.reject(authorized.code, "host credential rejected", authorized.status, parsed.hostId);
+    // Writes may have been paused while the body was read.
+    const paused = maintenanceDenial(sql, request.method);
+    if (paused !== null) return paused;
 
     // The host row read above decides the credential and the rate limit before any write. Nothing yields between that read and the
     // transaction below, so the row is still current inside it: one read and one transaction per frame.
@@ -754,7 +758,8 @@ export class InstallationCore {
     try {
       if (url.pathname.startsWith("/admin/")) {
         const maintained = await handleMaintenance(request, url.pathname.slice("/admin".length), {
-          name: "installation", sql: operation.sql, now: () => this.now(),
+          name: "installation", sql: operation.sql, now: () => this.now(), snapshotPolicy: SNAPSHOT_POLICY,
+          settle: () => { while (this.finalizeHours(operation.sql, null) > 0); },
           alarmAtMs: () => this.ports.scheduler.pending(),
           rearm: () => this.ensureAlarm(this.now())
         });
@@ -1014,10 +1019,11 @@ export class InstallationCore {
     try {
       const operation = this.operationRun();
       try {
+        if (maintenanceState(operation.sql) !== "open") return;
         const now = this.now();
         const targets = listServices(operation.sql).flatMap(service => service.healthUrl === null ? [] : [{ name: service.name, url: service.healthUrl }]);
         const collected = await Promise.all(targets.map(async target => ({ ...target, result: await probeService({ ...target, fetch, now, clock: this.ports.monotonic ?? (() => this.now()), ...(signal === undefined ? {} : { signal }) }) })));
-        if (signal?.aborted) return;
+        if (signal?.aborted || maintenanceState(operation.sql) !== "open") return;
         operation.sql.transaction(() => {
           const bucketMs = Math.floor(now / DEPLOYMENT_BUCKET_MS) * DEPLOYMENT_BUCKET_MS;
           for (const entry of collected) {

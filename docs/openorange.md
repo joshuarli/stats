@@ -529,10 +529,14 @@ pnpm --dir cloudflare -s statsctl backup fence --state open
 STATSCTL_TARGET=orange pnpm --dir cloudflare -s statsctl backup import --in .work/backups/<name> --origin https://<fresh-origin>
 ```
 
-A fence pauses writes (503 with `Retry-After`; agents retry) and alarms; agents
-buffer about four minutes (`maxQueueSamples` 16 at 15 s). Export writes
+A fence pauses writes (503 with `Retry-After`; agents retry), alarms and service
+health probes, so `/health` reads `degraded` once the last probe round is three
+minutes old. Hours still waiting for their rollup are stored as the fence is set,
+so reads change nothing while it holds. Agents buffer about four minutes
+(`maxQueueSamples` 16 at 15 s). Export writes
 per-table NDJSON checked against each object's row counts and SHA-256 digests;
-`index.json` is written last. Import requires empty objects with identical
+`index.json` is written last. Import requires empty objects (the time of the last
+probe round, which a running server writes by itself, is replaced) with identical
 table definitions and resumes from recorded progress. The server re-verifies
 every table before reopening the object. The CLI checks the returned table
 counts and digests against the archive before reporting success. Backups
