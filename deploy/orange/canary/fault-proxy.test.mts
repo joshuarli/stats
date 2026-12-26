@@ -137,3 +137,96 @@ for (const mode of ["missing-history", "corrupt-history"] as const) {
     }
   });
 }
+
+const unusableTargets = [
+  { name: "missing cpuCount", column: { name: "seq", type: "u64", values: BigUint64Array.of(1n, 2n), validity: null } },
+  { name: "absent first row", column: { name: "cpuCount", type: "f64", values: Float64Array.of(0, 2), validity: Uint8Array.of(2) } },
+  { name: "wrong cpuCount type", column: { name: "cpuCount", type: "u8", values: Uint8Array.of(1, 2), validity: null } },
+  { name: "unchanged floating-point increment", column: { name: "cpuCount", type: "f64", values: Float64Array.of(2 ** 54, 2), validity: null } },
+] as const;
+
+for (const { name, column } of unusableTargets) {
+  test(`corrupt-history refuses ${name} rather than claiming an alteration`, async () => {
+    const unusable = encodeColumns({ metadata: { test: true }, tables: [{ name: "samples", rows: 2, columns: [column] }] });
+    const upstream = createServer((request, response) => response.writeHead(200).end(request.url?.includes("unusable") ? unusable : bytes));
+    await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve));
+    const address = upstream.address();
+    assert.ok(address !== null && typeof address !== "string");
+    let proxy: Awaited<ReturnType<typeof faultProxy>> | undefined;
+    try {
+      proxy = await faultProxy(`http://127.0.0.1:${address.port}`, "corrupt-history");
+      const refused: Response = await fetch(proxy.origin + "/history?unusable", { signal: AbortSignal.timeout(5000) });
+      assert.equal(refused.status, 502);
+      assert.match(await refused.text(), /history corruption requires a present, mutable f64 cpuCount in the first row/);
+      assert.equal(proxy.altered(), false);
+
+      const url = proxy.origin + "/history?valid";
+      const changed = decodeColumns(new Uint8Array(await (await fetch(url, { signal: AbortSignal.timeout(5000) })).arrayBuffer()));
+      assert.deepEqual(changed.tables[0]!.columns[0]!.values, Float64Array.of(3, 3, 4));
+      assert.equal(proxy.altered(), true);
+      assert.deepEqual(new Uint8Array(await (await fetch(url, { signal: AbortSignal.timeout(5000) })).arrayBuffer()), bytes);
+    } finally {
+      await proxy?.stop();
+      upstream.closeAllConnections();
+      await new Promise<void>(resolve => upstream.close(() => resolve()));
+    }
+  });
+}
+
+test("corrupt-history keeps an absent same-named target in another table unchanged", async () => {
+  const absent = Uint8Array.of(2);
+  const original = encodeColumns({ metadata: { test: true }, tables: [
+    { name: "present", rows: 2, columns: [{ name: "cpuCount", type: "f64", values: Float64Array.of(2, 3), validity: null }] },
+    { name: "absent", rows: 2, columns: [{ name: "cpuCount", type: "f64", values: Float64Array.of(0, 4), validity: absent }] },
+  ] });
+  const upstream = createServer((_request, response) => response.writeHead(200).end(original));
+  await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const address = upstream.address();
+  assert.ok(address !== null && typeof address !== "string");
+  let proxy: Awaited<ReturnType<typeof faultProxy>> | undefined;
+  try {
+    proxy = await faultProxy(`http://127.0.0.1:${address.port}`, "corrupt-history");
+    const url = proxy.origin + "/history?valid";
+    const changed = decodeColumns(new Uint8Array(await (await fetch(url, { signal: AbortSignal.timeout(5000) })).arrayBuffer()));
+    assert.deepEqual(changed.tables[0]!.columns[0]!.values, Float64Array.of(3, 3));
+    assert.deepEqual(changed.tables[1]!.columns[0]!.values, Float64Array.of(0, 4));
+    assert.deepEqual(changed.tables[1]!.columns[0]!.validity, absent);
+    assert.equal(proxy.altered(), true);
+    assert.deepEqual(new Uint8Array(await (await fetch(url, { signal: AbortSignal.timeout(5000) })).arrayBuffer()), original);
+  } finally {
+    await proxy?.stop();
+    upstream.closeAllConnections();
+    await new Promise<void>(resolve => upstream.close(() => resolve()));
+  }
+});
+
+test("an interrupted upstream history response fails without consuming the fault", async () => {
+  const upstream = createServer((request, response) => {
+    if (request.url?.includes("truncated")) {
+      response.writeHead(200, { "content-length": String(bytes.length) });
+      response.write(bytes.subarray(0, Math.floor(bytes.length / 2)));
+      setTimeout(() => response.destroy(), 25);
+    } else {
+      response.writeHead(200).end(bytes);
+    }
+  });
+  await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const address = upstream.address();
+  assert.ok(address !== null && typeof address !== "string");
+  let proxy: Awaited<ReturnType<typeof faultProxy>> | undefined;
+  try {
+    proxy = await faultProxy(`http://127.0.0.1:${address.port}`, "corrupt-history");
+    await assert.rejects(fetch(proxy.origin + "/history?truncated", { signal: AbortSignal.timeout(2000) }), { name: "TypeError" });
+    assert.equal(proxy.altered(), false);
+
+    const url = proxy.origin + "/history?valid";
+    const changed = decodeColumns(new Uint8Array(await (await fetch(url, { signal: AbortSignal.timeout(5000) })).arrayBuffer()));
+    assert.deepEqual(changed.tables[0]!.columns[0]!.values, Float64Array.of(3, 3, 4));
+    assert.equal(proxy.altered(), true);
+    assert.deepEqual(new Uint8Array(await (await fetch(url, { signal: AbortSignal.timeout(5000) })).arrayBuffer()), bytes);
+  } finally {
+    await proxy?.stop();
+    upstream.closeAllConnections();
+    await new Promise<void>(resolve => upstream.close(() => resolve()));
+  }
+});
