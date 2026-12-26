@@ -45,6 +45,7 @@ macOS, or Linux with user and network namespaces enabled.
 | Ingest, auth, health, history, projects and observation endpoints | `cloudflare/test/api.test.ts`, `cloudflare/test/node/`, `cloudflare/test/observe-e2e/` |
 | Ongoing incident, silent producers and producer coverage | `cloudflare/test/observe/incident.test.ts` (fixtures shaped like the 2026-12-19 outage), `cloudflare/test/cli/service-check.test.ts`, `cloudflare/test/cli/verify-service.test.ts`, `cloudflare/test/node-e2e/server.test.ts` (`statsctl verify` against a running server), `deploy/observer/observer.test.mts` |
 | Collection profiles, host freshness and mixed cadences | `fixtures/collection/settings.json` (read by the agent and the receiver tests), `cloudflare/test/node/host-cadence.test.ts`, `cloudflare/test/cli/check-hosts.test.ts`, `cloudflare/test/scripts/provision.test.ts` |
+| Guests of a host | `cloudflare/test/node/host-guests.test.ts`, `cloudflare/test/ui/lifecycle.spec.ts` |
 | Host retirement, reconciliation and churn | `cloudflare/test/node/host-retirement.test.ts`, `cloudflare/test/cli/check-hosts.test.ts`, `cloudflare/test/ui/node.spec.ts` |
 | Workloads by host, release, backend, operation and outcome; host use | `cloudflare/test/observe/workloads.test.ts`, `cloudflare/test/node/host-usage.test.ts`, `cloudflare/test/cli/workloads.test.ts` (a local node with four hosts and receipts shaped like those of Boxes) |
 | Upgrade from an earlier release with unchanged reads | `cloudflare/test/node/release-upgrade.test.ts`, against a database and responses recorded from release `4ec18abadc83` in `fixtures/release-4ec18abadc83/` |
@@ -466,7 +467,7 @@ ledger and charts on the `stuff` project page at 1h, its charts at 6h, and its
 Deployment card at the 1h and 6h ranges. The ledger reads `from`/`to` windows, which the replay and
 legacy preview answer by slicing the shortest captured range that covers the
 window. Baselines live beside the spec as WebP files, and `make
-dashboard-test` rejects tracked PNGs. The replay hides the section bar and
+dashboard-test` rejects tracked PNGs. The replay
 zeroes the card scroll offset, because Playwright's scroll-into-view would
 otherwise leave a card shorter than the viewport partly off-screen and
 unpainted.
