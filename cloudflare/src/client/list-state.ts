@@ -3,7 +3,7 @@ import type { Sort } from "./components/sort";
 
 export const hostStatusFilters = ["online", "stale", "offline", "unknown", "no samples", "revoked"] as const;
 export type HostStatusFilter = (typeof hostStatusFilters)[number];
-export type HostSortKey = "name" | "status" | "cpu" | "memory" | "load" | "diskSpace" | "diskIO" | "network";
+export type HostSortKey = "size" | "name" | "cpu" | "memory" | "load" | "diskSpace" | "diskIO" | "network";
 export type ProjectSortKey = "none" | "name" | "requests" | "errors" | "cpu" | "cost" | "deploy" | "collector";
 
 export interface ListState {
@@ -23,7 +23,7 @@ export interface ListState {
 
 export function createListState(): ListState {
   return {
-    fleet: { search: "", selected: new Set(), sort: { key: "status", direction: 1 }, page: 1, returnHost: null },
+    fleet: { search: "", selected: new Set(), sort: { key: "size", direction: 1 }, page: 1, returnHost: null },
     projects: { search: "", sort: { key: "none", direction: 1 }, returnProject: null }
   };
 }

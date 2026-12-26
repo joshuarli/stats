@@ -227,7 +227,7 @@ const routeSpecs = [
   ["projectRequests", [...fleetSeeds, findJsByStem("ProjectPage"), findJsByStem("CloudflareProjectPage"), findJsByStem("Requests")], false],
   ["projectOpen", [...fleetSeeds, findJsByStem("CloudflareProjectPage")], true],
   ["nativeProjects", [...fleetSeeds, findJsByStem("ProjectsPage"), findJsByStem("NativeProjects")], false],
-  ["nativeProject", [...fleetSeeds, findJsByStem("ProjectPage"), findJsByStem("NativeProjects"), findJsByStem("ApplicationOverview")], false],
+  ["nativeProject", [...fleetSeeds, findJsByStem("ProjectPage"), findJsByStem("NativeProjects"), findJsByStem("ServiceOverview")], false],
   ["services", [...fleetSeeds, findJsByStem("ServicesPage")], false],
   ["service", [...fleetSeeds, findJsByStem("ServicePage")], false]
 ];

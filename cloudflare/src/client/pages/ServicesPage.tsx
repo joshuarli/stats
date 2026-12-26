@@ -14,7 +14,7 @@ import { deploymentTitle } from "./project/Deployments";
 import "./project/services.css";
 import "./project/services-list.css";
 
-const NativeServicesPage = lazy(() => import("./project/NativeProjects").then(module => ({ default: module.NativeServicesPage })));
+const NativeServicesPage = lazy(() => import("./project/NativeServices").then(module => ({ default: module.NativeServicesPage })));
 
 export function ServicesPage(): JSX.Element {
   const capabilities = createMemo(loadCapabilities);

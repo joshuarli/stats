@@ -8,14 +8,14 @@ import { HealthMark, jumpTo, MetricValue } from "../../components/ui";
 import { useTelemetry } from "../../state";
 import type { MonitorCell } from "./monitors";
 
-export function StatusStrip(props: { readonly cells: readonly MonitorCell[]; readonly window: TimeWindow; readonly label?: string; readonly class?: string }): JSX.Element {
+export function StatusStrip(props: { readonly cells: readonly MonitorCell[]; readonly window: TimeWindow; readonly compact?: boolean }): JSX.Element {
   const { range, chooseRange } = useTelemetry();
   const present = () => props.cells.filter(cell => cell.value !== undefined);
   const unreported = () => props.cells.filter(cell => cell.value === undefined && !cell.reported);
   const missing = () => props.cells.filter(cell => cell.value === undefined && cell.reported);
   const columns = () => present().length + (unreported().length > 0 ? 1 : 0) + (missing().length > 0 ? 1 : 0);
   return (
-    <section class={props.class === undefined ? "status-strip" : `status-strip ${props.class}`} style={`--cells:${columns()}`} aria-label={props.label ?? "Host summary"}>
+    <section class={props.compact === true ? "status-strip dense compact" : "status-strip"} style={`--cells:${columns()}`} aria-label="Host summary">
       <For each={present()}>
         {(cell) => {
           const health = () => cell.state;
@@ -35,7 +35,7 @@ export function StatusStrip(props: { readonly cells: readonly MonitorCell[]; rea
               <span class="tile-value"><MetricValue text={cell.format(cell.value)} /></span>
               {limits() === undefined ? null : <LimitGauge value={cell.value} limits={limits()!} health={health()} format={cell.format} />}
               <span class="tile-detail">{cell.detail}</span>
-              <span class="tile-spark"><Sparkline series={[{ values: cell.spark }]} times={cell.times} window={props.window} label={`${cell.label} trend`} zeroBased health={health()} limits={limits()} /></span>
+              <Show when={props.compact !== true}><span class="tile-spark"><Sparkline series={[{ values: cell.spark }]} times={cell.times} window={props.window} label={`${cell.label} trend`} zeroBased health={health()} limits={limits()} /></span></Show>
             </button>
           );
         }}

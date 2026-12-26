@@ -142,7 +142,8 @@ const MIGRATIONS: readonly Migration[] = [
       sql.run("CREATE INDEX IF NOT EXISTS hosts_active ON hosts (host_id) WHERE retired_at_ms IS NULL");
       sql.run("CREATE INDEX IF NOT EXISTS hosts_by_retirement ON hosts (retired_at_ms, host_id) WHERE retired_at_ms IS NOT NULL");
     }
-  }
+  },
+  { version: 16, statements: [], apply: sql => addColumn(sql, "hosts", "guest_of", "TEXT") }
 ];
 
 function addColumn(sql: SqlDatabase, table: "hosts" | "services", column: string, definition: string): void {

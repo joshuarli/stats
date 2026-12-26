@@ -29,7 +29,7 @@ test("the Node target renders a host the real server stored, with projects absen
   const row = fleetTable.getByRole("row", { name: new RegExp(name, "u") });
   await expect(row.getByRole("link", { name })).toBeVisible();
   await expect(row.locator(".status-dot")).toHaveAttribute("title", "online");
-  await expect(row).toContainText("used of");
+  await expect(row).toContainText("free of");
 
   await row.getByRole("link", { name }).click();
   await expect(page.getByRole("heading", { name })).toBeVisible();

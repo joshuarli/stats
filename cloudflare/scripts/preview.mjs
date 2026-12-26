@@ -253,6 +253,12 @@ const server = createServer(async (request, response) => {
       if (path === "/api/v1/services") return json(response, production.services);
       const deploy = /^\/api\/v1\/services\/([^/]+)\/deployments$/u.exec(path);
       if (deploy) { const body = production[`${deploy[1]}-deployments`]; return body ? json(response, body) : missing(); }
+      const events = /^\/api\/observe\/([^/]+)\/external$/u.exec(path);
+      if (events) {
+        const recent = Object.keys(production.capture.windows).map(range => production[`${events[1]}-recent-${range}`]).find(body => body !== undefined)?.recent ?? [];
+        const from = Number(url.searchParams.get("from")), to = Number(url.searchParams.get("to"));
+        return json(response, { events: recent.filter(record => record.event.atMs >= from && record.event.atMs < to).sort((left, right) => left.event.atMs - right.event.atMs) });
+      }
       const app = /^\/api\/observe\/([^/]+)\/external\/telemetry(\/summary)?$/u.exec(path);
       if (app) {
         const from = Number(url.searchParams.get("from")), to = Number(url.searchParams.get("to"));

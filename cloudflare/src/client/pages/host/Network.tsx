@@ -23,7 +23,7 @@ function trafficPeak(entry: NetSeries): number {
   return peak;
 }
 
-export function NetworkWidget(props: { readonly series: readonly NetSeries[]; readonly stepMs: number; readonly events: readonly ChartEvent[] }): JSX.Element {
+export function NetworkWidget(props: { readonly series: readonly NetSeries[]; readonly meta?: JSX.Element; readonly stepMs: number; readonly events: readonly ChartEvent[] }): JSX.Element {
   const { view } = useTelemetry();
   const [showAll, setShowAll] = createSignal(false);
   const { sort, sortBy } = createSort<"none" | "interface" | "in" | "out" | "drops" | "errors">({ key: "none", direction: 1 });
@@ -71,7 +71,7 @@ export function NetworkWidget(props: { readonly series: readonly NetSeries[]; re
   const total = (field: "rxBytesPerSec" | "txBytesPerSec" | "rxPacketsPerSec" | "txPacketsPerSec") => sumTracks(props.series.map(entry => entry.table.track(field)));
   const derived = (cells: typeof netDrops) => sumTracks(props.series.map(entry => ({ times: entry.table.times, values: cells(entry.table) })));
   return (
-    <Widget id="network" title="Network" expandable>
+    <Widget id="network" title="Network" meta={props.meta} expandable>
       {props.series.length === 0 ? <EmptyState title="No network series in this range." icon="network" /> : (
         <>
           <PanelChart

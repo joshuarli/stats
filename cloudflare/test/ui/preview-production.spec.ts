@@ -17,8 +17,9 @@ test('current production native project', { tag: '@mobile' }, async ({ page }) =
     await page.goto('http://127.0.0.1:4198/#/project/stats');
     await expect(page.getByRole('heading', { name: 'stats', level: 1 })).toBeVisible();
     await expect(page).toHaveURL(/#\/service\/stats/u);
-    await expect(page.getByRole('navigation', { name: 'Project sections' }).getByRole('button', { name: /Resources/u })).toBeVisible();
-    await expect(page.getByText('522 HTTP requests')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Service sections' }).getByRole('button', { name: /Resources/u })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Service summary' }).getByText('522', { exact: true })).toBeVisible();
+    await expect(page.locator('.event-plot canvas')).toBeVisible();
     await page.waitForLoadState('networkidle');
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('production-stats.webp', { fullPage: true });

@@ -19,9 +19,9 @@
     documentNavigation: navigation?.type === "navigate",
     status: read.status === 200 && state.reads.every(read => read.status === 200 && !read.error && !read.bodyError),
     health: Number.isFinite(healthMs) && healthMs > 0 && healthMs <= chartsMs + 1,
-    complete: dom.charts === 3 && count > 0 && data.buckets.length > 0,
+    complete: dom.charts === 1 && count > 0 && data.buckets.length > 0,
     window: dom.fromMs === data.fromMs && dom.toMs === data.toMs && data.toMs === read.toMs && data.fromMs >= read.fromMs,
-    counts: dom.counts[0] === format.format(count) && dom.counts[1] === format.format(failures) && dom.counts[3] === format.format(data.openIssues),
+    counts: dom.counts[http ? "Requests" : "Work"]?.value === format.format(count) && dom.counts.Failing?.detail === `${format.format(failures)} of ${format.format(count)}` && dom.counts["Open issues"]?.value === format.format(data.openIssues),
     settled: state.reads.every(read => read.settled)
   };
   const resources = performance.getEntriesByType("resource");

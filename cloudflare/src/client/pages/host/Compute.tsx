@@ -7,7 +7,7 @@ import { LIMITS, loadLimits } from "../../health";
 import { cpuUsed, lastCell } from "../../metrics";
 import type { PsiWindow } from "../../psi";
 import { TimeChart, type ChartEvent, type VizColor } from "../../components/TimeChart";
-import { Notice, Widget } from "../../components/ui";
+import { Widget } from "../../components/ui";
 import { PressureChart } from "./Psi";
 import { AXIS_WIDTH, PanelLabel, PanelChart } from "./shared";
 
@@ -27,16 +27,6 @@ export function reportsPressure(table: SummaryTable): boolean {
 
 export function reportsGpu(table: SummaryTable): boolean {
   return table.has("gpu");
-}
-
-export function PressureNotice(props: { readonly table: SummaryTable }): JSX.Element {
-  return (
-    <Show when={!reportsPressure(props.table)}>
-      <div id="pressure">
-        <Notice>This host's kernel does not report pressure stalls (PSI), so the CPU, memory, and I/O pressure panels are hidden. PSI needs CONFIG_PSI and no psi=0 on the command line.</Notice>
-      </div>
-    </Show>
-  );
 }
 
 export function CpuWidget(props: {

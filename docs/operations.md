@@ -746,7 +746,10 @@ the tailnet origin; the rejection paths are covered by `make node-e2e`.
 Provision a host through the tailnet origin as on the Worker, with
 `POST /api/v1/admin/hosts` and `{"name": "<label>"}`; the token is shown once. Set or
 change a profile with `PATCH /api/v1/admin/hosts/<id>` and
-`{"collection": {"profile": "economical"}}`, and change the agent's config to match.
+`{"collection": {"profile": "economical"}}`, and change the agent's config to match. Register a virtual machine under the machine it runs on with
+`PATCH /api/v1/admin/hosts/<id>` and `{"guestOf": "<machine id>"}`, so the Hosts page does not count
+its hardware twice; [guests](architecture.md#guests) has the rules. Schema version 16 adds that
+field. The release before it ignores the field and lists guests as ordinary hosts.
 
 Schema version 14 adds the profile and the service lifecycle. The release before it
 (`4ec18abadc83`) opens such a database and ignores both: every host goes back to the
@@ -884,9 +887,8 @@ mark with the token; the readback stays on `/api/v1` and needs identity.
 
 Once a service has two markers more than the window apart and its hosts have
 reported across both, the dashboard's Services page and `statsctl verify` compare
-them. The Services page is `#/services`. It groups services by host, with the
-busiest host first and one CPU scale across hosts, so a service on two hosts
-appears under each. A service page is `#/service/NAME`, with
+them. The Services page is `#/services`. It lists each service once, worst first; use on each
+host is under the service's Resources. A service page is `#/service/NAME`, with
 the deployments timeline and the before and after table. A source the service
 lacks (no health URL, no host data in a window) shows as unavailable, never zero.
 

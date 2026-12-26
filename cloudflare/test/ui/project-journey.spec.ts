@@ -31,9 +31,13 @@ test("@mobile project journeys measure real chart completion, cache reuse, error
     const totals = { events: n, failed: 0, cancelled: 0, requests: n, requestDurationMsSum: n, requestDurationMsMax: 1, status2xx: n, status3xx: 0, status4xx: 0, status5xx: 0, durationMsSum: n, durationMsMax: 1, firstAtMs: fromMs + 1000, lastAtMs: fromMs + 1000 };
     await route.fulfill({ headers: { "Stats-Ui-Observations": "1", "Server-Timing": "app-store;dur=5.000, app-query;dur=2.000, app-total;dur=8.000, secret;dur=99" }, json: { provenance: "application", fromMs, toMs, stepMs: Math.max(1000, Math.ceil((toMs - fromMs) / 120000) * 1000), totals, openIssues: 0, buckets: [{ ...totals, atMs: fromMs }], operations: [], moreOperations: false } });
   });
+  await page.route("**/api/observe/stats/external?*", route => {
+    const atMs = Number(new URL(route.request().url()).searchParams.get("from")) + 1000;
+    return route.fulfill({ json: { events: [{ eventId: "e1", service: "stats", receivedAtMs: atMs, provenance: "application", event: { schemaVersion: 1, eventId: "e1", service: "stats", release: "1.0.0", atMs, operation: "http.get.fixture", outcome: "ok", durationMs: 1, work: { http_status: 200 } } }] } });
+  });
   await page.goto("/#/project/stats");
   await expect.poll(() => journeys.filter(entry => entry.outcome === "ok").length).toBe(1);
-  await expect(page.locator(".native-overview canvas")).toHaveCount(3);
+  await expect(page.locator(".event-plot canvas")).toHaveCount(1);
   const first = journeys[0]!;
   expect(first.source).toBe("navigation");
   expect(first.cache).toBe(false);

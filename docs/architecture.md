@@ -132,6 +132,16 @@ interval applies to the whole window, while stored rollups keep the coverage the
 written with. A window that spans the change can therefore show too little coverage, or
 gaps, on one side of it.
 
+## Guests
+
+A virtual machine registered as a host shares its machine's hardware. `PATCH /api/v1/admin/hosts/:id`
+with `{ "guestOf": "<host id>" }` records the machine it runs on, and `null` clears it; a
+request carries `collection` or `guestOf`, not both. The machine must be registered, not
+retired and not a guest itself, and a host with guests cannot become one. Hosts and
+`GET /api/v1/hosts` carry `guestOf` when it is set. Purging the machine clears it. The Hosts page folds
+guests under their machine and leaves them out of the totals; freshness, history and
+`statsctl` treat them like any other host.
+
 ## Host retirement
 
 A registration is one machine's life. A reboot keeps it; a new machine gets a new
@@ -861,7 +871,7 @@ One Durable Object per installation holds the host tables below and the project
 tables in [Cloudflare projects](#cloudflare-projects), created with
 `CREATE TABLE IF NOT EXISTS` in `src/core/installation/schema.ts`:
 
-- `hosts`: credentials, revocation, retirement (schema version 15), last receipt, and the
+- `hosts`: credentials, revocation, retirement (schema version 15), the machine a guest runs on (schema version 16), last receipt, and the
   rate-limit window.
 - `host_history_versions`: a per-host version advanced by ingest and when retention removes rows of that host,
   used for history ETags.
@@ -1245,14 +1255,15 @@ minutes to match the collector cron, while the manual Refresh button is immediat
 for hosts, `#/projects`, `#/host/:hostId`, `#/project/:projectId`, `#/services`,
 and `#/service/:name`. When `projectSource` is `services`, the primary
 navigation has no Projects entry: `#/projects` and `#/project/:id` redirect to
-`#/services` and `#/service/:id`, the services list shows an uptime bar strip,
-window-mean CPU and latest memory with Hosts-style sparklines per service, and
-marks a service "never idle" when its CPU stayed at or above 0.2 cores for the
-whole window (at least ten points), and a service page has Overview, Resources
+`#/services` and `#/service/:id`, the services list orders services worst first with their probe time, work, results,
+time and last deployment, and a service page has Overview, Resources
 (health bars, then per-host cgroup CPU, memory and disk I/O), Deployments (release facts, marker
-comparison, application work and open issues), Errors, Requests and Signals.
+comparison, application work and open issues), Errors and Signals. Overview reads the
+window's summary, then at most the newest events of that same window from `/external`, and
+says how many of the window's events it holds. Its headline figures come from the summary; the plot, the
+result chips and the operations table describe only the loaded events.
 A host page whose agent reports cgroup services lists them with their CPU,
-memory and I/O before the host charts. The
+memory and I/O after the host charts. The
 browser never sees a host token or an operator secret. Each route is its own lazy chunk. Chart code (uPlot) loads only when a chart
 renders: the projects overview fetches it when a row first expands its trends,
 and the project page fetches its errors, requests, trace, and modal views when a
@@ -1292,12 +1303,12 @@ does not display other routes' traces as evidence. Non-observed projects and
 ledger items without a route identity have no such navigation.
 
 Each summary tile shows its latest value, where that value sits between the
-metric's elevated and critical limits, and a zero-based trend in the hue of its
-resource group; a tile past a limit gets a status-coloured edge and tint, and
-the host's eight tiles share one row. The fleet table carries the status dot,
-OS and kernel, CPU model, cores and threads under CPU, disk used of total, and
-health-coloured sparklines for CPU, memory, load, and disk space, with disk
-read/write and network in/out drawn as mirrored pairs. Pressure panels share
+metric's elevated and critical limits, and its peak; a tile past a limit gets a status-coloured edge and tint, and
+the host's eight tiles share one row. The Hosts table draws every reporting host in
+absolute units on one scale per column: CPU in cores, memory in bytes, load, disk
+read/write and network in/out as mirrored pairs, then free disk space. The shaded part of a CPU or
+memory cell is that host's own capacity. A host that is not reporting is listed below the
+table without a graph. Search, status filters and paging appear with more than ten hosts. Pressure panels share
 one control for the kernel's 10 s, 1 min, or 5 min PSI average and show the
 coverage-weighted mean and peak for the visible range. Chart cards are laid out in aligned
 two-column rows so both cards in a row start at the same top edge; the host's

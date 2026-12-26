@@ -238,14 +238,14 @@ is full or nobody reads it, is dropped and the agent goes on. On exit it prints 
 
 Open `https://stats.17166969.xyz` from a tailnet device (no login), or use the Node
 installation's tailnet origin. Hosts are at `/`, projects at `#/projects`, and
-services at `#/services`. Host pages show resource status, charts and device
-tables. Uptime is measured at the latest sample. Data volume shows disk bytes
-read and written and network bytes received and sent, both for the selected
-window and from the cumulative counters on the latest sample. The since-boot
-column covers the disks and interfaces still reporting; devices and interfaces
-can reset their own counters. Native project pages show deployment markers, request events, issues and
-signal charts from application telemetry; service pages add host resource
-comparisons. Applications send events directly to Stats. Cloudflare project histories and
+services at `#/services`. The Hosts page draws every host on one scale, in cores
+and bytes, so a small machine's line stays small beside a large one's. Host pages show resource status, charts and device
+tables. Uptime is measured at the latest sample. The Network and Disk headers give the bytes moved in the selected
+window; their tooltips give the total since boot, from the cumulative counters on the latest sample. The since-boot
+total covers the disks and interfaces still reporting; devices and interfaces
+can reset their own counters. The Services page lists every service, worst first. A service page plots its
+newest events by time and duration, filtered by clicking a result, an operation or a stretch of time, and adds
+resources, deployment comparisons, errors and signals. Applications send events directly to Stats. Cloudflare project histories and
 cost views use the retained provider adapter.
 
 Host controls:
@@ -253,7 +253,7 @@ Host controls:
 - Choose 1 h, 6 h, 24 h, 7 d or 90 d, or drag a chart to zoom all charts to the
   same window. The minimum zoom is two samples of the selected storage tier.
 - `z` zooms out, `[` and `]` pan, `Escape` resets zoom, `l` toggles live refresh,
-  and `/` focuses host search. Live refresh pauses while zoomed or hidden.
+  and `/` focuses host search, which appears with more than ten hosts. Live refresh pauses while zoomed or hidden.
 - Hover a status band to inspect its interval and peak. Pressure panels share
   the kernel's 10 s, 1 min or 5 min average selector. Host facts appear beside
   the name; device tables show devices still reporting.

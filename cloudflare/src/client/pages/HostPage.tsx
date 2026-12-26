@@ -5,7 +5,7 @@ import type { HostHistories } from "../history";
 import { getHost, getHostHistories, getSummary, getSystem, type Host } from "../api";
 import { createServiceResources, ServiceResourcesView } from "../components/ServiceResources";
 import { lastCell } from "../metrics";
-import { dateTime, errorMessage } from "../format";
+import { bytes, dateTime, errorMessage } from "../format";
 import { duration } from "../health";
 import { createUpdateEffect } from "../effect";
 import { createListQuery, createRefreshRetention, loadQuery, loadServices } from "../queries";
@@ -15,11 +15,10 @@ import { firstWiderRange, useTelemetry, type Range } from "../state";
 import { routeWithRange } from "../urlState";
 import { OsLogo } from "../components/OsLogo";
 import { Badge, EmptyState, PageHeader, Skeleton } from "@laputa-systems/ui-dashboard";
-import { SectionBar, type SectionLink } from "../components/SectionBar";
 import { ChartFrame } from "../components/TimeChart";
 import { ErrorState, Notice, Widget } from "../components/ui";
 import { BlockCompletionsWidget, BlockWidget } from "./host/Block";
-import { CpuWidget, LoadWidget, PressureNotice, reportsPressure } from "./host/Compute";
+import { CpuWidget, LoadWidget, reportsPressure } from "./host/Compute";
 import { DiskWidget } from "./host/Disk";
 import { FilesystemsWidget } from "./host/Filesystems";
 import { MemoryWidget } from "./host/Memory";
@@ -31,7 +30,7 @@ import type { PsiWindow } from "../psi";
 import { rebootEvents } from "./host/shared";
 import { StatusStrip } from "./host/Status";
 import { SystemInfo } from "./host/System";
-import { HostVolumeWidget } from "./host/Volume";
+import "./host/host-page.css";
 
 export function HostPage(): JSX.Element {
   const params = useParams();
@@ -133,10 +132,12 @@ function HostView(props: { readonly host: Host; readonly queries: ReturnType<typ
     }
   );
 
-  const moreSections = (): SectionLink[] => [
-    ...(reportsPower(table()) ? [{ label: "Power", anchor: "power" }] : []),
-    ...(reportsBlock() ? [{ label: "Block latency", anchor: "block" }, { label: "Block completions", anchor: "block-completions" }] : [])
-  ];
+  const moved = (inField: "netRxBytes" | "diskReadBytes", inLabel: string, outField: "netTxBytes" | "diskWriteBytes", outLabel: string) => {
+    const data = volume();
+    if (data === undefined) return undefined;
+    const size = (value: string | undefined) => bytes(value === undefined ? undefined : Number(value));
+    return <span class="cell-note" title={`Since boot: ${size(data.sinceBoot[inField])} ${inLabel}, ${size(data.sinceBoot[outField])} ${outLabel}`}>{size(data.window[inField])} {inLabel}, {size(data.window[outField])} {outLabel}</span>;
+  };
   const cells = createMemo(() => buildCells({ summary: summary(), disks: disks(), nets: nets(), filesystems: filesystems() }, view(), psiWindow()));
 
   return (
@@ -176,7 +177,6 @@ function HostView(props: { readonly host: Host; readonly queries: ReturnType<typ
 
       <Errored fallback={(error) => <ErrorState error={error()} compact />}>
         <Loading fallback={<SummarySkeleton />}>
-          <Show when={volume()}>{data => <HostVolumeWidget volume={data()} />}</Show>
           <Show
             when={table().rows > 0}
             fallback={
@@ -186,17 +186,14 @@ function HostView(props: { readonly host: Host; readonly queries: ReturnType<typ
             }
           >
             <ChartFrame frame={{ fromMs: summary().fromMs, toMs: summary().toMs }}>
-            <StatusStrip cells={cells()} window={view() ?? { fromMs: summary().fromMs, toMs: summary().toMs }} class="dense" />
-            <SectionBar cells={cells()} more={moreSections()} />
+            <StatusStrip cells={cells()} window={view() ?? { fromMs: summary().fromMs, toMs: summary().toMs }} compact />
             <Show when={table().cells("partial").some(value => value === 1)}>
               <Notice tone="warn">Some buckets are partial; gaps are not interpolated.</Notice>
             </Show>
-            <PressureNotice table={table()} />
             <Show when={reportsPressure(table())}>
               <PsiWindowBar value={psiWindow()} onChange={setPsiWindow} />
             </Show>
-            <HostServices hostId={hostId()} hostName={props.host.name} />
-            <section class="charts host" aria-label="Charts">
+            <section class="charts host host-rows" aria-label="Charts">
               <CpuWidget table={table()} stepMs={summary().stepMs} events={events()} psiWindow={psiWindow()} />
               <LoadWidget table={table()} stepMs={summary().stepMs} events={events()} />
               <MemoryWidget table={table()} stepMs={summary().stepMs} events={events()} psiWindow={psiWindow()} />
@@ -204,18 +201,33 @@ function HostView(props: { readonly host: Host; readonly queries: ReturnType<typ
                 <PowerWidget table={table()} stepMs={summary().stepMs} events={events()} />
               </Show>
               <FilesystemsWidget series={filesystems().series} stepMs={filesystems().stepMs} events={events()} />
-              <NetworkWidget series={nets().series} stepMs={nets().stepMs} events={events()} />
-              <DiskWidget series={disks().series} stepMs={disks().stepMs} summary={table()} summaryStepMs={summary().stepMs} events={events()} psiWindow={psiWindow()} />
-              <Show when={reportsBlock()} fallback={<Notice>Block latency is not reported: this host's agent does not attach the optional eBPF probe (see the agent configuration docs).</Notice>}>
+              <NetworkWidget meta={moved("netRxBytes", "in", "netTxBytes", "out")} series={nets().series} stepMs={nets().stepMs} events={events()} />
+              <DiskWidget meta={moved("diskReadBytes", "read", "diskWriteBytes", "written")} series={disks().series} stepMs={disks().stepMs} summary={table()} summaryStepMs={summary().stepMs} events={events()} psiWindow={psiWindow()} />
+              <Show when={reportsBlock()}>
                 <BlockWidget series={block().series} stepMs={block().stepMs} events={events()} />
                 <BlockCompletionsWidget series={block().series} stepMs={block().stepMs} events={events()} />
               </Show>
             </section>
+            <HostGuests hostId={hostId()} />
+            <HostServices hostId={hostId()} hostName={props.host.name} />
+            <Show when={!reportsPressure(table()) || !reportsBlock()}>
+              <p class="host-foot"><Show when={!reportsPressure(table())}><span id="pressure">Pressure stalls are not reported by this host's kernel.</span></Show><Show when={!reportsBlock()}><span>Block latency is not reported: this agent runs without the optional eBPF probe.</span></Show></p>
+            </Show>
             </ChartFrame>
           </Show>
         </Loading>
       </Errored>
     </>
+  );
+}
+
+function HostGuests(props: { readonly hostId: string }): JSX.Element {
+  const { hosts, range } = useTelemetry();
+  const guests = () => hosts().filter(host => host.guestOf === props.hostId);
+  return (
+    <Show when={guests().length > 0}>
+      <Widget title="Guests"><div class="strip-absent-links"><For each={guests()}>{guest => <a class="link" href={routeWithRange(`#/host/${guest.hostId}`, range())}>{guest.name}</a>}</For></div></Widget>
+    </Show>
   );
 }
 
