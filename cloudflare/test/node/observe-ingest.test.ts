@@ -115,6 +115,27 @@ await test("the Node adapter ingests a token-only batch and reads back the same 
   }
 });
 
+await test("service events are stored while installation writes are paused, and are retryable while a restore fills the credentials", async () => {
+  const now = Date.now();
+  const served = await serve(now);
+  const restoring = await serve(now);
+  const maintain = (origin: string, route: string, body?: unknown) => fetch(`${origin}/api/v1/admin/objects/installation/${route}`, body === undefined ? { headers: login() } : { method: "POST", headers: { ...login(), "content-type": "application/json" }, body: JSON.stringify(body) });
+  try {
+    const { ingestToken } = await provision(served.origin);
+    const batch = rebasedBatch(now);
+    assert.equal((await maintain(served.origin, "maintenance", { fenced: true })).status, 200);
+    assert.equal((await post(served.origin, ingestToken, batch.text)).status, 202);
+    assert.equal((await post(served.origin, `nft_${"x".repeat(43)}`, batch.text)).status, 401);
+
+    const manifest: unknown = await (await maintain(served.origin, "export/manifest")).json();
+    assert.equal((await maintain(restoring.origin, "import/begin", manifest)).status, 200);
+    assert.equal((await post(restoring.origin, ingestToken, batch.text)).status, 503);
+  } finally {
+    await served.close();
+    await restoring.close();
+  }
+});
+
 await test("the ingest path ignores the peer's Tailscale identity and authenticates by token only", async () => {
   const now = Date.now();
   const directory = scratchDirectory("node-observe-remote");

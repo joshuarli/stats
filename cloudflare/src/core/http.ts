@@ -23,7 +23,8 @@ export interface StatsTarget {
   readonly health?: () => Promise<Response>;
   readonly capabilities: RuntimeCapabilities;
   readonly authorize: (request: Request) => Promise<AuthDecision>;
-  readonly authorizeIngest: (service: string, token: string) => Promise<boolean>;
+  /** `unavailable` when the credential could not be checked, which a producer must retry rather than read as a refusal. */
+  readonly authorizeIngest: (service: string, token: string) => Promise<boolean | "unavailable">;
   readonly serviceExists: (service: string) => Promise<boolean>;
   readonly metricsAvailable?: boolean;
   readonly metrics?: (request: Request) => Promise<Response>;
@@ -206,7 +207,9 @@ export async function handleStatsRequest(request: Request, target: StatsTarget):
     if (request.method !== "POST") return error(405, "invalid_request", "POST required");
     if (!target.metricsAvailable || target.metrics === undefined) return error(503, "unavailable", "infrastructure metrics unavailable");
     const token = bearerToken(request.headers.get("authorization"));
-    if (token === null || !await target.authorizeIngest(INFRA_SERVICE, token)) return error(401, "unauthorized", "ingest credential rejected");
+    const authorized = token !== null && await target.authorizeIngest(INFRA_SERVICE, token);
+    if (authorized === "unavailable") return error(503, "unavailable", "the ingest credential cannot be checked now");
+    if (!authorized) return error(401, "unauthorized", "ingest credential rejected");
     if ((request.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() !== INFRA_METRICS_MEDIA_TYPE) return error(415, "unsupported_media_type", "metrics content type required");
     const body = await readLimitedText(request, MAX_METRIC_BATCH_BYTES);
     if (body === null) return error(413, "too_large", "batch exceeds the body cap");
@@ -256,7 +259,9 @@ export async function handleStatsRequest(request: Request, target: StatsTarget):
     if (request.method !== "POST") return error(405, "invalid_request", "POST required");
     const token = bearerToken(request.headers.get("authorization"));
     if (token === null) return error(401, "unauthorized", "a service ingest token is required");
-    if (!await target.authorizeIngest(match[1]!, token)) return error(401, "unauthorized", "ingest credential rejected");
+    const authorized = await target.authorizeIngest(match[1]!, token);
+    if (authorized === "unavailable") return error(503, "unavailable", "the ingest credential cannot be checked now");
+    if (!authorized) return error(401, "unauthorized", "ingest credential rejected");
     if (!isJson(request)) return error(415, "unsupported_media_type", "application/json required");
     const declared = request.headers.get("content-length");
     if (declared !== null && Number(declared) > MAX_BATCH_BYTES) return error(413, "too_large", "batch exceeds the body cap");

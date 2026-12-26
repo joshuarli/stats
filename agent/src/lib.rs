@@ -4,6 +4,7 @@ pub mod block_bpf;
 pub mod block_fold;
 pub mod cgroup;
 pub mod config;
+pub mod diagnostics;
 pub mod families;
 pub mod model;
 #[cfg(any(target_os = "linux", test))]

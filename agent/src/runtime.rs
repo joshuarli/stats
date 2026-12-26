@@ -1,6 +1,7 @@
 use crate::backoff::Backoff;
 use crate::cgroup;
 use crate::config::{load_token_file, AgentConfig, ConfigError};
+use crate::diagnostics;
 use crate::families::{Families, Family};
 use crate::model::{Block, BootId, Sample, Unavailable};
 use crate::queue::Queue;
@@ -120,7 +121,7 @@ impl FlushOutcome {
 
 fn log_failure(failure_log: &mut FailureLog, failure: &TransportError) {
     if let Some(line) = failure_log.record(failure, Instant::now()) {
-        eprintln!("{line}");
+        diagnostics::line(format_args!("{line}"));
     }
 }
 
@@ -297,7 +298,7 @@ fn upload_loop(queue: Arc<Mutex<Queue>>, sender: Arc<dyn BatchSender>, boot_id: 
                 }
                 if outcome.is_credential_failure() {
                     if let Err(error) = reload_token(sender.as_ref(), &token_file) {
-                        eprintln!("stats: token reload failed: {error}");
+                        diagnostics::line(format_args!("stats: token reload failed: {error}"));
                     }
                 }
                 outcome = flush_once(&queue, sender.as_ref(), &boot_id, backoff);
@@ -420,7 +421,7 @@ pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<R
     let mut transport = HttpTransport::new(&config.endpoint, &config.host_id, &token, Duration::from_millis(config.request_timeout_ms))?;
     match crate::system_info().ok_or_else(|| "system information is unavailable".to_owned()).and_then(|info| transport.announce(info)) {
         Ok(()) => {}
-        Err(error) => eprintln!("stats: {error}; the host page will not show it"),
+        Err(error) => diagnostics::line(format_args!("stats: {error}; the host page will not show it")),
     }
     let sender: Arc<dyn BatchSender> = Arc::new(transport);
     let queue = Arc::new(Mutex::new(Queue::new(config.max_queue_samples)));

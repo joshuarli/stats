@@ -212,6 +212,20 @@ void test("same-millisecond deliveries count toward the collector rate limit", (
   }
 });
 
+void test("deliveries go on when the clock is set back, and the rate limit still holds", () => {
+  const store = new MetricStore();
+  try {
+    for (let sequence = 1; sequence <= 40; sequence++) store.ingest(batch(sequence), start + (sequence - 1) * 15_000);
+    const setBack = start + 60_000;
+    const input = batch(41);
+    input.scrapes[0]!.atMs = setBack;
+    assert.equal(store.ingest(input, setBack).accepted, 1);
+    assert.throws(() => { for (let index = 0; index < 12; index++) store.ingest(input, setBack); }, /rate_limit/);
+  } finally {
+    store.close();
+  }
+});
+
 void test("actor roles collapse counters, gauges and histogram buckets without retaining names", () => {
   const name = "rivet_rivetkit_actor_sqlite_transaction_round_trips";
   const source = fixture("live-stats-0");

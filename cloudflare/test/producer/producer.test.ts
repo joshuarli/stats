@@ -220,6 +220,25 @@ await test("a 401 retries once when the token provider has rotated", async () =>
   }
 });
 
+await test("a token that cannot be read for a moment is tried again before its batch is dropped", async () => {
+  for (const { failures, stats } of [{ failures: 1, stats: { sent: 1, dropped: 0, retries: 1, lastError: null } }, { failures: 3, stats: { sent: 0, dropped: 1, retries: 2, lastError: "token_unavailable" } }]) {
+    let reads = 0;
+    const producer = createProducer(configure("http://localhost", {
+      maxRetries: 2, sleep: noSleep,
+      token: () => {
+        reads += 1;
+        if (reads <= failures) throw new Error("the token file is being replaced");
+        return "ingest-token";
+      },
+      fetch: async (_input, init) => storedAll(init)
+    }));
+    producer.record({ operation: "note.save", outcome: "ok", durationMs: 5 });
+    await producer.shutdown();
+    const { sent, dropped, retries, lastError } = producer.stats();
+    assert.deepEqual({ sent, dropped, retries, lastError }, stats);
+  }
+});
+
 await test("retries use exponential backoff with jitter and stop on success", async () => {
   const delays: number[] = [];
   const server = await serve((_request, index, response) => {
@@ -254,7 +273,7 @@ await test("a malformed success body is retried a bounded number of times and th
   }
 });
 
-await test("success acknowledgments require two nonnegative safe integers", async () => {
+await test("success acknowledgments require two nonnegative safe integers that account for every event", async () => {
   const invalid = [
     null,
     "text",
@@ -267,6 +286,8 @@ await test("success acknowledgments require two nonnegative safe integers", asyn
     { accepted: 1, duplicate: -1 },
     { accepted: 0.5, duplicate: 0 },
     { accepted: 1, duplicate: Number.MAX_SAFE_INTEGER + 1 },
+    { accepted: 0, duplicate: 0 },
+    { accepted: 1, duplicate: 1 },
   ];
   for (const ack of invalid) {
     const producer = createProducer(configure("http://localhost", {
@@ -379,7 +400,7 @@ await test("queue overflow drops the oldest event and keeps the newest", async (
 });
 
 await test("a batch never exceeds 128 events, and shutdown flushes the queue", async () => {
-  const server = await serve((_request, _index, response) => json(response, { accepted: 0, duplicate: 0 }));
+  const server = await serve(({ body }, _index, response) => json(response, storedCounts(body)));
   try {
     const producer = createProducer(configure(server.endpoint, { batchSize: 128, now: () => 1_793_966_340_000 }));
     for (let index = 0; index < 130; index += 1) producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, work: { bytes: index }, eventId: `event-${index.toString().padStart(3, "0")}` });
@@ -527,6 +548,16 @@ function combinedIntervals(bodies: readonly string[]): string {
   return `[${parts.join(",")}]`;
 }
 
+/** What a receiver answers that stored every event and frame of the batch. */
+function storedCounts(body: string): { accepted: number; duplicate: number } {
+  const batch = JSON.parse(body) as { events: unknown[]; intervals?: unknown[] };
+  return { accepted: batch.events.length + (batch.intervals?.length ?? 0), duplicate: 0 };
+}
+
+function storedAll(init: RequestInit | undefined): Response {
+  return Response.json(storedCounts(bodyOfInit(init)));
+}
+
 await test("the producer body pins events, producer and intervals in that order byte for byte, apart from the package name", () => {
   const fixture = readFileSync(join(FIXTURES, "golden-producer-intervals.json"), "utf8").trim();
   const { events } = JSON.parse(fixture) as { events: Parameters<typeof encodeProducerBatch>[0] };
@@ -551,7 +582,7 @@ async function produceFixtureFrames(options: { readonly producerId: string; read
     sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   for (const step of options.steps) {
@@ -639,7 +670,7 @@ async function sampleRun(rate: number) {
     batchSize: 128, flushIntervalMs: 60_000, now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   for (let index = 0; index < 120; index += 1) producer.record({ operation: "note.save", outcome: "ok", durationMs: (index % 40) + 1, work: { bytes: index } });
@@ -693,7 +724,7 @@ await test("with frames and sampling disabled the wire body matches 0.2 plus the
     now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   producer.record({ operation: "note.save", outcome: "ok", durationMs: 3, eventId: "event-1" });
@@ -713,7 +744,7 @@ await test("failure detail sampling keeps the first five a minute then one in a 
     batchSize: 128, flushIntervalMs: 60_000, now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   for (let index = 0; index < 300; index += 1) producer.record({ operation: "note.save", outcome: "error", durationMs: 5, errorCode: "db.timeout" });
@@ -750,7 +781,7 @@ await test("success and failure detail queues are bounded separately so storms c
       sample: { "note.save": 1, "note.other": 1 }, flushIntervalMs: 60_000, now: () => current, sleep: noSleep,
       fetch: async (_input, init) => {
         bodies.push(bodyOfInit(init));
-        return Response.json({ accepted: 0, duplicate: 0 });
+        return storedAll(init);
       }
     }));
     if (storm === "failures") {
@@ -783,7 +814,7 @@ await test("frames hold at most fifteen unsent frames and drop the oldest, leavi
     now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   for (let index = 0; index < 17; index += 1) {
@@ -832,7 +863,7 @@ await test("frames beyond thirty-two series account overflow and withhold per-op
     now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   for (let index = 0; index < 40; index += 1) producer.record({ operation: `op${index}`, outcome: "error", durationMs: 1, errorCode: "e.x" });
@@ -860,7 +891,7 @@ await test("frames whose series exceed 48 KiB encoded move the remaining series 
     now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   const durations = intervalsManifest.histogram.upperBounds.filter(ms => ms <= 86_400_000);
@@ -888,7 +919,7 @@ await test("idle producers emit an empty frame for each five minutes of elapsed 
     now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   current = 1793966700000;
@@ -899,4 +930,143 @@ await test("idle producers emit an empty frame for each five minutes of elapsed 
     [1793966400000, 1793966700000, false]
   ]);
   await producer.shutdown();
+});
+
+await test("a clock that starts at 1970 and is then set does not hold up record, and leaves the sequence as if every idle frame had been built", async () => {
+  const bodies: string[] = [];
+  const start = 60_000;
+  const set = 1793966400000;
+  let current = start;
+  const producer = createProducer(configure("http://127.0.0.1:9", {
+    release: "1.0.0", producerId: "producer-clock-set-1", frames: true, now: () => current, sleep: noSleep,
+    fetch: async (_input, init) => {
+      bodies.push(bodyOfInit(init));
+      return storedAll(init);
+    }
+  }));
+  current = set;
+  const before = performance.now();
+  producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: "after-the-set" });
+  const heldMs = performance.now() - before;
+  await producer.shutdown();
+  const frames = framesInBodies(bodies);
+  const last = Math.ceil((set - start) / 300_000);
+  assert.deepEqual(frames.map(frame => [frame.sequence, frame.final]), [...Array.from({ length: 14 }, (_, index) => [last - 13 + index, false]), [last + 1, true]]);
+  assert.deepEqual(frames.slice(0, 13).map(frame => (frame.toMs - start) / 300_000), frames.slice(0, 13).map(frame => frame.sequence));
+  assert.equal(frames[13]!.toMs, set);
+  assert.ok(heldMs < 1000, `record took ${heldMs} ms`);
+});
+
+/** Answers as the receiver does: a batch is refused whole, or every event and frame in it is stored or already was. */
+function receiverAnswer(response: ServerResponse, body: string, nowMs: number, stored: Set<string>): void {
+  const decoded = decodeBatch(body, { service: SERVICE, nowMs });
+  if (!decoded.ok) {
+    json(response, { error: { code: decoded.code, message: decoded.message } }, 400);
+    return;
+  }
+  const ids = [...decoded.batch.events.map(event => event.eventId), ...(decoded.batch.intervals ?? []).map(frame => `frame ${frame.sequence}`)];
+  const fresh = ids.filter(id => !stored.has(id));
+  for (const id of fresh) stored.add(id);
+  json(response, { accepted: fresh.length, duplicate: ids.length - fresh.length }, fresh.length > 0 ? 202 : 200);
+}
+
+await test("events recorded after the clock is set back are stored, with and without frames", async () => {
+  const nowMs = 1793966400000;
+  for (const frames of [false, true]) {
+    const stored = new Set<string>();
+    const server = await serve((request, _index, response) => { receiverAnswer(response, request.body, nowMs, stored); });
+    let current = nowMs + 3000;
+    try {
+      const producer = createProducer(configure(server.endpoint, { frames, now: () => current, sleep: noSleep }));
+      current = nowMs;
+      producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: "while-behind" });
+      await producer.flush();
+      current = nowMs + 4000;
+      producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: "caught-up" });
+      await producer.shutdown();
+      const { dropped, lastError } = producer.stats();
+      assert.deepEqual({ stored: [...stored].filter(id => !id.startsWith("frame")), dropped, lastError }, { stored: ["while-behind", "caught-up"], dropped: 0, lastError: null });
+      const starts = server.received.flatMap(({ body }) => (JSON.parse(body) as { events: { delivery: { startedAtMs: number } }[] }).events.map(event => event.delivery.startedAtMs));
+      assert.deepEqual(starts, [nowMs, nowMs + 3000]);
+    } finally {
+      await server.close();
+    }
+  }
+});
+
+await test("an event the receiver refuses, or one recorded again, does not take the good events of its batch with it", async () => {
+  const nowMs = 1793966400000;
+  const day = 86_400_000;
+  const cases = [
+    { again: "good-3", atMs: nowMs, dropped: 0, duplicates: 1 },
+    { again: "too-old", atMs: nowMs - 8 * day, dropped: 1, duplicates: 0 },
+    { again: "in-the-future", atMs: nowMs + 600_000, dropped: 1, duplicates: 0 }
+  ];
+  for (const frames of [false, true]) {
+    for (const { again, atMs, dropped, duplicates } of cases) {
+      const stored = new Set<string>();
+      const server = await serve((request, _index, response) => { receiverAnswer(response, request.body, nowMs, stored); });
+      try {
+        const producer = createProducer(configure(server.endpoint, { frames, now: () => nowMs, sleep: noSleep }));
+        const good = Array.from({ length: 8 }, (_, index) => `good-${index}`);
+        for (const [index, eventId] of good.entries()) {
+          producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId });
+          if (index === 4) producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: again, atMs });
+        }
+        await producer.shutdown();
+        const stats = producer.stats();
+        assert.deepEqual({ stored: [...stored].filter(id => !id.startsWith("frame")).sort(), dropped: stats.dropped, duplicates: stats.duplicates }, { stored: good, dropped, duplicates }, `${again}, frames ${frames}`);
+        assert.equal(stored.size, good.length + (frames ? 1 : 0));
+      } finally {
+        await server.close();
+      }
+    }
+  }
+});
+
+await test("a frame that ends too far in the future does not take the events recorded after the clock was set back with it", async () => {
+  const nowMs = 1793966400000;
+  const stored = new Set<string>();
+  const server = await serve((request, _index, response) => { receiverAnswer(response, request.body, nowMs, stored); });
+  let current = nowMs + 3_600_000;
+  try {
+    const producer = createProducer(configure(server.endpoint, { frames: true, now: () => current, sleep: noSleep }));
+    current = nowMs;
+    producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: "good" });
+    await producer.shutdown();
+    assert.deepEqual([...stored], ["good"]);
+    assert.equal(producer.stats().dropped, 0);
+  } finally {
+    await server.close();
+  }
+});
+
+await test("an event id already stored with other content costs that event alone, with and without frames", async () => {
+  const nowMs = 1793966400000;
+  for (const frames of [false, true]) {
+    const stored = new Map<string, string>([["taken", "stored earlier with other content"]]);
+    const server = await serve((request, _index, response) => {
+      const decoded = decodeBatch(request.body, { service: SERVICE, nowMs });
+      assert.ok(decoded.ok, request.body);
+      const items = [...decoded.batch.events.map(({ delivery: _delivery, ...event }) => [event.eventId, JSON.stringify(event)] as const), ...(decoded.batch.intervals ?? []).map(frame => [`frame ${frame.sequence}`, JSON.stringify(frame)] as const)];
+      if (items.some(([id, content]) => stored.has(id) && stored.get(id) !== content)) {
+        json(response, { error: { code: "event_conflict", message: "stored with different content" } }, 409);
+        return;
+      }
+      const fresh = items.filter(([id]) => !stored.has(id));
+      for (const [id, content] of fresh) stored.set(id, content);
+      json(response, { accepted: fresh.length, duplicate: items.length - fresh.length }, 202);
+    });
+    try {
+      const producer = createProducer(configure(server.endpoint, { frames, now: () => nowMs, sleep: noSleep }));
+      for (let index = 0; index < 64; index += 1) producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: index === 20 ? "taken" : `good-${index}` });
+      await producer.shutdown();
+      const { sent, dropped, lastError } = producer.stats();
+      assert.deepEqual({ sent, dropped, lastError }, { sent: frames ? 64 : 63, dropped: 1, lastError: "http_409" });
+      assert.equal(stored.size, frames ? 65 : 64);
+      assert.ok(server.received.length <= 14, `${server.received.length} requests`);
+    } finally {
+      await server.close();
+    }
+  }
 });

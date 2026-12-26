@@ -1,4 +1,5 @@
 use stats::config::{load, load_token};
+use stats::diagnostics;
 use stats::runtime::{install_signal_handlers, run};
 use stats::{sample_once, CollectionScope, Sampler, VERSION};
 use deser::Serialize;
@@ -177,34 +178,34 @@ fn main() {
             let config = match load(Path::new(&arguments[1])) {
                 Ok(config) => config,
                 Err(error) => {
-                    eprintln!("{error}");
+                    diagnostics::line(format_args!("{error}"));
                     std::process::exit(1);
                 }
             };
             let token = match load_token(&config) {
                 Ok(token) => token,
                 Err(error) => {
-                    eprintln!("{error}");
+                    diagnostics::line(format_args!("{error}"));
                     std::process::exit(1);
                 }
             };
             let stop = match install_signal_handlers() {
                 Ok(stop) => stop,
                 Err(error) => {
-                    eprintln!("{error}");
+                    diagnostics::line(format_args!("{error}"));
                     std::process::exit(1);
                 }
             };
             match run(&config, token, stop) {
                 Ok(report) => {
-                    eprintln!(
+                    diagnostics::line(format_args!(
                         "telemetry stopped: sampled={} sample_failures={} accepted={} duplicates={} rejected_by_server={} dropped_local={} upload_failures={}",
                         report.sampled, report.sample_failures, report.accepted, report.duplicates, report.rejected_by_server, report.dropped_local, report.upload_failures
-                    );
+                    ));
                     0
                 }
                 Err(error) => {
-                    eprintln!("{error}");
+                    diagnostics::line(format_args!("{error}"));
                     1
                 }
             }

@@ -10,6 +10,8 @@ export class TimerScheduler implements Scheduler {
   private readonly failed: (error: unknown) => void;
   private timer: NodeJS.Timeout | null = null;
   private dueMs: number | null = null;
+  /** When the timer is due by the monotonic clock, so that a wall clock set back does not hold it for as long as the step. */
+  private deadlineMs = 0;
   private stopped = false;
   private readonly running = new Set<Promise<void>>();
   private readonly late: ((ms: number) => void) | undefined;
@@ -28,6 +30,7 @@ export class TimerScheduler implements Scheduler {
   at(atMs: number): Promise<void> {
     if (this.stopped) return Promise.resolve();
     this.dueMs = atMs;
+    this.deadlineMs = performance.now() + Math.max(0, atMs - this.clock.now());
     this.arm();
     return Promise.resolve();
   }
@@ -44,14 +47,14 @@ export class TimerScheduler implements Scheduler {
   private arm(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     if (this.dueMs === null) return;
-    const wait = Math.min(Math.max(0, this.dueMs - this.clock.now()), MAX_TIMER_MS);
+    const wait = Math.min(Math.max(0, Math.ceil(this.deadlineMs - performance.now())), MAX_TIMER_MS);
     this.timer = setTimeout(() => this.elapse(), wait);
     this.timer.unref();
   }
 
   private elapse(): void {
     this.timer = null;
-    if (this.dueMs !== null && this.clock.now() < this.dueMs) {
+    if (this.dueMs !== null && this.clock.now() < this.dueMs && performance.now() < this.deadlineMs) {
       this.arm();
       return;
     }

@@ -230,7 +230,8 @@ an upload.
 
 The agent logs each failed upload to stderr with the error class and message,
 without the token or body. A repeated failure logs once immediately and then
-only a count every 60 seconds. On exit it prints `accepted`, `duplicates`,
+only a count every 60 seconds. A line that stderr cannot take, because its disk
+is full or nobody reads it, is dropped and the agent goes on. On exit it prints `accepted`, `duplicates`,
 `rejected_by_server`, `dropped_local`, and `upload_failures` counts.
 
 ## Dashboard

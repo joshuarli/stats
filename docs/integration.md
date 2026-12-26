@@ -378,7 +378,8 @@ infer it from the collection flags.
 ## 6. Credential scope
 
 Each credential authenticates exactly one capability. A credential presented on
-another capability's route is `401`, indistinguishably from a wrong token.
+another capability's route is `401`, indistinguishably from a wrong token. A
+token that cannot be checked at the moment, such as during a restore, is `503`.
 
 | Credential | Route | Cannot |
 | --- | --- | --- |
@@ -413,7 +414,8 @@ Telemetry must never fail or block the application operation that produced it.
   never exceeds the 128-event or 64 KiB protocol cap.
 - Requests time out after 5 seconds. Retryable failures are retried 5 times
   with exponential backoff and jitter; `429` honours `Retry-After`. Permanent
-  `4xx` responses, including `413`, are not retried. A malformed `2xx` body is
+  `4xx` responses, including `413`, are not retried; after a `409` the batch is
+  sent again in halves, so that only the conflicting event is lost. A malformed `2xx` body is
   retried a bounded number of times and then dropped.
 - A `401` or `403` is retried once when the token provider or `replace_token`
   returns a different token, so rotation needs no restart.
@@ -426,7 +428,8 @@ Telemetry must never fail or block the application operation that produced it.
   lifetime. `sequence` identifies that event within accepted records. `dropped`
   includes invalid records, queue evictions and exhausted sends. `queued` counts
   events still waiting after this batch was removed. `atMs` is the batch snapshot
-  time and `startedAtMs` is process start. Retries reuse the same snapshot.
+  time and `startedAtMs` is process start, or `atMs` while the clock is set back
+  to before it. Retries reuse the same snapshot.
   Delivery metadata does not change event identity. Replayed event IDs can leave
   evidence unproven because the original stored snapshot wins.
   Stats reconciles contiguous sequences and accepted-count changes between
