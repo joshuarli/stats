@@ -95,6 +95,13 @@ await test("the Node adapter ingests a token-only batch and reads back the same 
     const body = await read.json() as { events: { event: unknown; provenance: string }[] };
     assert.deepEqual(body.events.map(entry => entry.event), batch.events);
     assert.ok(body.events.every(entry => entry.provenance === "application"));
+    for (const path of ["external?limit=5", "external/telemetry/summary", "issues"]) {
+      const compressed = await fetch(`${served.origin}/api/observe/${OBSERVE_SERVICE}/${path}`, { headers: { ...login(), "accept-encoding": "br" } });
+      assert.equal(compressed.status, 200, path);
+      assert.equal(compressed.headers.get("content-encoding"), "br", path);
+      assert.equal(compressed.headers.get("vary"), "Accept-Encoding", path);
+      assert.equal(typeof await compressed.json(), "object", path);
+    }
 
     assert.equal((await post(served.origin, credentials.deployToken, batch.text)).status, 401);
     assert.equal((await post(served.origin, null, batch.text)).status, 401);

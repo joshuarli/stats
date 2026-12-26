@@ -952,8 +952,8 @@ descriptor, then little-endian numeric columns. Cloudflare's edge does not
 compress custom content types, so the Worker compresses the frame itself: it
 sets `Content-Encoding` to `br` when the request's `Accept-Encoding` allows it
 (quality above zero, `*` included), else `gzip`, else leaves the body as is, and
-adds `Vary: Accept-Encoding` to every `200` and `304`. The same rule covers the
-JSON of every authenticated `GET` API route. Responses to writes are never
+adds `Vary: Accept-Encoding` to every `200` and `304`. The same rule covers
+JSON reads of hosts, projects, services and observations. Responses to writes are never
 compressed, because some carry a new token. The
 Worker hands the runtime an uncompressed body with the header and the runtime
 compresses on the wire (`encodeBody: "automatic"`, the default). Errors on
