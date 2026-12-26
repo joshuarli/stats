@@ -62,7 +62,7 @@ reported separately and still count in the inclusive totals.
    export for every hour.
 2. No lost acknowledged write: every synthetic write the sampler or the fault
    runner saw acknowledged is in the host's raw history at the end
-   (`bench/standby-soak-ledger.mts`).
+   ([historical ledger](https://github.com/joshuarli/stats/blob/bf0414cda05855edee753837219e6f115c66e680/bench/standby-soak-ledger.mts)).
 3. Steady availability: at least 99% of steady synthetic checks pass.
 4. Steady latency of the synthetic check's ingest and latest-read steps:
    p95 ≤ 500 ms and p99 ≤ 1,000 ms, the promotion profile's absolute limits.
@@ -146,6 +146,6 @@ passed ingest, readback and duplicate replay.
 ### Post-restoration ledger
 
 The soak's own ledger read failed with a 502, so `verdict.json` has no durability
-result. After restoration, `bench/standby-soak-ledger.mts` read the same window
+result. After restoration, the historical ledger read the same window
 from the `soak-check` host's history. All 84 acknowledged writes were present,
 none lost. This is separate evidence and does not change the verdict.
