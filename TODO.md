@@ -95,12 +95,12 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### STA-149 · P3 · Agent uploads open a connection and write the request head in about 20 sends
+### STA-149 · P3 · Qualify reduced agent upload sends and connection reuse
 
 - **Area:** Performance · Agent
-- **Where:** agent/src/transport.rs; agent/Cargo.toml (`h12tiny-client-sync` 0.9.0); laputa-systems/smolith SMOL-31, SMOL-32
-- **Problem:** After the idle polling fix the upload path is the agent's largest steady-state cost. Traced on 2026-12-05 in an alpine aarch64 container over plain TCP: each upload opens a new socket (the client sends `Connection: close`) and makes about 20 `sendto` and 23 `setsockopt` calls for a 266-byte body, 650 of the 3,312 syscalls in a 150 s run; over HTTPS each upload also pays a TLS handshake. Both behaviours live in `h12tiny-client-sync` and are filed there as SMOL-31 (request head written a token at a time) and SMOL-32 (no connection reuse).
-- **Recommendation:** When a smolith release carries SMOL-31 or SMOL-32, bump `h12tiny-client-sync`, opt in to reuse if it is opt-in, and trace the daemon again. Acceptance: the same 150 s strace shows at most 3 `sendto` per upload and, with reuse, one socket for the run; `make agent-test` and `make agent-build` pass.
+- **Where:** `agent/src/transport.rs`; `agent/Cargo.toml` (`h12tiny-client-sync` 0.10.0); laputa-systems/smolith SMOL-31, SMOL-32.
+- **Problem:** After the idle polling fix the upload path was the agent's largest steady-state cost. Traced on 2026-12-05 in an Alpine aarch64 container over plain TCP: each upload opened a new socket (`Connection: close`) and made about 20 `sendto` and 23 `setsockopt` calls for a 266-byte body, 650 of the 3,312 syscalls in a 150 s run; HTTPS also paid a TLS handshake. Smolith #87 addressed SMOL-31 (request head written a token at a time) and SMOL-32 (no connection reuse); Stats #157 now pins `h12tiny-client-sync` 0.10.0. The agent has not opted into reuse and the original agent trace has not been repeated on this pin.
+- **Recommendation:** Qualify the already-pinned client, opt into reuse as appropriate while preserving the existing delivery and independent final-delivery contracts, and trace the daemon again. Acceptance: the same 150 s strace shows at most 3 `sendto` per upload and, with reuse, one socket for the run; `make agent-test` and `make agent-build` pass.
 - **Fix with:** make-it-fast
 - **Effort:** S
 
