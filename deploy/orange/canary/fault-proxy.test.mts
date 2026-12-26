@@ -42,3 +42,57 @@ for (const mode of ["missing-history", "corrupt-history"] as const) {
     }
   });
 }
+
+for (const rows of [2, 8, 9, 10, 16, 17, 18, 33]) {
+  test(`missing-history keeps the validity bitmap for ${rows - 1} retained rows`, async () => {
+    const mask = new Uint8Array(Math.ceil(rows / 8));
+    const values = BigUint64Array.from({ length: rows }, (_, row) => {
+      if (row % 3 === 0 && row !== rows - 1) return 0n;
+      mask[Math.floor(row / 8)]! |= 1 << (row % 8);
+      return BigInt(row + 1);
+    });
+    const plain = Uint8Array.from({ length: rows }, (_, row) => row);
+    const input = encodeColumns({
+      metadata: { rows },
+      tables: [{ name: "samples", rows, columns: [
+        { name: "seq", type: "u64", values, validity: mask },
+        { name: "absent", type: "f64", values: new Float64Array(rows), validity: new Uint8Array(mask.length) },
+        { name: "plain", type: "u8", values: plain, validity: null },
+      ] }],
+    });
+    const upstream = createServer((_request, response) => response.writeHead(200).end(input));
+    await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve));
+    const address = upstream.address();
+    assert.ok(address !== null && typeof address !== "string");
+    let proxy: Awaited<ReturnType<typeof faultProxy>> | undefined;
+    try {
+      proxy = await faultProxy(`http://127.0.0.1:${address.port}`, "missing-history");
+      const url = proxy.origin + "/history?query=1";
+      const frame = decodeColumns(new Uint8Array(await (await fetch(url, { signal: AbortSignal.timeout(5000) })).arrayBuffer()));
+      const table = frame.tables[0]!;
+      const expectedMask = new Uint8Array(Math.ceil((rows - 1) / 8));
+      for (let row = 0; row < rows - 1; row++) {
+        if (values[row] !== 0n) expectedMask[Math.floor(row / 8)]! |= 1 << (row % 8);
+      }
+      assert.deepEqual(frame.metadata, { rows });
+      assert.equal(table.name, "samples");
+      assert.equal(table.rows, rows - 1);
+      const [seq, absent, unmasked] = table.columns;
+      assert.equal(seq?.type, "u64");
+      assert.deepEqual(seq?.values, values.slice(0, -1));
+      assert.deepEqual(seq?.validity, expectedMask);
+      assert.equal(absent?.type, "f64");
+      assert.deepEqual(absent?.values, new Float64Array(rows - 1));
+      assert.deepEqual(absent?.validity, new Uint8Array(expectedMask.length));
+      assert.equal(unmasked?.type, "u8");
+      assert.deepEqual(unmasked?.values, plain.slice(0, -1));
+      assert.equal(unmasked?.validity, null);
+      assert.ok(proxy.altered());
+      assert.deepEqual(new Uint8Array(await (await fetch(url, { signal: AbortSignal.timeout(5000) })).arrayBuffer()), input);
+    } finally {
+      await proxy?.stop();
+      upstream.closeAllConnections();
+      await new Promise<void>(resolve => upstream.close(() => resolve()));
+    }
+  });
+}
