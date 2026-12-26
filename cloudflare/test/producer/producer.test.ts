@@ -254,7 +254,7 @@ await test("a malformed success body is retried a bounded number of times and th
   }
 });
 
-await test("success acknowledgments require two nonnegative safe integers", async () => {
+await test("success acknowledgments require two nonnegative safe integers that account for every event", async () => {
   const invalid = [
     null,
     "text",
@@ -267,6 +267,8 @@ await test("success acknowledgments require two nonnegative safe integers", asyn
     { accepted: 1, duplicate: -1 },
     { accepted: 0.5, duplicate: 0 },
     { accepted: 1, duplicate: Number.MAX_SAFE_INTEGER + 1 },
+    { accepted: 0, duplicate: 0 },
+    { accepted: 1, duplicate: 1 },
   ];
   for (const ack of invalid) {
     const producer = createProducer(configure("http://localhost", {
@@ -379,7 +381,7 @@ await test("queue overflow drops the oldest event and keeps the newest", async (
 });
 
 await test("a batch never exceeds 128 events, and shutdown flushes the queue", async () => {
-  const server = await serve((_request, _index, response) => json(response, { accepted: 0, duplicate: 0 }));
+  const server = await serve(({ body }, _index, response) => json(response, storedCounts(body)));
   try {
     const producer = createProducer(configure(server.endpoint, { batchSize: 128, now: () => 1_793_966_340_000 }));
     for (let index = 0; index < 130; index += 1) producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, work: { bytes: index }, eventId: `event-${index.toString().padStart(3, "0")}` });
@@ -527,6 +529,16 @@ function combinedIntervals(bodies: readonly string[]): string {
   return `[${parts.join(",")}]`;
 }
 
+/** What a receiver answers that stored every event and frame of the batch. */
+function storedCounts(body: string): { accepted: number; duplicate: number } {
+  const batch = JSON.parse(body) as { events: unknown[]; intervals?: unknown[] };
+  return { accepted: batch.events.length + (batch.intervals?.length ?? 0), duplicate: 0 };
+}
+
+function storedAll(init: RequestInit | undefined): Response {
+  return Response.json(storedCounts(bodyOfInit(init)));
+}
+
 await test("the producer body pins events, producer and intervals in that order byte for byte, apart from the package name", () => {
   const fixture = readFileSync(join(FIXTURES, "golden-producer-intervals.json"), "utf8").trim();
   const { events } = JSON.parse(fixture) as { events: Parameters<typeof encodeProducerBatch>[0] };
@@ -551,7 +563,7 @@ async function produceFixtureFrames(options: { readonly producerId: string; read
     sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   for (const step of options.steps) {
@@ -639,7 +651,7 @@ async function sampleRun(rate: number) {
     batchSize: 128, flushIntervalMs: 60_000, now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   for (let index = 0; index < 120; index += 1) producer.record({ operation: "note.save", outcome: "ok", durationMs: (index % 40) + 1, work: { bytes: index } });
@@ -693,7 +705,7 @@ await test("with frames and sampling disabled the wire body matches 0.2 plus the
     now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   producer.record({ operation: "note.save", outcome: "ok", durationMs: 3, eventId: "event-1" });
@@ -713,7 +725,7 @@ await test("failure detail sampling keeps the first five a minute then one in a 
     batchSize: 128, flushIntervalMs: 60_000, now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   for (let index = 0; index < 300; index += 1) producer.record({ operation: "note.save", outcome: "error", durationMs: 5, errorCode: "db.timeout" });
@@ -750,7 +762,7 @@ await test("success and failure detail queues are bounded separately so storms c
       sample: { "note.save": 1, "note.other": 1 }, flushIntervalMs: 60_000, now: () => current, sleep: noSleep,
       fetch: async (_input, init) => {
         bodies.push(bodyOfInit(init));
-        return Response.json({ accepted: 0, duplicate: 0 });
+        return storedAll(init);
       }
     }));
     if (storm === "failures") {
@@ -783,7 +795,7 @@ await test("frames hold at most fifteen unsent frames and drop the oldest, leavi
     now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   for (let index = 0; index < 17; index += 1) {
@@ -832,7 +844,7 @@ await test("frames beyond thirty-two series account overflow and withhold per-op
     now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   for (let index = 0; index < 40; index += 1) producer.record({ operation: `op${index}`, outcome: "error", durationMs: 1, errorCode: "e.x" });
@@ -860,7 +872,7 @@ await test("frames whose series exceed 48 KiB encoded move the remaining series 
     now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   const durations = intervalsManifest.histogram.upperBounds.filter(ms => ms <= 86_400_000);
@@ -888,7 +900,7 @@ await test("idle producers emit an empty frame for each five minutes of elapsed 
     now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   current = 1793966700000;
@@ -910,7 +922,7 @@ await test("a clock that starts at 1970 and is then set does not hold up record,
     release: "1.0.0", producerId: "producer-clock-set-1", frames: true, now: () => current, sleep: noSleep,
     fetch: async (_input, init) => {
       bodies.push(bodyOfInit(init));
-      return Response.json({ accepted: 0, duplicate: 0 });
+      return storedAll(init);
     }
   }));
   current = set;

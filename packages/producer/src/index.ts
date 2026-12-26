@@ -517,7 +517,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
       }
       if (response.ok) {
         const ack = await readAck(response);
-        if (ack !== null) {
+        if (ack !== null && ack.accepted + ack.duplicate === batch.events.length + batch.frames.length) {
           sent += ack.accepted;
           duplicates += ack.duplicate;
           batches += 1;

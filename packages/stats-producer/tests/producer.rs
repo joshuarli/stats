@@ -45,11 +45,23 @@ fn receiver_with(responses: Vec<Vec<u8>>, on_request: impl Fn(usize) + Send + 's
             let (mut stream, _) = listener.accept().unwrap();
             let data = read_request(&mut stream);
             on_request(index);
+            let answer = if response.is_empty() { stored_answer(&data) } else { response };
             sender.send(data).unwrap();
-            let _ = stream.write_all(&response);
+            let _ = stream.write_all(&answer);
         }
     });
     Receiver { endpoint: format!("http://{address}"), request }
+}
+
+/// Stands for the answer of a receiver that stored every event and frame of the batch, whatever it holds.
+fn stored_all() -> Vec<u8> {
+    Vec::new()
+}
+
+fn stored_answer(request: &[u8]) -> Vec<u8> {
+    let body = split(request).1;
+    let count = body.matches(r#""eventId":"#).count() + body.matches(r#""fromMs":"#).count();
+    response("202 Accepted", &format!(r#"{{"accepted":{count},"duplicate":0}}"#))
 }
 
 fn receiver(responses: Vec<Vec<u8>>) -> Receiver {
@@ -149,6 +161,20 @@ fn a_malformed_success_body_is_retried_and_then_dropped() {
     assert_eq!(stats.retries, 1);
     assert!(receiver.request.recv_timeout(Duration::from_secs(2)).is_ok());
     assert!(receiver.request.recv_timeout(Duration::from_secs(2)).is_ok());
+}
+
+#[test]
+fn an_acknowledgment_that_does_not_account_for_every_event_is_not_delivery() {
+    for counts in [r#"{"accepted":0,"duplicate":0}"#, r#"{"accepted":1,"duplicate":0}"#, r#"{"accepted":2,"duplicate":1}"#] {
+        let receiver = receiver(vec![response("200 OK", counts)]);
+        let producer = Producer::new(config(&receiver.endpoint)).unwrap();
+        producer.record(event("note.save", 1));
+        producer.record(event("note.search", 2));
+        producer.flush().unwrap();
+        let stats = producer.stats();
+        assert_eq!((stats.dropped, stats.sent, stats.batches), (2, 0, 0), "{counts}");
+        assert_eq!(stats.last_error.as_deref(), Some("malformed_response"));
+    }
 }
 
 #[test]
@@ -431,7 +457,7 @@ fn error_event(operation: &str, duration_ms: u64, code: &str) -> OperationEvent 
 fn reproduces_the_shared_contiguous_lifetime_interval_frames_byte_for_byte() {
     let (clock, _) = clock();
     clock.store(1_793_966_100_000, Ordering::Relaxed);
-    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver = receiver(vec![stored_all()]);
     let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-tansu-1")).unwrap();
     clock.store(1_793_966_100_000, Ordering::Relaxed);
     producer.record(with_work(ok_event("note.save", 12), "bytes", 1200));
@@ -452,7 +478,7 @@ fn reproduces_the_shared_contiguous_lifetime_interval_frames_byte_for_byte() {
 fn reproduces_the_shared_histogram_interval_frame_byte_for_byte() {
     let (clock, _) = clock();
     clock.store(1_793_966_340_000, Ordering::Relaxed);
-    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver = receiver(vec![stored_all()]);
     let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-hist-1")).unwrap();
     for duration_ms in [0_u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 30, 31, 32, 33, 62, 63, 64] {
         producer.record(ok_event("hist.edges", duration_ms));
@@ -469,7 +495,7 @@ fn reproduces_the_shared_empty_idle_and_duplicate_interval_frames_byte_for_byte(
     {
         let (clock, _) = clock();
         clock.store(1_793_966_100_000, Ordering::Relaxed);
-        let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let receiver = receiver(vec![stored_all()]);
         let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-idle-1")).unwrap();
         clock.store(1_793_966_400_000, Ordering::Relaxed);
         producer.shutdown().unwrap();
@@ -479,7 +505,7 @@ fn reproduces_the_shared_empty_idle_and_duplicate_interval_frames_byte_for_byte(
     {
         let (clock, _) = clock();
         clock.store(1_793_966_340_000, Ordering::Relaxed);
-        let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let receiver = receiver(vec![stored_all()]);
         let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-dup-1")).unwrap();
         producer.record(ok_event("note.save", 8));
         clock.store(1_793_966_400_000, Ordering::Relaxed);
@@ -493,14 +519,14 @@ fn reproduces_the_shared_empty_idle_and_duplicate_interval_frames_byte_for_byte(
 fn reproduces_the_shared_restart_at_sequence_one_frames_byte_for_byte() {
     let (clock, _) = clock();
     clock.store(1_793_966_040_000, Ordering::Relaxed);
-    let receiver_old = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver_old = receiver(vec![stored_all()]);
     let producer_old = Producer::new(fixture_config(&receiver_old.endpoint, &clock, "producer-old")).unwrap();
     producer_old.record(ok_event("note.save", 10));
     clock.store(1_793_966_100_000, Ordering::Relaxed);
     producer_old.shutdown().unwrap();
     let old_frames = intervals_text(&split(&receiver_old.request.recv_timeout(Duration::from_secs(2)).unwrap()).1);
 
-    let receiver_new = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver_new = receiver(vec![stored_all()]);
     let producer_new = Producer::new(fixture_config(&receiver_new.endpoint, &clock, "producer-new")).unwrap();
     producer_new.record(ok_event("note.save", 9));
     producer_new.record(ok_event("note.save", 11));
@@ -521,7 +547,7 @@ fn aggregate_signature(frames: &[TestFrame]) -> Vec<(String, String, String, Opt
 fn sample_run(rate: f64) -> (Vec<TestFrame>, String) {
     let (clock, _) = clock();
     clock.store(1_793_966_100_000, Ordering::Relaxed);
-    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver = receiver(vec![stored_all()]);
     let mut settings = fixture_config(&receiver.endpoint, &clock, &format!("producer-sample-{rate}"));
     settings.sample.insert("note.save".to_owned(), rate);
     let producer = Producer::new(settings).unwrap();
@@ -587,7 +613,7 @@ fn with_frames_and_sampling_disabled_the_wire_body_has_no_intervals_or_sampled_o
 fn failure_detail_sampling_keeps_first_five_a_minute_then_one_in_a_hundred_per_operation_and_code() {
     let (clock, _) = clock();
     clock.store(1_793_966_100_000, Ordering::Relaxed);
-    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver = receiver(vec![stored_all()]);
     let mut settings = fixture_config(&receiver.endpoint, &clock, "producer-failures-1");
     settings.sample.insert("note.save".to_owned(), 0.1);
     let producer = Producer::new(settings).unwrap();
@@ -619,7 +645,7 @@ fn failure_detail_sampling_keeps_first_five_a_minute_then_one_in_a_hundred_per_o
 #[test]
 fn success_and_failure_detail_queues_are_bounded_separately() {
     fn run(storm: &str) -> (String, u64) {
-        let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let receiver = receiver(vec![stored_all()]);
         let mut settings = config(&receiver.endpoint);
         settings.queue_limit = 2;
         settings.batch_size = 128;
@@ -674,7 +700,7 @@ fn frames_hold_at_most_fifteen_unsent_frames_and_drop_the_oldest() {
     let (clock, _) = clock();
     let start = 1_793_966_100_000_u64;
     clock.store(start, Ordering::Relaxed);
-    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver = receiver(vec![stored_all()]);
     let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-frame-queue-1")).unwrap();
     for index in 0..17_u64 {
         clock.store(start + index * 60_000, Ordering::Relaxed);
@@ -721,7 +747,7 @@ fn retries_resend_an_immutable_frame_batch_byte_for_byte() {
 fn frames_beyond_thirty_two_series_account_overflow() {
     let (clock, _) = clock();
     clock.store(1_793_966_100_000, Ordering::Relaxed);
-    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver = receiver(vec![stored_all()]);
     let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-overflow-1")).unwrap();
     for index in 0..40 {
         producer.record(error_event(&format!("op{index}"), 1, "e.x"));
@@ -741,7 +767,7 @@ fn frames_beyond_thirty_two_series_account_overflow() {
 fn frames_whose_series_exceed_48_kib_move_the_remaining_series_into_overflow() {
     let (clock, _) = clock();
     clock.store(1_793_966_100_000, Ordering::Relaxed);
-    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver = receiver(vec![stored_all()]);
     let mut settings = fixture_config(&receiver.endpoint, &clock, "producer-byte-overflow-1");
     let operations: Vec<String> = (0..32).map(|index| format!("op{index}")).collect();
     for operation in &operations {
@@ -819,7 +845,7 @@ fn success_sampling_and_failure_retention_match_the_shared_cross_language_vector
     for (rate_index, group) in fixture.rates.iter().enumerate() {
         let (clock, _) = clock();
         clock.store(1_793_966_400_000, Ordering::Relaxed);
-        let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let receiver = receiver(vec![stored_all()]);
         let mut settings = fixture_config(&receiver.endpoint, &clock, &format!("producer-sampling-{rate_index}"));
         settings.frames = false;
         settings.sample.clear();
@@ -892,7 +918,7 @@ fn the_roots_keep_decision_matches_the_shared_cross_language_vectors() {
     for (rate_index, group) in fixture.rates.iter().enumerate() {
         let (clock, _) = clock();
         clock.store(1_793_966_400_000, Ordering::Relaxed);
-        let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+        let receiver = receiver(vec![stored_all()]);
         let mut settings = fixture_config(&receiver.endpoint, &clock, &format!("producer-root-sampling-{rate_index}"));
         settings.frames = false;
         settings.sample.clear();
@@ -924,7 +950,7 @@ fn the_roots_keep_decision_matches_the_shared_cross_language_vectors() {
 fn an_operation_without_a_configured_rate_keeps_everything_whatever_the_root_decided() {
     let (clock, _) = clock();
     clock.store(1_793_966_400_000, Ordering::Relaxed);
-    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver = receiver(vec![stored_all()]);
     let mut settings = fixture_config(&receiver.endpoint, &clock, "producer-root-unlisted-1");
     settings.frames = false;
     settings.sample.clear();
@@ -971,7 +997,7 @@ fn a_child_at_a_different_rate_keeps_exactly_the_traces_its_root_kept() {
     for (rate_index, (root_rate, child_rate)) in [(1.0, 0.05), (0.05, 1.0), (0.01, 0.5), (0.5, 0.01), (0.1, 0.1)].into_iter().enumerate() {
         let (clock, _) = clock();
         clock.store(1_793_966_400_000, Ordering::Relaxed);
-        let responses = || vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#); 20];
+        let responses = || vec![stored_all(); 20];
         let root_receiver = receiver(responses());
         let child_receiver = receiver(responses());
         let mut root_settings = fixture_config(&root_receiver.endpoint, &clock, &format!("producer-root-{rate_index}"));
@@ -1020,7 +1046,7 @@ fn a_child_at_a_different_rate_keeps_exactly_the_traces_its_root_kept() {
 fn invalid_parent_span_ids_are_rejected_while_valid_ones_are_kept() {
     let (clock, _) = clock();
     clock.store(1_793_966_400_000, Ordering::Relaxed);
-    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver = receiver(vec![stored_all()]);
     let mut settings = fixture_config(&receiver.endpoint, &clock, "producer-parent-invalid-1");
     settings.frames = false;
     let producer = Producer::new(settings).unwrap();
@@ -1062,8 +1088,8 @@ fn idle_producers_emit_an_empty_frame_for_each_five_minutes() {
     let (clock, _) = clock();
     clock.store(1_793_966_100_000, Ordering::Relaxed);
     let receiver = receiver(vec![
-        response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#),
-        response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#),
+        stored_all(),
+        stored_all(),
     ]);
     let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-idle-periodic-1")).unwrap();
     clock.store(1_793_966_700_000, Ordering::Relaxed);
@@ -1088,7 +1114,7 @@ fn a_clock_that_starts_at_1970_and_is_then_set_does_not_hold_up_record() {
     let start = 60_000_u64;
     let set = 1_793_966_400_000_u64;
     clock.store(start, Ordering::Relaxed);
-    let receiver = receiver(vec![response("202 Accepted", r#"{"accepted":0,"duplicate":0}"#)]);
+    let receiver = receiver(vec![stored_all()]);
     let producer = Producer::new(fixture_config(&receiver.endpoint, &clock, "producer-clock-set-1")).unwrap();
     clock.store(set, Ordering::Relaxed);
     let before = Instant::now();

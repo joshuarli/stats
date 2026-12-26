@@ -767,6 +767,7 @@ fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
 
 fn send_batch(client: &Client, inner: &Inner, config: &Config, batch: &WireBatch) -> Result<(), String> {
     let body = encode_batch(batch)?;
+    let sent = (batch.events.len() + batch.intervals.as_ref().map_or(0, Vec::len)) as u64;
     for attempt in 0..=config.max_retries {
         let used = inner.token();
         let mut authorization = HeaderValue::try_from(format!("Bearer {used}")).map_err(|_| "token is not a header value".to_owned())?;
@@ -794,7 +795,7 @@ fn send_batch(client: &Client, inner: &Inner, config: &Config, batch: &WireBatch
         let status = response.status().as_u16();
         if (200..=299).contains(&status) {
             let body = read_bounded(response.body_mut(), started + config.timeout, MAX_ACK_BYTES).unwrap_or_default();
-            if let Some(ack) = decode_ack(&body) {
+            if let Some(ack) = decode_ack(&body).filter(|ack| ack.accepted.checked_add(ack.duplicate) == Some(sent)) {
                 inner.sent.fetch_add(ack.accepted, Ordering::Relaxed);
                 inner.duplicates.fetch_add(ack.duplicate, Ordering::Relaxed);
                 inner.batches.fetch_add(1, Ordering::Relaxed);

@@ -57,7 +57,8 @@ disabled: it opens no connection and `record` is a no-op.
   sender sooner.
 - Requests time out after 5 s. Retryable failures (network, timeout, 408, 425,
   429, 5xx, or a malformed success body) are retried 5 times with exponential
-  backoff and jitter; 429 honours `Retry-After`.
+  backoff and jitter; 429 honours `Retry-After`. A success body whose counts do
+  not add up to the events and frames sent is malformed.
 - 400, 404, 413, 415 and other permanent 4xx responses are not retried.
 - A 401 or 403 retries once when `replace_token` changed the token, so a rotated
   token is picked up without a restart.

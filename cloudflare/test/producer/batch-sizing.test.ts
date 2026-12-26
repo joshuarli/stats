@@ -11,7 +11,7 @@ await test("event sizing visits each event once for 64, 128, and near-cap batche
       return super.encode(input);
     }
   }
-  const ack = new OriginalEncoder().encode('{"accepted":0,"duplicate":0}');
+  const ack = (body: string) => new OriginalEncoder().encode(JSON.stringify({ accepted: (JSON.parse(body) as { events: unknown[] }).events.length, duplicate: 0 }));
   globalThis.TextEncoder = CountingEncoder;
   try {
     for (const scenario of ["64", "128", "near-cap"] as const) {
@@ -26,7 +26,7 @@ await test("event sizing visits each event once for 64, 128, and near-cap batche
         batchSize: 128, flushIntervalMs: 60_000, now: () => 1_793_966_340_000,
         fetch: async (_input, init) => {
           bodies.push(init!.body as string);
-          return new Response(ack);
+          return new Response(ack(init!.body as string));
         }
       });
       for (let index = 0; index < count; index += 1) {
