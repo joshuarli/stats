@@ -49,5 +49,7 @@ export function selectTests(all: readonly TestFile[], { files = [], suites = [] 
   const matches = (entry: TestFile, selector: string) => entry.file === selector || entry.file.startsWith(`${selector.replace(/\/$/u, "")}/`) || matchesGlob(entry.file, selector);
   for (const file of files) if (!all.some(entry => matches(entry, file))) throw new Error(`unmatched test selector: ${file}`);
   for (const suite of suites) if (!all.some(entry => entry.owner === suite)) throw new Error(`unknown suite: ${suite}`);
-  return all.filter(entry => (files.length === 0 || files.some(file => matches(entry, file))) && (suites.length === 0 || suites.includes(entry.owner)) && (files.length > 0 || suites.length > 0 || !entry.optIn));
+  const selected = all.filter(entry => (files.length === 0 || files.some(file => matches(entry, file))) && (suites.length === 0 || suites.includes(entry.owner)) && (files.length > 0 || suites.length > 0 || !entry.optIn));
+  if (selected.length === 0 && (files.length > 0 || suites.length > 0)) throw new Error("test selectors match no files");
+  return selected;
 }
