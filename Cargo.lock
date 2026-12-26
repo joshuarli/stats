@@ -215,43 +215,33 @@ dependencies = [
 ]
 
 [[package]]
-name = "graviola"
-version = "0.4.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6544c0fd153728df3d9b4e9ff0137db211bd2922dc42fa818b86b19960ef12f"
-dependencies = [
- "cfg-if",
- "getrandom 0.4.4",
-]
-
-[[package]]
 name = "h12tiny-client-normalize"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4742323990543454dba088ced5a5c58bf7c6e060667162714f84fce2433df93"
+checksum = "027e08cda0b58d72e9cde6eefaf03152bdbb216abd4547533da1d221e5c4d1b0"
 dependencies = [
  "http",
 ]
 
 [[package]]
 name = "h12tiny-client-sync"
-version = "0.9.0"
+version = "0.10.0"
 source = "sparse+https://crates.17166969.xyz/current/registry/"
-checksum = "c0dafe552c8b6039fca1603a7e7122e0494451374ae3f653cca429e2cb89c56a"
+checksum = "561ef2ed6c71c418f4c1de76ccb089205aebdc5a8219748f755e6eaa2f16fb45"
 dependencies = [
  "h12tiny-client-normalize",
  "h12tiny-tls-system",
  "http",
+ "laputa-rustls-graviola",
  "rustls",
- "rustls-graviola",
  "rustls-webpki",
 ]
 
 [[package]]
 name = "h12tiny-tls-system"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41149a08e2633e5e8f24e35d0e6b85deb863dc637e1360ca62dca2ed185016f2"
+checksum = "edfcb981b3c66fca9a2178f8402d25bd6f12f43af8434f1216fa6c3d56d9ce05"
 dependencies = [
  "base64",
  "openssl-probe",
@@ -260,6 +250,7 @@ dependencies = [
  "rustls-native-certs",
  "rustls-platform-verifier",
  "rustls-webpki",
+ "security-framework",
 ]
 
 [[package]]
@@ -375,6 +366,26 @@ checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
 dependencies = [
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "laputa-graviola"
+version = "0.4.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e320321e47fdaed794ebd7ed1ca373cd8b7cefa8e520833a8308bcd68420cc44"
+dependencies = [
+ "cfg-if",
+ "getrandom 0.4.4",
+]
+
+[[package]]
+name = "laputa-rustls-graviola"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2e36fc42286e3e0e8be26383d8999fee5352db8185a5a0ea0f9800dcb3fc8a6"
+dependencies = [
+ "laputa-graviola",
+ "rustls",
 ]
 
 [[package]]
@@ -620,16 +631,6 @@ dependencies = [
  "rustls-webpki",
  "subtle",
  "zeroize",
-]
-
-[[package]]
-name = "rustls-graviola"
-version = "0.4.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79daba81c4eb8e5ff0cd7288a6b04ea571a5a8ecbc04e2f5d3361955b0293893"
-dependencies = [
- "graviola",
- "rustls",
 ]
 
 [[package]]

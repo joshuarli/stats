@@ -1,6 +1,6 @@
 # Performance resume diagnosis
 
-The owner requested resumption from `docs/HANDOFF-STATS-PERFORMANCE.md`.
+The owner requested resumption from the [performance handoff](https://github.com/joshuarli/stats/blob/5bb8658461edd274f41864cf5095a695c40143d5/docs/HANDOFF-STATS-PERFORMANCE.md).
 This bounded investigation used existing logs and read-only inspection on Lisa.
 It started no fixture import, sampler, stress workload or recovery cycle.
 It restarted no application or Engine and changed no production configuration.

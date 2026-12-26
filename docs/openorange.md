@@ -360,7 +360,7 @@ registry, which is upstream `1cabf2e` plus the per-Worker metrics patch
 artifact.
 
 - Qualification: the musl artifact was built in a pinned linux/amd64 Alpine
-  container (`deploy/orange/runtime-artifact/build.sh`); a baseline built the
+  container ([historical builder](https://github.com/joshuarli/stats/blob/6bfb00d5b71448aff19b76bbc526b298c1c48b6c/deploy/orange/runtime-artifact/build.sh)); a baseline built the
   same way reproduced the live digest exactly. The in-container canary ran
   the exact extracted bytes for both releases and `statsctl verify release`
   returned `pass`. The evidence is in
