@@ -259,6 +259,22 @@ fn a_rotated_token_is_used_on_the_retry() {
 }
 
 #[test]
+fn a_token_read_from_a_file_with_a_line_break_replaces_the_old_one() {
+    let receiver = receiver(vec![stored_all(), stored_all()]);
+    let producer = Producer::new(config(&receiver.endpoint)).unwrap();
+    assert!(!producer.replace_token("ingest-token\n".to_owned()));
+    assert!(!producer.replace_token("\n".to_owned()));
+    for token in ["ingest-token", "rotated"] {
+        producer.replace_token(format!("{token}\n"));
+        producer.record(event("note.save", 1));
+        producer.flush().unwrap();
+        assert_eq!((producer.stats().dropped, producer.stats().last_error), (0, None), "{token}");
+        let headers = split(&receiver.request.recv_timeout(Duration::from_secs(2)).unwrap()).0;
+        assert!(headers.contains(&format!("authorization: bearer {token}\r\n")), "{headers}");
+    }
+}
+
+#[test]
 fn an_unconfigured_producer_is_a_no_op() {
     let producer = Producer::new(ProducerConfig::default()).unwrap();
     producer.record(event("note.save", 1));

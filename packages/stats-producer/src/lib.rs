@@ -561,13 +561,15 @@ impl Producer {
         flushed.and(joined)
     }
 
+    /// Uses `token` from the next request on, without the line break or spaces around it. An empty one, as from a file that is just being written, changes nothing.
     pub fn replace_token(&self, token: String) -> bool {
         let Some(inner) = &self.inner else { return false };
+        let token = token.trim();
         let mut current = inner.token.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if *current == token {
+        if token.is_empty() || *current == token {
             return false;
         }
-        *current = token;
+        *current = token.to_owned();
         true
     }
 

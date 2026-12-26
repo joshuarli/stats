@@ -220,6 +220,25 @@ await test("a 401 retries once when the token provider has rotated", async () =>
   }
 });
 
+await test("a token that cannot be read for a moment is tried again before its batch is dropped", async () => {
+  for (const { failures, stats } of [{ failures: 1, stats: { sent: 1, dropped: 0, retries: 1, lastError: null } }, { failures: 3, stats: { sent: 0, dropped: 1, retries: 2, lastError: "token_unavailable" } }]) {
+    let reads = 0;
+    const producer = createProducer(configure("http://localhost", {
+      maxRetries: 2, sleep: noSleep,
+      token: () => {
+        reads += 1;
+        if (reads <= failures) throw new Error("the token file is being replaced");
+        return "ingest-token";
+      },
+      fetch: async (_input, init) => storedAll(init)
+    }));
+    producer.record({ operation: "note.save", outcome: "ok", durationMs: 5 });
+    await producer.shutdown();
+    const { sent, dropped, retries, lastError } = producer.stats();
+    assert.deepEqual({ sent, dropped, retries, lastError }, stats);
+  }
+});
+
 await test("retries use exponential backoff with jitter and stop on success", async () => {
   const delays: number[] = [];
   const server = await serve((_request, index, response) => {

@@ -494,8 +494,13 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
       try {
         if (delivery.kind === "http") token = delivery.token();
       } catch {
-        drop(batch, "token_unavailable");
-        return;
+        if (attempt === maxRetries) {
+          drop(batch, "token_unavailable");
+          return;
+        }
+        await sleep(backoff(attempt, null));
+        retries += 1;
+        continue;
       }
       let response: Response;
       try {
