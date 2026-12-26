@@ -323,7 +323,7 @@ export async function handleApi(request: Request, path: string, store: ObserveSe
     }
     if (path === "/external/workloads") return json(await store.workloads(service, workloadQuery(url)));
     if (path === "/external") {
-      const values = params(url, ["from", "to", "limit"]);
+      const values = params(url, ["from", "to", "limit", "frames"]);
       const filter: { -readonly [K in keyof ExternalFilter]: ExternalFilter[K] } = {};
       const fromMs = milliseconds(values, "from");
       const toMs = milliseconds(values, "to");
@@ -334,6 +334,11 @@ export async function handleApi(request: Request, path: string, store: ObserveSe
         const value = Number(limit);
         if (!/^\d{1,4}$/u.test(limit) || value < 1 || value > 5000) throw new BadRequest("invalid limit");
         filter.limit = value;
+      }
+      const frames = values.get("frames");
+      if (frames !== undefined) {
+        if (frames !== "0") throw new BadRequest("invalid frames");
+        filter.frames = false;
       }
       return json(await store.external(service, filter));
     }

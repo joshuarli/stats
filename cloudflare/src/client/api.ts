@@ -509,7 +509,7 @@ export function decodeApplicationEvents(value: unknown): readonly ExternalEventR
 
 /** Stored events of one service, oldest first, at most `limit` of them. */
 export function getApplicationEvents(service: string, window: { readonly fromMs: number; readonly toMs: number; readonly limit: number }, signal: AbortSignal): Promise<readonly ExternalEventRecord[]> {
-  return getJson(`/api/observe/${encodeURIComponent(service)}/external?from=${Math.round(window.fromMs)}&to=${Math.round(window.toMs)}&limit=${window.limit}`, decodeApplicationEvents, signal);
+  return getJson(`/api/observe/${encodeURIComponent(service)}/external?from=${Math.round(window.fromMs)}&to=${Math.round(window.toMs)}&limit=${window.limit}&frames=0`, decodeApplicationEvents, signal);
 }
 
 export function getApplicationSummary(service: string, fromMs: number, toMs: number, signal: AbortSignal, observation?: JsonReadObservation): Promise<ApplicationSummary> {
