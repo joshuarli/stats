@@ -612,7 +612,7 @@ it plugs into the handler:
   cost 18 to 243 ms of CPU per history frame against 0.2 to 6 ms at quality 5
   for a frame 13 to 23 percent smaller. Caddy does not compress, so
   `src/node/assets.ts` negotiates the coding for text assets (HTML,
-  JavaScript, CSS, JSON, source maps, Markdown, text and SVG) with the history
+  JavaScript, CSS, JSON, source maps, Markdown, text and SVG) with the API
   rule and marks them `Vary: Accept-Encoding`; images are sent as stored.
 
 Features that read Cloudflare are off. The project registry is empty, so
@@ -952,10 +952,12 @@ descriptor, then little-endian numeric columns. Cloudflare's edge does not
 compress custom content types, so the Worker compresses the frame itself: it
 sets `Content-Encoding` to `br` when the request's `Accept-Encoding` allows it
 (quality above zero, `*` included), else `gzip`, else leaves the body as is, and
-adds `Vary: Accept-Encoding` to every `200` and `304` on a history route. The
+adds `Vary: Accept-Encoding` to every `200` and `304`. The same rule covers the
+JSON of every authenticated `GET` API route. Responses to writes are never
+compressed, because some carry a new token. The
 Worker hands the runtime an uncompressed body with the header and the runtime
 compresses on the wire (`encodeBody: "automatic"`, the default). Errors on
-these routes stay uncompressed JSON. The security headers and
+API routes stay uncompressed JSON. The security headers and
 `Cache-Control: no-store` apply as to every API response.
 
 Header: ASCII `STC1`; version `1` and flags `0` (u16 each); descriptor length

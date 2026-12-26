@@ -863,7 +863,7 @@ export function readExternalEvents(db: SqlStatements, service: string, nowMs: nu
     provenance: PROVENANCE,
     event: JSON.parse(row.payload) as ExternalEvent
   }));
-  const frames = readIntervalFrames(db, service, fromMs, toMs);
+  const frames = filter.frames === false ? [] : readIntervalFrames(db, service, fromMs, toMs);
   return {
     events, removedThroughMs: db.rows<{ removed_through: number }>(REMOVED_THROUGH, service)[0]?.removed_through || null,
     ...(frames.length === 0 ? {} : { frames })

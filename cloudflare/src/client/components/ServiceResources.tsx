@@ -51,7 +51,8 @@ export function createServiceResources(hostIds: () => readonly string[]) {
   const [results, setResults] = createSignal<readonly HostServiceResources[] | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   let loadedSelection: string | null = null;
-  createEffect(() => ({ hosts: hostIds().join(","), range: range(), view: view(), refresh: `${tick()}:${manualTick()}` }), query => {
+  const hosts = createMemo(() => hostIds().join(","));
+  createEffect(() => ({ hosts: hosts(), range: range(), view: view(), refresh: `${tick()}:${manualTick()}` }), query => {
     const selection = `${query.hosts}:${query.range}:${query.view?.fromMs ?? ""}:${query.view?.toMs ?? ""}`;
     if (loadedSelection !== selection) setResults(null);
     const { fromMs: start, toMs: end } = selectedWindow(query.range, query.view, now());

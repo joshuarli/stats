@@ -795,6 +795,33 @@ test("service health bars refetch every few minutes, not on every live tick", as
   await expect.poll(() => healthCalls.length).toBe(9);
 });
 
+test("a live refresh reads a host's services once", async ({ page }) => {
+  await installBaseRoutes(page);
+  await page.route("**/api/v1/hosts/*/history*", route => fulfillHistory(route, hostBundle(HOST_A, "1h", 20)));
+  let refreshes = 0;
+  await page.route("**/api/v1/hosts", route => {
+    refreshes += 1;
+    const hosts = THREE_HOSTS.map(host => ({ ...host, lastReceivedAtMs: NOW + refreshes }));
+    return route.fulfill({ json: { hosts } });
+  });
+  let reads = 0;
+  await page.route(/\/api\/v1\/hosts\/[^/]+\/services\?/u, route => {
+    reads += 1;
+    return route.fulfill({ json: { fromMs: NOW - 3_600_000, toMs: NOW, stepMs: 60_000, services: [] } });
+  });
+  await page.goto(`/#/host/${HOST_A}`);
+  await expect(page.getByRole("region", { name: "Charts" })).toBeVisible();
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  const loaded = { reads, refreshes };
+  for (let tick = 1; tick <= 3; tick += 1) {
+    await page.clock.runFor(15_000);
+    await expect.poll(() => refreshes).toBe(loaded.refreshes + tick);
+    await expect.poll(() => reads).toBeGreaterThanOrEqual(loaded.reads + tick);
+  }
+  expect(loaded.reads).toBe(1);
+  expect(reads).toBe(4);
+});
+
 test("a direct host page load requests its history and system while the host list is still pending", async ({ page }) => {
   await installBaseRoutes(page);
   const gate = createGate();

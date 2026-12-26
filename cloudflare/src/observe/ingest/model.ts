@@ -219,6 +219,8 @@ export interface ExternalFilter {
   readonly fromMs?: number;
   readonly toMs?: number;
   readonly limit?: number;
+  /** `false` reads the events alone. */
+  readonly frames?: boolean;
 }
 
 export type ExternalDecodeCode =

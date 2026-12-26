@@ -500,13 +500,15 @@ Reads:
 
 - `GET /api/v1/services/:name/deployments` returns the marker history and
   `{ deploymentId, markerId, hostIds }` for each marker.
-- `GET /api/observe/:service/external?from=<ms>&to=<ms>&limit=<n>` returns
+- `GET /api/observe/:service/external?from=<ms>&to=<ms>&limit=<n>&frames=0` returns
   `{ events: [{ eventId, service, receivedAtMs, provenance, event }],
   removedThroughMs, frames? }`, ordered by event time and then event id. When
   interval frames overlap the half-open window they are returned in `frames`
   as `[{ service, receivedAtMs, provenance, frame }]`, ordered by `fromMs`,
   producer id and sequence; there is no frame limit and the event `limit`
-  applies only to `events`. It returns only retained data: events removed by
+  applies only to `events`. `frames=0` leaves them out, and a reader that pages
+  through events should send it: each page otherwise repeats every frame in
+  what remains of the window. It returns only retained data: events removed by
   the 7-day age limit or the per-service cap and frames older than 7 days are
   absent. `removedThroughMs` is the newest event time removed, or `null` when
   none was; a window is complete only if it starts after it and holds fewer

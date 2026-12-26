@@ -45,6 +45,7 @@ const SECURITY: Record<string, string> = {
 };
 
 const ASSET_CACHE = "private, max-age=31536000, immutable";
+const COMPRESSED_TYPES: ReadonlySet<string | undefined> = new Set([HISTORY_CONTENT_TYPE, "application/json"]);
 const OBSERVE_PREFIX = "/api/observe";
 const MAX_OBSERVE_BODY_BYTES = 256;
 const SERVICE_MARKER_PATH = /^\/ingest\/services\/[^/]+\/deployments$/u;
@@ -70,11 +71,13 @@ export function acceptedCoding(header: string | null): "br" | "gzip" | null {
   return allows("br") ? "br" : allows("gzip") ? "gzip" : null;
 }
 
+/** Only reads are compressed, so a response that issues a token never is. */
 function negotiated(request: Request, response: Response): Response {
-  if (response.status !== 200 && response.status !== 304) return response;
+  if (request.method !== "GET" || (response.status !== 200 && response.status !== 304)) return response;
   const headers = new Headers(response.headers);
+  if (response.status === 200 && !COMPRESSED_TYPES.has(headers.get("Content-Type")?.split(";", 1)[0])) return response;
   headers.append("Vary", "Accept-Encoding");
-  const coding = response.status === 200 && headers.get("Content-Type") === HISTORY_CONTENT_TYPE ? acceptedCoding(request.headers.get("Accept-Encoding")) : null;
+  const coding = response.status === 200 ? acceptedCoding(request.headers.get("Accept-Encoding")) : null;
   if (coding !== null) headers.set("Content-Encoding", coding);
   return new Response(response.status === 304 ? null : response.body, { status: response.status, statusText: response.statusText, headers });
 }
@@ -161,7 +164,7 @@ async function observe(request: Request, target: StatsTarget, path: string): Pro
     const headers = new Headers(response.headers);
     if (target.recordBrowserJourney !== undefined) headers.set(UI_JOURNEY_HEADER, "1");
     headers.append("Server-Timing", `app-dispatch;dur=${Math.max(0, performance.now() - started).toFixed(3)}`);
-    return secure(new Response(response.body, { status: response.status, statusText: response.statusText, headers }));
+    return secure(negotiated(request, new Response(response.body, { status: response.status, statusText: response.statusText, headers })));
   }
   const write = request.method === "POST" && /^\/api\/observe\/[a-z][a-z0-9-]{0,31}\/issues\/[0-9a-f]{64}\/state$/u.test(path) ? MAX_OBSERVE_BODY_BYTES
     : request.method === "PUT" && /^\/api\/observe\/[a-z][a-z0-9-]{0,31}\/artifacts\/[^/]+\/[^/]+$/u.test(path) ? MAX_ARTIFACT_BYTES
@@ -299,7 +302,7 @@ export async function handleStatsRequest(request: Request, target: StatsTarget):
     if (request.method === "POST" && (suffix === "/admin/hosts" || suffix === "/admin/services" || HOST_RETIRE_SUFFIX.test(suffix)) && !isJson(request)) return error(415, "unsupported_media_type", "application/json required");
     if (request.method === "PATCH" && (suffix.startsWith("/admin/services/") || suffix.startsWith("/admin/hosts/")) && !isJson(request)) return error(415, "unsupported_media_type", "application/json required");
     const response = await installationResponse(await target.installation(internal(request, suffix)));
-    return secure(suffix.endsWith("/history") ? negotiated(request, response) : response);
+    return secure(negotiated(request, response));
   }
   if (request.method !== "GET" && request.method !== "HEAD") return error(405, "invalid_request", "method not allowed");
   const decision = await target.authorize(request);
