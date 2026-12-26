@@ -426,7 +426,8 @@ Telemetry must never fail or block the application operation that produced it.
   lifetime. `sequence` identifies that event within accepted records. `dropped`
   includes invalid records, queue evictions and exhausted sends. `queued` counts
   events still waiting after this batch was removed. `atMs` is the batch snapshot
-  time and `startedAtMs` is process start. Retries reuse the same snapshot.
+  time and `startedAtMs` is process start, or `atMs` while the clock is set back
+  to before it. Retries reuse the same snapshot.
   Delivery metadata does not change event identity. Replayed event IDs can leave
   evidence unproven because the original stored snapshot wins.
   Stats reconciles contiguous sequences and accepted-count changes between

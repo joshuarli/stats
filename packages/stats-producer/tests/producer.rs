@@ -1104,3 +1104,24 @@ fn a_clock_that_starts_at_1970_and_is_then_set_does_not_hold_up_record() {
     assert!(frames[14].is_final);
     assert!(held < Duration::from_secs(1), "record took {held:?}");
 }
+
+#[test]
+fn a_delivery_snapshot_never_comes_from_before_its_start_when_the_clock_is_set_back() {
+    let now = 1_793_966_400_000_u64;
+    let (clock, _) = clock();
+    clock.store(now + 3000, Ordering::Relaxed);
+    let ack = r#"{"accepted":1,"duplicate":0}"#;
+    let receiver = receiver(vec![response("202 Accepted", ack), response("202 Accepted", ack)]);
+    let mut config = config(&receiver.endpoint);
+    let source = Arc::clone(&clock);
+    config.now_ms = Some(Arc::new(move || source.load(Ordering::Relaxed)));
+    let producer = Producer::new(config).unwrap();
+    for at in [now, now + 4000] {
+        clock.store(at, Ordering::Relaxed);
+        producer.record(ok_event("note.save", 1));
+        producer.flush().unwrap();
+        let body = split(&receiver.request.recv_timeout(Duration::from_secs(2)).unwrap()).1;
+        assert!(body.contains(&format!(r#""startedAtMs":{},"atMs":{at}"#, at.min(now + 3000))), "{body}");
+    }
+    producer.shutdown().unwrap();
+}

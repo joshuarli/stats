@@ -418,6 +418,8 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
         accepted,
         dropped,
         queued,
+        // The receiver refuses a snapshot from before its own start, which a clock set back would give; the lifetime then began no later than now.
+        startedAtMs: Math.min(startedAtMs, atMs),
         atMs,
         ...(samplingEnabled ? { sampledOut: totals.sampledOut } : {})
       }

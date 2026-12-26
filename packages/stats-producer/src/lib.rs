@@ -740,6 +740,8 @@ fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
             delivery.accepted = accepted;
             delivery.dropped = dropped;
             delivery.queued = queued;
+            // The receiver refuses a snapshot from before its own start, which a clock set back would give; the lifetime then began no later than now.
+            delivery.started_at_ms = inner.started_at_ms.min(at_ms);
             delivery.at_ms = at_ms;
             delivery.sampled_out = if inner.sampling_enabled { Some(sampled_out) } else { None };
         }

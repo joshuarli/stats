@@ -925,3 +925,40 @@ await test("a clock that starts at 1970 and is then set does not hold up record,
   assert.equal(frames[13]!.toMs, set);
   assert.ok(heldMs < 1000, `record took ${heldMs} ms`);
 });
+
+/** Answers as the receiver does: a batch is refused whole, or every event and frame in it is stored or already was. */
+function receiverAnswer(response: ServerResponse, body: string, nowMs: number, stored: Set<string>): void {
+  const decoded = decodeBatch(body, { service: SERVICE, nowMs });
+  if (!decoded.ok) {
+    json(response, { error: { code: decoded.code, message: decoded.message } }, 400);
+    return;
+  }
+  const ids = [...decoded.batch.events.map(event => event.eventId), ...(decoded.batch.intervals ?? []).map(frame => `frame ${frame.sequence}`)];
+  const fresh = ids.filter(id => !stored.has(id));
+  for (const id of fresh) stored.add(id);
+  json(response, { accepted: fresh.length, duplicate: ids.length - fresh.length }, fresh.length > 0 ? 202 : 200);
+}
+
+await test("events recorded after the clock is set back are stored, with and without frames", async () => {
+  const nowMs = 1793966400000;
+  for (const frames of [false, true]) {
+    const stored = new Set<string>();
+    const server = await serve((request, _index, response) => { receiverAnswer(response, request.body, nowMs, stored); });
+    let current = nowMs + 3000;
+    try {
+      const producer = createProducer(configure(server.endpoint, { frames, now: () => current, sleep: noSleep }));
+      current = nowMs;
+      producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: "while-behind" });
+      await producer.flush();
+      current = nowMs + 4000;
+      producer.record({ operation: "note.save", outcome: "ok", durationMs: 1, eventId: "caught-up" });
+      await producer.shutdown();
+      const { dropped, lastError } = producer.stats();
+      assert.deepEqual({ stored: [...stored].filter(id => !id.startsWith("frame")), dropped, lastError }, { stored: ["while-behind", "caught-up"], dropped: 0, lastError: null });
+      const starts = server.received.flatMap(({ body }) => (JSON.parse(body) as { events: { delivery: { startedAtMs: number } }[] }).events.map(event => event.delivery.startedAtMs));
+      assert.deepEqual(starts, [nowMs, nowMs + 3000]);
+    } finally {
+      await server.close();
+    }
+  }
+});
