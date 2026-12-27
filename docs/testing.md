@@ -485,8 +485,11 @@ Recapture legacy fixture data with `cloudflare/scripts/capture-host.sh` or
 `cloudflare/scripts/capture-project.sh` against the deployed service. The
 `stuff` deployment files (`deployments.json` and `comparison-1h|6h|24h.json`)
 are hand-built, not captured, and both the replay and legacy preview serve them.
-`capture-project.sh` deletes the project's capture directory first, so restore
-those four files from git after a `stuff` capture and set `sync.lastAttemptAtMs`
+`capture-project.sh` replaces the project's capture directory only after the
+complete capture and JSON validation. Ordinary generation failures leave the
+previous capture intact; a failed final rename restores it or retains the
+backup if restoration fails. Restore those four files from git after a
+successful `stuff` capture and set `sync.lastAttemptAtMs`
 and `sync.lastSuccessAtMs` in `deployments.json` a minute before the new
 `capturedAtMs`; otherwise the card shows the stale-history banner. Capture every
 range the replay serves: `capture-project.sh stuff 1h 6h 24h 7d 30d`.
