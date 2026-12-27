@@ -7,7 +7,7 @@ const BOOT = rx"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 ## CPU counters are canonical decimal u64 strings.
 export type Cpu = {user: Str, system: Str, idle: Str, iowait: Str?, steal: Str?, total: Str}
 ## One sample with its CPU counters.
-export type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu}
+export type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu, cpuCount: Int?}
 ## A batch without a system record or other metric groups.
 export type Batch = {hostId: Str, bootId: Str, samples: List[Sample]}
 
@@ -45,7 +45,9 @@ export pure encode(batch: Batch, delta: Bool = true) -> Result[Bytes, Error] {
     out += ack.encode_unsigned(sample.seq)?
     out += ack.encode_unsigned(sample.atMs)?
     out += ack.encode_unsigned(sample.monoMs)?
-    out += [1, 0]
+    let count = sample.cpuCount
+    if count != null { fail "cpu count" if count < 0 or count > 4294967295 }
+    out += [if count == null { 1 } else { 17 }, 0]
     let cpu = sample.cpu
     let values = counters(cpu)
     var absolute: List[Int] = []
@@ -66,6 +68,7 @@ export pure encode(batch: Batch, delta: Bool = true) -> Result[Bytes, Error] {
       }
     }
     if use_delta { out += [shape + 4] + differences } else { out += [shape] + absolute }
+    if count != null { out += ack.encode_unsigned(f"{count}")? }
     previous = cpu
   }
   bytes.from_ints(out)

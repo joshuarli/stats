@@ -4,11 +4,14 @@ proc fixture() -> Result[cpu_batch.Batch, Error] {
   json.read(p"../../fixtures/v2/sources/minimal.json")?.require_exact(cpu_batch.Batch)
 }
 
-test minimal_matches_rust_golden {
-  let batch = fixture()?
-  let frame = p"../../fixtures/v2/frames/minimal.stb2".read_bytes()?
-  assert cpu_batch.encode(batch)? == frame
-  assert cpu_batch.encode(batch, delta: false)? == p"../../fixtures/v2/frames/minimal.absolute.stb2".read_bytes()?
+test corpus_matches_rust_goldens {
+  for name in ["minimal", "out-of-order-within-batch", "partial-acceptance"] {
+    let batch = json.read(fp"../../fixtures/v2/sources/{name}.json")?.require_exact(cpu_batch.Batch)?
+    let frame = fp"../../fixtures/v2/frames/{name}.stb2"
+    let absolute = fp"../../fixtures/v2/frames/{name}.absolute.stb2"
+    assert cpu_batch.encode(batch)? == frame.read_bytes()?, name
+    assert cpu_batch.encode(batch, delta: false)? == absolute.read_bytes()?, name
+  }
 }
 
 test identical_counters_delta_and_absolute {
@@ -31,8 +34,10 @@ test rejects_invalid_inputs {
   let excessive = [batch.samples[0] for _ in range(17)]
   assert cpu_batch.encode(cpu_batch.Batch(hostId: batch.hostId, bootId: batch.bootId, samples: excessive)) is Err(_)
   let sample = batch.samples[0]
-  let invalid = cpu_batch.Sample(seq: "18446744073709551616", atMs: sample.atMs, monoMs: sample.monoMs, cpu: sample.cpu)
+  let invalid = cpu_batch.Sample(seq: "18446744073709551616", atMs: sample.atMs, monoMs: sample.monoMs, cpu: sample.cpu, cpuCount: null)
   assert cpu_batch.encode(cpu_batch.Batch(hostId: batch.hostId, bootId: batch.bootId, samples: [invalid])) is Err(_)
+  let invalid_count = cpu_batch.Sample(seq: sample.seq, atMs: sample.atMs, monoMs: sample.monoMs, cpu: sample.cpu, cpuCount: 4294967296)
+  assert cpu_batch.encode(cpu_batch.Batch(hostId: batch.hostId, bootId: batch.bootId, samples: [invalid_count])) is Err(_)
   let extra = json.decode("{\"hostId\":\"h_0123456789abcdef0123456789abcdef\",\"bootId\":\"3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f\",\"samples\":[],\"system\":{}}")?
   assert extra.require_exact(cpu_batch.Batch) is Err(_)
 }
@@ -54,7 +59,7 @@ test typescript_vectors_cover_delta_reset_shape_and_u64 {
   ]
   for i in range(inputs.len()) {
     let seq = if i == 3 { "18446744073709551615" } else { first.seq }
-    let second = cpu_batch.Sample(seq:, atMs: first.atMs, monoMs: first.monoMs, cpu: inputs[i])
+    let second = cpu_batch.Sample(seq:, atMs: first.atMs, monoMs: first.monoMs, cpu: inputs[i], cpuCount: null)
     let both = cpu_batch.Batch(hostId: batch.hostId, bootId: batch.bootId, samples: [first, second])
     assert cpu_batch.encode(both)?.hex() == expected[i], f"vector {i}"
   }
