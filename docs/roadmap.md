@@ -4,6 +4,8 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
+- **XSH wire pilot (owner-requested 2026-12-27):** `packages/xsh-wire/` implements standalone STA2 acknowledgment encoding and decoding. On Linux, `xsht` revision `52c07face589edfd1638557c3671e714f11185bc` passes every golden and malformed acknowledgment case; the Rust and TypeScript corpus checks pass separately. No production path uses it. STB2, actual consumer integration, qualification on the relevant pinned XSH runtimes and macOS, and end-to-end parity remain open. Run the commands in the package README to reproduce the STA2 checks.
+
 **Owner decision, 2026-12-16: pause P6–P9 and speculative performance research indefinitely.** Preserve all drafts and evidence; ordinary production reliability, compatibility, security and necessary maintenance remain in scope. The candidate qualification is separate. Resume performance work only on explicit owner direction identifying a measured operational bottleneck.
 
 - **Compute observation (owner-requested 2026-12-23, first priority):** [Stats for Boxes, short-lived hosts and XSH workloads](#campaign-compute-observation). Its shared contract is settled there. Boxes moves into the `iac` repository first; the XSH producer and the receiver work do not wait for that.
