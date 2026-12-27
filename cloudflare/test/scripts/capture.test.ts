@@ -95,7 +95,9 @@ async function capture(id: string, failure?: Failure): Promise<string[]> {
       const match = /^(worker|routes|r2|probes|collector|durable-objects)-(1h|6h)\.json$/u.exec(file);
       if (match !== null) assert.equal(readFileSync(join(output, file), "utf8"), JSON.stringify({ kind: match[1], series: [] }) + "\n");
     }
-    assert.equal(JSON.parse(readFileSync(join(output, "capture.json"), "utf8")).projectId, id);
+    const provenance: unknown = JSON.parse(readFileSync(join(output, "capture.json"), "utf8"));
+    assert.ok(typeof provenance === "object" && provenance !== null && "projectId" in provenance);
+    assert.equal(provenance.projectId, id);
     if (failure !== undefined) {
       writeFileSync(join(output, "previous.json"), '{"snapshot":"retained"}\n');
       const previous = snapshot();
