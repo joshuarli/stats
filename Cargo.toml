@@ -2,3 +2,8 @@
 members = ["packages/stats-producer"]
 exclude = ["agent", ".work"]
 resolver = "3"
+
+[patch.crates-io]
+laputa-deser-core = { version = "=0.10.3", registry = "mycrates" }
+laputa-deser-derive = { version = "=0.10.3", registry = "mycrates" }
+laputa-deser-json = { version = "=0.10.3", registry = "mycrates" }
