@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -386,14 +386,21 @@ await test("statsctl verify passes a faster release only when every expected pro
   }
 });
 
-async function runXsh(script: string, args: string[]): Promise<{ code: number | null; output: string }> {
+async function runXsh(script: string, args: string[], interrupt = false) {
   const child = spawn(process.env["STATS_XSH"]!, [resolve(ROOT, "../packages", script), "--", ...args],
     { stdio: ["ignore", "pipe", "pipe"], timeout: 30000 });
   let output = "";
   child.stdout.on("data", chunk => { output += String(chunk); });
   child.stderr.on("data", chunk => { output += String(chunk); });
-  const code = await new Promise<number | null>((done, reject) => { child.once("error", reject); child.once("close", done); });
-  return { code, output };
+  const timer = interrupt ? setTimeout(() => child.kill("SIGINT"), 1000) : undefined;
+  try {
+    return await new Promise<{ code: number | null; signal: NodeJS.Signals | null; output: string }>((done, reject) => {
+      child.once("error", reject);
+      child.once("close", (code, signal) => done({ code, signal, output }));
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 await test("XSH Linux CPU agent produces readable host history", { skip: !process.env["STATS_XSH"] || process.platform !== "linux" }, async () => {
@@ -410,6 +417,15 @@ await test("XSH Linux CPU agent produces readable host history", { skip: !proces
       const file = join(dir, "token");
       writeFileSync(file, token, { mode: 0o600 });
       const port = new URL(server.origin).port;
+      chmodSync(file, 0o640);
+      const denied = await runXsh("xsh-wire/agent.xsh", [port, hostId, file]);
+      assert.ok(!denied.output.includes(token));
+      assert.notEqual(denied.code, 0);
+      assert.match(denied.output, /expected private token file/u);
+      chmodSync(file, 0o600);
+      const stopped = await runXsh("xsh-wire/agent.xsh", [port, hostId, file], true);
+      assert.equal(stopped.signal, "SIGINT");
+      assert.match(stopped.output, /^interrupted/u);
       const { code, output } = await runXsh("xsh-wire/agent.xsh", [port, hostId, file]);
       assert.ok(!output.includes(token) && !server.output().includes(token));
       assert.equal(code, 0, output);

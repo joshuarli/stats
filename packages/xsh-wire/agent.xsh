@@ -1,7 +1,17 @@
 ##! One experimental CPU batch to a local Stats installation.
-use linux_cpu
-use cpu_batch
 use ack
+use cpu_batch
+use linux_cpu
+
+on SIGINT [process, io, error] { interrupted("INT")? }
+on SIGTERM [process, io, error] { interrupted("TERM")? }
+
+proc interrupted(signal: Str) [process, io, error] {
+  eprint "interrupted; accepted samples remain on the server"
+  process.set_signal_action(signal, "default")
+  # XSH routes process.kill on this PID back into the active hook.
+  unix.exec(process.command_argv("/bin/kill", ["kill", f"-{signal}", f"{process.current_pid()?}"]))
+}
 
 cli main(port: Int, host: Str, token_file: Path) [fs, net, time, process, error, io] {
   guard port >= 1 and port <= 65535 and rx"^h_[0-9a-f]{32}$".matches(host) else { fail "expected port and host ID" }
