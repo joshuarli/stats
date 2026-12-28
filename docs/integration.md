@@ -724,14 +724,18 @@ Provenance and privacy:
 | Package | Version | Registry |
 | --- | --- | --- |
 | `@stats/producer` | 0.2.0 | `https://npm.17166969.xyz` |
-| `stats-producer` | 0.2.0 | `https://crates.17166969.xyz` |
+| `stats-producer` | 0.4.0 | `https://crates.17166969.xyz` |
 
-Both 0.2.0 packages are published. To publish a new version, use
+Rust 0.4.0 adds the batch `producer` package field (section 5). Keep the
+receiver on a compatible revision while any 0.4.0 producer runs. Rust
+consumers need the [Cargo registry configuration](../packages/stats-producer/README.md#cargo-registry)
+for the owned Deser dependencies. The TypeScript source also has the new
+field, but its published version remains 0.2.0.
+
+To publish a new version, use
 `make publish-producer` and `make publish-producer-crate` with the native Stuff
 CLI and protected publishing-service credentials. Pulls are public; publishing
 uses the private tailnet endpoint. The versions above define this contract.
-The sources are at 0.4.0, which adds the batch `producer` package field (section 5);
-0.4.0 is not published, so publish it before a consumer adopts it.
 
 The XSH producer `stats-xsh` is at 0.1.0 and is in no registry: a consumer copies its one file and pins the
 commit and digest ([copy step](../packages/xsh-producer/README.md#copy-it-into-a-consumer)). It sends events only,
