@@ -6,4 +6,39 @@
 
 Run `cd packages/xsh-wire && xsht test`. The test reads the shared `fixtures/v2/acks.json` and golden frames, checking exact encoder bytes and decoder values or rejection reasons. The same corpus is checked by `node --experimental-strip-types --test test/ingest/acks.test.ts` from `cloudflare/` and `cargo test --manifest-path agent/Cargo.toml --test conformance acknowledgments_written_by_the_server_encoder_decode_to_their_stated_values` from the repository root.
 
-The pilot has been tested on Linux with `xsht` revision `52c07face589edfd1638557c3671e714f11185bc`. It has not been qualified against the XSH producer's pinned runtimes or on macOS. The remaining STB2 groups, STB2 decoding and actual agent or receiver integration remain unimplemented; do not replace either production codec with this pilot.
+## Linux CPU agent
+
+Use a dedicated local host registration. The agent reads the aggregate row of
+`/proc/stat` twice, 15 seconds apart. It folds nice ticks into user and IRQ
+ticks into system, and counts guest time only once. Counters above signed
+Int capacity fail before encoding. The boot ID comes from procfs and the
+sequence is boot milliseconds divided by 1000, rounded down. The Linux boot
+clock includes suspend, unlike the Rust agent's monotonic clock. Never share
+one registration between them.
+
+From the repository root, run the agent against a local receiver and the
+independent reader through a local proxy that authenticates its user.
+
+```sh
+xsh packages/xsh-wire/agent.xsh -- "$INGEST_PORT" "$HOST_ID" "$TOKEN_FILE"
+xsh packages/xsh-statsctl/statsctl.xsh -- "$PROXY_PORT" "$HOST_ID"
+```
+
+The token file must belong to the caller and exclude group and other access.
+The agent sends one batch, follows no redirects and requires two new samples
+in the acknowledgment. It has no queue or retries. The reader uses the latest
+sample API and prints cumulative ticks.
+Both commands use `/bin/kill` to re-raise SIGINT or SIGTERM after XSH
+cancels the current wait. Ctrl-C stops the command (shell status 130).
+Any batch already accepted remains on the server.
+
+With the Node test dependencies and dashboard assets prepared, use XSH
+`12ec751eb459b63b7dc98f3336f4f07507a530ba` on Linux for the integration test.
+It creates a temporary installation and host, verifies the first history
+point has no rate and the next has CPU percentages, then checks the reader
+through the test identity proxy.
+
+```sh
+mkdir -p .work/tmp
+STATS_XSH="$(command -v xsh)" node --experimental-strip-types --test --test-name-pattern='XSH Linux CPU' cloudflare/test/node-e2e/server.test.ts
+```

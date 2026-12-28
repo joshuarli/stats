@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { AddressInfo } from "node:net";
+import type { SummaryPoint } from "../../src/aggregate.ts";
+import { readHistory } from "../support/history.ts";
 import { comparisonBounds } from "../../src/deployments/compare.ts";
 import { encodeFrame, type SourceBatch } from "../../src/ingest/encode.ts";
 import { histogramBucket } from "../../src/observe/ingest/frames.ts";
@@ -381,5 +383,76 @@ await test("statsctl verify passes a faster release only when every expected pro
     server.child.kill("SIGTERM");
     await server.exited();
     rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+async function runXsh(script: string, args: string[], interrupt = false) {
+  const child = spawn(process.env["STATS_XSH"]!, [resolve(ROOT, "../packages", script), "--", ...args],
+    { stdio: ["ignore", "pipe", "pipe"], timeout: 30000 });
+  let output = "";
+  child.stdout.on("data", chunk => { output += String(chunk); });
+  child.stderr.on("data", chunk => { output += String(chunk); });
+  const timer = interrupt ? setTimeout(() => child.kill("SIGINT"), 1000) : undefined;
+  try {
+    return await new Promise<{ code: number | null; signal: NodeJS.Signals | null; output: string }>((done, reject) => {
+      child.once("error", reject);
+      child.once("close", (code, signal) => done({ code, signal, output }));
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+await test("XSH Linux CPU agent produces readable host history", { skip: !process.env["STATS_XSH"] || process.platform !== "linux" }, async () => {
+  const dir = mkdtempSync(join(SCRATCH, "xsh-cpu-"));
+  try {
+    const server = await start(dir);
+    try {
+      const headers = { "Tailscale-User-Login": LOGIN };
+      const created = await fetch(server.origin + "/api/v1/admin/hosts", {
+        method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ name: "xsh-cpu" })
+      });
+      assert.equal(created.status, 201);
+      const { hostId, token } = await created.json() as { hostId: string; token: string };
+      const file = join(dir, "token");
+      writeFileSync(file, token, { mode: 0o600 });
+      const port = new URL(server.origin).port;
+      chmodSync(file, 0o640);
+      const denied = await runXsh("xsh-wire/agent.xsh", [port, hostId, file]);
+      assert.ok(!denied.output.includes(token));
+      assert.notEqual(denied.code, 0);
+      assert.match(denied.output, /expected private token file/u);
+      chmodSync(file, 0o600);
+      const stopped = await runXsh("xsh-wire/agent.xsh", [port, hostId, file], true);
+      assert.equal(stopped.signal, "SIGINT");
+      assert.match(stopped.output, /^interrupted/u);
+      const { code, output } = await runXsh("xsh-wire/agent.xsh", [port, hostId, file]);
+      assert.ok(!output.includes(token) && !server.output().includes(token));
+      assert.equal(code, 0, output);
+      assert.equal(output.trim(), hostId + ": accepted 2 CPU samples");
+      const now = Date.now();
+      const history = await fetch(server.origin + "/api/v1/hosts/" + hostId + "/history?kind=summary&from=" + (now - 60000) + "&to=" + now, { headers });
+      assert.equal(history.status, 200);
+      const report = readHistory(await history.arrayBuffer()) as unknown as { points: SummaryPoint[] };
+      assert.equal(report.points.length, 2);
+      assert.equal(report.points[0]?.cpu, undefined);
+      const point = report.points[1];
+      assert.ok(point?.cpu && [point.cpu.user, point.cpu.system, point.cpu.idle].every(Number.isFinite));
+      assert.ok(point.coverageMs > 0);
+      const proxy = await identityProxy(Number(port), []);
+      try {
+        const latest = await runXsh("xsh-statsctl/statsctl.xsh", [String((proxy.address() as AddressInfo).port), hostId]);
+        assert.equal(latest.code, 0, latest.output);
+        assert.ok(latest.output.startsWith(hostId + " at_ms=" + point.atMs + " seq="));
+        assert.match(latest.output, /CPU ticks user=\d+ system=\d+ idle=\d+ total=\d+/u);
+      } finally {
+        proxy.close();
+      }
+    } finally {
+      server.child.kill("SIGTERM");
+      await server.exited();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
