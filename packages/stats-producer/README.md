@@ -117,3 +117,20 @@ external `-01` would force every trace to 100% retention (a cost amplification) 
 external `-00` would drop all success detail. A root that failed may still send `00`:
 downstream keeps only failure detail for that trace. Stats' own server is such a root
 (its browser client sends `-00`), so it never passes the incoming bit.
+
+## Cargo registry
+
+Version 0.4.0 uses the Laputa Deser crates. Consumers need the following
+entries in their workspace's `.cargo/config.toml` because the published
+Deser manifests resolve sibling crates through crates.io. Cargo also uses
+these entries when verifying a packaged crate.
+
+```toml
+[registries.mycrates]
+index = "sparse+https://crates.17166969.xyz/current/registry/"
+
+[patch.crates-io]
+laputa-deser-core = { version = "=0.10.3", registry = "mycrates" }
+laputa-deser-derive = { version = "=0.10.3", registry = "mycrates" }
+laputa-deser-json = { version = "=0.10.3", registry = "mycrates" }
+```
