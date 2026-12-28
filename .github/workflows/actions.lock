@@ -14,6 +14,8 @@ workflows:
     '.github/workflows/dashboard-macos.yml':
         - 'actions/checkout@v7.0.1'
         - 'pnpm/setup@v3.2.0'
+    '.github/workflows/fleet-policy.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/lint.yml':
         - 'actions/checkout@v7.0.1'
         - 'pnpm/setup@v3.2.0'
