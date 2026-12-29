@@ -1,5 +1,5 @@
 Prefix: STA
-Next: 163
+Next: 164
 
 Production measurements quoted below are dated evidence, not a fresh account audit. Work in other repositories and owner acceptance remain open unless explicitly verified.
 
@@ -46,7 +46,7 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Where:** .github/workflows/outside-watch.yml; docs/operations.md#watch-from-outside-threadripper
 - **Problem:** Stuff's registry watch, a cron job on Threadripper, now starts the outside watch within minutes when a public registry read fails. It stops with Threadripper, its network or its cron, and then only GitHub's schedule is left. That schedule asks for a run at 7, 22, 37 and 52 minutes past each hour, but from 2026-12-22 15:10 to 2026-12-23 10:59 UTC GitHub started three, at 23:35, 03:37 and 10:58, where about 80 were due. The probe, the issue it opens, the failed run and the automatic close all work: a manual run on 2026-12-22 opened #124 and the next one closed it.
 - **Recommendation:** Have the `boxes` VM call `workflow_dispatch` every 15 minutes. It does not depend on Threadripper and reaches `api.github.com` over IPv4 since 2026-12-23. It needs a credential that can only start this workflow. The GitHub CLI's login covers the whole account and cannot be narrowed, and the CLI cannot create a fine-grained token, so it must not be copied to that host. Keep the probe and the issue in the workflow, and GitHub's schedule as the backup. Accept with 24 hours in which no two runs start more than 20 minutes apart.
-- **Blocked by:** owner: a fine-grained token with only Actions read and write on this repository. Deferred by the owner on 2026-12-23.
+- **Blocked by:** owner: decision:STA-160/watch-credential
 - **Fix with:** none
 - **Effort:** S
 
@@ -56,6 +56,7 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Where:** deploy/observer/observer.mjs; docs/openorange.md#independent-observer
 - **Problem:** The observer on Threadripper's host records alert transitions with `delivery: unconfigured`, so a sustained health, host or ingest failure sends no alert. The VM crash watchdog can restart the production writer guest. The owner accepted that a Threadripper outage stops both the writer and the observer, and deferred alert delivery on 2026-11-21. Progress (2026-12-22, branch `feat/sig-5-ongoing-incident`): with `--incident-services` the observer also records `incident:NAME` and `silent:NAME` transitions from `service check`, still `delivery: unconfigured`; deployed 2026-12-22 with `--incident-services stuff,stats`. The incident semantics branch adds `cancelling:NAME` locally, also unconfigured and undeployed. Delivery remains.
 - **Recommendation:** When the owner names a destination, deliver each outbox transition durably with retry, keeping the token out of argv. A hosted dead-man check would also cover a Threadripper outage.
+- **Blocked by:** owner: decision:STA-130/alert-destination
 - **Fix with:** error-model
 - **Effort:** S
 
@@ -104,15 +105,6 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Fix with:** make-it-fast
 - **Effort:** S
 
-### STA-163 · P3 · Live refresh downloads whole histories again
-
-- **Area:** Performance · Frontend · History
-- **Where:** cloudflare/src/client/state.ts (`LIVE_INTERVAL_MS`); cloudflare/src/client/pages/FleetPage.tsx and HostPage.tsx; cloudflare/src/core/installation/installation.ts (`historyEtag`)
-- **Problem:** Every 15 s a visible page reads its full history windows to gain at most one or two samples. The ETag includes the window end, which moves with the 15-second step, so a poll that finds no new upload rarely gets a `304`; persistent agents upload every 30 s. Measured on production on 2026-12-26 with the 1h range: the Hosts page moved 290 KB and 20 requests a minute, about 417 MB a day in an always-visible tab, and a Host page 171 KB and 16 requests.
-- **Recommendation:** Answer `304` when no host data arrived since the client's version, and let the client advance the window itself; then consider returning only the points after the client's last one. Keep late samples, closed-minute rebuilds and gaps exact. Acceptance: an idle poll with no new upload transfers no history body, the Hosts page moves at least 2x fewer bytes a minute on the same hosts, and `make cloudflare-test` and `make dashboard-test` pass.
-- **Fix with:** make-it-fast
-- **Effort:** M
-
 ### STA-159 · P3 · Producers do not carry the root's sampling decision across services
 
 - **Area:** Producers · Tracing
@@ -133,6 +125,15 @@ Production measurements quoted below are dated evidence, not a fresh account aud
 - **Acceptance:** A PTY test and a redirected test cover the version output, and the next release prints it.
 - **Fix with:** none
 - **Effort:** S
+
+### STA-163 · P3 · Live refresh downloads whole histories again
+
+- **Area:** Performance · Frontend · History
+- **Where:** cloudflare/src/client/state.ts (`LIVE_INTERVAL_MS`); cloudflare/src/client/pages/FleetPage.tsx and HostPage.tsx; cloudflare/src/core/installation/installation.ts (`historyEtag`)
+- **Problem:** Every 15 s a visible page reads its full history windows to gain at most one or two samples. The ETag includes the window end, which moves with the 15-second step, so a poll that finds no new upload rarely gets a `304`; persistent agents upload every 30 s. Measured on production on 2026-12-26 with the 1h range: the Hosts page moved 290 KB and 20 requests a minute, about 417 MB a day in an always-visible tab, and a Host page 171 KB and 16 requests.
+- **Recommendation:** Answer `304` when no host data arrived since the client's version, and let the client advance the window itself; then consider returning only the points after the client's last one. Keep late samples, closed-minute rebuilds and gaps exact. Acceptance: an idle poll with no new upload transfers no history body, the Hosts page moves at least 2x fewer bytes a minute on the same hosts, and `make cloudflare-test` and `make dashboard-test` pass.
+- **Fix with:** make-it-fast
+- **Effort:** M
 
 ### STA-145 · P4 · Compare and display native runtime series
 
