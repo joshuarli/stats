@@ -15,7 +15,7 @@ use std::process::ExitCode;
 
 use deser::Deserialize;
 use stats::awareness::host::HostReading;
-use stats::awareness::model::{Operation, ProcessView, Request, Response, StatusSnapshot};
+use stats::awareness::model::{Operation, ProcessView, Request, StatusSnapshot};
 use stats::awareness::server::call;
 
 const HELP: &str = "\
@@ -35,7 +35,12 @@ options:
   --capture PNG   render VIEW from the fixture into a PNG and exit
   --view VIEW     items, network, cpu, ram or gpu
 
+examples:
+  stats-menu-bar
+  stats-menu-bar --fixture fixtures/fixture.json --capture ram.png --view ram
+
 Exits 0 on success, 1 when a capture fails and 2 on a usage error.
+
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,8 +77,7 @@ impl Poll {
         let ask = |operation| call(socket, &Request::new(operation)).map_err(|error| error.to_string());
         let status = ask(Operation::Status)?.status.ok_or("the collector sent no status")?;
         let processes = if with_processes { ask(Operation::Ps)?.processes.unwrap_or_default() } else { Vec::new() };
-        // An older collector refuses this operation and still has warnings to show.
-        let host = ask(Operation::Host).unwrap_or_else(Response::error).host;
+        let host = ask(Operation::Host)?.host;
         Ok(Self { status, processes, host })
     }
 }
@@ -94,7 +98,7 @@ impl Fixture {
 }
 
 fn usage(message: &str) -> ExitCode {
-    eprintln!("stats-menu-bar: {message}; see --help");
+    eprintln!("stats-menu-bar: {message}; see stats-menu-bar --help");
     ExitCode::from(2)
 }
 
@@ -102,24 +106,29 @@ fn main() -> ExitCode {
     let (mut socket, mut fixture, mut capture, mut view) = (None, None, None, None);
     let mut arguments = std::env::args_os().skip(1);
     while let Some(argument) = arguments.next() {
-        let option = match argument.to_str() {
-            Some("--help" | "-h") => {
-                print!("{HELP}");
+        let text = argument.to_string_lossy();
+        let (name, value) = text.split_once('=').map_or((&*text, None), |(name, value)| (name, Some(value)));
+        let option = match name {
+            "--help" | "-h" => {
+                println!("{HELP}{}", stats::FOOTER);
                 return ExitCode::SUCCESS;
             }
-            Some("--version") => {
+            "--version" => {
                 println!("stats-menu-bar {}", env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
             }
-            Some("--socket") => &mut socket,
-            Some("--fixture") => &mut fixture,
-            Some("--capture") => &mut capture,
-            Some("--view") => &mut view,
-            _ => return usage(&format!("unknown argument {}", argument.display())),
+            "--socket" => &mut socket,
+            "--fixture" => &mut fixture,
+            "--capture" => &mut capture,
+            "--view" => &mut view,
+            _ => return usage(&format!("unknown argument {name}")),
         };
-        *option = arguments.next().map(PathBuf::from);
+        if option.is_some() {
+            return usage(&format!("{name} is given twice"));
+        }
+        *option = value.map(PathBuf::from).or_else(|| arguments.next().map(PathBuf::from));
         if option.is_none() {
-            return usage(&format!("{} needs a value", argument.display()));
+            return usage(&format!("{name} needs a value"));
         }
     }
     let (fixture, capture, view) = match (fixture, capture, view) {
@@ -127,8 +136,8 @@ fn main() -> ExitCode {
             app::run(socket);
             return ExitCode::SUCCESS;
         }
-        (Some(fixture), Some(capture), Some(view)) => (fixture, capture, view),
-        _ => return usage("--fixture, --capture and --view go together"),
+        (Some(fixture), Some(capture), Some(view)) if socket.is_none() => (fixture, capture, view),
+        _ => return usage("--fixture, --capture and --view go together, without --socket"),
     };
     let kind = Kind::ALL.into_iter().find(|kind| view.as_os_str() == kind.name());
     if kind.is_none() && view.as_os_str() != "items" {

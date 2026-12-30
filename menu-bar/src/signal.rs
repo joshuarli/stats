@@ -22,7 +22,7 @@ impl Signal {
 pub fn send(key: ProcessKey, signal: Signal) -> Result<(), String> {
     let target = libc::pid_t::try_from(key.pid).ok().filter(|pid| *pid > 1).ok_or("this process cannot be signalled")?;
     if process_start(key.pid) != Some(key.start) {
-        return Err("it has exited".to_owned());
+        return Err("it has exited or cannot be read".to_owned());
     }
     // SAFETY: kill has no memory preconditions; target is one positive PID, never a group.
     match unsafe { libc::kill(target, signal as libc::c_int) } {
@@ -49,7 +49,7 @@ mod tests {
             let (mut child, key) = sleeper();
             send(key, signal).unwrap();
             assert_eq!(child.wait().unwrap().signal(), Some(signal as i32));
-            assert_eq!(send(key, signal).unwrap_err(), "it has exited");
+            assert_eq!(send(key, signal).unwrap_err(), "it has exited or cannot be read");
         }
     }
 

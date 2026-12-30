@@ -203,6 +203,13 @@ impl Scene {
         self.targets.iter().rev().find(|(frame, _)| frame.contains(at)).map(|(_, action)| action)
     }
 
+    /// What releasing the button at `at` does after pressing it on `pressed`. A signal has no
+    /// confirmation, so dragging onto its button or the second half of a double-click sends none.
+    pub fn clicked(&self, pressed: Option<Action>, at: (f64, f64), clicks: isize) -> Option<Action> {
+        let action = self.action(at).filter(|action| pressed.as_ref() == Some(action))?;
+        (clicks == 1 || !matches!(action, Action::Send(..))).then(|| action.clone())
+    }
+
     /// Everything the view says, for assistive technology.
     pub fn spoken(&self) -> String {
         let texts: Vec<&str> = self.shapes.iter().filter_map(|shape| if let Shape::Text { text, .. } = shape { Some(text.as_str()) } else { None }).collect();
@@ -609,6 +616,21 @@ mod tests {
             assert_eq!(click(&scene, "linker"), Some(Action::ToggleProcess(key)));
             assert_eq!(scene.shapes.iter().filter(|shape| matches!(shape, Shape::Text { text, .. } if text == "KILL")).count(), 1);
         }
+    }
+
+    #[test]
+    fn a_signal_needs_one_click_that_starts_and_ends_on_its_button() {
+        let key = ProcessKey { pid: 4242, start: 1 };
+        let kill = Action::Send(key, Signal::Kill);
+        let row = (frame(0.0, 0.0, 100.0, 20.0), Action::ToggleProcess(key));
+        let scene = Scene { targets: vec![row, (frame(50.0, 0.0, 50.0, 20.0), kill.clone())], ..Scene::default() };
+        let (on_row, on_kill) = ((10.0, 10.0), (60.0, 10.0));
+        assert_eq!(scene.clicked(Some(kill.clone()), on_kill, 1), Some(kill.clone()));
+        assert_eq!(scene.clicked(Some(kill.clone()), on_kill, 2), None);
+        assert_eq!(scene.clicked(Some(Action::ToggleProcess(key)), on_kill, 1), None);
+        assert_eq!(scene.clicked(Some(kill), on_row, 1), None);
+        assert_eq!(scene.clicked(None, on_kill, 1), None);
+        assert_eq!(scene.clicked(Some(Action::ToggleProcess(key)), on_row, 2), Some(Action::ToggleProcess(key)));
     }
 
     #[test]

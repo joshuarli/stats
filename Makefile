@@ -70,6 +70,7 @@ agent-build-macos: work-ready
 .PHONY: menu-bar-test menu-bar-build
 menu-bar-test: work-ready
 	cd menu-bar && TMPDIR='$(CURDIR)/.work/tmp' cargo test --locked
+	cd menu-bar && TMPDIR='$(CURDIR)/.work/tmp' cargo run --locked -- --fixture fixtures/fixture.json --capture ../.work/tmp/menu-bar.png --view ram
 
 menu-bar-build: work-ready
 	cd menu-bar && TMPDIR='$(CURDIR)/.work/tmp' cargo build --locked --release

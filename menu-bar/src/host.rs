@@ -62,7 +62,7 @@ impl History {
     fn push(&mut self, wall_ms: u64, value: Option<f64>) {
         self.smoothed = value.map(|value| self.smoothed.map_or(value, |old| SMOOTHING * value + (1.0 - SMOOTHING) * old));
         if let Some(value) = self.smoothed {
-            if self.points.len() == CAPACITY {
+            while self.points.len() == CAPACITY || self.points.front().is_some_and(|point| wall_ms.saturating_sub(point.wall_ms) > WINDOW_MS) {
                 self.points.pop_front();
             }
             self.points.push_back(Point { wall_ms, value });

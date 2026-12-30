@@ -131,6 +131,7 @@ fn paint(shape: &Shape) {
 
 struct CanvasState {
     scene: RefCell<Scene>,
+    pressed: RefCell<Option<Action>>,
     /// The popup takes clicks; a status item leaves them to its button.
     interactive: bool,
 }
@@ -192,9 +193,16 @@ define_class!(
             true
         }
 
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            let action = self.ivars().scene.borrow().action(self.position(event)).cloned();
+            self.ivars().pressed.replace(action);
+        }
+
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
-            let action = self.ivars().scene.borrow().action(self.position(event)).cloned();
+            let pressed = self.ivars().pressed.take();
+            let action = self.ivars().scene.borrow().clicked(pressed, self.position(event), event.clickCount());
             if let Some(action) = action {
                 with_app(|app| app.act(action));
             }
@@ -215,7 +223,7 @@ define_class!(
 
 impl Canvas {
     fn new(mtm: MainThreadMarker, interactive: bool) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(CanvasState { scene: RefCell::default(), interactive });
+        let this = Self::alloc(mtm).set_ivars(CanvasState { scene: RefCell::default(), pressed: RefCell::default(), interactive });
         // SAFETY: init takes no arguments.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         if interactive {
@@ -400,7 +408,8 @@ impl App {
         let size = NSSize::new(scene.width, scene.height);
         let anchor = window.convertRectToScreen(button.frame());
         let x = anchor.origin.x.min(screen.origin.x + screen.size.width - size.width);
-        let y = (anchor.origin.y - size.height - 2.0).max(screen.origin.y);
+        // A popup taller than the screen loses its end, not the buttons at its top.
+        let y = (anchor.origin.y - size.height - 2.0).max(screen.origin.y).min(screen.origin.y + screen.size.height - size.height);
         self.panel.setFrame_display(NSRect::new(NSPoint::new(x, y), size), false);
         self.open = Some(kind);
         self.canvas.show(scene);
