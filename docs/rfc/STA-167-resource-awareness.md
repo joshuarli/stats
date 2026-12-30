@@ -60,13 +60,40 @@ for every launcher, hook, lane and provisioning change before closing its ticket
 
 ### Keep collection independent of clients
 
-Try a two-second local interval and one second under pressure. Check pressure
-on the local schedule. Share timestamped readings where semantics match.
+Try a two-second process interval. Reserve a cheap pressure check and heartbeat
+at least every two seconds while scheduled. Test a one-second pressure check
+only if it improves delivery within budget. Share readings where semantics match.
 Preserve the existing host interval, rate windows, queue and STB2 bytes.
 Bound history by process count, bytes and elapsed time. Skip missed ticks.
 Expose dropped coverage. Slow subscribers, disk writes and upload retries must
 never hold the sampling loop. Reset windows after sleep, boot changes, counter
 regression or excessive gaps. A missing observation cannot prove recovery.
+
+### Keep warnings available under contention
+
+Carry forward the independent readers and one outstanding read per source in
+[mactop’s coordinator](https://github.com/joshuarli/mactop/blob/bd02244d46e98adc7e0b7bbd09c6841a0a6ab56d/Sources/mactop/Core/SystemMetricsCoordinator.swift).
+Use fixed-capacity histories as in its `MetricHistory.swift`. A stalled GPU
+query must not occupy the last execution slot needed for pressure checks.
+Bound worker counts and avoid waiting on locks held across system calls.
+
+Reserve space at startup for pressure state, sample age, coverage and a compact
+critical notification. Publish to a responsive supervisor without launching
+a process, allocating a full snapshot, sorting processes, syncing the journal
+or waiting for a slow client. Preserve the current critical state when ordinary
+queues fill. Report lost transitions and reconcile from the current snapshot.
+Keep the last verified owner and observation time visible as historical evidence.
+If attribution is stale, send a host warning immediately and enrich it later
+only when identity checks succeed.
+
+When sampling overruns or memory runs low, drop intermediate UI frames, defer
+optional detail and limit full scans. Continue checking known growing processes
+and rotate a bounded share of work through new candidates to avoid starvation.
+Show partial coverage and age per source. A fresh heartbeat alone cannot
+establish that the pressure reader works. Resume detail gradually after
+sustained recovery. Never replay missed sampling ticks.
+
+### Serve local clients
 
 Use a versioned Unix socket in a private directory, bounded messages, peer
 credentials and per-user authorization. On Linux the service often runs as
@@ -187,6 +214,38 @@ These are proposed gates. No baseline or result is claimed.
 | Rule eligibility to supervisor receipt p95 | Below 5 seconds locally, with model-boundary delay recorded separately |
 | Local warning storage | At most 32 MiB including rotation |
 | Healthy model calls and tokens, PID reuse errors, automatic terminations | Zero each |
+
+### Prove delivery under CPU and memory pressure
+
+Run this gate for the first Mac milestone and repeat on both platforms before
+rollout. In R0 pin CPU scheduling limits, available memory, process counts,
+duration, repetitions, safety cutoffs and per-queue caps. Use deterministic
+fault injection first. Verify resource limits on isolated disposable hosts
+or guests with an external stop mechanism. Use natural contention for evidence
+on the shared Mac. Never manufacture host-wide exhaustion there.
+
+| Condition | Required observation |
+| --- | --- |
+| CPU contention | Delayed optional readers never overlap. The supervisor receives critical warnings while a tool is still running. |
+| Memory pressure | Exhaust optional buffers and deny nonessential allocations. Critical state remains readable and memory stays bounded. |
+| Combined contention | Repeat with process churn, upload stalled, journal blocked and a slow subscriber. A second responsive subscriber still gets the warning. |
+| Suspension or termination | A running observer flags stale pressure or disconnection. On resume or restart, show the gap and reconcile active warnings without false recovery or duplicate presentation. |
+
+Use an independent observer and a common monotonic clock on the execution
+host. Start timing at the injected pressure transition or independently
+observed rule eligibility, including sampler delay. Stop at supervisor receipt.
+For each schedulable profile require zero missed sustained critical episodes
+and p95 below five seconds. Report maximum delay, sample age, dropped work,
+peak footprint, queue high-water marks and time to recover. Count missing
+receipts as failures. Check that repeated cycles show no accumulating backlog
+or memory growth. Compare menu interaction and warning age with popups open
+and closed. Keep the same gates when choosing faster readers.
+
+No local process can guarantee a deadline while the entire host is suspended
+or starved of CPU. Test that case separately. At the first opportunity to run,
+show stale data until a fresh read succeeds. Record the blind interval.
+
+### Soak and rollback
 
 Run seven consecutive days on each platform with actual autonomous sessions.
 Record sample gaps, attribution coverage, restarts, stale periods, alert counts
