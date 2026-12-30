@@ -379,6 +379,42 @@ pub struct WarningView {
     pub evidence: Evidence,
 }
 
+/// A diagnostic reading. It never becomes a warning, because each kind also describes healthy work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[deser(rename_all = "snake_case")]
+pub enum SignalKind {
+    /// A registered run holds more than 15% of memory. `observed` is the sum in bytes.
+    HeavyRun,
+    /// A registered run has more than four live processes per CPU. `observed` is their number.
+    CrowdedRun,
+    /// One process uses at least 90% of a CPU. `observed` is the percentage.
+    SustainedCpu,
+    /// A process runs on after its registered root exited.
+    OutlivedRun,
+    /// The host swaps at least 512 MiB per minute under memory pressure. `observed` is the rate in bytes.
+    SwapChurn,
+}
+
+impl SignalKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::HeavyRun => "heavy_run",
+            Self::CrowdedRun => "crowded_run",
+            Self::SustainedCpu => "sustained_cpu",
+            Self::OutlivedRun => "outlived_run",
+            Self::SwapChurn => "swap_churn",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signal {
+    pub kind: SignalKind,
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub observed: Option<u64>,
+    pub held_ms: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessView {
     pub key: ProcessKey,
@@ -406,6 +442,8 @@ pub struct ProcessView {
     pub attribution_confidence: Option<Confidence>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub growth_bytes_per_min: Option<u64>,
+    #[deser(default, skip_serializing_if = Vec::is_empty)]
+    pub signals: Vec<Signal>,
     pub observed_age_ms: u64,
     pub stale: bool,
 }
@@ -422,6 +460,8 @@ pub struct StatusSnapshot {
     pub stale: bool,
     pub coverage: CoverageView,
     pub active_warnings: Vec<WarningView>,
+    #[deser(default, skip_serializing_if = Vec::is_empty)]
+    pub signals: Vec<Signal>,
     pub recent_events: Vec<WarningView>,
 }
 

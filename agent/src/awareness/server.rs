@@ -138,6 +138,7 @@ impl Viewer {
         for process in response.processes.iter_mut().flatten() {
             if !self.sees_user(process.owner_uid) {
                 process.owner = None;
+                process.signals.clear();
             }
         }
         response.registration.take_if(|registration| !self.sees_user(registration.uid));

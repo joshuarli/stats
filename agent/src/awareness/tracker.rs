@@ -1,5 +1,6 @@
 use super::model::*;
 use super::platform::PressureReading;
+use super::signals::{Member, Signals};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 #[derive(Debug, Clone)]
@@ -13,6 +14,7 @@ pub struct RuleSettings {
     pub gap_reset_ms: u64,
     pub process_retention_ms: u64,
     pub journal_capacity: usize,
+    pub processors: u64,
 }
 
 impl Default for RuleSettings {
@@ -27,6 +29,7 @@ impl Default for RuleSettings {
             gap_reset_ms: 15_000,
             process_retention_ms: 120_000,
             journal_capacity: 256,
+            processors: std::thread::available_parallelism().map_or(1, |count| count.get() as u64),
         }
     }
 }
@@ -44,6 +47,7 @@ impl RuleSettings {
             gap_reset_ms: 4_000,
             process_retention_ms: 10_000,
             journal_capacity: 64,
+            processors: 2,
         }
     }
 }
@@ -116,12 +120,14 @@ pub struct Tracker {
     scanning_since: Option<u64>,
     revision: u64,
     links_revision: u64,
+    signals: Signals,
     coverage: CoverageView,
 }
 
 impl Tracker {
     pub fn new(settings: RuleSettings, boot_id: Option<String>, host_id: Option<String>) -> Self {
         Self {
+            signals: Signals::new(settings.processors, settings.gap_reset_ms),
             settings,
             boot_id,
             host_id,
@@ -306,6 +312,7 @@ impl Tracker {
         }
         self.last_pressure_read_mono = Some(now);
         let level = reading.level;
+        self.signals.observe_swap(now, level, reading.swap_in_bytes.zip(reading.swap_out_bytes).map(|(swapped_in, swapped_out)| swapped_in.saturating_add(swapped_out)));
         self.pressure = Some(PressureView {
             level,
             total_bytes: reading.total_bytes,
@@ -566,8 +573,27 @@ impl Tracker {
         self.check_missing_process_warnings(now, &mut emitted);
         self.end_departed_growth(now, &mut emitted);
         self.prune_processes(now);
-        self.coverage.processes_attributed = self.processes.iter().filter(|(key, track)| track.missing_since.is_none() && self.owning_registration(**key).is_some()).count() as u32;
+        let members = self.members();
+        self.coverage.processes_attributed = members.iter().filter(|member| member.root.is_some()).count() as u32;
+        self.signals.observe_processes(now, self.pressure.as_ref().map(|pressure| pressure.total_bytes), &members);
         emitted
+    }
+
+    fn members(&self) -> Vec<Member> {
+        self.processes
+            .iter()
+            .filter(|(_, track)| track.missing_since.is_none())
+            .map(|(key, track)| {
+                let root = self.owning_registration(*key).map(|registration| registration.root);
+                Member {
+                    key: *key,
+                    cpu_percent: track.cpu_percent,
+                    memory: track.snapshot.memory().map(|(bytes, _)| bytes),
+                    root,
+                    root_exited: root.is_some_and(|root| self.processes.get(&root).is_none_or(|track| track.missing_since.is_some())),
+                }
+            })
+            .collect()
     }
 
     pub fn note_process_failure(&mut self, mono_ms: u64) -> Vec<WarningView> {
@@ -919,6 +945,7 @@ impl Tracker {
             stale: self.evidence_stale(now_mono),
             coverage: self.coverage(now_mono),
             active_warnings: self.active_warnings(now_mono),
+            signals: self.signals.of_host(now_mono),
             recent_events,
         }
     }
@@ -956,6 +983,7 @@ impl Tracker {
                 Attribution::Unknown => Some(Confidence::Unknown),
             },
             growth_bytes_per_min: track.last_growth_rate,
+            signals: self.signals.of_process(key, now_mono),
             observed_age_ms: age,
             stale: age >= self.settings.stale_after_ms,
         }
