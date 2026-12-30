@@ -201,7 +201,10 @@ pub struct ServiceHandle {
 impl ServiceHandle {
     pub fn finish(self) {
         for thread in self.threads {
-            let _ = thread.join();
+            let name = thread.thread().name().unwrap_or("stats-awareness").to_owned();
+            if thread.join().is_err() {
+                crate::diagnostics::line(format_args!("stats: {name} thread panicked"));
+            }
         }
     }
 }
@@ -369,24 +372,33 @@ fn process_loop(shared: Arc<Shared>, interval: Duration, stop: &'static Stop, so
     }
 }
 
+/// One of the `MAX_CONNECTIONS` slots, returned even when its client thread panics or never starts.
+struct ConnectionSlot(Arc<Shared>);
+
+impl ConnectionSlot {
+    fn take(shared: &Arc<Shared>) -> Option<Self> {
+        let taken = shared.active_connections.try_update(Ordering::SeqCst, Ordering::SeqCst, |active| (active < MAX_CONNECTIONS).then_some(active + 1));
+        taken.is_ok().then(|| Self(Arc::clone(shared)))
+    }
+}
+
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        self.0.active_connections.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn server_loop(listener: UnixListener, shared: Arc<Shared>, stop: &'static Stop, source: Arc<dyn Source>, path: PathBuf, bound_identity: (u64, u64)) {
     while !stop.requested() {
         match listener.accept() {
             Ok((stream, _)) => {
-                if shared.active_connections.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+                let Some(slot) = ConnectionSlot::take(&shared) else {
                     refuse_busy(&stream);
                     continue;
-                }
-                shared.active_connections.fetch_add(1, Ordering::SeqCst);
-                let connection_shared = Arc::clone(&shared);
-                let connection_source = Arc::clone(&source);
-                let spawned = thread::Builder::new().name("stats-awareness-client".to_owned()).spawn(move || {
-                    handle_connection(stream, &connection_shared, stop, connection_source.as_ref());
-                    connection_shared.active_connections.fetch_sub(1, Ordering::SeqCst);
-                });
-                if spawned.is_err() {
-                    shared.active_connections.fetch_sub(1, Ordering::SeqCst);
-                }
+                };
+                let source = Arc::clone(&source);
+                // A failed spawn drops the closure, which closes the stream and returns the slot.
+                let _ = thread::Builder::new().name("stats-awareness-client".to_owned()).spawn(move || handle_connection(stream, &slot.0, stop, source.as_ref()));
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 stop.wait_readable(&listener);
@@ -1205,7 +1217,9 @@ mod tests {
 
     #[test]
     fn malformed_and_oversized_requests_are_rejected_without_crashing_the_service() {
-        let server = TestServer::start(pressure(PressureLevel::Normal), vec![process(std::process::id(), 1, 100, unsafe { libc::geteuid() }, 1024)]);
+        // SAFETY: geteuid takes no arguments and always succeeds.
+        let uid = unsafe { libc::geteuid() };
+        let server = TestServer::start(pressure(PressureLevel::Normal), vec![process(std::process::id(), 1, 100, uid, 1024)]);
         assert!(wait_until(|| server.call(Request::new(Operation::Status)).is_ok(), Duration::from_secs(2)));
 
         let mut raw = UnixStream::connect(&server.socket).unwrap();

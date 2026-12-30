@@ -1,7 +1,20 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+
+struct Follower {
+    process: Child,
+    directory: std::path::PathBuf,
+}
+
+impl Drop for Follower {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+        let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
 
 #[test]
 fn a_follower_exits_after_its_reader_leaves_even_when_no_warning_arrives() {
@@ -18,22 +31,20 @@ fn a_follower_exits_after_its_reader_leaves_even_when_no_warning_arrives() {
             }
         }
     });
-    let mut follower = Command::new(env!("CARGO_BIN_EXE_stats")).args(["warnings", "--follow", "--socket"]).arg(&socket).stdout(Stdio::piped()).spawn().unwrap();
+    let process = Command::new(env!("CARGO_BIN_EXE_stats")).args(["warnings", "--follow", "--socket"]).arg(&socket).stdout(Stdio::piped()).spawn().unwrap();
+    let mut follower = Follower { process, directory };
     std::thread::sleep(Duration::from_millis(300));
-    assert!(follower.try_wait().unwrap().is_none(), "the follower must stay while its reader is present");
-    drop(follower.stdout.take());
+    assert!(follower.process.try_wait().unwrap().is_none(), "the follower must stay while its reader is present");
+    drop(follower.process.stdout.take());
     let deadline = Instant::now() + Duration::from_secs(5);
     let status = loop {
-        if let Some(status) = follower.try_wait().unwrap() {
+        if let Some(status) = follower.process.try_wait().unwrap() {
             break Some(status);
         }
         if Instant::now() >= deadline {
-            follower.kill().unwrap();
-            follower.wait().unwrap();
             break None;
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    std::fs::remove_dir_all(&directory).unwrap();
     assert_eq!(status.and_then(|status| status.code()), Some(0));
 }

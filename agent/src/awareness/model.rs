@@ -75,6 +75,67 @@ pub enum Confidence {
     Unknown,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[deser(rename_all = "snake_case")]
+pub enum Metric {
+    MemoryPressure,
+    MemoryGrowth,
+}
+
+impl Metric {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MemoryPressure => "memory_pressure",
+            Self::MemoryGrowth => "memory_growth",
+        }
+    }
+}
+
+/// The unit of `Evidence::threshold`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[deser(rename_all = "snake_case")]
+pub enum Unit {
+    KernelLevel,
+    BytesPerMinute,
+}
+
+impl Unit {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::KernelLevel => "kernel_level",
+            Self::BytesPerMinute => "bytes_per_minute",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[deser(rename_all = "snake_case")]
+pub enum Trend {
+    Critical,
+    Rising,
+    Stable,
+    Recovered,
+    Unobserved,
+}
+
+impl Trend {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Critical => "critical",
+            Self::Rising => "rising",
+            Self::Stable => "stable",
+            Self::Recovered => "recovered",
+            Self::Unobserved => "unobserved",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemorySource {
+    Footprint,
+    Resident,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ProcessKey {
     pub pid: u32,
@@ -140,9 +201,8 @@ pub fn bounded_label(value: Option<String>) -> Option<String> {
     let cleaned: String = value
         .chars()
         .filter(|character| !character.is_control())
-        .take(MAX_LABEL_BYTES)
         .collect();
-    let cleaned = cleaned.trim();
+    let cleaned = cleaned[..cleaned.floor_char_boundary(MAX_LABEL_BYTES)].trim();
     (!cleaned.is_empty()).then(|| cleaned.to_owned())
 }
 
@@ -207,6 +267,13 @@ impl ProcessSnapshot {
     pub fn key(&self) -> ProcessKey {
         ProcessKey { pid: self.pid, start: self.start }
     }
+
+    pub fn memory(&self) -> Option<(u64, MemorySource)> {
+        match self.footprint_bytes {
+            Some(value) => Some((value, MemorySource::Footprint)),
+            None => self.resident_bytes.map(|value| (value, MemorySource::Resident)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,7 +324,7 @@ pub struct CoverageView {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
-    pub metric: String,
+    pub metric: Metric,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub observed: Option<u64>,
     #[deser(default, skip_serializing_if = Option::is_none)]
@@ -265,9 +332,9 @@ pub struct Evidence {
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub rate_bytes_per_min: Option<u64>,
     pub threshold: u64,
-    pub unit: String,
+    pub unit: Unit,
     pub sample_age_ms: u64,
-    pub trend: String,
+    pub trend: Trend,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

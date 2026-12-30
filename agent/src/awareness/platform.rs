@@ -64,6 +64,7 @@ mod imp {
         for _ in 0..4 {
             let bytes = libc::c_int::try_from(capacity.checked_mul(std::mem::size_of::<libc::pid_t>())?).ok()?;
             let mut pids = vec![0 as libc::pid_t; capacity];
+            // SAFETY: the buffer holds `bytes` writable bytes and outlives the call.
             let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
             if count <= 0 {
                 return None;
@@ -86,8 +87,10 @@ mod imp {
     }
 
     fn bsd(pid: u32) -> Option<Bsd> {
+        // SAFETY: proc_bsdinfo is a C struct of integers, for which zero bytes are valid.
         let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        // SAFETY: the kernel writes at most `size` bytes, the size of `info`.
         let got = unsafe { libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTBSDINFO, 0, (&mut info as *mut libc::proc_bsdinfo).cast(), size) };
         if got != size {
             return None;
@@ -113,7 +116,7 @@ mod imp {
     }
 
     /// libproc reports task CPU time in Mach ticks, which are nanoseconds only on Intel.
-    #[allow(deprecated, reason = "libc points to the mach2 crate; one call does not justify a dependency")]
+    #[expect(deprecated, reason = "libc points to the mach2 crate; one call does not justify a dependency")]
     fn ticks_to_ns(ticks: u64) -> Option<u64> {
         static TIMEBASE: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
         let (numer, denom) = (*TIMEBASE.get_or_init(|| {
@@ -126,7 +129,9 @@ mod imp {
     }
 
     fn rusage(pid: u32) -> Option<Rusage> {
+        // SAFETY: rusage_info_v2 is a C struct of integers, for which zero bytes are valid.
         let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+        // SAFETY: RUSAGE_INFO_V2 makes the kernel write one rusage_info_v2, the type of `info`.
         let result = unsafe { libc::proc_pid_rusage(pid as libc::c_int, libc::RUSAGE_INFO_V2, (&mut info as *mut libc::rusage_info_v2).cast()) };
         if result != 0 || info.ri_proc_start_abstime == 0 {
             return None;
@@ -141,8 +146,10 @@ mod imp {
     }
 
     fn taskinfo(pid: u32) -> Option<(u64, Option<u64>)> {
+        // SAFETY: proc_taskinfo is a C struct of integers, for which zero bytes are valid.
         let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+        // SAFETY: the kernel writes at most `size` bytes, the size of `info`.
         let got = unsafe { libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTASKINFO, 0, (&mut info as *mut libc::proc_taskinfo).cast(), size) };
         (got == size).then(|| (info.pti_resident_size, ticks_to_ns(info.pti_total_user.saturating_add(info.pti_total_system))))
     }
@@ -210,8 +217,11 @@ mod imp {
     use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
     pub fn monotonic_ms() -> Option<u64> {
+        // SAFETY: timespec is a C struct of integers, for which zero bytes are valid.
         let mut value: libc::timespec = unsafe { std::mem::zeroed() };
-        if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut value) } != 0 || value.tv_sec < 0 {
+        // SAFETY: clock_gettime fills the provided struct and retains no pointer.
+        let status = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut value) };
+        if status != 0 || value.tv_sec < 0 {
             return None;
         }
         Some((value.tv_sec as u64).checked_mul(1000)?.checked_add(value.tv_nsec as u64 / 1_000_000)?)
@@ -302,8 +312,10 @@ mod imp {
         let stime: u64 = fields.get(12)?.parse().ok()?;
         let starttime: u64 = fields.get(19)?.parse().ok()?;
         let rss_pages: u64 = fields.get(21)?.parse().ok()?;
+        // SAFETY: sysconf takes no pointers.
         let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
         let ticks = if ticks > 0 { ticks as u64 } else { 100 };
+        // SAFETY: sysconf takes no pointers.
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
         let page = if page > 0 { page as u64 } else { 4096 };
         let cpu_ns = utime.saturating_add(stime).saturating_mul(1_000_000_000 / ticks);

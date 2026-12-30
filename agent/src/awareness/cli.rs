@@ -28,11 +28,11 @@ pub const SUBCOMMANDS: &[Subcommand] = &[
     Subcommand { name: "unregister", usage: "stats unregister --pid PID [--start N] [--socket PATH]", description: "Remove a registered process root.", example: "stats unregister --pid 1234", run: command_unregister },
 ];
 
+/// Every subcommand honors these, so its help states them.
+pub const ENVIRONMENT: &str = "Without --socket the client uses $XDG_RUNTIME_DIR/stats/awareness-v1.sock, or $HOME/.local/state/stats/awareness-v1.sock when XDG_RUNTIME_DIR is unset.";
+
 fn usage_error(message: &str) -> i32 {
-    eprintln!("usage: stats: {message}");
-    for subcommand in SUBCOMMANDS {
-        eprintln!("       {}", subcommand.usage);
-    }
+    eprintln!("stats: {message}; run the command with --help for its usage");
     2
 }
 
@@ -68,15 +68,19 @@ fn parse_options(arguments: &[String], flags: &[&str], values: &[&str]) -> Resul
             index += 1;
             continue;
         }
-        if values.contains(&argument.as_str()) {
-            let Some(value) = arguments.get(index + 1) else {
-                return Err(format!("{argument} needs a value"));
+        let (name, inline) = match argument.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (argument.as_str(), None),
+        };
+        if values.contains(&name) {
+            let separate = arguments.get(index + 1).map(String::as_str).filter(|value| !value.starts_with("--"));
+            let Some(value) = inline.or(separate) else {
+                return Err(format!("{name} needs a value"));
             };
-            if value.starts_with("--") || values_map.contains_key(argument) {
-                return Err(format!("{argument} needs one value"));
+            if values_map.insert(name.to_owned(), value.to_owned()).is_some() {
+                return Err(format!("duplicate option {name}"));
             }
-            values_map.insert(argument.clone(), value.clone());
-            index += 2;
+            index += if inline.is_some() { 1 } else { 2 };
             continue;
         }
         return Err(format!("unexpected argument {argument}"));
@@ -91,6 +95,10 @@ fn socket_path(values: &BTreeMap<String, String>) -> Option<PathBuf> {
 pub fn run(arguments: &[String]) -> Option<i32> {
     let name = arguments.first()?.as_str();
     let subcommand = SUBCOMMANDS.iter().find(|subcommand| subcommand.name == name)?;
+    if arguments[1..].iter().any(|argument| argument == "-h" || argument == "--help") {
+        println!("Usage: {}\n\n{}\n{ENVIRONMENT}\n\nExample:\n  {}", subcommand.usage, subcommand.description, subcommand.example);
+        return Some(0);
+    }
     Some((subcommand.run)(&arguments[1..]))
 }
 
@@ -130,17 +138,24 @@ fn command_status(rest: &[String]) -> i32 {
     0
 }
 
+#[derive(Clone, Copy)]
+enum GroupBy {
+    Agent,
+    Repo,
+}
+
 fn command_ps(rest: &[String]) -> i32 {
     let (flags, values) = match parse_simple(rest, &["--json"], &["--socket", "--group-by"]) {
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
     let json = flags.iter().any(|flag| flag == "--json");
-    if let Some(group_by) = values.get("--group-by") {
-        if !matches!(group_by.as_str(), "agent" | "repo") {
-            return usage_error("--group-by accepts agent or repo");
-        }
-    }
+    let group_by = match values.get("--group-by").map(String::as_str) {
+        Some("agent") => Some(GroupBy::Agent),
+        Some("repo") => Some(GroupBy::Repo),
+        Some(_) => return usage_error("--group-by accepts agent or repo"),
+        None => None,
+    };
     let request = Request::new(Operation::Ps);
     let response = match server::call(socket_path(&values).as_deref(), &request) {
         Ok(response) => response,
@@ -150,16 +165,15 @@ fn command_ps(rest: &[String]) -> i32 {
     if json {
         return print_json(&processes);
     }
-    if let Some(group_by) = values.get("--group-by") {
+    if let Some(group_by) = group_by {
         let mut groups: BTreeMap<String, (u64, u32)> = BTreeMap::new();
         for process in &processes {
             let name = process
                 .owner
                 .as_ref()
-                .and_then(|owner| match group_by.as_str() {
-                    "agent" => owner.agent.clone().or_else(|| owner.run_id.clone()),
-                    "repo" => owner.repo.clone().or_else(|| owner.worktree.clone()),
-                    _ => None,
+                .and_then(|owner| match group_by {
+                    GroupBy::Agent => owner.agent.clone().or_else(|| owner.run_id.clone()),
+                    GroupBy::Repo => owner.repo.clone().or_else(|| owner.worktree.clone()),
                 })
                 .unwrap_or_else(|| "unowned".to_owned());
             let memory = process.footprint_bytes.or(process.resident_bytes).unwrap_or(0);
@@ -231,14 +245,14 @@ fn format_warning(warning: &WarningView) -> String {
         .unwrap_or_else(|| "host".to_owned());
     let evidence = format!(
         "metric={} observed={} baseline={} rate_bytes_per_min={} threshold={} unit={} sample_age_ms={} trend={}",
-        warning.evidence.metric,
+        warning.evidence.metric.as_str(),
         warning.evidence.observed.map(|value| value.to_string()).unwrap_or_else(|| "-".to_owned()),
         warning.evidence.baseline.map(|value| value.to_string()).unwrap_or_else(|| "-".to_owned()),
         warning.evidence.rate_bytes_per_min.map(|value| value.to_string()).unwrap_or_else(|| "-".to_owned()),
         warning.evidence.threshold,
-        warning.evidence.unit,
+        warning.evidence.unit.as_str(),
         warning.evidence.sample_age_ms,
-        warning.evidence.trend
+        warning.evidence.trend.as_str()
     );
     let inspect = warning.subject.as_ref().map(|subject| format!(" inspect=\"stats explain --pid {}\"", subject.key.pid)).unwrap_or_default();
     format!(
@@ -312,7 +326,8 @@ fn output_closed() -> bool {
     let mut output = libc::pollfd { fd: libc::STDOUT_FILENO, events: libc::POLLOUT, revents: 0 };
     // macOS reports a closed reader only when an event is requested, and POLLNVAL for /dev/null.
     // SAFETY: poll(2) reads and writes the one pollfd it is given.
-    unsafe { libc::poll(&mut output, 1, 0) > 0 && output.revents & (libc::POLLHUP | libc::POLLERR) != 0 }
+    let ready = unsafe { libc::poll(&mut output, 1, 0) };
+    ready > 0 && output.revents & (libc::POLLHUP | libc::POLLERR) != 0
 }
 
 /// Reconnects from the last cursor for as long as the output is open. A lost collector prints one

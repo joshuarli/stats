@@ -66,7 +66,7 @@ struct ProcessTrack {
     last_seen_mono: u64,
     missing_since: Option<u64>,
     cpu_percent: Option<u32>,
-    memory_source: Option<&'static str>,
+    memory_source: Option<MemorySource>,
     window_start_mono: u64,
     window_start_memory: Option<u64>,
     consecutive_growth_windows: u32,
@@ -84,13 +84,6 @@ impl WarningKey {
 }
 
 impl ProcessTrack {
-    fn memory(&self) -> Option<(u64, &'static str)> {
-        match self.snapshot.footprint_bytes {
-            Some(value) => Some((value, "footprint")),
-            None => self.snapshot.resident_bytes.map(|value| (value, "resident")),
-        }
-    }
-
     /// The next readable sample becomes the baseline.
     fn reset_growth(&mut self, now_ms: u64) {
         self.window_start_mono = now_ms;
@@ -208,9 +201,6 @@ impl Tracker {
             if warning.id.is_empty() || warning.id.len() > 256 || warning.status != WarningStatus::Active {
                 continue;
             }
-            if warning.evidence.metric.len() > 64 || warning.evidence.unit.len() > 32 || warning.evidence.trend.len() > 32 {
-                continue;
-            }
             let key = match warning.rule {
                 RuleKind::HostPressureCritical => {
                     if warning.subject.is_some() {
@@ -235,7 +225,7 @@ impl Tracker {
         let mut journal: Vec<JournalEntry> = checkpoint
             .journal
             .into_iter()
-            .filter(|JournalEntry { warning: event, .. }| event.id.len() <= 256 && event.evidence.metric.len() <= 64 && event.evidence.unit.len() <= 32 && event.evidence.trend.len() <= 32)
+            .filter(|JournalEntry { warning: event, .. }| event.id.len() <= 256)
             .collect();
         journal.sort_by_key(|entry| entry.warning.sequence);
         max_sequence = max_sequence.max(journal.last().map_or(0, |entry| entry.warning.sequence));
@@ -293,7 +283,7 @@ impl Tracker {
         warning.stale = true;
         warning.stale_for_ms = age_ms;
         warning.evidence.sample_age_ms = age_ms;
-        warning.evidence.trend = "unobserved".to_owned();
+        warning.evidence.trend = Trend::Unobserved;
         let event = self.push_event(warning);
         self.active.insert(key, event.clone());
         Some(event)
@@ -342,7 +332,7 @@ impl Tracker {
                     existing.evidence.observed = Some(4);
                     existing.evidence.sample_age_ms = 0;
                     existing.confidence = Confidence::Host;
-                    existing.evidence.trend = "critical".to_owned();
+                    existing.evidence.trend = Trend::Critical;
                     if existing.transition == Transition::Lost {
                         existing.transition = Transition::Escalation;
                         existing = self.push_event(existing);
@@ -369,14 +359,14 @@ impl Tracker {
                         subject: None,
                         owner: None,
                         evidence: Evidence {
-                            metric: "memory_pressure".to_owned(),
+                            metric: Metric::MemoryPressure,
                             observed: Some(4),
                             baseline: None,
                             rate_bytes_per_min: None,
                             threshold: 4,
-                            unit: "kernel level".to_owned(),
+                            unit: Unit::KernelLevel,
                             sample_age_ms: 0,
-                            trend: "critical".to_owned(),
+                            trend: Trend::Critical,
                         },
                     };
                     let event = self.push_event(warning);
@@ -402,7 +392,7 @@ impl Tracker {
                             existing.stale_for_ms = 0;
                             existing.evidence.observed = Some(if level == PressureLevel::Normal { 1 } else { 2 });
                             existing.evidence.sample_age_ms = 0;
-                            existing.evidence.trend = "recovered".to_owned();
+                            existing.evidence.trend = Trend::Recovered;
                             emitted.push(self.push_event(existing));
                         }
                         self.pressure_ok_since = None;
@@ -515,7 +505,7 @@ impl Tracker {
                     last_seen_mono: now,
                     missing_since: None,
                     cpu_percent: None,
-                    memory_source: snapshot.footprint_bytes.map(|_| "footprint").or_else(|| snapshot.resident_bytes.map(|_| "resident")),
+                    memory_source: snapshot.memory().map(|(_, source)| source),
                     window_start_mono: now,
                     window_start_memory: None,
                     consecutive_growth_windows: 0,
@@ -539,8 +529,7 @@ impl Tracker {
                     _ => track.cpu_percent = None,
                 }
             }
-            let memory = snapshot.footprint_bytes.map(|value| (value, "footprint")).or_else(|| snapshot.resident_bytes.map(|value| (value, "resident")));
-            if let Some((_, source)) = memory {
+            if let Some((_, source)) = snapshot.memory() {
                 if track.memory_source != Some(source) {
                     track.memory_source = Some(source);
                     track.reset_growth(now);
@@ -605,7 +594,7 @@ impl Tracker {
     fn evaluate_growth(&mut self, seen: &HashSet<ProcessKey>, now: u64, emitted: &mut Vec<WarningView>) {
         let keys: Vec<ProcessKey> = self.processes.keys().copied().filter(|key| seen.contains(key)).collect();
         for key in keys {
-            let Some((memory, _source)) = self.processes.get(&key).and_then(ProcessTrack::memory) else {
+            let Some((memory, _source)) = self.processes.get(&key).and_then(|track| track.snapshot.memory()) else {
                 if let Some(track) = self.processes.get_mut(&key) {
                     track.reset_growth(now);
                 }
@@ -686,7 +675,7 @@ impl Tracker {
             existing.evidence.baseline = Some(baseline);
             existing.evidence.rate_bytes_per_min = Some(rate);
             existing.evidence.sample_age_ms = 0;
-            existing.evidence.trend = "rising".to_owned();
+            existing.evidence.trend = Trend::Rising;
             if existing.owner.is_none() {
                 let subject = self.subject_for(key);
                 if subject.attribution != Attribution::Unknown {
@@ -742,14 +731,14 @@ impl Tracker {
             subject: Some(subject),
             owner,
             evidence: Evidence {
-                metric: "memory_growth".to_owned(),
+                metric: Metric::MemoryGrowth,
                 observed: Some(memory),
                 baseline: Some(baseline),
                 rate_bytes_per_min: Some(rate),
                 threshold: self.settings.growth_threshold_bytes_per_min,
-                unit: "bytes_per_minute".to_owned(),
+                unit: Unit::BytesPerMinute,
                 sample_age_ms: 0,
-                trend: "rising".to_owned(),
+                trend: Trend::Rising,
             },
         };
         if let Some(track) = self.processes.get_mut(&key) {
@@ -774,7 +763,7 @@ impl Tracker {
             existing.evidence.baseline = Some(baseline);
             existing.evidence.rate_bytes_per_min = Some(rate);
             existing.evidence.sample_age_ms = 0;
-            existing.evidence.trend = "stable".to_owned();
+            existing.evidence.trend = Trend::Stable;
             emitted.push(self.push_event(existing));
         }
     }
@@ -814,7 +803,7 @@ impl Tracker {
                 warning.stale = true;
                 warning.stale_for_ms = age;
                 warning.evidence.sample_age_ms = age;
-                warning.evidence.trend = "unobserved".to_owned();
+                warning.evidence.trend = Trend::Unobserved;
                 emitted.push(self.push_event(warning));
             }
         }
@@ -1214,7 +1203,7 @@ mod tests {
         let active = tracker.active_warnings(6_000);
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].status, WarningStatus::Active);
-        assert_eq!(active[0].evidence.trend, "unobserved");
+        assert_eq!(active[0].evidence.trend, Trend::Unobserved);
     }
 
     #[test]

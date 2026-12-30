@@ -84,7 +84,7 @@ pub fn save(path: &Path, checkpoint: Checkpoint) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::awareness::model::{Evidence, JournalEntry, PressureLevel, RuleKind, Severity, Transition, WarningStatus, WarningView};
+    use crate::awareness::model::{Evidence, JournalEntry, Metric, PressureLevel, RuleKind, Severity, Transition, Trend, Unit, WarningStatus, WarningView};
     use std::os::unix::fs::MetadataExt;
 
     fn warning(sequence: u64) -> WarningView {
@@ -105,7 +105,7 @@ mod tests {
             stale_for_ms: 0,
             subject: None,
             owner: None,
-            evidence: Evidence { metric: "memory_pressure".to_owned(), observed: Some(4), baseline: None, rate_bytes_per_min: None, threshold: 4, unit: "kernel level".to_owned(), sample_age_ms: 0, trend: "critical".to_owned() },
+            evidence: Evidence { metric: Metric::MemoryPressure, observed: Some(4), baseline: None, rate_bytes_per_min: None, threshold: 4, unit: Unit::KernelLevel, sample_age_ms: 0, trend: Trend::Critical },
         }
     }
 
