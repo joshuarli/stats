@@ -64,4 +64,4 @@ Roadmap: [docs/roadmap.md](docs/roadmap.md) holds all current and future work; i
 | Tracing and profiling | [Tracing](docs/TRACING.md), [profiling](docs/profiling.md) |
 | Optional block latency | [README: agent config](README.md) |
 | Observability design and costs | [Observe](docs/observe.md), [billing](docs/observe-billing.md) |
-| Open tickets and design RFCs | [TODO](TODO.md) |
+| Open tickets and design RFCs | [work/tickets](work/tickets) |

@@ -4,7 +4,7 @@ This is the measurement record for the completed frontend work through
 `c4ede4a`, with a baseline at `576c99d`. Its timings and validation outcomes are
 historical, not fresh results for every later commit. Current durable constraints
 live in [architecture](architecture.md#dashboard), and remaining work lives in
-[TODO](../TODO.md).
+[work/tickets](../work/tickets).
 
 ## Commands
 

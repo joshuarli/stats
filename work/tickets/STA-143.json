@@ -1,0 +1,16 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/stats",
+    "id": "STA-143"
+  },
+  "title": "Report combined Stuff service resource usage",
+  "priority": "P3",
+  "state": "open",
+  "problem": "The Stuff guest runs `stuff-native.reader-a`, `stuff-native.reader-b` and `stuff-native.publisher` as separate OpenRC units. Stats records a separate resource series for each. The agent maps each configured service to one cgroup, so it cannot report those three units as a single series. Where: agent/src/config.rs (`ServiceConfig`, `resolve_services`); [Stuff guest unit inventory](https://github.com/laputa-systems/stuff/blob/9e4cfa3d377c0a1db0e7506b04057f91b42f8ad2/docs/evidence/native-host-observation-20261205.md).",
+  "recommendation": "Use a shared parent cgroup or support multiple units per service.",
+  "scope": [
+    "agent/src/config.rs"
+  ]
+}

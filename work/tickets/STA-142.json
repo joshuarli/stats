@@ -1,0 +1,18 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/stats",
+    "id": "STA-142"
+  },
+  "title": "Design per-service disk usage",
+  "priority": "P3",
+  "state": "open",
+  "problem": "Stats reports disk usage per mounted filesystem only, so space a service uses on a shared filesystem cannot be attributed to it; Stuff's 20 GB had to be measured by hand. A periodic walk was rejected because its cost grows with file count. Where: [RFC](docs/rfc/STA-142-service-disk-usage.md); agent/src/config.rs (`services`); docs/protocol.md.",
+  "recommendation": "Decide among project quotas, per-service volumes, filesystem accounting, change-event accounting and service-reported usage as laid out in the RFC, then implement the chosen mechanism with its protocol change.",
+  "scope": [
+    "docs/rfc/STA-142-service-disk-usage.md",
+    "agent/src/config.rs",
+    "docs/protocol.md"
+  ]
+}
