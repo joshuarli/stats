@@ -273,6 +273,17 @@ impl Stop {
     }
 }
 
+impl Stop {
+    /// Blocks until `source` is readable or a stop is requested.
+    pub(crate) fn wait_readable(&self, source: &impl AsRawFd) {
+        let mut wait = [self.wake_read.as_raw_fd(), source.as_raw_fd()].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+        // SAFETY: poll(2) reads and writes the two pollfds it is given.
+        if unsafe { libc::poll(wait.as_mut_ptr(), 2, -1) } < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            thread::sleep(Duration::from_millis(250));
+        }
+    }
+}
+
 struct Uploads {
     report: RunReport,
     failure_log: FailureLog,

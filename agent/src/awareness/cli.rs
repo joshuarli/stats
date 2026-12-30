@@ -22,7 +22,7 @@ pub struct Subcommand {
 pub const SUBCOMMANDS: &[Subcommand] = &[
     Subcommand { name: "status", usage: "stats status [--json] [--socket PATH]", description: "Show pressure, freshness, coverage and active warnings.", example: "stats status --json", run: command_status },
     Subcommand { name: "ps", usage: "stats ps [--json] [--group-by agent|repo] [--socket PATH]", description: "List observed processes with ownership and attribution.", example: "stats ps --group-by agent", run: command_ps },
-    Subcommand { name: "warnings", usage: "stats warnings [--json] [--active|--all] [--follow] [--after N] [--socket PATH]", description: "Print warnings; --follow streams until interrupted (Ctrl-C exits 130).", example: "stats warnings --follow --after 0", run: command_warnings },
+    Subcommand { name: "warnings", usage: "stats warnings [--json] [--active|--all] [--follow] [--after N] [--pid PID] [--socket PATH]", description: "Print warnings; --pid keeps host warnings and those about PID or its descendants; --follow streams until interrupted (Ctrl-C exits 130).", example: "stats warnings --follow --after 0", run: command_warnings },
     Subcommand { name: "explain", usage: "stats explain --pid PID [--json] [--socket PATH]", description: "Explain one process identity, evidence and owner.", example: "stats explain --pid 1234", run: command_explain },
     Subcommand { name: "register", usage: "stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] [--parent ID] [--lane NAME] [--coordinator ID] [--socket PATH]", description: "Register a process root and its bounded owner labels.", example: "stats register --pid 1234 --run run-42 --agent worker", run: command_register },
     Subcommand { name: "unregister", usage: "stats unregister --pid PID [--start N] [--socket PATH]", description: "Remove a registered process root.", example: "stats unregister --pid 1234", run: command_unregister },
@@ -333,7 +333,7 @@ fn follow_warnings(path: Option<&Path>, after: Option<u64>, json: bool) -> i32 {
 }
 
 fn command_warnings(rest: &[String]) -> i32 {
-    let (flags, values) = match parse_simple(rest, &["--json", "--active", "--all", "--follow"], &["--socket", "--after"]) {
+    let (flags, values) = match parse_simple(rest, &["--json", "--active", "--all", "--follow"], &["--socket", "--after", "--pid"]) {
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
@@ -349,6 +349,12 @@ fn command_warnings(rest: &[String]) -> i32 {
         },
         None => None,
     };
+    let pid = match values.get("--pid").map(|text| text.parse::<u32>()) {
+        Some(Ok(_)) if follow || after.is_some() || flags.iter().any(|flag| flag == "--all") => return usage_error("--pid lists active warnings only"),
+        Some(Ok(value)) => Some(value),
+        Some(Err(_)) => return usage_error("--pid needs a process id"),
+        None => None,
+    };
     let path = socket_path(&values);
     if follow {
         return follow_warnings(path.as_deref(), after, json);
@@ -356,12 +362,16 @@ fn command_warnings(rest: &[String]) -> i32 {
     let mut request = Request::new(Operation::Warnings);
     request.active = Some(!flags.iter().any(|flag| flag == "--all"));
     request.after = after;
+    request.pid = pid;
     let response = match server::call(path.as_deref(), &request) {
         Ok(response) => response,
         Err(error) => return client_error(error),
     };
     if let Some(gap) = response.gap_from_sequence {
         eprintln!("stats: cursor is outside the journal (oldest retained sequence {gap}); printing the active snapshot");
+    }
+    if response.stale == Some(true) {
+        eprintln!("stats: collector samples are old; this list may be out of date");
     }
     let warnings = response.warnings.unwrap_or_default();
     if json {

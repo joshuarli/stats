@@ -421,7 +421,7 @@ pub struct Response {
     /// The newest journal sequence; a follower resumes after it.
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub cursor: Option<u64>,
-    /// Set on follow frames: whether the collector lacks a current pressure or process sample.
+    /// Set on follow frames and process-scoped warnings: whether the collector lacks a current pressure or process sample.
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub stale: Option<bool>,
 }

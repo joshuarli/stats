@@ -101,7 +101,7 @@ Every request has `{ "version": 1, "op": ... }`. CLI options:
 ```sh
 stats status [--json] [--socket PATH]
 stats ps [--json] [--group-by agent|repo] [--socket PATH]
-stats warnings [--json] [--active|--all] [--follow] [--after N] [--socket PATH]
+stats warnings [--json] [--active|--all] [--follow] [--after N] [--pid PID] [--socket PATH]
 stats explain --pid PID [--json] [--socket PATH]
 stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] \
   [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] \
@@ -116,6 +116,12 @@ journal/subscriber, skipped ticks) and active/recent warnings. `ps` returns at
 most 512 observed processes with owner, attribution and age. `explain` resolves a
 PID to its current identity and evidence; if the PID disappeared it fails
 instead of inventing a process.
+
+`warnings --pid PID` is the query for hooks and supervisors. It returns active
+host-wide warnings plus those whose subject is `PID` or its verified descendant,
+so a launcher sees its workers' warnings and an unrelated session does not. The
+response also carries `stale` and the registration of `PID` when it is a
+registered root. It reads collector state only and never starts a scan.
 
 ## Portable behavior examples
 

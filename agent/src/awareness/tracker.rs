@@ -975,9 +975,24 @@ impl Tracker {
             .find(|key| key.pid == pid && start.is_none_or(|start| start == key.start))
     }
 
+    /// Active episodes that concern `pid`: host-wide ones, and those whose subject is the process or its descendant.
+    pub fn warnings_for(&self, pid: u32, now: u64) -> Option<Vec<WarningView>> {
+        let key = self.live(pid)?.snapshot.key();
+        let mut warnings = self.active_warnings(now);
+        warnings.retain(|warning| warning.subject.as_ref().is_none_or(|subject| self.descends_from(subject.key, key)));
+        Some(warnings)
+    }
+
+    pub fn registration(&self, pid: u32) -> Option<Registration> {
+        self.live(pid).and_then(|track| self.registrations.get(&track.snapshot.key())).cloned()
+    }
+
     pub fn is_rooted_at(&self, pid: u32, root: ProcessKey) -> bool {
-        let Some(track) = self.live(pid) else { return false };
-        let mut current = track.snapshot.key();
+        self.live(pid).is_some_and(|track| self.descends_from(track.snapshot.key(), root))
+    }
+
+    fn descends_from(&self, key: ProcessKey, root: ProcessKey) -> bool {
+        let mut current = key;
         for _ in 0..MAX_ANCESTRY {
             if current == root {
                 return true;
@@ -1520,6 +1535,22 @@ mod tests {
         let active = tracker.active_warnings(3_500).remove(0);
         assert_eq!(active.owner.unwrap().run_id.as_deref(), Some("run-1"));
         assert_eq!(active.confidence, Confidence::Verified);
+    }
+
+    #[test]
+    fn process_scoped_warnings_reach_ancestors_and_exclude_unrelated_sessions() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let others = [process(50, 1, 5, 1), process(100, 50, 10, 500), process(200, 50, 10, 500)];
+        for tick in 0..=3 {
+            let mut listed = others.to_vec();
+            listed.push(process(101, 100, 20, 1_000 + tick * 100));
+            tracker.observe_processes(&scan(tick * 1_000, listed));
+        }
+        let concerned = |tracker: &Tracker, pid| tracker.warnings_for(pid, 3_000).map(|warnings| warnings.len());
+        assert_eq!([50, 100, 101, 200].map(|pid| concerned(&tracker, pid)), [Some(1), Some(1), Some(1), Some(0)]);
+        assert_eq!(concerned(&tracker, 999), None);
+        tracker.observe_pressure(pressure(3_000, PressureLevel::Critical));
+        assert_eq!([100, 200].map(|pid| concerned(&tracker, pid)), [Some(2), Some(1)]);
     }
 
     #[test]

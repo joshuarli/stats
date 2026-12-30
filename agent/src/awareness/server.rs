@@ -329,9 +329,7 @@ fn server_loop(listener: UnixListener, shared: Arc<Shared>, stop: &'static Stop,
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                if !stop.sleep(Duration::from_millis(100)) {
-                    break;
-                }
+                stop.wait_readable(&listener);
             }
             Err(_) => {
                 if !stop.sleep(Duration::from_millis(250)) {
@@ -538,7 +536,14 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
         }
         Operation::Warnings => {
             let mut response = Response::ok();
-            if let Some(after) = request.after {
+            if let Some(pid) = request.pid {
+                let Some(warnings) = state.tracker.warnings_for(pid, now_mono) else {
+                    return Response::error("pid is not currently observed");
+                };
+                response.warnings = Some(warnings);
+                response.registration = state.tracker.registration(pid);
+                response.stale = Some(state.tracker.evidence_stale(now_mono));
+            } else if let Some(after) = request.after {
                 replay(&state.tracker, after, now_mono, &mut response);
             } else if request.active.unwrap_or(true) {
                 response.warnings = Some(state.tracker.active_warnings(now_mono));
