@@ -75,6 +75,24 @@ loss coverage, cursor replay/gap, bounded malformed requests and slow
 subscriber drop, and same-boot restart reconciliation. The portable contract and
 the Mac R0 record are in [awareness.md](awareness.md).
 
+`bench/awareness-contention.sh pressure|growth [CYCLES] [AGENT_BINARY]` runs a
+static Linux agent with production settings in a disposable VM of 2 CPUs and 1 GB
+(`pressure`) or 4 GB (`growth`). It needs `qemu` with hardware acceleration and
+Docker, and by default the binary from `make agent-build` for the host's
+architecture. `pressure` first runs a busy host with free memory, which must not
+warn. It then repeats episodes of memory thrashing alone, with 16 CPU-bound
+processes, and also with process churn, a full journal and a slow subscriber,
+while uploads stall throughout; it ends by freezing and by killing the agent.
+`growth` starts one growing child under a registered parent, on an idle and on a
+busy host. Every induced episode that no follower hears of counts as missed. A
+locked, high-priority process reads the kernel's pressure figures every 100 ms, so
+latency is measured from there. The script fails on a miss, a
+pressure warning later than 5 seconds, a growth warning later than 200 seconds or
+without its owner, any episode that was not induced, a missing end or recovery, or
+a lost or duplicated episode; the `end` line of the JSON lines in
+`.work/tmp/awareness-contention/result.jsonl` names each. Contention stays inside
+the VM.
+
 For a live local check, point an agent config at a closed loopback endpoint,
 run it with `XDG_RUNTIME_DIR` set to scratch under `.work/tmp`, and use `stats
 status --json`, `stats ps --json` and `stats explain --pid PID` against that
