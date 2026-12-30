@@ -1,0 +1,17 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/stats",
+    "id": "STA-145"
+  },
+  "title": "Compare and display native runtime series",
+  "priority": "P4",
+  "state": "open",
+  "problem": "The authenticated API and `statsctl native series` read stored families with exact release and process identity. NS4 accepted the deployed reader's attribution, correctness and rollback. Its paired startup and request CPU results were within the observed spread. The dashboard view and a controlled two-release comparison using the stored series remain open. Where: cloudflare/src/metrics/store-core.ts (`nativeSeries`); cloudflare/src/cli/commands/native-series.ts; docs/roadmap.md#campaign-native-stats (NS4).",
+  "recommendation": "Add the compact dashboard view, run one controlled improvement comparison with exact process identity, then decide whether to keep the families.",
+  "scope": [
+    "cloudflare/src/metrics/store-core.ts",
+    "cloudflare/src/cli/commands/native-series.ts"
+  ]
+}

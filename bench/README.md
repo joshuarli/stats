@@ -262,7 +262,7 @@ that two runs agree and that one planted SQL statement per ingest raises
 These local probes exercised source revision `4f111c4` under Linux and Node
 24.22.1, not the release pin of 26.13.1. They count repeated work and response
 bytes; they do not measure production latency, throughput, billed rows or
-savings. Findings and acceptance conditions are in [TODO](../TODO.md).
+savings. Findings and acceptance conditions are in [work/tickets](../work/tickets).
 
 | Path | Input and observation | Ticket |
 | --- | --- | --- |

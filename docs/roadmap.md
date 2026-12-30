@@ -863,13 +863,13 @@ Post-cutover quality pass (2026-11-26, after an independent review of
 - **Diagnostics:** `request_failed` records now carry the method, the path
   and the cause (`1d18d6e6`). Two earlier processes that logged it shut down
   slowly once; the cause is unknown until it recurs with the new detail.
-Follow-ups are tracked in [TODO.md](../TODO.md).
+Follow-ups are tracked in [work/tickets](../work/tickets).
 
 ## Campaign: Simplification and self-optimization
 
 ### Goal and state
 
-Make Stats, OpenOrange and Rivet straightforward to change, diagnose and recover. S0 is complete. Reevaluate S1 and S5 against the Node topology before resuming. The ticket backlog is [TODO.md](../TODO.md).
+Make Stats, OpenOrange and Rivet straightforward to change, diagnose and recover. S0 is complete. Reevaluate S1 and S5 against the Node topology before resuming. The ticket backlog is [work/tickets](../work/tickets).
 
 ### Outcome
 
@@ -933,7 +933,7 @@ durability/recovery proof. They are not prerequisites for this campaign.
 | The supported standby Engine has manually maintained configuration | [standby incident record](openorange.md#standby-incident-2026-11-21) records an untracked Engine definition and manually applied limits | Reproduction and recovery currently depend on facts outside the checkout. |
 | The fast profile is deliberately small | [promotion profile](../deploy/orange/qualification/profiles/promotion.json): 60-second warmup, 600-second measurement, 10 requests/second, 25% relative resource tolerances | Retain its useful functional checks; add representative and failure-specific qualification. Do not label a pass as a performance win. |
 | Metric history has a different recovery contract | [metric store](../cloudflare/src/metrics/store-core.ts) retains 24 hours; [logical backup](../cloudflare/src/cli/commands/backup.ts) covers Installation and observations | Freeze optimization evidence independently of metric retention; explicitly define metrics recovery before claiming all-state portability. |
-| Observation overhead is still unqualified | [STA-128](../TODO.md), [resumption](roadmap.md#campaign-performance) | Preserve the <3% CPU and <5% latency targets and the failed-study record. The 38.8% insertion-batching component win does not close this gate. |
+| Observation overhead is still unqualified | [STA-128](../work/tickets/STA-128.json), [resumption](roadmap.md#campaign-performance) | Preserve the <3% CPU and <5% latency targets and the failed-study record. The 38.8% insertion-batching component win does not close this gate. |
 
 The November 18 clocksource/HPET incident has a separate recorded mechanism.
 Do not use it to claim the November 21 spin is explained. Native deployment also
@@ -1404,7 +1404,7 @@ the item is listed under Needs environment.
 | INF-9 | 6 | Resumable rollout transaction (`staged` → `qualified` → `prepared` → `activated` → `verifying` → `promoted` / `recovering`), host maintenance lock, journal outside Stats and Rivet, watchdog | Stuff | Interrupt-and-resume tests at every transition; concurrent lock refusal | landed; receipt-bound, watchdog recovery shown live |
 | INF-10 | 7 | State-safe promotion and recovery: previous runtime reads candidate-written state, one authoritative writer, bounded write pause | Stats + Stuff | Good candidate promotes, bad one rejected pre-production, post-activation failure recovers without losing acknowledged writes | promoted `rt-2c70c316ce8d`; unattended watchdog recovery shown |
 | INF-11 | 8 | Qualify the existing private Rivet Engine patches through the loop | Stuff | INF-1 `pass` on the Engine release class | qualified; production held |
-| STA-130 | ops | Supervise the standby VM; alert on Stats downtime | Stats | See TODO.md | open |
+| STA-130 | ops | Supervise the standby VM; alert on Stats downtime | Stats | See [STA-130](../work/tickets/STA-130.json) | open |
 
 ### Rulings
 
@@ -1443,7 +1443,7 @@ Keep the frozen corpus, failed receipts and existing attempt budgets. W2 has at 
 
 ### Next acceptance
 
-STA-128 requires five interleaved enabled/disabled pairs, ten real browsers, representative ingestion, separate Stats and Engine CPU, exact outputs, and collector-failure parity. Report inconclusive when same-variant spread exceeds 3% CPU or 5% latency. P9 requires ten ordinary restart cycles with exact acknowledged state and readiness below 15 seconds. P8 needs a valid representative 24-hour soak and complete queue coverage. See [STA-128](../TODO.md), the [overhead evidence](../bench/results/2026-11-17-observation-overhead/README.md), [fence diagnosis](../bench/results/2026-11-17-term-fence-diagnosis/README.md), and [closeout evidence](../bench/results/2026-11-16-campaign-closeout/README.md).
+STA-128 requires five interleaved enabled/disabled pairs, ten real browsers, representative ingestion, separate Stats and Engine CPU, exact outputs, and collector-failure parity. Report inconclusive when same-variant spread exceeds 3% CPU or 5% latency. P9 requires ten ordinary restart cycles with exact acknowledged state and readiness below 15 seconds. P8 needs a valid representative 24-hour soak and complete queue coverage. See [STA-128](../work/tickets/STA-128.json), the [overhead evidence](../bench/results/2026-11-17-observation-overhead/README.md), [fence diagnosis](../bench/results/2026-11-17-term-fence-diagnosis/README.md), and [closeout evidence](../bench/results/2026-11-16-campaign-closeout/README.md).
 
 ### Acceptance goals
 
