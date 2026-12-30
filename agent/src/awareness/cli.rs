@@ -29,7 +29,7 @@ pub const SUBCOMMANDS: &[Subcommand] = &[
 ];
 
 /// Every subcommand honors these, so its help states them.
-pub const ENVIRONMENT: &str = "Without --socket the client uses $XDG_RUNTIME_DIR/stats/awareness-v1.sock, or $HOME/.local/state/stats/awareness-v1.sock when XDG_RUNTIME_DIR is unset.";
+pub const ENVIRONMENT: &str = "Without --socket the client uses $XDG_RUNTIME_DIR/stats/awareness-v1.sock, or $HOME/.local/state/stats/awareness-v1.sock when XDG_RUNTIME_DIR is unset; if no collector answers there, it uses the host's shared /run/stats/awareness-v1.sock.";
 
 fn usage_error(message: &str) -> i32 {
     eprintln!("stats: {message}; run the command with --help for its usage");

@@ -12,6 +12,21 @@ pub struct PressureReading {
     pub swap_out_bytes: Option<u64>,
 }
 
+/// Classifies Linux memory stall percentages over ten seconds. `full` counts only the time in which
+/// no task could run, so runnable CPU-bound tasks hide a stall from it. `some` still shows that stall,
+/// but a single stalled task raises it, so it needs scarce memory beside it.
+#[cfg(any(target_os = "linux", test))]
+fn memory_stall_level(some: Option<f64>, full: Option<f64>, available: Option<u64>, total: u64) -> PressureLevel {
+    let scarce = available.is_some_and(|available| available < total / 5);
+    match (some, full) {
+        (_, Some(full)) if full >= 10.0 => PressureLevel::Critical,
+        (Some(some), _) if some >= 20.0 && scarce => PressureLevel::Critical,
+        (_, Some(full)) if full >= 2.0 => PressureLevel::Warn,
+        (None, None) => PressureLevel::Unknown,
+        _ => PressureLevel::Normal,
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
@@ -292,16 +307,7 @@ mod imp {
             Some(text) => (psi_avg10(text, "some"), psi_avg10(text, "full")),
             None => (None, None),
         };
-        let level = match full {
-            Some(full) if full >= 10.0 => PressureLevel::Critical,
-            Some(full) if full >= 2.0 => PressureLevel::Warn,
-            Some(_) => PressureLevel::Normal,
-            None => match (some, available) {
-                (Some(some), _) if some >= 25.0 => PressureLevel::Critical,
-                (Some(_), _) => PressureLevel::Normal,
-                (None, _) => PressureLevel::Unknown,
-            },
-        };
+        let level = super::memory_stall_level(some, full, available, total_bytes);
         Some(PressureReading {
             mono_ms,
             wall_ms,
@@ -459,6 +465,21 @@ mod tests {
         assert!(!cores.is_empty() && cpu.user + cpu.system + cpu.idle > 0);
         assert!(reading.performance_cores.is_none_or(|fast| (fast as usize) < cores.len()));
         assert!(memory.available_bytes <= memory.total_bytes && memory.swap_used_bytes <= memory.swap_total_bytes);
+    }
+
+    #[test]
+    fn a_stall_hidden_from_full_by_busy_cpus_is_critical_only_when_memory_is_scarce() {
+        let level = |some, full, available| memory_stall_level(Some(some), Some(full), Some(available), 990);
+        assert_eq!(level(33.96, 9.34, 94), PressureLevel::Critical);
+        assert_eq!(level(78.63, 3.97, 108), PressureLevel::Critical);
+        assert_eq!(level(33.96, 9.34, 197), PressureLevel::Critical);
+        assert_eq!(level(33.96, 9.34, 198), PressureLevel::Warn);
+        assert_eq!(level(33.96, 9.34, 866), PressureLevel::Warn);
+        assert_eq!(level(33.96, 0.0, 866), PressureLevel::Normal);
+        assert_eq!(level(19.9, 9.9, 94), PressureLevel::Warn);
+        assert_eq!(level(12.0, 10.0, 866), PressureLevel::Critical);
+        assert_eq!(level(0.0, 0.0, 94), PressureLevel::Normal);
+        assert_eq!(memory_stall_level(None, None, Some(94), 990), PressureLevel::Unknown);
     }
 
     #[test]

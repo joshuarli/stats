@@ -75,6 +75,35 @@ loss coverage, cursor replay/gap, bounded malformed requests and slow
 subscriber drop, and same-boot restart reconciliation. The portable contract and
 the Mac R0 record are in [awareness.md](awareness.md).
 
+The `awareness_contention` example runs a static Linux agent with production
+settings in a disposable VM of 2 CPUs and 1 GB (`pressure`) or 4 GB (`growth`):
+
+```sh
+cd agent && cargo run --release --example awareness_contention -- pressure|growth [CYCLES] [AGENT_BINARY]
+```
+
+It needs `qemu` with hardware acceleration, Docker (to fetch the VM's kernel) and
+the `ARCH-unknown-linux-musl` Rust target; by default it tests the binary from
+`make agent-build` for the host's architecture. The same program is the VM's init
+process.
+
+`pressure` first runs a busy host with free memory, which must not warn. It then
+repeats episodes of memory thrashing alone, with 16 CPU-bound processes, and also
+with process churn, a full journal and a slow subscriber, while uploads stall
+throughout; it ends by freezing and by killing the agent. `growth` starts one
+growing child under a registered parent, on an idle and on a busy host. A locked,
+high-priority process reads the kernel's pressure figures every 100 ms, so latency
+is measured from there.
+
+The check prints one line per measurement. It fails on an induced episode that the
+follower does not hear of, a pressure warning later than 5 seconds, a growth
+warning later than 200 seconds or without its owner, an episode that was not
+induced, a missing end or recovery, or a lost or duplicated episode; each has its
+own `failure` line. Contention stays inside the VM.
+
+On macOS the same profiles exhaust the machine they run on, so they run only on a
+disposable runner: `gh workflow run awareness-macos.yml`.
+
 For a live local check, point an agent config at a closed loopback endpoint,
 run it with `XDG_RUNTIME_DIR` set to scratch under `.work/tmp`, and use `stats
 status --json`, `stats ps --json` and `stats explain --pid PID` against that

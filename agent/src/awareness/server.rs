@@ -36,6 +36,11 @@ const FOLLOW_SILENCE_LIMIT: Duration = Duration::from_secs(30);
 const LINKS_CHECKPOINT_INTERVAL: Duration = Duration::from_secs(30);
 const CHECKPOINT_RETRY_LIMIT: Duration = Duration::from_secs(30);
 
+/// Names the socket of a collector that serves every local user. Its directory must already exist.
+const SHARED_SOCKET_VARIABLE: &str = "STATS_AWARENESS_SOCKET";
+/// Where clients look for a collector that runs as a system service.
+const SHARED_SOCKET: &str = "/run/stats/awareness-v1.sock";
+
 struct Subscriber {
     id: u64,
     sender: SyncSender<WarningView>,
@@ -71,7 +76,76 @@ struct ScanProgress {
     waiting: usize,
 }
 
+/// Who may connect, and what they may read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Only the collector's own user, who reads everything.
+    OwnUser,
+    /// Every local user. Each reads host-wide state and its own processes; root and the collector's user read everything.
+    AllUsers,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Viewer {
+    Everything,
+    User(u32),
+}
+
+impl Viewer {
+    fn admit(access: Access, peer_uid: u32) -> Option<Self> {
+        // SAFETY: geteuid takes no arguments and always succeeds.
+        let own_uid = unsafe { libc::geteuid() };
+        match access {
+            _ if peer_uid == own_uid => Some(Self::Everything),
+            Access::OwnUser => None,
+            Access::AllUsers if peer_uid == 0 => Some(Self::Everything),
+            Access::AllUsers => Some(Self::User(peer_uid)),
+        }
+    }
+
+    /// An unknown user matches only a viewer who sees everything.
+    fn sees_user(self, uid: Option<u32>) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::User(own) => uid == Some(own),
+        }
+    }
+
+    /// A process is shown to its own user and to the user whose session it runs under.
+    fn sees_process(self, process: &ProcessView) -> bool {
+        self.sees_user(Some(process.uid)) || self.sees_user(process.owner_uid)
+    }
+
+    /// Whether to show the warning; hides another user's session labels in one that is shown.
+    fn admit_warning(self, warning: &mut WarningView) -> bool {
+        let Some(subject) = &mut warning.subject else { return true };
+        if self.sees_user(subject.owner_uid) {
+            return true;
+        }
+        subject.owner = None;
+        warning.owner = None;
+        self.sees_user(subject.uid)
+    }
+
+    fn redact(self, response: &mut Response) {
+        if let Some(status) = &mut response.status {
+            status.active_warnings.retain_mut(|warning| self.admit_warning(warning));
+            status.recent_events.retain_mut(|warning| self.admit_warning(warning));
+        }
+        if let Some(warnings) = &mut response.warnings {
+            warnings.retain_mut(|warning| self.admit_warning(warning));
+        }
+        for process in response.processes.iter_mut().flatten() {
+            if !self.sees_user(process.owner_uid) {
+                process.owner = None;
+            }
+        }
+        response.registration.take_if(|registration| !self.sees_user(registration.uid));
+    }
+}
+
 struct Shared {
+    access: Access,
     state: Mutex<State>,
     scans: Mutex<ScanProgress>,
     scan_finished: Condvar,
@@ -81,8 +155,8 @@ struct Shared {
 }
 
 impl Shared {
-    fn new(tracker: Tracker, heartbeat_interval: Duration) -> Self {
-        Self { state: Mutex::new(State::new(tracker)), scans: Mutex::new(ScanProgress::default()), scan_finished: Condvar::new(), host: HostCache::default(), active_connections: AtomicUsize::new(0), heartbeat_interval }
+    fn new(tracker: Tracker, heartbeat_interval: Duration, access: Access) -> Self {
+        Self { access, state: Mutex::new(State::new(tracker)), scans: Mutex::new(ScanProgress::default()), scan_finished: Condvar::new(), host: HostCache::default(), active_connections: AtomicUsize::new(0), heartbeat_interval }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -219,24 +293,29 @@ pub fn default_socket_path() -> Option<PathBuf> {
     Some(PathBuf::from(home).join(".local/state/stats/awareness-v1.sock"))
 }
 
-fn ensure_socket_dir(path: &Path) -> std::io::Result<()> {
+fn ensure_socket_dir(path: &Path, access: Access) -> std::io::Result<()> {
     let Some(dir) = path.parent() else {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "socket path has no parent"));
     };
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true).mode(0o700);
-    builder.create(dir)?;
+    if access == Access::OwnUser {
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700);
+        builder.create(dir)?;
+    }
     let metadata = fs::symlink_metadata(dir)?;
     // SAFETY: geteuid takes no arguments and always succeeds.
     if !metadata.is_dir() || metadata.uid() != unsafe { libc::geteuid() } {
         return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "awareness socket directory is not owned by this user"));
     }
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-    Ok(())
+    match access {
+        Access::OwnUser => fs::set_permissions(dir, fs::Permissions::from_mode(0o700)),
+        Access::AllUsers if metadata.mode() & 0o022 != 0 => Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "awareness socket directory is writable by other users")),
+        Access::AllUsers => Ok(()),
+    }
 }
 
-fn bind_listener(path: &Path) -> std::io::Result<UnixListener> {
-    ensure_socket_dir(path)?;
+fn bind_listener(path: &Path, access: Access) -> std::io::Result<UnixListener> {
+    ensure_socket_dir(path, access)?;
     if let Ok(metadata) = fs::symlink_metadata(path) {
         if metadata.file_type().is_socket() {
             if UnixStream::connect(path).is_ok() {
@@ -248,12 +327,17 @@ fn bind_listener(path: &Path) -> std::io::Result<UnixListener> {
         }
     }
     let listener = UnixListener::bind(path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    let mode = match access {
+        Access::OwnUser => 0o600,
+        Access::AllUsers => 0o666,
+    };
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
     Ok(listener)
 }
 
 pub struct ServiceOptions {
     pub socket_path: PathBuf,
+    pub access: Access,
     pub settings: RuleSettings,
     pub pressure_interval: Duration,
     pub process_interval: Duration,
@@ -265,6 +349,7 @@ impl Default for ServiceOptions {
     fn default() -> Self {
         Self {
             socket_path: default_socket_path().unwrap_or_else(|| PathBuf::from("stats-awareness-v1.sock")),
+            access: Access::OwnUser,
             settings: RuleSettings::default(),
             pressure_interval: PRESSURE_INTERVAL,
             process_interval: PROCESS_INTERVAL,
@@ -275,8 +360,12 @@ impl Default for ServiceOptions {
 }
 
 pub fn start(host_id: Option<String>, stop: &'static Stop) -> Option<ServiceHandle> {
-    let socket_path = default_socket_path()?;
-    let options = ServiceOptions { socket_path, ..ServiceOptions::default() };
+    let shared_path = std::env::var_os(SHARED_SOCKET_VARIABLE).map(PathBuf::from).filter(|path| path.is_absolute());
+    let (socket_path, access) = match shared_path {
+        Some(path) => (path, Access::AllUsers),
+        None => (default_socket_path()?, Access::OwnUser),
+    };
+    let options = ServiceOptions { socket_path, access, ..ServiceOptions::default() };
     match start_service(options, host_id, stop) {
         Ok(handle) => Some(handle),
         Err(error) => {
@@ -288,7 +377,7 @@ pub fn start(host_id: Option<String>, stop: &'static Stop) -> Option<ServiceHand
 
 pub fn start_service(options: ServiceOptions, host_id: Option<String>, stop: &'static Stop) -> std::io::Result<ServiceHandle> {
     let boot_id = options.source.boot_identity();
-    let listener = bind_listener(&options.socket_path)?;
+    let listener = bind_listener(&options.socket_path, options.access)?;
     listener.set_nonblocking(true)?;
     let bound_metadata = fs::metadata(&options.socket_path)?;
     let bound_identity = (bound_metadata.dev(), bound_metadata.ino());
@@ -298,7 +387,7 @@ pub fn start_service(options: ServiceOptions, host_id: Option<String>, stop: &'s
         tracker.restore_checkpoint(checkpoint);
     }
     tracker.begin_journal_at(options.source.wall_ms().unwrap_or(1));
-    let shared = Arc::new(Shared::new(tracker, options.heartbeat_interval));
+    let shared = Arc::new(Shared::new(tracker, options.heartbeat_interval, options.access));
     let mut threads = Vec::with_capacity(4);
 
     {
@@ -554,11 +643,10 @@ fn handle_connection(stream: UnixStream, shared: &Shared, stop: &'static Stop, s
         let _ = write_response(&stream, &Response::error("peer credentials unavailable"));
         return;
     };
-    // SAFETY: geteuid takes no arguments and always succeeds.
-    if peer_uid != unsafe { libc::geteuid() } {
+    let Some(viewer) = Viewer::admit(shared.access, peer_uid) else {
         let _ = write_response(&stream, &Response::error("access denied"));
         return;
-    }
+    };
     let line = match read_line_bounded(&mut BufReader::new(DeadlineStream::new(&stream, REQUEST_DEADLINE)), MAX_REQUEST_BYTES) {
         Ok(Some(line)) => line,
         Ok(None) => return,
@@ -579,14 +667,15 @@ fn handle_connection(stream: UnixStream, shared: &Shared, stop: &'static Stop, s
         return;
     }
     if request.op == Operation::Follow {
-        handle_follow(stream, shared, stop, source, request);
+        handle_follow(stream, shared, stop, source, request, viewer);
         return;
     }
-    let response = handle_request(shared, source, &request, peer_uid, peer_pid);
+    let mut response = handle_request(shared, source, &request, viewer, peer_uid, peer_pid);
+    viewer.redact(&mut response);
     let _ = write_response(&stream, &response);
 }
 
-fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_uid: u32, peer_pid: Option<u32>) -> Response {
+fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, viewer: Viewer, peer_uid: u32, peer_pid: Option<u32>) -> Response {
     if request.op == Operation::Host {
         return match shared.host.read(source) {
             Ok(host) => Response { host: Some(host), ..Response::ok() },
@@ -610,6 +699,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
         }
         Operation::Ps => {
             let mut processes = state.tracker.processes(now_mono);
+            processes.retain(|process| viewer.sees_process(process));
             processes.truncate(MAX_PS_PROCESSES);
             let mut response = Response::ok();
             response.coverage = Some(state.tracker.coverage(now_mono));
@@ -617,7 +707,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
             response
         }
         Operation::Warnings => {
-            let recipient = match request.pid.map(|pid| state.tracker.live_key(pid)) {
+            let recipient = match request.pid.map(|pid| state.tracker.explain(pid, now_mono).filter(|process| viewer.sees_process(process)).map(|process| process.key)) {
                 Some(None) => return Response::error("pid is not currently observed"),
                 Some(key) => key,
                 None => None,
@@ -625,7 +715,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
             let mut response = Response::ok();
             response.cursor = Some(state.tracker.cursor());
             response.stale = Some(state.tracker.evidence_stale(now_mono));
-            response.registration = recipient.and_then(|key| state.tracker.owning_registration(key));
+            response.registration = recipient.and_then(|key| state.tracker.owning_registration(key)).cloned();
             if let Some(after) = request.after {
                 replay(&state.tracker, after, recipient, now_mono, &mut response);
             } else if request.active.unwrap_or(true) {
@@ -637,7 +727,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
         }
         Operation::Explain => {
             let Some(pid) = request.pid else { return Response::error("pid is required") };
-            match state.tracker.explain(pid, now_mono) {
+            match state.tracker.explain(pid, now_mono).filter(|process| viewer.sees_process(process)) {
                 Some(view) => {
                     let mut response = Response::ok();
                     response.processes = Some(vec![view]);
@@ -675,10 +765,10 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
         Operation::Unregister => {
             let Some(pid) = request.pid else { return Response::error("pid is required") };
             let start = request.registration.as_ref().and_then(|registration| registration.start);
-            let Some(root) = state.tracker.registration_root(pid, start) else {
+            let Some(registration) = state.tracker.registration(pid, start).filter(|registration| viewer.sees_user(registration.uid)) else {
                 return Response::error("registration not found");
             };
-            if !peer_pid.is_some_and(|peer| state.tracker.is_rooted_at(peer, root)) {
+            if !peer_pid.is_some_and(|peer| state.tracker.is_rooted_at(peer, registration.root)) {
                 return Response::error("peer is not rooted at pid");
             }
             let removed = state.tracker.unregister(pid, start);
@@ -728,7 +818,7 @@ fn follow_frame(tracker: &Tracker, now_mono: u64) -> Response {
     response
 }
 
-fn handle_follow(stream: UnixStream, shared: &Shared, stop: &'static Stop, source: &dyn Source, request: Request) {
+fn handle_follow(stream: UnixStream, shared: &Shared, stop: &'static Stop, source: &dyn Source, request: Request, viewer: Viewer) {
     let now = || source.monotonic_ms().unwrap_or(0);
     let (subscriber_id, receiver, initial) = {
         let mut state = shared.lock();
@@ -752,13 +842,17 @@ fn handle_follow(stream: UnixStream, shared: &Shared, stop: &'static Stop, sourc
     let mut next = Some(initial);
     let mut heartbeat_due = Instant::now() + shared.heartbeat_interval;
     while !stop.requested() {
-        if let Some(frame) = next.take() {
+        if let Some(mut frame) = next.take() {
+            viewer.redact(&mut frame);
             if write_response(&stream, &frame).is_err() {
                 break;
             }
         }
         match receiver.recv_timeout(heartbeat_due.saturating_duration_since(Instant::now()).min(Duration::from_secs(1))) {
-            Ok(event) => {
+            Ok(mut event) => {
+                if !viewer.admit_warning(&mut event) {
+                    continue;
+                }
                 let mut response = Response::ok();
                 response.event = Some(event);
                 next = Some(response);
@@ -782,6 +876,7 @@ fn handle_follow(stream: UnixStream, shared: &Shared, stop: &'static Stop, sourc
                     let mut frame = follow_frame(&state.tracker, now_mono);
                     frame.warnings = Some(state.tracker.active_warnings(now_mono));
                     frame.gap_from_sequence = frame.cursor;
+                    viewer.redact(&mut frame);
                     frame
                 };
                 let _ = write_response(&stream, &frame);
@@ -831,11 +926,16 @@ impl From<std::io::Error> for ClientError {
 }
 
 pub fn connect(path: Option<&Path>) -> Result<UnixStream, ClientError> {
-    let path = match path {
-        Some(path) => path.to_path_buf(),
-        None => default_socket_path().ok_or_else(|| ClientError::new("HOME is not set"))?,
+    let Some(own) = path.map(Path::to_path_buf).or_else(default_socket_path) else {
+        return Err(ClientError::new("HOME is not set"));
     };
-    UnixStream::connect(&path).map_err(|error| ClientError::new(format!("awareness service is unavailable at {}: {error}", path.display())))
+    UnixStream::connect(&own)
+        .or_else(|error| match error.kind() {
+            // A killed collector leaves its socket file behind, so existence does not show that one answers.
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused if path.is_none() => UnixStream::connect(SHARED_SOCKET).map_err(|_| error),
+            _ => Err(error),
+        })
+        .map_err(|error| ClientError::new(format!("awareness service is unavailable at {}: {error}", own.display())))
 }
 
 pub fn call(path: Option<&Path>, request_value: &Request) -> Result<Response, ClientError> {
@@ -1014,6 +1114,10 @@ mod tests {
 
     impl TestServer {
         fn start(pressure: PressureReading, processes: Vec<ProcessSnapshot>) -> Self {
+            Self::start_with(test_settings(), pressure, processes)
+        }
+
+        fn start_with(settings: RuleSettings, pressure: PressureReading, processes: Vec<ProcessSnapshot>) -> Self {
             static COUNTER: AtomicU64 = AtomicU64::new(1);
             let unique = format!("stats-awareness-test-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
             let dir = std::env::temp_dir().join(&unique);
@@ -1021,7 +1125,8 @@ mod tests {
             let source = Arc::new(FakeSource::new(pressure, processes));
             let options = ServiceOptions {
                 socket_path: socket.clone(),
-                settings: test_settings(),
+                access: Access::OwnUser,
+                settings,
                 pressure_interval: Duration::from_millis(15),
                 process_interval: Duration::from_millis(15),
                 heartbeat_interval: Duration::from_millis(50),
@@ -1176,7 +1281,7 @@ mod tests {
     #[test]
     fn restart_on_the_same_boot_reconciles_active_warning_and_registration_without_duplicate_opening() {
         static COUNTER: AtomicU64 = AtomicU64::new(100);
-        let unique = format!("stats-awareness-restart-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
+        let unique = format!("stats-restart-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
         let dir = std::env::temp_dir().join(&unique);
         let socket = dir.join("awareness.sock");
         let pid = std::process::id();
@@ -1189,7 +1294,7 @@ mod tests {
 
         let stop_first: &'static Stop = Box::leak(Box::new(Stop::new().unwrap()));
         let first_source = Arc::new(FakeSource::new(pressure(PressureLevel::Critical), processes()));
-        let first_options = ServiceOptions { socket_path: socket.clone(), settings: settings.clone(), pressure_interval: Duration::from_millis(15), process_interval: Duration::from_millis(15), heartbeat_interval: Duration::from_millis(50), source: first_source };
+        let first_options = ServiceOptions { socket_path: socket.clone(), access: Access::OwnUser, settings: settings.clone(), pressure_interval: Duration::from_millis(15), process_interval: Duration::from_millis(15), heartbeat_interval: Duration::from_millis(50), source: first_source };
         let first = start_service(first_options, Some("host-test".to_owned()), stop_first).unwrap();
         assert!(wait_until(|| {
             let Ok(response) = call(Some(&socket), &Request::new(Operation::Status)) else { return false };
@@ -1215,7 +1320,7 @@ mod tests {
 
         let stop_second: &'static Stop = Box::leak(Box::new(Stop::new().unwrap()));
         let second_source = Arc::new(FakeSource::new(pressure(PressureLevel::Normal), processes()));
-        let second_options = ServiceOptions { socket_path: socket.clone(), settings, pressure_interval: Duration::from_millis(15), process_interval: Duration::from_millis(15), heartbeat_interval: Duration::from_millis(50), source: second_source };
+        let second_options = ServiceOptions { socket_path: socket.clone(), access: Access::OwnUser, settings, pressure_interval: Duration::from_millis(15), process_interval: Duration::from_millis(15), heartbeat_interval: Duration::from_millis(50), source: second_source };
         let second = start_service(second_options, Some("host-test".to_owned()), stop_second).unwrap();
         assert!(wait_until(|| {
             let Ok(response) = call(Some(&socket), &Request::new(Operation::Ps)) else { return false };
@@ -1275,7 +1380,7 @@ mod tests {
 
     #[test]
     fn slow_subscriber_is_dropped_with_dropped_coverage_and_listener_stays_responsive() {
-        let shared = Arc::new(Shared::new(Tracker::new(test_settings(), Some("boot".to_owned()), Some("host".to_owned())), HEARTBEAT_INTERVAL));
+        let shared = Arc::new(Shared::new(Tracker::new(test_settings(), Some("boot".to_owned()), Some("host".to_owned())), HEARTBEAT_INTERVAL, Access::OwnUser));
         let (sender, receiver) = sync_channel::<WarningView>(1);
         {
             let mut state = shared.lock();
@@ -1374,6 +1479,64 @@ mod tests {
     }
 
     #[test]
+    fn critical_pressure_reaches_a_follower_while_scans_journal_checkpoints_and_other_clients_are_blocked() {
+        let settings = RuleSettings { journal_capacity: 4, ..test_settings() };
+        let server = TestServer::start_with(settings, pressure(PressureLevel::Normal), Vec::new());
+        let status = || server.call(Request::new(Operation::Status)).unwrap().status.unwrap();
+        let blocked_followers: Vec<_> = (0..MAX_FOLLOWERS - 1)
+            .map(|_| {
+                let mut stream = UnixStream::connect(&server.socket).unwrap();
+                stream.write_all(b"{\"version\":1,\"op\":\"follow\"}\n").unwrap();
+                stream
+            })
+            .collect();
+        let checkpoint = server.dir.join(crate::awareness::store::CHECKPOINT_FILE_NAME);
+        let blocked = wait_until(
+            || {
+                let _ = fs::remove_file(&checkpoint);
+                fs::create_dir(&checkpoint).is_ok()
+            },
+            Duration::from_secs(2),
+        );
+        assert!(blocked);
+        for _ in 0..3 {
+            server.source.set_pressure(PressureLevel::Critical);
+            assert!(wait_until(|| !status().active_warnings.is_empty(), Duration::from_secs(5)));
+            server.source.set_pressure(PressureLevel::Normal);
+            assert!(wait_until(|| status().active_warnings.is_empty(), Duration::from_secs(5)));
+        }
+        assert_eq!(status().coverage.journal_dropped, 2);
+
+        server.source.scans_block.store(true, Ordering::SeqCst);
+        thread::scope(|scope| {
+            for _ in 0..MAX_SCAN_WAITERS {
+                scope.spawn(|| {
+                    let mut request = Request::new(Operation::Register);
+                    request.registration = Some(RegistrationInput { pid: std::process::id(), start: None, owner: None });
+                    server.call(request)
+                });
+            }
+            thread::sleep(Duration::from_millis(200));
+            let mut raised = None;
+            let mut received = None;
+            let followed = follow(Some(&server.socket), None, |frame| {
+                let Some(raised_at) = raised else {
+                    raised = Some(Instant::now());
+                    server.source.set_pressure(PressureLevel::Critical);
+                    return true;
+                };
+                received = frame.event.as_ref().map(|event| (event.rule, event.transition));
+                received.is_none() && Instant::now() < raised_at + Duration::from_secs(5)
+            });
+            server.source.scans_block.store(false, Ordering::SeqCst);
+            assert!(followed.is_ok());
+            assert_eq!(received, Some((RuleKind::HostPressureCritical, Transition::Opening)));
+        });
+        assert!(checkpoint.is_dir());
+        drop(blocked_followers);
+    }
+
+    #[test]
     fn host_readings_are_shared_and_a_stuck_read_holds_one_connection() {
         let server = TestServer::start(pressure(PressureLevel::Normal), Vec::new());
         let read = || server.call(Request::new(Operation::Host)).map(|response| response.host.unwrap()).map_err(|error| error.to_string());
@@ -1427,5 +1590,85 @@ mod tests {
             thread::sleep(Duration::from_millis(100));
         }
         assert!(started.elapsed() < REQUEST_DEADLINE * 2, "a trickling client held its slot for {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_shared_collector_shows_each_user_the_host_and_only_their_own_processes() {
+        const ALICE: u32 = 4_000_001;
+        const BOB: u32 = 4_000_002;
+        let source = FakeSource::new(pressure(PressureLevel::Critical), Vec::new());
+        let shared = Shared::new(Tracker::new(RuleSettings::test(), Some("boot".to_owned()), Some("host".to_owned())), HEARTBEAT_INTERVAL, Access::AllUsers);
+        shared.observe(|tracker| tracker.observe_pressure(pressure(PressureLevel::Critical)));
+        // Alice's session runs a privileged child and one of Bob's.
+        for tick in 0..=3 {
+            let grown = 1_000_000 + tick * 1_000_000;
+            let processes = vec![process(100, 1, 10, ALICE, 500), process(101, 100, 20, 0, grown), process(102, 100, 25, BOB, grown), process(200, 1, 30, BOB, 500), process(201, 200, 40, BOB, grown)];
+            let scan = ProcessScan { mono_ms: tick * 1_000, wall_ms: tick * 1_000, listed: 5, denied: 0, elapsed_ms: 0, processes, complete: true };
+            shared.observe(|tracker| {
+                let events = tracker.observe_processes(&scan);
+                if tick == 0 {
+                    let root = tracker.live_key(100).unwrap();
+                    let owner = Owner { run_id: Some("alice-run".to_owned()), agent: None, repo: None, worktree: None, branch: None, campaign: None, session: None, parent: None, lane: None, coordinator: None };
+                    tracker.register(root, Some(owner), 0, 0).unwrap();
+                }
+                events
+            });
+        }
+
+        let subjects = |warnings: Vec<WarningView>| {
+            let mut pids: Vec<Option<u32>> = warnings.into_iter().map(|warning| warning.subject.map(|subject| subject.key.pid)).collect();
+            pids.sort();
+            pids
+        };
+        let ask_from = |uid: u32, peer: Option<u32>, request: Request| {
+            let viewer = Viewer::admit(Access::AllUsers, uid).unwrap();
+            let mut response = handle_request(&shared, &source, &request, viewer, uid, peer);
+            viewer.redact(&mut response);
+            response
+        };
+        let ask = |uid: u32, request: Request| ask_from(uid, None, request);
+        let about = |op: Operation, pid: u32| Request { pid: Some(pid), ..Request::new(op) };
+        for (uid, growing, visible, other) in [(ALICE, [Some(101), Some(102)], vec![100, 101, 102], 200), (BOB, [Some(102), Some(201)], vec![102, 200, 201], 100)] {
+            let expected = [None, growing[0], growing[1]];
+            assert_eq!(subjects(ask(uid, Request::new(Operation::Warnings)).warnings.unwrap()), expected);
+            let status = ask(uid, Request::new(Operation::Status)).status.unwrap();
+            assert_eq!(subjects(status.active_warnings), expected);
+            assert_eq!(subjects(status.recent_events), expected);
+            let mut listed: Vec<u32> = ask(uid, Request::new(Operation::Ps)).processes.unwrap().iter().map(|view| view.key.pid).collect();
+            listed.sort();
+            assert_eq!(listed, visible);
+            for op in [Operation::Explain, Operation::Warnings] {
+                assert_eq!(ask(uid, about(op, other)).error.as_deref(), Some("pid is not currently observed"));
+            }
+        }
+        assert_eq!(subjects(ask(0, Request::new(Operation::Warnings)).warnings.unwrap()), [None, Some(101), Some(102), Some(201)]);
+
+        for op in [Operation::Status, Operation::Ps, Operation::Warnings, Operation::Explain] {
+            let labelled = |uid: u32| deser_json::to_string(&ask(uid, about(op, 102))).unwrap().contains("alice-run");
+            assert_eq!((labelled(ALICE), labelled(BOB)), (true, false), "{op:?}");
+        }
+        assert!(ask(ALICE, about(Operation::Warnings, 102)).registration.is_some());
+        assert_eq!(ask(BOB, about(Operation::Warnings, 102)).registration, None);
+
+        *source.processes.lock().unwrap() = vec![process(100, 1, 10, ALICE, 500), process(102, 100, 25, BOB, 500)];
+        assert_eq!(ask_from(BOB, Some(102), about(Operation::Unregister, 100)).error.as_deref(), Some("registration not found"));
+        assert!(ask_from(ALICE, Some(100), about(Operation::Unregister, 100)).ok);
+        assert_eq!(Viewer::admit(Access::OwnUser, 0), None);
+    }
+
+    #[test]
+    fn a_shared_socket_needs_a_directory_only_its_owner_can_write() {
+        let dir = std::env::temp_dir().join(format!("stats-shared-socket-{}", std::process::id()));
+        let socket = dir.join("awareness.sock");
+        assert_eq!(bind_listener(&socket, Access::AllUsers).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o777)).unwrap();
+        assert_eq!(bind_listener(&socket, Access::AllUsers).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        let listener = bind_listener(&socket, Access::AllUsers).unwrap();
+        assert_eq!(fs::metadata(&socket).unwrap().mode() & 0o777, 0o666);
+        assert_eq!(fs::metadata(&dir).unwrap().mode() & 0o777, 0o755);
+        drop(listener);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

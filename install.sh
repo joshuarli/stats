@@ -124,6 +124,10 @@ Restart=always
 RestartSec=5s
 User=stats
 Group=stats
+# Agents of every local user read resource warnings from this socket.
+Environment=STATS_AWARENESS_SOCKET=/run/stats/awareness-v1.sock
+RuntimeDirectory=stats
+RuntimeDirectoryPreserve=restart
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -148,6 +152,15 @@ command_background="yes"
 pidfile="/run/${RC_SVCNAME}.pid"
 output_log="/var/log/stats.log"
 error_log="/var/log/stats.log"
+
+# Agents of every local user read resource warnings from this socket.
+export STATS_AWARENESS_SOCKET="/run/stats/awareness-v1.sock"
+
+start_pre() {
+  checkpath -d -m 0755 -o stats:stats "${STATS_AWARENESS_SOCKET%/*}" ||
+    ewarn "stats: no socket directory; local resource warnings will be unavailable"
+  return 0
+}
 
 depend() {
   need net

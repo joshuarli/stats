@@ -46,9 +46,12 @@ groups, executables and shared checkouts are not attribution evidence.
 Active rules:
 
 - `host_pressure_critical`: macOS `kern.memorystatus_vm_pressure_level` critical;
-  Linux PSI memory `full avg10 >= 10` or, when `full` is absent, `some avg10 >=
-  25`. Linux thresholds are calibration candidates, not release-qualified. The
-  Linux reader reports `unknown` when only unavailable pressure data remains.
+  Linux PSI memory `full avg10 >= 10`, or `some avg10 >= 20` while `MemAvailable`
+  is below a fifth of `MemTotal`. The second condition is needed because `full`
+  excludes time in which any task runs, so CPU-bound processes hide a stall from
+  it. The Linux reader reports `unknown` when PSI is unavailable.
+  The `awareness_contention` example checks both thresholds in a disposable VM; they
+  are not yet qualified on production hosts.
 - `process_memory_growth`: three consecutive 60-second windows above 512 MiB per
   minute, measured from the process memory source (macOS physical footprint,
   otherwise resident memory). Recovery requires two sustained low windows below
@@ -93,11 +96,25 @@ The default socket is `$XDG_RUNTIME_DIR/stats/awareness-v1.sock` (must be an
 absolute path) or `$HOME/.local/state/stats/awareness-v1.sock`. The parent is
 created mode `0700`, the socket `0600`, and non-socket/symlink paths are
 refused. On macOS peer credentials use `getpeereid` plus `LOCAL_PEERPID`; on
-Linux `SO_PEERCRED`. Requests from another UID are rejected. Requests are
+Linux `SO_PEERCRED`. Requests from another UID are rejected, except on a shared socket (below). Requests are
 newline-delimited JSON bounded to 16 KiB and must arrive within 2 seconds in
 total; responses are bounded to 1 MiB. At most 64 connections are served at
 once, of which 24 may follow and 32 may wait for a process scan; a refused connection receives an explicit
 `awareness server is busy` error.
+
+A Linux service runs as its own `stats` user, so the agents it should warn could
+not reach a private socket. With `STATS_AWARENESS_SOCKET` set to an absolute path,
+as the OpenRC and systemd units do (`/run/stats/awareness-v1.sock`), the collector
+serves every local user there. The directory must exist, belong to the collector's
+user and be writable by nobody else. Each user reads host-wide pressure, coverage
+counts and warnings, but only its own processes and those that run under its
+registered sessions, such as privileged children, with the warnings about them.
+Owner labels and registrations are shown only to the user who registered them, who
+alone can remove them. Root and the collector's user read everything. Clients use this socket when no collector
+of the user's own answers. The connection, follower and registration limits are
+shared by all users, so one user can exhaust them, and can keep process scans
+running back to back with registration requests. A peer in another PID
+namespace is refused when the collector cannot see its PID.
 
 Every request has `{ "version": 1, "op": ... }`. CLI options:
 

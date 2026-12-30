@@ -229,6 +229,8 @@ pub struct RegistrationInput {
 pub struct Registration {
     pub root: ProcessKey,
     #[deser(default, skip_serializing_if = Option::is_none)]
+    pub uid: Option<u32>,
+    #[deser(default, skip_serializing_if = Option::is_none)]
     pub owner: Option<Owner>,
     pub registered_mono_ms: u64,
     pub registered_wall_ms: u64,
@@ -345,6 +347,11 @@ pub struct ProcessSubject {
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub ppid: Option<u32>,
     #[deser(default, skip_serializing_if = Option::is_none)]
+    pub uid: Option<u32>,
+    /// The user whose registered session the process runs under.
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub owner_uid: Option<u32>,
+    #[deser(default, skip_serializing_if = Option::is_none)]
     pub owner: Option<Owner>,
     pub attribution: Attribution,
 }
@@ -389,6 +396,9 @@ pub struct ProcessView {
     pub cpu_time_ns: Option<u64>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub cpu_percent: Option<u32>,
+    /// The user whose registered session the process runs under.
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub owner_uid: Option<u32>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub owner: Option<Owner>,
     pub attribution: Attribution,
