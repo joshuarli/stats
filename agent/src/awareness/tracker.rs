@@ -53,6 +53,8 @@ impl RuleSettings {
 }
 
 pub const MAX_REGISTRATIONS: usize = 256;
+/// Linux counts CPU time in 10 ms steps, and a registration can scan right after another scan.
+const MIN_CPU_INTERVAL_MS: u64 = 500;
 /// Exceeds any number of events a journal can lose between checkpoints.
 const SEQUENCE_RESTART_MARGIN: u64 = 1_000_000;
 /// Far more than a collector can publish, so starts at different times never share a sequence.
@@ -70,6 +72,8 @@ struct ProcessTrack {
     last_seen_mono: u64,
     missing_since: Option<u64>,
     cpu_percent: Option<u32>,
+    /// The sample that the next CPU percentage is measured from.
+    cpu_base: Option<(u64, u64)>,
     memory_source: Option<MemorySource>,
     window_start_mono: u64,
     window_start_memory: Option<u64>,
@@ -513,6 +517,7 @@ impl Tracker {
                     last_seen_mono: now,
                     missing_since: None,
                     cpu_percent: None,
+                    cpu_base: None,
                     memory_source: snapshot.memory().map(|(_, source)| source),
                     window_start_mono: now,
                     window_start_memory: None,
@@ -524,17 +529,20 @@ impl Tracker {
             if track.last_seen_mono > 0 && now.saturating_sub(track.last_seen_mono) > self.settings.gap_reset_ms {
                 track.reset_growth(now);
                 track.cpu_percent = None;
+                track.cpu_base = None;
             }
-            let elapsed_ms = now.saturating_sub(track.last_seen_mono);
-            if elapsed_ms > 0 {
-                match (track.snapshot.cpu_time_ns, snapshot.cpu_time_ns) {
-                    (Some(previous), Some(current)) if current >= previous => {
-                        let delta = current - previous;
-                        let percent = (delta as u128 * 100 / (elapsed_ms as u128 * 1_000_000)).min(u128::from(u32::MAX)) as u32;
-                        track.cpu_percent = Some(percent);
+            match (track.cpu_base, snapshot.cpu_time_ns) {
+                (Some((since, previous)), Some(current)) if current >= previous => {
+                    let elapsed_ms = now.saturating_sub(since);
+                    if elapsed_ms >= MIN_CPU_INTERVAL_MS {
+                        let percent = u128::from(current - previous) * 100 / (u128::from(elapsed_ms) * 1_000_000);
+                        track.cpu_percent = Some(percent.min(u128::from(u32::MAX)) as u32);
+                        track.cpu_base = Some((now, current));
                     }
-                    (Some(previous), Some(current)) if current < previous => track.cpu_percent = None,
-                    _ => track.cpu_percent = None,
+                }
+                (_, current) => {
+                    track.cpu_percent = None;
+                    track.cpu_base = current.map(|current| (now, current));
                 }
             }
             if let Some((_, source)) = snapshot.memory() {
@@ -945,7 +953,7 @@ impl Tracker {
             stale: self.evidence_stale(now_mono),
             coverage: self.coverage(now_mono),
             active_warnings: self.active_warnings(now_mono),
-            signals: self.signals.of_host(now_mono),
+            signals: self.signals.of_host(),
             recent_events,
         }
     }
@@ -983,7 +991,7 @@ impl Tracker {
                 Attribution::Unknown => Some(Confidence::Unknown),
             },
             growth_bytes_per_min: track.last_growth_rate,
-            signals: self.signals.of_process(key, now_mono),
+            signals: self.signals.of_process(key),
             observed_age_ms: age,
             stale: age >= self.settings.stale_after_ms,
         }

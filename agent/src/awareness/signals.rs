@@ -17,6 +17,7 @@ pub struct Member {
 
 struct Reading {
     since: u64,
+    last: u64,
     observed: Option<u64>,
 }
 
@@ -80,14 +81,14 @@ impl Signals {
             .into_iter()
             .map(|(key, observed)| {
                 let since = self.readings.get(&key).filter(|_| continuous).map_or(now, |reading| reading.since);
-                (key, Reading { since, observed })
+                (key, Reading { since, last: now, observed })
             })
             .collect();
     }
 
     /// `moved_bytes` is the running total of memory swapped in and out.
     pub fn observe_swap(&mut self, now: u64, level: PressureLevel, moved_bytes: Option<u64>) {
-        let Some(moved_bytes) = moved_bytes else {
+        let Some(moved_bytes) = moved_bytes.filter(|_| matches!(level, PressureLevel::Warn | PressureLevel::Critical)) else {
             self.swap_window = None;
             self.swap = None;
             return;
@@ -105,24 +106,23 @@ impl Signals {
         let started = window.started;
         self.swap_window = Some(SwapWindow { started: now, start_bytes: moved_bytes });
         let rate = u64::try_from(u128::from(moved) * u128::from(MINUTE_MS) / u128::from(elapsed)).unwrap_or(u64::MAX);
-        let pressed = matches!(level, PressureLevel::Warn | PressureLevel::Critical);
-        self.swap = (pressed && rate >= 512 * 1024 * 1024).then(|| Reading { since: self.swap.as_ref().map_or(started, |reading| reading.since), observed: Some(rate) });
+        self.swap = (rate >= 512 * 1024 * 1024).then(|| Reading { since: self.swap.as_ref().map_or(started, |reading| reading.since), last: now, observed: Some(rate) });
     }
 
-    pub fn of_process(&self, key: ProcessKey, now: u64) -> Vec<Signal> {
+    pub fn of_process(&self, key: ProcessKey) -> Vec<Signal> {
         [SignalKind::HeavyRun, SignalKind::CrowdedRun, SignalKind::SustainedCpu, SignalKind::OutlivedRun]
             .into_iter()
-            .filter_map(|kind| shown(kind, self.readings.get(&(key, kind))?, now))
+            .filter_map(|kind| shown(kind, self.readings.get(&(key, kind))?))
             .collect()
     }
 
-    pub fn of_host(&self, now: u64) -> Vec<Signal> {
-        self.swap.iter().filter_map(|reading| shown(SignalKind::SwapChurn, reading, now)).collect()
+    pub fn of_host(&self) -> Vec<Signal> {
+        self.swap.iter().filter_map(|reading| shown(SignalKind::SwapChurn, reading)).collect()
     }
 }
 
-fn shown(kind: SignalKind, reading: &Reading, now: u64) -> Option<Signal> {
-    let held_ms = now.saturating_sub(reading.since);
+fn shown(kind: SignalKind, reading: &Reading) -> Option<Signal> {
+    let held_ms = reading.last.saturating_sub(reading.since);
     (held_ms >= kind.hold_ms()).then_some(Signal { kind, observed: reading.observed, held_ms })
 }
 
@@ -221,14 +221,48 @@ mod tests {
     }
 
     #[test]
+    fn the_shown_interval_ends_at_the_last_sample() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        for now in (0..=120_000).step_by(2_000) {
+            tracker.observe_processes(&ProcessScan { mono_ms: now, wall_ms: now, listed: 1, denied: 0, elapsed_ms: 0, processes: vec![process(110, 1, 1, now)], complete: true });
+        }
+        assert!(tracker.explain(110, 900_000).unwrap().signals.is_empty());
+    }
+
+    #[test]
+    fn swapping_ends_with_the_pressure() {
+        let mut signals = Signals::new(2, 15_000);
+        let swap = |signals: &mut Signals, from: u64, to: u64, level| {
+            for now in (from..=to).step_by(2_000) {
+                signals.observe_swap(now, level, Some(now * 20_000_000));
+            }
+            signals.of_host().first().map(|signal| signal.held_ms)
+        };
+        assert_eq!(swap(&mut signals, 0, 58_000, PressureLevel::Normal), None);
+        assert_eq!(swap(&mut signals, 60_000, 62_000, PressureLevel::Critical), None);
+        assert_eq!(swap(&mut signals, 64_000, 130_000, PressureLevel::Critical), Some(60_000));
+        assert_eq!(swap(&mut signals, 132_000, 132_000, PressureLevel::Normal), None);
+    }
+
+    #[test]
+    fn an_extra_scan_does_not_hide_a_busy_process() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        for now in (0..=360_000).step_by(2_000).flat_map(|now| [now, now + 25]) {
+            let coarse = now / 10 * 10;
+            tracker.observe_processes(&ProcessScan { mono_ms: now, wall_ms: now, listed: 1, denied: 0, elapsed_ms: 0, processes: vec![process(110, 1, 1, coarse)], complete: true });
+        }
+        assert_eq!(tracker.explain(110, 360_025).unwrap().signals.len(), 1);
+    }
+
+    #[test]
     fn a_gap_in_the_scans_restarts_every_interval() {
         let mut signals = Signals::new(2, 15_000);
         let member = || [Member { key: ROOT, cpu_percent: Some(100), memory: None, root: None, root_exited: false }];
         for now in (0..=300_000).step_by(2_000) {
             signals.observe_processes(now, None, &member());
         }
-        assert_eq!(signals.of_process(ROOT, 300_000).len(), 1);
+        assert_eq!(signals.of_process(ROOT).len(), 1);
         signals.observe_processes(320_000, None, &member());
-        assert!(signals.of_process(ROOT, 320_000).is_empty());
+        assert!(signals.of_process(ROOT).is_empty());
     }
 }

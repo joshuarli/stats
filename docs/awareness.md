@@ -102,11 +102,14 @@ well as a fault:
 | `crowded_run` | the registered root | more than four live processes per CPU for a minute | a wide test pool |
 | `sustained_cpu` | the process | at least 90% of a CPU for five minutes | a long compile |
 | `outlived_run` | the process | its registered root exited a minute ago or more | a detached service |
-| `swap_churn` | the host | 512 MiB per minute swapped in and out while pressure is not normal | reopening idle applications |
+| `swap_churn` | the host, macOS only | 512 MiB per minute swapped in and out throughout a minute of raised pressure | reopening idle applications |
 
 The memory of a run is the sum over its processes, each charged to its nearest
-registered root. On Linux that counts shared pages once per process. An interval
-restarts after a gap in the scans. Two proposed rules are left out: a spin and a
+registered root. On Linux that counts shared pages once per process. When the
+root has exited, only `outlived_run` is shown. An interval ends at the last sample
+and restarts after a gap in the scans. Linux reports no level between normal and
+critical, where the pressure warning already says more than `swap_churn` would.
+On a shared socket, a process in another user's run shows only `sustained_cpu`. Two proposed rules are left out: a spin and a
 blocked process both need a progress signal or a deadline that no launcher
 declares.
 
