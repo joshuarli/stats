@@ -28,12 +28,12 @@ The token file must belong to the caller and exclude group and other access.
 The agent sends one batch, follows no redirects and requires two new samples
 in the acknowledgment. It has no queue or retries. The reader uses the latest
 sample API and prints cumulative ticks.
-Both commands use `/bin/kill` to re-raise SIGINT or SIGTERM after XSH
-cancels the current wait. Ctrl-C stops the command (shell status 130).
+Both commands send themselves SIGINT or SIGTERM again after XSH cancels the
+current wait, so they end by that signal. Ctrl-C stops the command (shell status 130).
 Any batch already accepted remains on the server.
 
 With the Node test dependencies and dashboard assets prepared, use XSH
-`12ec751eb459b63b7dc98f3336f4f07507a530ba` on Linux for the integration test.
+`cf94a1530b21e8212a748cffb072584b7f25e37a` or later on Linux for the integration test.
 It creates a temporary installation and host, verifies the first history
 point has no rate and the next has CPU percentages, then checks the reader
 through the test identity proxy.
