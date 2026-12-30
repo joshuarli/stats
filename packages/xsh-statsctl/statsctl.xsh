@@ -9,8 +9,7 @@ on SIGTERM [process, io, error] { interrupted("TERM")? }
 proc interrupted(signal: Str) [process, io, error] {
   eprint "interrupted; accepted samples remain on the server"
   process.set_signal_action(signal, "default")
-  # XSH routes process.kill on this PID back into the active hook.
-  unix.exec(process.command_argv("/bin/kill", ["kill", f"-{signal}", f"{process.current_pid()?}"]))
+  process.kill(process.current_pid()?, signal)?
 }
 
 cli main(port: Int, host: Str) [net, error, io] {
