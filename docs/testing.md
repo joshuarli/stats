@@ -57,7 +57,8 @@ macOS, or Linux with user and network namespaces enabled.
 
 On macOS, `cargo test --locked` in `menu-bar/` covers rates, gaps, stale and disconnected
 states, warning order, click targets and signal identity, and launches the program once.
-The macOS CI job runs it; `make check` does not. To look at a view without a collector or
+Neither CI nor `make check` runs it, so run it after changing the crate or the agent's
+awareness types. To look at a view without a collector or
 screen recording permission:
 
 ```sh

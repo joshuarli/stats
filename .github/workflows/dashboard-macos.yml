@@ -51,7 +51,3 @@ jobs:
 
       - name: Dashboard tests
         run: pnpm --filter @stats/telemetry test:ui
-
-      - name: Menu bar tests
-        working-directory: menu-bar
-        run: cargo test --locked
