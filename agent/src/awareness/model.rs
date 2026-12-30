@@ -340,6 +340,8 @@ pub struct StatusSnapshot {
     pub mono_ms: u64,
     pub wall_ms: u64,
     pub pressure: PressureView,
+    /// True when either required reader has produced no usable sample within the stale limit.
+    pub stale: bool,
     pub coverage: CoverageView,
     pub active_warnings: Vec<WarningView>,
     pub recent_events: Vec<WarningView>,
@@ -351,6 +353,13 @@ pub struct AncestryLink {
     pub parent: ProcessKey,
 }
 
+/// A journaled event and the live or registered processes whose tree it concerned at that time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalEntry {
+    pub warning: WarningView,
+    pub recipients: Vec<ProcessKey>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[deser(deny_unknown_fields)]
 pub struct Checkpoint {
@@ -360,7 +369,7 @@ pub struct Checkpoint {
     pub next_sequence: u64,
     pub episode_counter: u64,
     pub active: Vec<WarningView>,
-    pub journal: Vec<WarningView>,
+    pub journal: Vec<JournalEntry>,
     pub registrations: Vec<Registration>,
     pub links: Vec<AncestryLink>,
 }
@@ -418,10 +427,10 @@ pub struct Response {
     pub gap_from_sequence: Option<u64>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub coverage: Option<CoverageView>,
-    /// The newest journal sequence; a follower resumes after it.
+    /// The newest journal sequence; a client resumes after it.
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub cursor: Option<u64>,
-    /// Set on follow frames and process-scoped warnings: whether the collector lacks a current pressure or process sample.
+    /// Set on follow frames and warnings: whether the collector lacks a current pressure or process sample.
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub stale: Option<bool>,
 }

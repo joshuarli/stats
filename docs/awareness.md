@@ -25,9 +25,8 @@ A warning has a stable episode `id`, rule, severity, sequence, monotonic and wal
 times, `subject` (when process-scoped), bounded owner labels, and `evidence`.
 Evidence keeps missing fields absent: `observed`, `baseline`, rate, threshold,
 unit, sample age and trend are explicit. An inaccessible field is not zero.
-`confidence` separates a verified registered root (`verified`) from ancestry
-under a verified root (`host`), partial attribution (`partial`) and host-only
-warnings (`unknown`/`host`). A PID reused by a different kernel start never
+`confidence` is `verified` when the subject is a registered root or its verified
+descendant, `partial` when no owner is known, and `host` for host-wide warnings. A PID reused by a different kernel start never
 inherits an old warning or owner.
 
 Ownership comes only from explicit registration or verified ancestry in the
@@ -38,7 +37,8 @@ scan after the request arrives and decide from it: the root must be running
 under the peer's user, and the peer must be the root or its descendant. At most
 256 roots are registered at once; the next one is refused. A registration and
 its recorded ancestry last as long as any descendant is observed, so a worker
-reparented after its launcher exits keeps its owner. Process
+reparented after its launcher exits keeps its owner. Concurrent requests share
+one scan; at most 4 wait for it, for 3 seconds, and the rest are refused. Process
 groups, executables and shared checkouts are not attribution evidence.
 
 ## Rules and transitions
@@ -62,14 +62,15 @@ a duplicate episode, and each further loss emits `lost` again. An unread or
 `unknown` pressure sample restarts the recovery interval. When successful scans
 have not listed a growing process for 120 seconds, its episode closes with
 status and transition `ended`, which is not a recovery. Growth windows reset on
-gaps, sleep or boot change. A restored same-boot checkpoint reconciles active episodes against
+gaps, sleep, unreadable memory or boot change, and time without scans counts
+toward those 120 seconds only up to the gap limit (15 seconds per gap). A restored same-boot checkpoint reconciles active episodes against
 the new scan without duplicating `opening`.
 
 Transitions (`opening`, `escalation`, `recovery`, `lost`, `ended`) are
-stored in a bounded journal (256 transitions) with sequence numbers. A new
-journal starts its sequence at the current wall time in milliseconds, so a
-cursor from an earlier boot is recognised. `--after N` replays events after
-`N`; a cursor the journal cannot continue from receives `gap_from_sequence` and
+stored in a bounded journal (256 transitions) with sequence numbers. Each
+collector start continues in an unused sequence range, no lower than the wall
+time in milliseconds, so the cursor of an event lost in a crash or an earlier
+boot is never mistaken for a current one. `--after N` replays events after `N`; a cursor the journal cannot continue from receives `gap_from_sequence` and
 the current active snapshot. A subscriber that cannot keep up gets that same
 gap and snapshot, is disconnected, and is counted in
 `coverage.subscriber_dropped`. Unrelated responsive subscribers continue
@@ -119,9 +120,11 @@ instead of inventing a process.
 
 `warnings --pid PID` is the query for hooks and supervisors. It returns active
 host-wide warnings plus those whose subject is `PID` or its verified descendant,
-so a launcher sees its workers' warnings and an unrelated session does not. The
-response also carries `stale` and the registration of `PID` when it is a
-registered root. It reads collector state only and never starts a scan.
+so a launcher sees its workers' warnings and an unrelated session does not. With
+`--after N` it replays the events that concerned `PID` when they happened, so an
+episode that began and ended during one long tool call is still delivered. The
+response also carries `stale`, `cursor` and the registration of `PID` when it is
+a registered root. It reads collector state only and never starts a scan.
 
 ## Portable behavior examples
 
@@ -143,7 +146,7 @@ A representative CLI explanation after registration:
 $ stats register --pid 1234 --run run-42 --agent worker --repo stats
 registered pid=1234 start=1700000000000000 owner=run-42
 $ stats warnings --active
-status=active severity=warning rule=process_memory_growth transition=opening confidence=Verified seq=3 id=... subject=[pid=1234 start=... name=linker attribution=VerifiedDescendant] owner=[run=run-42 agent=worker repo=stats] evidence=[metric=footprint_bytes observed=... baseline=... rate_bytes_per_min=... threshold=... unit=bytes sample_age_ms=0 trend=rising] inspect="stats explain --pid 1234"
+status=active severity=warning rule=process_memory_growth transition=opening confidence=Verified seq=3 id=... subject=[pid=1234 start=... name=linker attribution=VerifiedDescendant] owner=[run=run-42 agent=worker repo=stats] evidence=[metric=memory_growth observed=... baseline=... rate_bytes_per_min=... threshold=... unit=bytes_per_minute sample_age_ms=0 trend=rising] inspect="stats explain --pid 1234"
 ```
 
 Exact labels depend on the live registration. `stats warnings --json` emits the
@@ -158,7 +161,8 @@ episodes, registrations and the ancestry below registered roots; a change that
 only adds ancestry is written at most every 30 seconds and on clean shutdown. A checkpoint is used only when its boot identity matches the current
 boot. A missing or mismatched checkpoint starts clean and cannot claim old
 ownership. Checkpoint writes are coalesced by a writer thread and never run on
-the sampling or pressure path. A full or failing disk loses only future
+the sampling or pressure path; failed writes are retried with a delay that
+doubles from 2 to 30 seconds. A full or failing disk loses only future
 checkpoint progress; the live collector, warnings and local API continue.
 
 The pressure and process readers run on independent threads, one outstanding

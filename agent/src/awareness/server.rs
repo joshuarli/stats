@@ -11,7 +11,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -25,11 +25,15 @@ const MAX_CONNECTIONS: usize = 32;
 const MAX_FOLLOWERS: usize = 24;
 const REQUEST_DEADLINE: Duration = Duration::from_secs(2);
 const RESPONSE_DEADLINE: Duration = Duration::from_secs(5);
+/// Stays below the client's response timeout, so a stuck reader is reported rather than timed out.
+const FRESH_SCAN_DEADLINE: Duration = Duration::from_secs(3);
+const MAX_SCAN_WAITERS: usize = 4;
 const BUSY: &str = "awareness server is busy; retry";
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 /// A follower treats a longer silence as a stopped collector; it spans several missed heartbeats.
 const FOLLOW_SILENCE_LIMIT: Duration = Duration::from_secs(30);
 const LINKS_CHECKPOINT_INTERVAL: Duration = Duration::from_secs(30);
+const CHECKPOINT_RETRY_LIMIT: Duration = Duration::from_secs(30);
 
 struct Subscriber {
     id: u64,
@@ -57,16 +61,26 @@ impl State {
     }
 }
 
+/// Counts process scans; one is running while `started` exceeds `finished`.
+#[derive(Default)]
+struct ScanProgress {
+    started: u64,
+    finished: u64,
+    succeeded: bool,
+    waiting: usize,
+}
+
 struct Shared {
     state: Mutex<State>,
-    process_reader: Mutex<()>,
+    scans: Mutex<ScanProgress>,
+    scan_finished: Condvar,
     active_connections: AtomicUsize,
     heartbeat_interval: Duration,
 }
 
 impl Shared {
     fn new(tracker: Tracker, heartbeat_interval: Duration) -> Self {
-        Self { state: Mutex::new(State::new(tracker)), process_reader: Mutex::new(()), active_connections: AtomicUsize::new(0), heartbeat_interval }
+        Self { state: Mutex::new(State::new(tracker)), scans: Mutex::new(ScanProgress::default()), scan_finished: Condvar::new(), active_connections: AtomicUsize::new(0), heartbeat_interval }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -81,27 +95,71 @@ impl Shared {
         state.publish(&events);
     }
 
-    /// Runs one process scan at a time; returns false when the reader failed.
-    fn scan(&self, source: &dyn Source) -> bool {
-        let _reader = self.process_reader.lock().expect("awareness process reader lock poisoned");
-        match source.scan_processes() {
-            Some(scan) => {
-                self.observe(|tracker| tracker.observe_processes(&scan));
-                true
+    fn scan_progress(&self) -> MutexGuard<'_, ScanProgress> {
+        self.scans.lock().expect("awareness scan lock poisoned")
+    }
+
+    /// Returns once a scan that began after this call has been applied. Scans never overlap, and
+    /// concurrent callers share one.
+    fn fresh_scan(&self, source: &dyn Source) -> Result<(), &'static str> {
+        const FAILED: &str = "process identities are unavailable";
+        let deadline = Instant::now() + FRESH_SCAN_DEADLINE;
+        let mut progress = self.scan_progress();
+        let wanted = progress.started + 1;
+        if progress.started != progress.finished {
+            if progress.waiting >= MAX_SCAN_WAITERS {
+                return Err(BUSY);
             }
+            progress.waiting += 1;
+            let limit = deadline.saturating_duration_since(Instant::now());
+            let (woken, _) = self
+                .scan_finished
+                .wait_timeout_while(progress, limit, |progress| progress.started != progress.finished && progress.finished < wanted)
+                .expect("awareness scan lock poisoned");
+            progress = woken;
+            progress.waiting -= 1;
+            if progress.finished >= wanted {
+                return if progress.succeeded { Ok(()) } else { Err(FAILED) };
+            }
+            if progress.started != progress.finished {
+                return Err("process scan did not finish in time; retry");
+            }
+        }
+        if self.run_scan(progress, source) { Ok(()) } else { Err(FAILED) }
+    }
+
+    /// The periodic scan; skipped while a requested one is running.
+    fn scheduled_scan(&self, source: &dyn Source) {
+        let progress = self.scan_progress();
+        if progress.started == progress.finished {
+            self.run_scan(progress, source);
+        }
+    }
+
+    fn run_scan(&self, mut progress: MutexGuard<'_, ScanProgress>, source: &dyn Source) -> bool {
+        progress.started += 1;
+        drop(progress);
+        let scan = source.scan_processes();
+        match &scan {
+            Some(scan) => self.observe(|tracker| tracker.observe_processes(scan)),
             None => {
                 let now = source.monotonic_ms().unwrap_or(0);
                 self.observe(|tracker| tracker.note_process_failure(now));
-                false
             }
         }
+        let mut progress = self.scan_progress();
+        progress.finished = progress.started;
+        progress.succeeded = scan.is_some();
+        self.scan_finished.notify_all();
+        scan.is_some()
     }
 }
 
 fn checkpoint_loop(shared: Arc<Shared>, path: PathBuf, stop: &'static Stop) {
     let mut written: Option<(u64, u64)> = None;
     let mut links_written_at = Instant::now();
-    let mut error_reported = false;
+    let mut failures = 0u32;
+    let mut retry_at = Instant::now();
     loop {
         let running = stop.sleep(Duration::from_millis(150));
         let candidate = {
@@ -112,20 +170,22 @@ fn checkpoint_loop(shared: Arc<Shared>, path: PathBuf, stop: &'static Stop) {
                 Some((revision, _)) if revision != current.0 => true,
                 Some((_, links)) => links != current.1 && (!running || links_written_at.elapsed() >= LINKS_CHECKPOINT_INTERVAL),
             };
-            due.then(|| (current, state.tracker.checkpoint()))
+            (due && (!running || Instant::now() >= retry_at)).then(|| (current, state.tracker.checkpoint()))
         };
         if let Some((current, checkpoint)) = candidate {
             match store::save(&path, checkpoint) {
                 Ok(()) => {
                     written = Some(current);
                     links_written_at = Instant::now();
-                    error_reported = false;
+                    failures = 0;
                 }
-                Err(error) if !error_reported => {
-                    error_reported = true;
-                    crate::diagnostics::line(format_args!("stats: awareness checkpoint write failed: {}", error.kind()));
+                Err(error) => {
+                    if failures == 0 {
+                        crate::diagnostics::line(format_args!("stats: awareness checkpoint write failed: {}", error.kind()));
+                    }
+                    failures = failures.saturating_add(1);
+                    retry_at = Instant::now() + Duration::from_secs(1 << failures.min(5)).min(CHECKPOINT_RETRY_LIMIT);
                 }
-                Err(_) => {}
             }
         }
         if !running {
@@ -229,10 +289,10 @@ pub fn start_service(options: ServiceOptions, host_id: Option<String>, stop: &'s
     let bound_identity = (bound_metadata.dev(), bound_metadata.ino());
     let checkpoint_path = options.socket_path.parent().unwrap_or_else(|| Path::new(".")).join(CHECKPOINT_FILE_NAME);
     let mut tracker = Tracker::new(options.settings.clone(), boot_id.clone(), host_id);
-    match store::load(&checkpoint_path, boot_id.as_deref()) {
-        Some(checkpoint) => tracker.restore_checkpoint(checkpoint),
-        None => tracker.begin_journal_at(options.source.wall_ms().unwrap_or(1)),
+    if let Some(checkpoint) = store::load(&checkpoint_path, boot_id.as_deref()) {
+        tracker.restore_checkpoint(checkpoint);
     }
+    tracker.begin_journal_at(options.source.wall_ms().unwrap_or(1));
     let shared = Arc::new(Shared::new(tracker, options.heartbeat_interval));
     let mut threads = Vec::with_capacity(4);
 
@@ -301,7 +361,7 @@ fn pressure_loop(shared: Arc<Shared>, interval: Duration, stop: &'static Stop, s
 fn process_loop(shared: Arc<Shared>, interval: Duration, stop: &'static Stop, source: Arc<dyn Source>) {
     let mut scheduled = Instant::now();
     loop {
-        shared.scan(source.as_ref());
+        shared.scheduled_scan(source.as_ref());
         let next = schedule_next(&shared, &mut scheduled, interval);
         if !stop.sleep(next.saturating_duration_since(Instant::now())) {
             break;
@@ -514,8 +574,10 @@ fn handle_connection(stream: UnixStream, shared: &Shared, stop: &'static Stop, s
 
 fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_uid: u32, peer_pid: Option<u32>) -> Response {
     // Authority over a root is decided from a scan taken after the request arrived.
-    if matches!(request.op, Operation::Register | Operation::Unregister) && !shared.scan(source) {
-        return Response::error("process identities are unavailable");
+    if matches!(request.op, Operation::Register | Operation::Unregister) {
+        if let Err(error) = shared.fresh_scan(source) {
+            return Response::error(error);
+        }
     }
     let now_mono = source.monotonic_ms().unwrap_or(0);
     let now_wall = source.wall_ms().unwrap_or(0);
@@ -535,20 +597,21 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
             response
         }
         Operation::Warnings => {
+            let recipient = match request.pid.map(|pid| state.tracker.live_key(pid)) {
+                Some(None) => return Response::error("pid is not currently observed"),
+                Some(key) => key,
+                None => None,
+            };
             let mut response = Response::ok();
-            if let Some(pid) = request.pid {
-                let Some(warnings) = state.tracker.warnings_for(pid, now_mono) else {
-                    return Response::error("pid is not currently observed");
-                };
-                response.warnings = Some(warnings);
-                response.registration = state.tracker.registration(pid);
-                response.stale = Some(state.tracker.evidence_stale(now_mono));
-            } else if let Some(after) = request.after {
-                replay(&state.tracker, after, now_mono, &mut response);
+            response.cursor = Some(state.tracker.cursor());
+            response.stale = Some(state.tracker.evidence_stale(now_mono));
+            response.registration = recipient.and_then(|key| state.tracker.registration(key));
+            if let Some(after) = request.after {
+                replay(&state.tracker, after, recipient, now_mono, &mut response);
             } else if request.active.unwrap_or(true) {
-                response.warnings = Some(state.tracker.active_warnings(now_mono));
+                response.warnings = Some(active_warnings(&state.tracker, recipient, now_mono));
             } else {
-                response.warnings = Some(state.tracker.journal());
+                response.warnings = Some(state.tracker.journal(recipient));
             }
             response
         }
@@ -620,11 +683,18 @@ fn peer_closed(stream: &UnixStream) -> bool {
     !matches!(error.kind(), std::io::ErrorKind::WouldBlock)
 }
 
-fn replay(tracker: &Tracker, after: u64, now_mono: u64, response: &mut Response) {
-    match tracker.events_after(after) {
+fn active_warnings(tracker: &Tracker, recipient: Option<ProcessKey>, now_mono: u64) -> Vec<WarningView> {
+    match recipient {
+        Some(key) => tracker.warnings_for(key, now_mono),
+        None => tracker.active_warnings(now_mono),
+    }
+}
+
+fn replay(tracker: &Tracker, after: u64, recipient: Option<ProcessKey>, now_mono: u64, response: &mut Response) {
+    match tracker.events_after(after, recipient) {
         Ok(events) => response.warnings = Some(events),
         Err(oldest) => {
-            response.warnings = Some(tracker.active_warnings(now_mono));
+            response.warnings = Some(active_warnings(tracker, recipient, now_mono));
             response.gap_from_sequence = Some(oldest);
         }
     }
@@ -654,7 +724,7 @@ fn handle_follow(stream: UnixStream, shared: &Shared, stop: &'static Stop, sourc
         let now_mono = now();
         let mut response = follow_frame(&state.tracker, now_mono);
         match request.after {
-            Some(after) => replay(&state.tracker, after, now_mono, &mut response),
+            Some(after) => replay(&state.tracker, after, None, now_mono, &mut response),
             None => response.warnings = Some(state.tracker.active_warnings(now_mono)),
         }
         (id, receiver, response)
@@ -804,11 +874,12 @@ mod tests {
         pressure: Mutex<Option<PressureReading>>,
         processes: Mutex<Vec<ProcessSnapshot>>,
         scans_fail: AtomicBool,
+        scans_block: AtomicBool,
     }
 
     impl FakeSource {
         fn new(pressure: PressureReading, processes: Vec<ProcessSnapshot>) -> Self {
-            Self { pressure: Mutex::new(Some(pressure)), processes: Mutex::new(processes), scans_fail: AtomicBool::new(false) }
+            Self { pressure: Mutex::new(Some(pressure)), processes: Mutex::new(processes), scans_fail: AtomicBool::new(false), scans_block: AtomicBool::new(false) }
         }
 
         fn set_pressure(&self, level: PressureLevel) {
@@ -841,6 +912,9 @@ mod tests {
         }
 
         fn scan_processes(&self) -> Option<ProcessScan> {
+            while self.scans_block.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(5));
+            }
             if self.scans_fail.load(Ordering::SeqCst) {
                 return None;
             }
@@ -1234,6 +1308,31 @@ mod tests {
             .unwrap();
             assert_eq!(resumed.unwrap().gap_from_sequence, None);
         }
+    }
+
+    #[test]
+    fn a_stuck_process_scan_fails_registrations_in_bounded_time_and_leaves_status_available() {
+        let pid = std::process::id();
+        // SAFETY: geteuid takes no arguments and always succeeds.
+        let uid = unsafe { libc::geteuid() };
+        let server = TestServer::start(pressure(PressureLevel::Normal), vec![process(pid, 1, 100, uid, 1_000)]);
+        let register = || {
+            let mut request = Request::new(Operation::Register);
+            request.registration = Some(RegistrationInput { pid, start: None, owner: None });
+            server.call(request).map(|_| ()).map_err(|error| error.to_string())
+        };
+        server.source.scans_block.store(true, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(50));
+        let refusals = thread::scope(|scope| {
+            let calls: Vec<_> = (0..40).map(|_| scope.spawn(register)).collect();
+            thread::sleep(Duration::from_millis(500));
+            assert!(server.call(Request::new(Operation::Status)).is_ok());
+            calls.into_iter().map(|call| call.join().unwrap().unwrap_err()).collect::<Vec<_>>()
+        });
+        assert_eq!(refusals.iter().filter(|error| error.contains("did not finish in time")).count(), MAX_SCAN_WAITERS);
+        assert_eq!(refusals.iter().filter(|error| error.contains(BUSY)).count(), 40 - MAX_SCAN_WAITERS);
+        server.source.scans_block.store(false, Ordering::SeqCst);
+        assert_eq!(register(), Ok(()));
     }
 
     #[test]

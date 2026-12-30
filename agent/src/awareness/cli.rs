@@ -22,7 +22,7 @@ pub struct Subcommand {
 pub const SUBCOMMANDS: &[Subcommand] = &[
     Subcommand { name: "status", usage: "stats status [--json] [--socket PATH]", description: "Show pressure, freshness, coverage and active warnings.", example: "stats status --json", run: command_status },
     Subcommand { name: "ps", usage: "stats ps [--json] [--group-by agent|repo] [--socket PATH]", description: "List observed processes with ownership and attribution.", example: "stats ps --group-by agent", run: command_ps },
-    Subcommand { name: "warnings", usage: "stats warnings [--json] [--active|--all] [--follow] [--after N] [--pid PID] [--socket PATH]", description: "Print warnings; --pid keeps host warnings and those about PID or its descendants; --follow streams until interrupted (Ctrl-C exits 130).", example: "stats warnings --follow --after 0", run: command_warnings },
+    Subcommand { name: "warnings", usage: "stats warnings [--json] [--active|--all] [--follow] [--after N] [--pid PID] [--socket PATH]", description: "Print warnings; --pid keeps host warnings and those about PID or its descendants, and excludes --follow; --follow streams until interrupted (Ctrl-C exits 130).", example: "stats warnings --follow", run: command_warnings },
     Subcommand { name: "explain", usage: "stats explain --pid PID [--json] [--socket PATH]", description: "Explain one process identity, evidence and owner.", example: "stats explain --pid 1234", run: command_explain },
     Subcommand { name: "register", usage: "stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] [--parent ID] [--lane NAME] [--coordinator ID] [--socket PATH]", description: "Register a process root and its bounded owner labels.", example: "stats register --pid 1234 --run run-42 --agent worker", run: command_register },
     Subcommand { name: "unregister", usage: "stats unregister --pid PID [--start N] [--socket PATH]", description: "Remove a registered process root.", example: "stats unregister --pid 1234", run: command_unregister },
@@ -114,10 +114,11 @@ fn command_status(rest: &[String]) -> i32 {
         return print_json(&status);
     }
     println!(
-        "pressure={} age_ms={} stale={} processes={}/{} attributed={} warnings={}",
+        "pressure={} pressure_age_ms={} process_age_ms={} stale={} processes={}/{} attributed={} warnings={}",
         status.pressure.level.as_str(),
         status.pressure.age_ms,
-        status.pressure.stale,
+        status.coverage.process_age_ms,
+        status.stale,
         status.coverage.processes_observed,
         status.coverage.processes_listed,
         status.coverage.processes_attributed,
@@ -306,6 +307,14 @@ impl Follower {
     }
 }
 
+/// A reader that went away is otherwise noticed only by the next write, which may never come.
+fn output_closed() -> bool {
+    let mut output = libc::pollfd { fd: libc::STDOUT_FILENO, events: libc::POLLOUT, revents: 0 };
+    // macOS reports a closed reader only when an event is requested.
+    // SAFETY: poll(2) reads and writes the one pollfd it is given.
+    unsafe { libc::poll(&mut output, 1, 0) > 0 && output.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 }
+}
+
 /// Reconnects from the last cursor for as long as the output is open. A lost collector prints one
 /// stale line; only a failure to connect the first time ends the command.
 fn follow_warnings(path: Option<&Path>, after: Option<u64>, json: bool) -> i32 {
@@ -316,8 +325,11 @@ fn follow_warnings(path: Option<&Path>, after: Option<u64>, json: bool) -> i32 {
         let result = server::follow(path, follower.cursor, |response| {
             connected = true;
             output = follower.frame(&mut std::io::stdout().lock(), response);
-            output.is_ok()
+            output.is_ok() && !output_closed()
         });
+        if output_closed() {
+            return 0;
+        }
         if let Err(error) = result {
             if !connected {
                 return client_error(error);
@@ -350,7 +362,7 @@ fn command_warnings(rest: &[String]) -> i32 {
         None => None,
     };
     let pid = match values.get("--pid").map(|text| text.parse::<u32>()) {
-        Some(Ok(_)) if follow || after.is_some() || flags.iter().any(|flag| flag == "--all") => return usage_error("--pid lists active warnings only"),
+        Some(Ok(_)) if follow => return usage_error("--pid cannot be combined with --follow"),
         Some(Ok(value)) => Some(value),
         Some(Err(_)) => return usage_error("--pid needs a process id"),
         None => None,

@@ -84,7 +84,7 @@ pub fn save(path: &Path, checkpoint: Checkpoint) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::awareness::model::{Evidence, PressureLevel, RuleKind, Severity, Transition, WarningStatus, WarningView};
+    use crate::awareness::model::{Evidence, JournalEntry, PressureLevel, RuleKind, Severity, Transition, WarningStatus, WarningView};
     use std::os::unix::fs::MetadataExt;
 
     fn warning(sequence: u64) -> WarningView {
@@ -116,7 +116,7 @@ mod tests {
             next_sequence: 2,
             episode_counter: 1,
             active: vec![warning(1)],
-            journal: vec![warning(1)],
+            journal: vec![JournalEntry { warning: warning(1), recipients: Vec::new() }],
             registrations: Vec::new(),
             links: Vec::new(),
         }
@@ -215,13 +215,13 @@ mod tests {
         let path = dir.join(CHECKPOINT_FILE_NAME);
         let mut full = checkpoint();
         full.journal = (1..=1_024)
-            .map(|sequence| WarningView { id: "\u{1}".repeat(1_024), ..warning(sequence) })
+            .map(|sequence| JournalEntry { warning: WarningView { id: "\u{1}".repeat(1_024), ..warning(sequence) }, recipients: Vec::new() })
             .collect();
         save(&path, full).unwrap();
         let loaded = load(&path, Some("boot")).unwrap();
         assert_eq!(loaded.active, checkpoint().active);
         assert!(!loaded.journal.is_empty() && loaded.journal.len() < 1_024);
-        assert_eq!(loaded.journal.last().unwrap().sequence, 1_024);
+        assert_eq!(loaded.journal.last().unwrap().warning.sequence, 1_024);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

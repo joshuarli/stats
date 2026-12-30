@@ -211,7 +211,7 @@ mod imp {
 
     pub fn monotonic_ms() -> Option<u64> {
         let mut value: libc::timespec = unsafe { std::mem::zeroed() };
-        if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut value) } != 0 || value.tv_sec < 0 {
+        if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut value) } != 0 || value.tv_sec < 0 {
             return None;
         }
         Some((value.tv_sec as u64).checked_mul(1000)?.checked_add(value.tv_nsec as u64 / 1_000_000)?)
@@ -226,7 +226,7 @@ mod imp {
     }
 
     fn bounded(path: &str, limit: usize) -> Option<Vec<u8>> {
-        let mut file = fs::File::open(path).ok()?;
+        let file = fs::File::open(path).ok()?;
         let mut bytes = Vec::with_capacity(limit.min(4096));
         file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
         (bytes.len() <= limit).then_some(bytes)
