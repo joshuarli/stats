@@ -49,7 +49,19 @@ fn print_help() {
         let separator = if arguments.is_empty() { "" } else { " " };
         println!("  {}{}{}\n      {}", invocation.flag, separator, arguments, invocation.description);
     }
-    println!("\nEach invocation takes only the arguments shown; there are no CLI defaults or environment inputs.\n\nExamples:");
+    println!("\nEach invocation takes only the arguments shown; there are no CLI defaults or environment inputs.");
+    println!("\nLocal awareness subcommands talk to the running agent over a Unix socket:");
+    for line in [
+        "  stats status [--json] [--socket PATH]",
+        "  stats ps [--json] [--group-by agent|repo] [--socket PATH]",
+        "  stats warnings [--json] [--active|--all] [--follow] [--after N] [--socket PATH]",
+        "  stats explain --pid PID [--json] [--socket PATH]",
+        "  stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--lane NAME] [--coordinator ID] [--socket PATH]",
+        "  stats unregister --pid PID [--start N] [--socket PATH]",
+    ] {
+        println!("{line}");
+    }
+    println!("\nExamples:");
     for invocation in INVOCATIONS {
         println!("  {}", invocation.example);
     }
@@ -155,6 +167,9 @@ fn once() -> i32 {
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(status) = stats::awareness::cli::run(&arguments) {
+        std::process::exit(status);
+    }
     let status = match parse(&arguments) {
         Some(Action::Help) => {
             print_help();

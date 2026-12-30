@@ -1,3 +1,4 @@
+pub mod awareness;
 pub mod backoff;
 #[cfg(all(target_os = "linux", feature = "block-latency"))]
 pub mod block_bpf;

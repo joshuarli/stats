@@ -1,0 +1,399 @@
+use super::model::{bounded_name, PressureLevel, ProcessScan};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PressureReading {
+    pub mono_ms: u64,
+    pub wall_ms: u64,
+    pub level: PressureLevel,
+    pub total_bytes: u64,
+    pub available_bytes: Option<u64>,
+    pub swap_in_bytes: Option<u64>,
+    pub swap_out_bytes: Option<u64>,
+}
+
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::*;
+    use crate::awareness::model::ProcessSnapshot;
+    use crate::model::MemoryPressure;
+
+    pub fn monotonic_ms() -> Option<u64> {
+        crate::macos::monotonic_ms()
+    }
+
+    pub fn wall_ms() -> Option<u64> {
+        crate::macos::wall_ms()
+    }
+
+    pub fn boot_identity() -> Option<String> {
+        crate::macos::boot_identity()
+    }
+
+    pub fn read_pressure() -> Option<PressureReading> {
+        let mono_ms = monotonic_ms()?;
+        let wall_ms = wall_ms()?;
+        let mem = crate::macos::read_mem()?;
+        let level = match mem.pressure {
+            Some(MemoryPressure::Normal) => PressureLevel::Normal,
+            Some(MemoryPressure::Warn) => PressureLevel::Warn,
+            Some(MemoryPressure::Critical) => PressureLevel::Critical,
+            None => PressureLevel::Unknown,
+        };
+        let (swap_in_bytes, swap_out_bytes) = match mem.swap_activity {
+            Some(activity) => (Some(activity.swap_in), Some(activity.swap_out)),
+            None => (None, None),
+        };
+        Some(PressureReading {
+            mono_ms,
+            wall_ms,
+            level,
+            total_bytes: mem.total,
+            available_bytes: Some(mem.available),
+            swap_in_bytes,
+            swap_out_bytes,
+        })
+    }
+
+    fn text_field(bytes: &[i8]) -> String {
+        let raw: Vec<u8> = bytes.iter().take_while(|byte| **byte != 0).map(|byte| *byte as u8).collect();
+        bounded_name(&String::from_utf8_lossy(&raw))
+    }
+
+    fn list_pids() -> Option<Vec<u32>> {
+        let mut capacity = 1024usize;
+        for _ in 0..4 {
+            let bytes = libc::c_int::try_from(capacity.checked_mul(std::mem::size_of::<libc::pid_t>())?).ok()?;
+            let mut pids = vec![0 as libc::pid_t; capacity];
+            let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+            if count <= 0 {
+                return None;
+            }
+            let count = count as usize;
+            if count < capacity {
+                return Some(pids[..count].into_iter().filter(|pid| **pid > 0).map(|pid| *pid as u32).collect());
+            }
+            capacity = capacity.saturating_mul(2);
+        }
+        None
+    }
+
+    struct Bsd {
+        ppid: u32,
+        pgid: u32,
+        uid: u32,
+        name: String,
+        start_usec: u64,
+    }
+
+    fn bsd(pid: u32) -> Option<Bsd> {
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        let got = unsafe { libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTBSDINFO, 0, (&mut info as *mut libc::proc_bsdinfo).cast(), size) };
+        if got != size {
+            return None;
+        }
+        if info.pbi_pid != pid {
+            return None;
+        }
+        let name = if info.pbi_name[0] != 0 { text_field(&info.pbi_name) } else { text_field(&info.pbi_comm) };
+        let name = if name.is_empty() { text_field(&info.pbi_comm) } else { name };
+        if name.is_empty() {
+            return None;
+        }
+        let start_usec = info.pbi_start_tvsec.saturating_mul(1_000_000).saturating_add(info.pbi_start_tvusec);
+        Some(Bsd { ppid: info.pbi_ppid, pgid: info.pbi_pgid, uid: info.pbi_uid, name, start_usec })
+    }
+
+    struct Rusage {
+        resident: Option<u64>,
+        footprint: Option<u64>,
+        cpu_time_ns: Option<u64>,
+        disk_read: Option<u64>,
+        disk_write: Option<u64>,
+    }
+
+    fn rusage(pid: u32) -> Option<Rusage> {
+        let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+        let result = unsafe { libc::proc_pid_rusage(pid as libc::c_int, libc::RUSAGE_INFO_V2, (&mut info as *mut libc::rusage_info_v2).cast()) };
+        if result != 0 || info.ri_proc_start_abstime == 0 {
+            return None;
+        }
+        Some(Rusage {
+            resident: Some(info.ri_resident_size),
+            footprint: Some(info.ri_phys_footprint),
+            cpu_time_ns: Some(info.ri_user_time.saturating_add(info.ri_system_time)),
+            disk_read: Some(info.ri_diskio_bytesread),
+            disk_write: Some(info.ri_diskio_byteswritten),
+        })
+    }
+
+    fn taskinfo(pid: u32) -> Option<(u64, u64)> {
+        let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+        let got = unsafe { libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTASKINFO, 0, (&mut info as *mut libc::proc_taskinfo).cast(), size) };
+        (got == size).then(|| (info.pti_resident_size, info.pti_total_user.saturating_add(info.pti_total_system)))
+    }
+
+    pub fn scan_processes() -> Option<ProcessScan> {
+        let started = std::time::Instant::now();
+        let mono_ms = monotonic_ms()?;
+        let wall_ms = wall_ms()?;
+        let pids = list_pids()?;
+        let listed = pids.len() as u32;
+        let mut denied = 0u32;
+        let mut processes = Vec::with_capacity(pids.len());
+        for pid in pids {
+            let Some(before) = bsd(pid) else {
+                denied += 1;
+                continue;
+            };
+            let rusage = rusage(pid);
+            let task = if rusage.is_none() { taskinfo(pid) } else { None };
+            let Some(after) = bsd(pid) else {
+                denied += 1;
+                continue;
+            };
+            if before.start_usec != after.start_usec || before.ppid != after.ppid || before.uid != after.uid {
+                denied += 1;
+                continue;
+            }
+            let start = before.start_usec.saturating_mul(1000);
+            let (resident_bytes, footprint_bytes, cpu_time_ns, disk_read_bytes, disk_write_bytes) = match rusage {
+                Some(info) => (info.resident, info.footprint, info.cpu_time_ns, info.disk_read, info.disk_write),
+                None => match task {
+                    Some((resident, cpu)) => (Some(resident), None, Some(cpu), None, None),
+                    None => {
+                        denied += 1;
+                        (None, None, None, None, None)
+                    }
+                },
+            };
+            processes.push(ProcessSnapshot {
+                pid,
+                ppid: after.ppid,
+                pgid: after.pgid,
+                uid: after.uid,
+                start,
+                name: after.name,
+                footprint_bytes,
+                resident_bytes,
+                peak_bytes: None,
+                cpu_time_ns,
+                disk_read_bytes,
+                disk_write_bytes,
+            });
+        }
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        Some(ProcessScan { mono_ms, wall_ms, listed, denied, elapsed_ms, processes, complete: denied == 0 })
+    }
+
+}
+
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::*;
+    use crate::awareness::model::ProcessSnapshot;
+    use std::fs;
+    use std::io::Read;
+    use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+    pub fn monotonic_ms() -> Option<u64> {
+        let mut value: libc::timespec = unsafe { std::mem::zeroed() };
+        if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut value) } != 0 || value.tv_sec < 0 {
+            return None;
+        }
+        Some((value.tv_sec as u64).checked_mul(1000)?.checked_add(value.tv_nsec as u64 / 1_000_000)?)
+    }
+
+    pub fn wall_ms() -> Option<u64> {
+        u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
+    }
+
+    pub fn boot_identity() -> Option<String> {
+        crate::linux::boot_identity()
+    }
+
+    fn bounded(path: &str, limit: usize) -> Option<Vec<u8>> {
+        let mut file = fs::File::open(path).ok()?;
+        let mut bytes = Vec::with_capacity(limit.min(4096));
+        file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+        (bytes.len() <= limit).then_some(bytes)
+    }
+
+    fn parse_meminfo(bytes: &[u8]) -> (Option<u64>, Option<u64>, Option<u64>) {
+        let text = std::str::from_utf8(bytes).ok().unwrap_or("");
+        let mut total = None;
+        let mut available = None;
+        let mut swap_free = None;
+        for line in text.lines() {
+            let mut parts = line.split_whitespace();
+            let key = parts.next().unwrap_or("");
+            let value = parts.next().and_then(|value| value.parse::<u64>().ok());
+            match key {
+                "MemTotal:" => total = value.map(|value| value.saturating_mul(1024)),
+                "MemAvailable:" => available = value.map(|value| value.saturating_mul(1024)),
+                "SwapFree:" => swap_free = value.map(|value| value.saturating_mul(1024)),
+                _ => {}
+            }
+        }
+        (total, available, swap_free)
+    }
+
+    fn psi_avg10(text: &str, kind: &str) -> Option<f64> {
+        let line = text.lines().find(|line| line.starts_with(kind))?;
+        let field = line.split_whitespace().find(|field| field.starts_with("avg10="))?;
+        field.strip_prefix("avg10=")?.parse().ok()
+    }
+
+    pub fn read_pressure() -> Option<PressureReading> {
+        let mono_ms = monotonic_ms()?;
+        let wall_ms = wall_ms()?;
+        let meminfo = bounded("/proc/meminfo", 65_536)?;
+        let (total_opt, available, _) = parse_meminfo(&meminfo);
+        let total_bytes = total_opt?;
+        let psi = bounded("/proc/pressure/memory", 4096).and_then(|bytes| String::from_utf8(bytes).ok());
+        let (some, full) = match psi.as_deref() {
+            Some(text) => (psi_avg10(text, "some"), psi_avg10(text, "full")),
+            None => (None, None),
+        };
+        let level = match full {
+            Some(full) if full >= 10.0 => PressureLevel::Critical,
+            Some(full) if full >= 2.0 => PressureLevel::Warn,
+            Some(_) => PressureLevel::Normal,
+            None => match (some, available) {
+                (Some(some), _) if some >= 25.0 => PressureLevel::Warn,
+                (Some(_), _) => PressureLevel::Normal,
+                (None, _) => PressureLevel::Unknown,
+            },
+        };
+        Some(PressureReading {
+            mono_ms,
+            wall_ms,
+            level,
+            total_bytes,
+            available_bytes: available,
+            swap_in_bytes: None,
+            swap_out_bytes: None,
+        })
+    }
+
+    fn parse_stat(bytes: &[u8]) -> Option<(String, u32, u32, u64, u64, u64, u64)> {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let open = text.find('(')?;
+        let close = text.rfind(')')?;
+        let name = bounded_name(&text[open + 1..close]);
+        let rest = text.get(close + 2..)?;
+        let fields: Vec<&str> = rest.split_whitespace().collect();
+        let ppid = fields.get(1)?.parse().ok()?;
+        let pgid = fields.get(2)?.parse().ok()?;
+        let utime: u64 = fields.get(11)?.parse().ok()?;
+        let stime: u64 = fields.get(12)?.parse().ok()?;
+        let starttime: u64 = fields.get(19)?.parse().ok()?;
+        let rss_pages: u64 = fields.get(21)?.parse().ok()?;
+        let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+        let ticks = if ticks > 0 { ticks as u64 } else { 100 };
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        let page = if page > 0 { page as u64 } else { 4096 };
+        let cpu_ns = utime.saturating_add(stime).saturating_mul(1_000_000_000 / ticks);
+        Some((name, ppid, pgid, starttime, rss_pages.saturating_mul(page), cpu_ns, 0))
+    }
+
+    fn status_uid_peak(bytes: &[u8]) -> (Option<u32>, Option<u64>) {
+        let text = std::str::from_utf8(bytes).ok().unwrap_or("");
+        let mut uid = None;
+        let mut peak = None;
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("Uid:") {
+                uid = rest.split_whitespace().next().and_then(|value| value.parse().ok());
+            } else if let Some(rest) = line.strip_prefix("VmHWM:") {
+                peak = rest.split_whitespace().next().and_then(|value| value.parse::<u64>().ok()).map(|kb| kb.saturating_mul(1024));
+            }
+        }
+        (uid, peak)
+    }
+
+    pub fn scan_processes() -> Option<ProcessScan> {
+        let started = Instant::now();
+        let mono_ms = monotonic_ms()?;
+        let wall_ms = wall_ms()?;
+        let entries = fs::read_dir("/proc").ok()?;
+        let mut pids: Vec<u32> = Vec::new();
+        for entry in entries.flatten() {
+            if let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) {
+                pids.push(pid);
+            }
+        }
+        let listed = pids.len() as u32;
+        let mut denied = 0u32;
+        let mut processes = Vec::with_capacity(pids.len());
+        for pid in pids {
+            let Some(stat) = bounded(&format!("/proc/{pid}/stat"), 4096) else {
+                denied += 1;
+                continue;
+            };
+            let Some((name, ppid, pgid, starttime, resident, cpu_ns, _)) = parse_stat(&stat) else {
+                denied += 1;
+                continue;
+            };
+            let status = bounded(&format!("/proc/{pid}/status"), 8192);
+            let (uid, peak) = match status.as_deref() {
+                Some(bytes) => status_uid_peak(bytes),
+                None => (None, None),
+            };
+            let Some(uid) = uid else {
+                denied += 1;
+                continue;
+            };
+            processes.push(ProcessSnapshot {
+                pid,
+                ppid,
+                pgid,
+                uid,
+                start: starttime,
+                name,
+                footprint_bytes: None,
+                resident_bytes: Some(resident),
+                peak_bytes: peak,
+                cpu_time_ns: Some(cpu_ns),
+                disk_read_bytes: None,
+                disk_write_bytes: None,
+            });
+        }
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        Some(ProcessScan { mono_ms, wall_ms, listed, denied, elapsed_ms, processes, complete: denied == 0 })
+    }
+}
+
+pub use imp::{boot_identity, monotonic_ms, read_pressure, scan_processes, wall_ms};
+
+pub trait Source: Send + Sync {
+    fn monotonic_ms(&self) -> Option<u64>;
+    fn wall_ms(&self) -> Option<u64>;
+    fn boot_identity(&self) -> Option<String>;
+    fn read_pressure(&self) -> Option<PressureReading>;
+    fn scan_processes(&self) -> Option<ProcessScan>;
+}
+
+pub struct PlatformSource;
+
+impl Source for PlatformSource {
+    fn monotonic_ms(&self) -> Option<u64> {
+        monotonic_ms()
+    }
+
+    fn wall_ms(&self) -> Option<u64> {
+        wall_ms()
+    }
+
+    fn boot_identity(&self) -> Option<String> {
+        boot_identity()
+    }
+
+    fn read_pressure(&self) -> Option<PressureReading> {
+        read_pressure()
+    }
+
+    fn scan_processes(&self) -> Option<ProcessScan> {
+        scan_processes()
+    }
+}

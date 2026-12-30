@@ -49,7 +49,7 @@ fn sysctl_string(name: &str) -> Option<String> {
     Some(text.to_owned())
 }
 
-fn monotonic_ms() -> Option<u64> {
+pub(crate) fn monotonic_ms() -> Option<u64> {
     let mut value: libc::timespec = unsafe { std::mem::zeroed() };
     if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut value) } != 0 || value.tv_sec < 0 {
         return None;
@@ -59,7 +59,7 @@ fn monotonic_ms() -> Option<u64> {
     seconds.checked_mul(1000)?.checked_add(nanos / 1_000_000)
 }
 
-fn wall_ms() -> Option<u64> {
+pub(crate) fn wall_ms() -> Option<u64> {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(elapsed.as_millis()).ok()
 }
@@ -158,7 +158,7 @@ fn memory_pressure(level: i32) -> Option<MemoryPressure> {
     }
 }
 
-fn read_mem() -> Option<Mem> {
+pub(crate) fn read_mem() -> Option<Mem> {
     let total: u64 = sysctl_value("hw.memsize")?;
     let page_size = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|size| *size > 0)?;
     let mut stats: libc::vm_statistics64 = unsafe { std::mem::zeroed() };

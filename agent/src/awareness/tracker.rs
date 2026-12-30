@@ -1,0 +1,1485 @@
+use super::model::*;
+use super::platform::PressureReading;
+use std::collections::{HashMap, HashSet, VecDeque};
+
+#[derive(Debug, Clone)]
+pub struct RuleSettings {
+    pub growth_threshold_bytes_per_min: u64,
+    pub growth_consecutive_windows: u32,
+    pub growth_window_ms: u64,
+    pub growth_recovery_windows: u32,
+    pub pressure_recovery_ms: u64,
+    pub stale_after_ms: u64,
+    pub gap_reset_ms: u64,
+    pub process_retention_ms: u64,
+    pub journal_capacity: usize,
+}
+
+impl Default for RuleSettings {
+    fn default() -> Self {
+        Self {
+            growth_threshold_bytes_per_min: 512 * 1024 * 1024,
+            growth_consecutive_windows: 3,
+            growth_window_ms: 60_000,
+            growth_recovery_windows: 2,
+            pressure_recovery_ms: 30_000,
+            stale_after_ms: 10_000,
+            gap_reset_ms: 15_000,
+            process_retention_ms: 120_000,
+            journal_capacity: 1024,
+        }
+    }
+}
+
+impl RuleSettings {
+    pub fn test() -> Self {
+        Self {
+            growth_threshold_bytes_per_min: 1_000,
+            growth_consecutive_windows: 3,
+            growth_window_ms: 1_000,
+            growth_recovery_windows: 2,
+            pressure_recovery_ms: 3_000,
+            stale_after_ms: 2_000,
+            gap_reset_ms: 4_000,
+            process_retention_ms: 10_000,
+            journal_capacity: 64,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum WarningKey {
+    HostPressure,
+    Growth(ProcessKey),
+}
+
+#[derive(Debug, Clone)]
+struct ProcessTrack {
+    snapshot: ProcessSnapshot,
+    last_seen_mono: u64,
+    missing_since: Option<u64>,
+    cpu_percent: Option<u32>,
+    memory_source: Option<&'static str>,
+    window_start_mono: u64,
+    window_start_memory: Option<u64>,
+    consecutive_growth_windows: u32,
+    low_growth_windows: u32,
+    last_growth_rate: Option<u64>,
+    lost_emitted: bool,
+}
+
+impl ProcessTrack {
+    fn memory(&self) -> Option<(u64, &'static str)> {
+        match self.snapshot.footprint_bytes {
+            Some(value) => Some((value, "footprint")),
+            None => self.snapshot.resident_bytes.map(|value| (value, "resident")),
+        }
+    }
+
+    fn reset_growth(&mut self, now_ms: u64) {
+        self.window_start_mono = now_ms;
+        self.window_start_memory = self.memory().map(|(value, _)| value);
+        self.consecutive_growth_windows = 0;
+        self.low_growth_windows = 0;
+        self.last_growth_rate = None;
+    }
+}
+
+pub struct Tracker {
+    settings: RuleSettings,
+    boot_id: Option<String>,
+    host_id: Option<String>,
+    next_sequence: u64,
+    episode_counter: u64,
+    journal: VecDeque<WarningView>,
+    active: HashMap<WarningKey, WarningView>,
+    processes: HashMap<ProcessKey, ProcessTrack>,
+    links: HashMap<ProcessKey, ProcessKey>,
+    registrations: HashMap<ProcessKey, Registration>,
+    pressure: Option<PressureView>,
+    last_pressure_read_mono: Option<u64>,
+    last_good_pressure_mono: Option<u64>,
+    pressure_ok_since: Option<u64>,
+    pressure_lost_emitted: bool,
+    last_wall_ms: u64,
+    last_process_scan_mono: Option<u64>,
+    last_process_success_mono: Option<u64>,
+    restored_growth_pending: HashMap<ProcessKey, u64>,
+    revision: u64,
+    coverage: CoverageView,
+}
+
+impl Tracker {
+    pub fn new(settings: RuleSettings, boot_id: Option<String>, host_id: Option<String>) -> Self {
+        Self {
+            settings,
+            boot_id,
+            host_id,
+            next_sequence: 1,
+            episode_counter: 0,
+            journal: VecDeque::new(),
+            active: HashMap::new(),
+            processes: HashMap::new(),
+            links: HashMap::new(),
+            registrations: HashMap::new(),
+            pressure: None,
+            last_pressure_read_mono: None,
+            last_good_pressure_mono: None,
+            pressure_ok_since: None,
+            pressure_lost_emitted: false,
+            last_wall_ms: 0,
+            last_process_scan_mono: None,
+            last_process_success_mono: None,
+            restored_growth_pending: HashMap::new(),
+            revision: 0,
+            coverage: CoverageView::default(),
+        }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn checkpoint(&self) -> Checkpoint {
+        Checkpoint {
+            version: PROTOCOL_VERSION,
+            boot_id: self.boot_id.clone(),
+            next_sequence: self.next_sequence,
+            episode_counter: self.episode_counter,
+            active: self.active.values().cloned().collect(),
+            journal: self.journal.iter().cloned().collect(),
+            registrations: self.registrations.values().cloned().collect(),
+        }
+    }
+
+    pub fn restore_checkpoint(&mut self, checkpoint: Checkpoint, now_mono: u64) {
+        if checkpoint.version != PROTOCOL_VERSION || checkpoint.boot_id != self.boot_id {
+            return;
+        }
+        let mut max_sequence = 0u64;
+        let mut active = HashMap::new();
+        for warning in checkpoint.active.into_iter().take(self.settings.journal_capacity.max(1) * 4) {
+            if warning.id.is_empty() || warning.id.len() > 256 || warning.status != WarningStatus::Active {
+                continue;
+            }
+            if warning.evidence.metric.len() > 64 || warning.evidence.unit.len() > 32 || warning.evidence.trend.len() > 32 {
+                continue;
+            }
+            let key = match warning.rule {
+                RuleKind::HostPressureCritical => {
+                    if warning.subject.is_some() {
+                        continue;
+                    }
+                    WarningKey::HostPressure
+                }
+                RuleKind::ProcessMemoryGrowth => {
+                    let Some(subject) = warning.subject.as_ref() else { continue };
+                    if subject.key.pid == 0 {
+                        continue;
+                    }
+                    WarningKey::Growth(subject.key)
+                }
+            };
+            max_sequence = max_sequence.max(warning.sequence);
+            if warning.rule == RuleKind::ProcessMemoryGrowth {
+                if let Some(subject) = warning.subject.as_ref() {
+                    self.restored_growth_pending.insert(subject.key, warning.updated_mono_ms);
+                }
+            } else {
+                self.last_good_pressure_mono = Some(warning.updated_mono_ms);
+            }
+            active.insert(key, warning);
+        }
+        let mut journal: Vec<WarningView> = checkpoint
+            .journal
+            .into_iter()
+            .filter(|event| event.id.len() <= 256 && event.evidence.metric.len() <= 64 && event.evidence.unit.len() <= 32 && event.evidence.trend.len() <= 32)
+            .collect();
+        journal.sort_by_key(|event| event.sequence);
+        for event in &journal {
+            max_sequence = max_sequence.max(event.sequence);
+        }
+        let capacity = self.settings.journal_capacity.max(1);
+        if journal.len() > capacity {
+            let excess = journal.len() - capacity;
+            journal.drain(..excess);
+        }
+        self.active = active;
+        self.journal = journal.into_iter().collect();
+        self.next_sequence = checkpoint.next_sequence.max(max_sequence.saturating_add(1)).max(1);
+        self.episode_counter = checkpoint.episode_counter;
+        for mut registration in checkpoint.registrations.into_iter().take(4_096) {
+            if registration.root.pid == 0 {
+                continue;
+            }
+            registration.owner = registration.owner.map(Owner::sanitize);
+            if registration.owner.as_ref().is_some_and(Owner::is_empty) {
+                registration.owner = None;
+            }
+            self.registrations.insert(registration.root, registration);
+        }
+        self.revision = self.revision.saturating_add(1);
+    }
+
+    pub fn settings(&self) -> &RuleSettings {
+        &self.settings
+    }
+
+    fn next_sequence(&mut self) -> u64 {
+        let value = self.next_sequence;
+        self.next_sequence = self.next_sequence.saturating_add(1);
+        value
+    }
+
+    fn push_event(&mut self, warning: WarningView, emit: bool) -> Option<WarningView> {
+        if !emit {
+            return None;
+        }
+        self.revision = self.revision.saturating_add(1);
+        let mut warning = warning;
+        warning.sequence = self.next_sequence();
+        if self.journal.len() >= self.settings.journal_capacity.max(1) {
+            self.journal.pop_front();
+            self.coverage.journal_dropped = self.coverage.journal_dropped.saturating_add(1);
+        }
+        self.journal.push_back(warning.clone());
+        Some(warning)
+    }
+
+    fn episode_id(&mut self, rule: RuleKind, suffix: &str, wall_ms: u64) -> String {
+        self.episode_counter = self.episode_counter.saturating_add(1);
+        format!("{}-{:x}-{}-{}", rule.as_str(), wall_ms, self.episode_counter, suffix)
+    }
+
+    pub fn observe_pressure(&mut self, reading: PressureReading) -> Vec<WarningView> {
+        let mut emitted = Vec::new();
+        self.coverage.pressure_reads = self.coverage.pressure_reads.saturating_add(1);
+        let now = reading.mono_ms;
+        self.last_wall_ms = reading.wall_ms;
+        if let Some(previous) = self.last_pressure_read_mono {
+            if now < previous || now.saturating_sub(previous) > self.settings.gap_reset_ms {
+                self.pressure_ok_since = None;
+                self.pressure_lost_emitted = false;
+            }
+        }
+        self.last_pressure_read_mono = Some(now);
+        let level = reading.level;
+        self.pressure = Some(PressureView {
+            level,
+            total_bytes: reading.total_bytes,
+            available_bytes: reading.available_bytes,
+            swap_in_bytes: reading.swap_in_bytes,
+            swap_out_bytes: reading.swap_out_bytes,
+            observed_mono_ms: now,
+            observed_wall_ms: reading.wall_ms,
+            age_ms: 0,
+            stale: false,
+        });
+        if level != PressureLevel::Unknown {
+            self.last_good_pressure_mono = Some(now);
+        }
+        let key = WarningKey::HostPressure;
+        match level {
+            PressureLevel::Critical => {
+                self.pressure_ok_since = None;
+                let was_lost = self.pressure_lost_emitted;
+                self.pressure_lost_emitted = false;
+                if let Some(mut existing) = self.active.get(&key).cloned() {
+                    existing.updated_mono_ms = now;
+                    existing.updated_wall_ms = reading.wall_ms;
+                    existing.stale = false;
+                    existing.stale_for_ms = 0;
+                    existing.evidence.observed = Some(4);
+                    existing.evidence.sample_age_ms = 0;
+                    existing.confidence = Confidence::Host;
+                    if was_lost {
+                        existing.transition = Transition::Escalation;
+                        let snapshot = existing.clone();
+                        if let Some(event) = self.push_event(snapshot, true) {
+                            existing.sequence = event.sequence;
+                            emitted.push(event);
+                        }
+                    }
+                    self.active.insert(key, existing);
+                } else {
+                    let id = self.episode_id(RuleKind::HostPressureCritical, "host", reading.wall_ms);
+                    let warning = WarningView {
+                        id,
+                        rule: RuleKind::HostPressureCritical,
+                        severity: Severity::Critical,
+                        status: WarningStatus::Active,
+                        transition: Transition::Opening,
+                        sequence: 0,
+                        opened_mono_ms: now,
+                        opened_wall_ms: reading.wall_ms,
+                        updated_mono_ms: now,
+                        updated_wall_ms: reading.wall_ms,
+                        duration_ms: 0,
+                        confidence: Confidence::Host,
+                        stale: false,
+                        stale_for_ms: 0,
+                        subject: None,
+                        owner: None,
+                        evidence: Evidence {
+                            metric: "memory_pressure".to_owned(),
+                            observed: Some(4),
+                            baseline: None,
+                            rate_bytes_per_min: None,
+                            threshold: 4,
+                            unit: "kernel level".to_owned(),
+                            sample_age_ms: 0,
+                            trend: "critical".to_owned(),
+                        },
+                    };
+                    if let Some(event) = self.push_event(warning.clone(), true) {
+                        self.active.insert(key, event.clone());
+                        emitted.push(event);
+                    }
+                }
+            }
+            PressureLevel::Unknown => {
+                self.check_pressure_staleness(now, &mut emitted);
+            }
+            PressureLevel::Normal | PressureLevel::Warn => {
+                self.pressure_lost_emitted = false;
+                if self.active.contains_key(&key) {
+                    let ok_since = *self.pressure_ok_since.get_or_insert(now);
+                    if now.saturating_sub(ok_since) >= self.settings.pressure_recovery_ms {
+                        if let Some(mut existing) = self.active.remove(&key) {
+                            existing.status = WarningStatus::Recovered;
+                            existing.transition = Transition::Recovery;
+                            existing.updated_mono_ms = now;
+                            existing.updated_wall_ms = reading.wall_ms;
+                            existing.duration_ms = now.saturating_sub(existing.opened_mono_ms);
+                            existing.stale = false;
+                            existing.stale_for_ms = 0;
+                            existing.evidence.observed = Some(if level == PressureLevel::Normal { 1 } else { 2 });
+                            existing.evidence.sample_age_ms = 0;
+                            existing.evidence.trend = "recovered".to_owned();
+                            if let Some(event) = self.push_event(existing, true) {
+                                emitted.push(event);
+                            }
+                        }
+                        self.pressure_ok_since = None;
+                    }
+                } else {
+                    self.pressure_ok_since = None;
+                }
+            }
+        }
+        self.refresh_pressure_stale_views(now);
+        emitted
+    }
+
+    pub fn note_pressure_failure(&mut self, mono_ms: u64) -> Vec<WarningView> {
+        self.coverage.pressure_failures = self.coverage.pressure_failures.saturating_add(1);
+        let mut emitted = Vec::new();
+        self.check_pressure_staleness(mono_ms, &mut emitted);
+        self.refresh_pressure_stale_views(mono_ms);
+        emitted
+    }
+
+    fn check_pressure_staleness(&mut self, now: u64, emitted: &mut Vec<WarningView>) {
+        let key = WarningKey::HostPressure;
+        let stale = match self.last_good_pressure_mono {
+            Some(good) => now.saturating_sub(good) >= self.settings.stale_after_ms,
+            None => false,
+        };
+        if stale && !self.pressure_lost_emitted {
+            if let Some(mut existing) = self.active.get(&key).cloned() {
+                existing.transition = Transition::Lost;
+                existing.stale = true;
+                existing.stale_for_ms = now.saturating_sub(existing.updated_mono_ms);
+                existing.evidence.sample_age_ms = now.saturating_sub(self.last_good_pressure_mono.unwrap_or(now));
+                self.pressure_lost_emitted = true;
+                let snapshot = existing.clone();
+                if let Some(event) = self.push_event(snapshot, true) {
+                    existing.sequence = event.sequence;
+                    emitted.push(event);
+                }
+                self.active.insert(key, existing);
+            }
+        }
+    }
+
+    fn refresh_pressure_stale_views(&mut self, now: u64) {
+        if let Some(pressure) = self.pressure.as_mut() {
+            if let Some(read) = self.last_pressure_read_mono {
+                let age = now.saturating_sub(read);
+                pressure.age_ms = age;
+                pressure.stale = age > self.settings.stale_after_ms;
+            }
+        }
+        if let Some(existing) = self.active.get_mut(&WarningKey::HostPressure) {
+            let good = self.last_good_pressure_mono.unwrap_or(existing.updated_mono_ms);
+            let age = now.saturating_sub(good);
+            existing.stale = age > self.settings.stale_after_ms;
+            existing.stale_for_ms = age;
+            existing.evidence.sample_age_ms = age;
+            existing.duration_ms = now.saturating_sub(existing.opened_mono_ms);
+        }
+    }
+
+    pub fn register(&mut self, input: RegistrationInput, mono_ms: u64, wall_ms: u64) -> Result<Registration, &'static str> {
+        let snapshot = self.processes.values().map(|track| &track.snapshot).find(|snapshot| snapshot.pid == input.pid).ok_or("pid is not currently observed")?;
+        if let Some(start) = input.start {
+            if start != snapshot.start {
+                return Err("pid identity does not match");
+            }
+        }
+        let owner = input.owner.map(Owner::sanitize);
+        if owner.as_ref().is_some_and(Owner::is_empty) {
+            return Err("owner labels are empty");
+        }
+        let registration = Registration { root: snapshot.key(), owner, registered_mono_ms: mono_ms, registered_wall_ms: wall_ms };
+        if self.registrations.insert(registration.root, registration.clone()) != Some(registration.clone()) {
+            self.revision = self.revision.saturating_add(1);
+        }
+        Ok(registration)
+    }
+
+    pub fn unregister(&mut self, pid: u32, start: Option<u64>) -> bool {
+        let matches: Vec<ProcessKey> = self
+            .registrations
+            .keys()
+            .copied()
+            .filter(|key| key.pid == pid && start.is_none_or(|start| start == key.start))
+            .collect();
+        if !matches.is_empty() {
+            self.revision = self.revision.saturating_add(1);
+        }
+        for key in &matches {
+            self.registrations.remove(key);
+        }
+        !matches.is_empty()
+    }
+
+    pub fn observe_processes(&mut self, scan: &ProcessScan, _monotonic_now_ms: u64) -> Vec<WarningView> {
+        let mut emitted = Vec::new();
+        self.coverage.process_scans = self.coverage.process_scans.saturating_add(1);
+        self.coverage.processes_listed = scan.listed;
+        self.coverage.processes_observed = scan.processes.len() as u32;
+        self.coverage.processes_denied = scan.denied;
+        self.coverage.process_scan_ms = scan.elapsed_ms;
+        self.coverage.registrations = self.registrations.len() as u32;
+        let now = scan.mono_ms;
+        self.last_wall_ms = scan.wall_ms;
+        if let Some(previous) = self.last_process_scan_mono {
+            if now < previous || now.saturating_sub(previous) > self.settings.gap_reset_ms {
+                for track in self.processes.values_mut() {
+                    track.cpu_percent = None;
+                    track.reset_growth(now);
+                }
+            }
+        }
+        self.last_process_scan_mono = Some(now);
+        self.last_process_success_mono = Some(now);
+
+        let seen: HashSet<ProcessKey> = scan.processes.iter().map(ProcessSnapshot::key).collect();
+        let restored_keys: Vec<ProcessKey> = self.restored_growth_pending.keys().copied().collect();
+        for key in restored_keys {
+            if seen.contains(&key) {
+                self.restored_growth_pending.remove(&key);
+                continue;
+            }
+            let updated = self.restored_growth_pending.get(&key).copied().unwrap_or(now);
+            if now.saturating_sub(updated) < self.settings.stale_after_ms {
+                continue;
+            }
+            self.restored_growth_pending.remove(&key);
+            let warning_key = WarningKey::Growth(key);
+            if let Some(mut existing) = self.active.get(&warning_key).cloned() {
+                if existing.transition != Transition::Lost {
+                    existing.transition = Transition::Lost;
+                    existing.stale = true;
+                    existing.stale_for_ms = now.saturating_sub(updated);
+                    existing.evidence.sample_age_ms = now.saturating_sub(updated);
+                    existing.evidence.trend = "unobserved".to_owned();
+                    let snapshot = existing.clone();
+                    if let Some(event) = self.push_event(snapshot, true) {
+                        existing.sequence = event.sequence;
+                        emitted.push(event);
+                    }
+                    self.active.insert(warning_key, existing);
+                }
+            }
+        }
+        let prior_by_pid: HashMap<u32, ProcessKey> = self.processes.iter().map(|(key, track)| (track.snapshot.pid, *key)).collect();
+        let by_pid: HashMap<u32, ProcessSnapshot> = scan.processes.iter().map(|snapshot| (snapshot.pid, snapshot.clone())).collect();
+
+        let keys_to_mark: Vec<ProcessKey> = self.processes.keys().copied().filter(|key| !seen.contains(key)).collect();
+        for key in keys_to_mark {
+            if let Some(track) = self.processes.get_mut(&key) {
+                if track.missing_since.is_none() {
+                    track.missing_since = Some(now);
+                }
+            }
+        }
+
+        for snapshot in &scan.processes {
+            let key = snapshot.key();
+            let previous = self.processes.get(&key).cloned();
+            let mut track = match previous {
+                Some(track) => track,
+                None => {
+                    if let Some(old_key) = prior_by_pid.get(&snapshot.pid) {
+                        if old_key.start != snapshot.start {
+                            self.links.remove(old_key);
+                        }
+                    }
+                    ProcessTrack {
+                        snapshot: snapshot.clone(),
+                        last_seen_mono: now,
+                        missing_since: None,
+                        cpu_percent: None,
+                        memory_source: snapshot.footprint_bytes.map(|_| "footprint").or_else(|| snapshot.resident_bytes.map(|_| "resident")),
+                        window_start_mono: now,
+                        window_start_memory: None,
+                        consecutive_growth_windows: 0,
+                        low_growth_windows: 0,
+                        last_growth_rate: None,
+                        lost_emitted: false,
+                    }
+                }
+            };
+            if track.missing_since.is_some() {
+                track.lost_emitted = false;
+            }
+            if track.last_seen_mono > 0 && now.saturating_sub(track.last_seen_mono) > self.settings.gap_reset_ms {
+                track.reset_growth(now);
+                track.cpu_percent = None;
+            }
+            let elapsed_ms = now.saturating_sub(track.last_seen_mono);
+            if elapsed_ms > 0 {
+                match (track.snapshot.cpu_time_ns, snapshot.cpu_time_ns) {
+                    (Some(previous), Some(current)) if current >= previous => {
+                        let delta = current - previous;
+                        let percent = (delta as u128 * 100 / (elapsed_ms as u128 * 1_000_000)).min(u128::from(u32::MAX)) as u32;
+                        track.cpu_percent = Some(percent);
+                    }
+                    (Some(previous), Some(current)) if current < previous => track.cpu_percent = None,
+                    _ => track.cpu_percent = None,
+                }
+            }
+            let memory = snapshot.footprint_bytes.map(|value| (value, "footprint")).or_else(|| snapshot.resident_bytes.map(|value| (value, "resident")));
+            if let Some((_, source)) = memory {
+                if track.memory_source != Some(source) {
+                    track.memory_source = Some(source);
+                    track.snapshot = snapshot.clone();
+                    track.reset_growth(now);
+                    track.last_seen_mono = now;
+                    self.processes.insert(key, track);
+                    continue;
+                }
+            }
+            track.snapshot = snapshot.clone();
+            track.last_seen_mono = now;
+            track.missing_since = None;
+
+            let parent_key = self.links.get(&key).copied().filter(|parent| *parent != key).or_else(|| {
+                if snapshot.ppid == 0 || snapshot.ppid == snapshot.pid {
+                    return None;
+                }
+                if let Some(parent) = by_pid.get(&snapshot.ppid) {
+                    let parent_key = parent.key();
+                    return (parent_key != key && parent.start <= snapshot.start).then_some(parent_key);
+                }
+                prior_by_pid.get(&snapshot.ppid).copied().filter(|old_parent| {
+                    *old_parent != key
+                        && old_parent.start <= snapshot.start
+                        && self.processes.get(old_parent).is_some_and(|parent_track| now.saturating_sub(parent_track.last_seen_mono) <= self.settings.process_retention_ms)
+                })
+            });
+            if let Some(parent_key) = parent_key {
+                if parent_key != key {
+                    self.links.insert(key, parent_key);
+                }
+            }
+            self.processes.insert(key, track);
+        }
+
+        self.evaluate_growth(&seen, now, &mut emitted);
+        self.check_missing_process_warnings(now, &mut emitted);
+        self.refresh_process_coverage(now);
+        self.prune_processes(now);
+        emitted
+    }
+
+    pub fn note_process_failure(&mut self, mono_ms: u64) -> Vec<WarningView> {
+        self.coverage.process_failures = self.coverage.process_failures.saturating_add(1);
+        let mut emitted = Vec::new();
+        self.check_missing_process_warnings(mono_ms, &mut emitted);
+        self.refresh_process_coverage(mono_ms);
+        emitted
+    }
+
+    fn attribute(&self, key: ProcessKey) -> (Option<Owner>, Attribution, Option<ProcessKey>) {
+        if let Some(registration) = self.registrations.get(&key) {
+            return (registration.owner.clone(), Attribution::RegisteredRoot, Some(key));
+        }
+        let mut current = key;
+        let mut visited = HashSet::new();
+        for _ in 0..64 {
+            if !visited.insert(current) {
+                break;
+            }
+            let Some(parent) = self.links.get(&current).copied() else { break };
+            if let Some(registration) = self.registrations.get(&parent) {
+                return (registration.owner.clone(), Attribution::VerifiedDescendant, Some(parent));
+            }
+            current = parent;
+        }
+        (None, Attribution::Unknown, None)
+    }
+
+    fn owner_root_for(&self, key: ProcessKey) -> Option<ProcessKey> {
+        self.attribute(key).2
+    }
+
+    fn evaluate_growth(&mut self, seen: &HashSet<ProcessKey>, now: u64, emitted: &mut Vec<WarningView>) {
+        let keys: Vec<ProcessKey> = self.processes.keys().copied().filter(|key| seen.contains(key)).collect();
+        for key in keys {
+            let Some((memory, _source)) = self.processes.get(&key).and_then(ProcessTrack::memory) else { continue };
+            let (window_start_mono, window_start_memory, active) = {
+                let track = &self.processes[&key];
+                let active = self.active.contains_key(&WarningKey::Growth(key));
+                (track.window_start_mono, track.window_start_memory, active)
+            };
+            let Some(start_memory) = window_start_memory else {
+                if let Some(track) = self.processes.get_mut(&key) {
+                    track.window_start_mono = now;
+                    track.window_start_memory = Some(memory);
+                }
+                continue;
+            };
+            let elapsed = now.saturating_sub(window_start_mono);
+            if elapsed == 0 {
+                continue;
+            }
+            let growth = memory.saturating_sub(start_memory);
+            let rate = u64::try_from(growth as u128 * 60_000 / elapsed as u128).unwrap_or(u64::MAX);
+            if elapsed < self.settings.growth_window_ms {
+                if let Some(track) = self.processes.get_mut(&key) {
+                    track.last_growth_rate = Some(rate);
+                }
+                if active {
+                    self.update_growth_warning(key, now, memory, start_memory, rate, emitted);
+                }
+                continue;
+            }
+            let threshold = self.settings.growth_threshold_bytes_per_min;
+            let closed = {
+                let track = self.processes.get_mut(&key).expect("track exists");
+                let windows = elapsed / self.settings.growth_window_ms;
+                if rate >= threshold {
+                    track.consecutive_growth_windows = track.consecutive_growth_windows.saturating_add(windows.min(u32::MAX as u64) as u32);
+                    track.low_growth_windows = 0;
+                } else if rate < threshold / 2 {
+                    track.consecutive_growth_windows = 0;
+                    track.low_growth_windows = track.low_growth_windows.saturating_add(windows.min(u32::MAX as u64) as u32);
+                } else {
+                    track.consecutive_growth_windows = 0;
+                    track.low_growth_windows = 0;
+                }
+                track.window_start_mono = now;
+                track.window_start_memory = Some(memory);
+                track.last_growth_rate = Some(rate);
+                (track.consecutive_growth_windows, track.low_growth_windows)
+            };
+            let (consecutive, low) = closed;
+            if active {
+                self.update_growth_warning(key, now, memory, start_memory, rate, emitted);
+                if low >= self.settings.growth_recovery_windows {
+                    self.recover_growth(key, now, memory, start_memory, rate, emitted);
+                }
+            } else if consecutive >= self.settings.growth_consecutive_windows {
+                self.open_growth(key, now, memory, start_memory, rate, emitted);
+            }
+        }
+    }
+
+    fn update_growth_warning(&mut self, key: ProcessKey, now: u64, memory: u64, baseline: u64, rate: u64, emitted: &mut Vec<WarningView>) {
+        let wall = self.wall_now(now);
+        let warning_key = WarningKey::Growth(key);
+        if let Some(mut existing) = self.active.get(&warning_key).cloned() {
+            let resumed = existing.transition == Transition::Lost;
+            existing.updated_mono_ms = now;
+            existing.updated_wall_ms = wall;
+            existing.duration_ms = now.saturating_sub(existing.opened_mono_ms);
+            existing.stale = false;
+            existing.stale_for_ms = 0;
+            existing.evidence.observed = Some(memory);
+            existing.evidence.baseline = Some(baseline);
+            existing.evidence.rate_bytes_per_min = Some(rate);
+            existing.evidence.sample_age_ms = 0;
+            existing.evidence.trend = "rising".to_owned();
+            if resumed {
+                existing.transition = Transition::Escalation;
+                let snapshot = existing.clone();
+                if let Some(event) = self.push_event(snapshot, true) {
+                    existing.sequence = event.sequence;
+                    emitted.push(event);
+                }
+            }
+            self.active.insert(warning_key, existing);
+        }
+    }
+
+    fn wall_now(&self, _fallback_mono: u64) -> u64 {
+        self.last_wall_ms
+    }
+
+    fn subject_for(&self, key: ProcessKey) -> ProcessSubject {
+        let (owner, attribution, _) = self.attribute(key);
+        let snapshot = self.processes.get(&key).map(|track| &track.snapshot);
+        ProcessSubject {
+            key,
+            name: snapshot.map(|snapshot| snapshot.name.clone()).unwrap_or_else(|| "process".to_owned()),
+            ppid: snapshot.map(|snapshot| snapshot.ppid),
+            owner: owner.clone(),
+            attribution,
+        }
+    }
+
+    fn open_growth(&mut self, key: ProcessKey, now: u64, memory: u64, baseline: u64, rate: u64, emitted: &mut Vec<WarningView>) {
+        let wall = self.wall_now(now);
+        let subject = self.subject_for(key);
+        let id = self.episode_id(RuleKind::ProcessMemoryGrowth, &format!("{}-{}", key.pid, key.start), wall);
+        let owner = subject.owner.clone();
+        let warning = WarningView {
+            id,
+            rule: RuleKind::ProcessMemoryGrowth,
+            severity: Severity::Warning,
+            status: WarningStatus::Active,
+            transition: Transition::Opening,
+            sequence: 0,
+            opened_mono_ms: now,
+            opened_wall_ms: wall,
+            updated_mono_ms: now,
+            updated_wall_ms: wall,
+            duration_ms: 0,
+            confidence: match subject.attribution {
+                Attribution::RegisteredRoot | Attribution::VerifiedDescendant => Confidence::Verified,
+                _ => Confidence::Partial,
+            },
+            stale: false,
+            stale_for_ms: 0,
+            subject: Some(subject),
+            owner,
+            evidence: Evidence {
+                metric: "memory_growth".to_owned(),
+                observed: Some(memory),
+                baseline: Some(baseline),
+                rate_bytes_per_min: Some(rate),
+                threshold: self.settings.growth_threshold_bytes_per_min,
+                unit: "bytes_per_minute".to_owned(),
+                sample_age_ms: 0,
+                trend: "rising".to_owned(),
+            },
+        };
+        let key_handle = WarningKey::Growth(key);
+        if let Some(track) = self.processes.get_mut(&key) {
+            track.low_growth_windows = 0;
+        }
+        if let Some(event) = self.push_event(warning.clone(), true) {
+            self.active.insert(key_handle, event.clone());
+            emitted.push(event);
+        }
+    }
+
+    fn recover_growth(&mut self, key: ProcessKey, now: u64, memory: u64, baseline: u64, rate: u64, emitted: &mut Vec<WarningView>) {
+        let wall = self.wall_now(now);
+        if let Some(mut existing) = self.active.remove(&WarningKey::Growth(key)) {
+            existing.status = WarningStatus::Recovered;
+            existing.transition = Transition::Recovery;
+            existing.updated_mono_ms = now;
+            existing.updated_wall_ms = wall;
+            existing.duration_ms = now.saturating_sub(existing.opened_mono_ms);
+            existing.stale = false;
+            existing.stale_for_ms = 0;
+            existing.evidence.observed = Some(memory);
+            existing.evidence.baseline = Some(baseline);
+            existing.evidence.rate_bytes_per_min = Some(rate);
+            existing.evidence.sample_age_ms = 0;
+            existing.evidence.trend = "stable".to_owned();
+            if let Some(event) = self.push_event(existing, true) {
+                emitted.push(event);
+            }
+        }
+        if let Some(track) = self.processes.get_mut(&key) {
+            track.lost_emitted = false;
+        }
+    }
+
+    fn check_missing_process_warnings(&mut self, now: u64, emitted: &mut Vec<WarningView>) {
+        let keys: Vec<ProcessKey> = self.processes.keys().copied().collect();
+        for key in keys {
+            let Some(track) = self.processes.get(&key) else { continue };
+            if track.lost_emitted {
+                continue;
+            }
+            let missing_for = now.saturating_sub(track.last_seen_mono);
+            if track.missing_since.is_none() && missing_for < self.settings.stale_after_ms {
+                continue;
+            }
+            if missing_for < self.settings.stale_after_ms {
+                continue;
+            }
+            if let Some(mut existing) = self.active.get(&WarningKey::Growth(key)).cloned() {
+                existing.transition = Transition::Lost;
+                existing.stale = true;
+                existing.stale_for_ms = missing_for;
+                existing.evidence.sample_age_ms = missing_for;
+                existing.evidence.trend = "unobserved".to_owned();
+                let snapshot = existing.clone();
+                if let Some(event) = self.push_event(snapshot, true) {
+                    existing.sequence = event.sequence;
+                    emitted.push(event);
+                }
+                self.active.insert(WarningKey::Growth(key), existing);
+                if let Some(track) = self.processes.get_mut(&key) {
+                    track.lost_emitted = true;
+                }
+            }
+        }
+    }
+
+    fn refresh_process_coverage(&mut self, now: u64) {
+        let mut attributed = 0u32;
+        for key in self.processes.keys() {
+            if self.attribute(*key).1 != Attribution::Unknown {
+                attributed += 1;
+            }
+        }
+        self.coverage.processes_attributed = attributed;
+        if let Some(success) = self.last_process_success_mono {
+            self.coverage.process_age_ms = now.saturating_sub(success);
+        }
+        if let Some(last) = self.last_process_scan_mono {
+            self.coverage.process_age_ms = self.coverage.process_age_ms.max(now.saturating_sub(last));
+        }
+        if let Some(pressure_last) = self.last_pressure_read_mono {
+            self.coverage.pressure_age_ms = now.saturating_sub(pressure_last);
+        }
+    }
+
+    fn prune_processes(&mut self, now: u64) {
+        let stale_keys: Vec<ProcessKey> = self
+            .processes
+            .iter()
+            .filter(|(_, track)| track.missing_since.is_some_and(|since| now.saturating_sub(since) > self.settings.process_retention_ms))
+            .map(|(key, _)| *key)
+            .collect();
+        for key in &stale_keys {
+            self.processes.remove(key);
+        }
+        let mut reachable: HashSet<ProcessKey> = self
+            .processes
+            .iter()
+            .filter(|(_, track)| track.missing_since.is_none())
+            .map(|(key, _)| *key)
+            .collect();
+        loop {
+            let mut added = false;
+            for (child, parent) in &self.links {
+                if reachable.contains(child) && reachable.insert(*parent) {
+                    added = true;
+                }
+            }
+            if !added {
+                break;
+            }
+        }
+        self.links.retain(|child, _| reachable.contains(child));
+        let active_roots: HashSet<ProcessKey> = self
+            .active
+            .keys()
+            .filter_map(|key| match key {
+                WarningKey::Growth(subject) => self.attribute_root(*subject),
+                WarningKey::HostPressure => None,
+            })
+            .collect();
+        let before = self.registrations.len();
+        self.registrations.retain(|root, _| reachable.contains(root) || active_roots.contains(root));
+        if self.registrations.len() != before {
+            self.revision = self.revision.saturating_add(1);
+        }
+    }
+
+    fn attribute_root(&self, key: ProcessKey) -> Option<ProcessKey> {
+        self.attribute(key).2
+    }
+
+    pub fn active_warnings(&self, now: u64) -> Vec<WarningView> {
+        let mut warnings: Vec<WarningView> = self
+            .active
+            .iter()
+            .map(|(key, warning)| self.refresh_warning(key, warning.clone(), now))
+            .collect();
+        warnings.sort_by(|left, right| right.updated_mono_ms.cmp(&left.updated_mono_ms).then_with(|| left.id.cmp(&right.id)));
+        warnings
+    }
+
+    fn refresh_warning(&self, key: &WarningKey, mut warning: WarningView, now: u64) -> WarningView {
+        warning.duration_ms = now.saturating_sub(warning.opened_mono_ms);
+        let age = match key {
+            WarningKey::Growth(process) => self.processes.get(process).map(|track| now.saturating_sub(track.last_seen_mono)),
+            WarningKey::HostPressure => self.active.get(key).map(|current| now.saturating_sub(current.updated_mono_ms)),
+        };
+        if let Some(age) = age {
+            if age > self.settings.stale_after_ms {
+                warning.stale = true;
+                warning.stale_for_ms = age;
+                warning.evidence.sample_age_ms = age;
+            } else if warning.stale {
+                warning.stale_for_ms = age;
+            }
+        }
+        warning
+    }
+
+    pub fn status(&self, now_mono: u64, now_wall: u64) -> StatusSnapshot {
+        let mut coverage = self.coverage.clone();
+        if let Some(last) = self.last_process_success_mono {
+            coverage.process_age_ms = now_mono.saturating_sub(last);
+        } else {
+            coverage.process_age_ms = u64::MAX;
+        }
+        if let Some(last) = self.last_pressure_read_mono {
+            coverage.pressure_age_ms = now_mono.saturating_sub(last);
+        } else {
+            coverage.pressure_age_ms = u64::MAX;
+        }
+        coverage.registrations = self.registrations.len() as u32;
+        let pressure = match self.pressure.clone() {
+            Some(mut pressure) => {
+                pressure.age_ms = now_mono.saturating_sub(pressure.observed_mono_ms);
+                pressure.stale = pressure.age_ms > self.settings.stale_after_ms;
+                pressure
+            }
+            None => PressureView {
+                level: PressureLevel::Unknown,
+                total_bytes: 0,
+                available_bytes: None,
+                swap_in_bytes: None,
+                swap_out_bytes: None,
+                observed_mono_ms: 0,
+                observed_wall_ms: 0,
+                age_ms: u64::MAX,
+                stale: true,
+            },
+        };
+        let recent_events: Vec<WarningView> = self.journal.iter().rev().take(32).cloned().collect();
+        StatusSnapshot {
+            version: PROTOCOL_VERSION,
+            boot_id: self.boot_id.clone(),
+            host_id: self.host_id.clone(),
+            mono_ms: now_mono,
+            wall_ms: now_wall,
+            pressure,
+            coverage,
+            active_warnings: self.active_warnings(now_mono),
+            recent_events,
+        }
+    }
+
+    pub fn processes(&self, now_mono: u64) -> Vec<ProcessView> {
+        let mut views: Vec<ProcessView> = self
+            .processes
+            .values()
+            .filter(|track| track.missing_since.is_none())
+            .map(|track| {
+                let key = track.snapshot.key();
+                let (owner, attribution, _) = self.attribute(key);
+                let age = now_mono.saturating_sub(track.last_seen_mono);
+                ProcessView {
+                    key,
+                    ppid: track.snapshot.ppid,
+                    pgid: track.snapshot.pgid,
+                    uid: track.snapshot.uid,
+                    name: track.snapshot.name.clone(),
+                    footprint_bytes: track.snapshot.footprint_bytes,
+                    resident_bytes: track.snapshot.resident_bytes,
+                    peak_bytes: track.snapshot.peak_bytes,
+                    cpu_time_ns: track.snapshot.cpu_time_ns,
+                    cpu_percent: track.cpu_percent,
+                    owner,
+                    attribution,
+                    attribution_confidence: match attribution {
+                        Attribution::RegisteredRoot | Attribution::VerifiedDescendant => Some(Confidence::Verified),
+                        Attribution::Unknown => Some(Confidence::Unknown),
+                        Attribution::InferredNotAllowed => None,
+                    },
+                    growth_bytes_per_min: track.last_growth_rate,
+                    observed_age_ms: age,
+                    stale: age > self.settings.stale_after_ms,
+                }
+            })
+            .collect();
+        views.sort_by(|left, right| {
+            let left_memory = left.footprint_bytes.or(left.resident_bytes).unwrap_or(0);
+            let right_memory = right.footprint_bytes.or(right.resident_bytes).unwrap_or(0);
+            right_memory.cmp(&left_memory).then_with(|| left.key.pid.cmp(&right.key.pid))
+        });
+        views
+    }
+
+    pub fn explain(&self, pid: u32, now_mono: u64) -> Option<ProcessView> {
+        self.processes(now_mono).into_iter().find(|view| view.key.pid == pid)
+    }
+
+    pub fn events_after(&self, after: u64) -> (Vec<WarningView>, Option<u64>) {
+        let gap = self
+            .journal
+            .front()
+            .filter(|first| first.sequence > after.saturating_add(1))
+            .map(|first| first.sequence);
+        let events: Vec<WarningView> = self.journal.iter().filter(|event| event.sequence > after).cloned().collect();
+        (events, gap)
+    }
+
+    pub fn note_skipped_tick(&mut self) {
+        self.coverage.skipped_ticks = self.coverage.skipped_ticks.saturating_add(1);
+    }
+
+    pub fn note_subscriber_dropped(&mut self) {
+        self.coverage.subscriber_dropped = self.coverage.subscriber_dropped.saturating_add(1);
+    }
+
+    pub fn coverage(&self) -> CoverageView {
+        self.coverage.clone()
+    }
+
+    pub fn active_owner_root(&self, key: ProcessKey) -> Option<ProcessKey> {
+        self.owner_root_for(key)
+    }
+
+    pub fn preview_attribution(&self, key: ProcessKey) -> (Option<Owner>, Attribution) {
+        let (owner, attribution, _) = self.attribute(key);
+        (owner, attribution)
+    }
+
+    pub fn registration_root(&self, pid: u32, start: Option<u64>) -> Option<ProcessKey> {
+        self.registrations
+            .keys()
+            .copied()
+            .find(|key| key.pid == pid && start.is_none_or(|start| start == key.start))
+    }
+
+    pub fn is_ancestor_of_peer(&self, root: ProcessKey, peer_pid: u32) -> bool {
+        let Some(peer_key) = self.processes.iter().find_map(|(key, track)| (track.snapshot.pid == peer_pid).then_some(*key)) else { return false };
+        if peer_key == root {
+            return true;
+        }
+        let mut current = peer_key;
+        let mut visited = HashSet::new();
+        for _ in 0..64 {
+            if !visited.insert(current) {
+                return false;
+            }
+            let Some(parent) = self.links.get(&current).copied() else { return false };
+            if parent == root {
+                return true;
+            }
+            current = parent;
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pressure(mono_ms: u64, level: PressureLevel) -> PressureReading {
+        PressureReading {
+            mono_ms,
+            wall_ms: 1_700_000_000_000 + mono_ms,
+            level,
+            total_bytes: 16 * 1024 * 1024 * 1024,
+            available_bytes: Some(8 * 1024 * 1024 * 1024),
+            swap_in_bytes: Some(0),
+            swap_out_bytes: Some(0),
+        }
+    }
+
+    fn process(pid: u32, ppid: u32, start: u64, memory: u64) -> ProcessSnapshot {
+        ProcessSnapshot {
+            pid,
+            ppid,
+            pgid: pid,
+            uid: 501,
+            start,
+            name: format!("p{pid}"),
+            footprint_bytes: Some(memory),
+            resident_bytes: Some(memory),
+            peak_bytes: None,
+            cpu_time_ns: Some(0),
+            disk_read_bytes: None,
+            disk_write_bytes: None,
+        }
+    }
+
+    fn scan(mono_ms: u64, processes: Vec<ProcessSnapshot>) -> ProcessScan {
+        ProcessScan {
+            mono_ms,
+            wall_ms: 1_700_000_000_000 + mono_ms,
+            listed: processes.len() as u32,
+            denied: 0,
+            elapsed_ms: 1,
+            processes,
+            complete: true,
+        }
+    }
+
+    fn owner(run: &str) -> Owner {
+        Owner { run_id: Some(run.to_owned()), agent: Some("worker".to_owned()), repo: None, worktree: None, branch: None, campaign: None, lane: None, coordinator: None }
+    }
+
+    #[test]
+    fn critical_pressure_opens_immediately_stays_active_through_unknown_and_recovers_only_after_sustained_normal() {
+        let mut tracker = Tracker::new(RuleSettings::test(), Some("boot".to_owned()), Some("host".to_owned()));
+        let events = tracker.observe_pressure(pressure(0, PressureLevel::Critical));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].rule, RuleKind::HostPressureCritical);
+        assert_eq!(events[0].transition, Transition::Opening);
+        assert_eq!(events[0].severity, Severity::Critical);
+        assert_eq!(events[0].owner, None);
+        assert!(tracker.observe_pressure(pressure(1_000, PressureLevel::Critical)).is_empty());
+        let active = tracker.active_warnings(1_000);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].id, events[0].id);
+
+        let unknown = tracker.observe_pressure(pressure(3_000, PressureLevel::Unknown));
+        assert_eq!(unknown.len(), 1);
+        assert_eq!(unknown[0].transition, Transition::Lost);
+        assert!(unknown[0].stale);
+        assert!(tracker.observe_pressure(pressure(4_000, PressureLevel::Unknown)).is_empty());
+        let active = tracker.active_warnings(4_000);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].sequence, unknown[0].sequence);
+        assert!(active[0].stale);
+
+        assert!(tracker.observe_pressure(pressure(4_000, PressureLevel::Normal)).is_empty());
+        assert!(tracker.observe_pressure(pressure(5_000, PressureLevel::Normal)).is_empty());
+        let recovery = tracker.observe_pressure(pressure(7_000, PressureLevel::Normal));
+        assert_eq!(recovery.len(), 1);
+        assert_eq!(recovery[0].transition, Transition::Recovery);
+        assert_eq!(recovery[0].status, WarningStatus::Recovered);
+        assert_eq!(recovery[0].id, events[0].id);
+        assert!(tracker.active_warnings(7_000).is_empty());
+    }
+
+    #[test]
+    fn missing_pressure_observation_never_recovers_and_emits_lost_once() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let opening = tracker.observe_pressure(pressure(0, PressureLevel::Critical));
+        assert_eq!(opening.len(), 1);
+        assert!(tracker.note_pressure_failure(1_900).is_empty());
+        let lost = tracker.note_pressure_failure(2_000);
+        assert_eq!(lost.len(), 1);
+        assert_eq!(lost[0].transition, Transition::Lost);
+        assert!(tracker.note_pressure_failure(2_500).is_empty());
+        let status = tracker.status(2_500, 1_700_000_002_500);
+        assert_eq!(status.active_warnings.len(), 1);
+        assert!(status.active_warnings[0].stale);
+        assert_eq!(status.coverage.pressure_failures, 3);
+    }
+
+    #[test]
+    fn sustained_growth_opens_once_after_consecutive_windows_and_recovers_after_sustained_calm() {
+        let mut tracker = Tracker::new(RuleSettings::test(), Some("boot".to_owned()), None);
+        let root = process(100, 1, 10, 500);
+        let child = process(101, 100, 20, 1_000);
+        assert!(tracker.observe_processes(&scan(0, vec![root.clone(), child.clone()]), 0).is_empty());
+        tracker.register(RegistrationInput { pid: 100, start: Some(10), owner: Some(owner("run-1")) }, 0, 1_700_000_000_000).unwrap();
+
+        let mut events = Vec::new();
+        let mut memory = 1_000u64;
+        for tick in 1..=3 {
+            memory += 100;
+            let now = tick * 1_000;
+            let mut root_now = root.clone();
+            root_now.ppid = 1;
+            events.extend(tracker.observe_processes(&scan(now, vec![root_now, process(101, 100, 20, memory)]), now));
+        }
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].rule, RuleKind::ProcessMemoryGrowth);
+        assert_eq!(events[0].transition, Transition::Opening);
+        let subject = events[0].subject.as_ref().unwrap();
+        assert_eq!(subject.key, ProcessKey { pid: 101, start: 20 });
+        assert_eq!(subject.attribution, Attribution::VerifiedDescendant);
+        assert_eq!(events[0].owner.as_ref().unwrap().run_id.as_deref(), Some("run-1"));
+        assert!(tracker.observe_processes(&scan(4_000, vec![root.clone(), process(101, 100, 20, memory)]), 4_000).is_empty());
+        let calm = tracker.observe_processes(&scan(5_000, vec![root.clone(), process(101, 100, 20, memory)]), 5_000);
+        assert_eq!(calm.len(), 1);
+        assert_eq!(calm[0].transition, Transition::Recovery);
+        assert_eq!(calm[0].id, events[0].id);
+        assert!(tracker.active_warnings(5_000).is_empty());
+    }
+
+    #[test]
+    fn growth_windows_reset_after_a_scan_gap_and_pid_reuse_does_not_inherit_ownership() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let root = process(100, 1, 10, 500);
+        assert!(tracker.observe_processes(&scan(0, vec![root.clone()]), 0).is_empty());
+        tracker.register(RegistrationInput { pid: 100, start: Some(10), owner: Some(owner("run-1")) }, 0, 0).unwrap();
+        let mut memory = 1_000;
+        for tick in 1..=2 {
+            memory += 100;
+            assert!(tracker.observe_processes(&scan(tick * 1_000, vec![process(101, 100, 20, memory)]), tick * 1_000).is_empty());
+        }
+        memory += 100;
+        let now = 7_000;
+        assert!(tracker.observe_processes(&scan(now, vec![process(101, 100, 20, memory)]), now).is_empty());
+        memory += 100;
+        assert!(tracker.observe_processes(&scan(now + 1_000, vec![process(101, 100, 20, memory)]), now + 1_000).is_empty());
+
+        let reused = scan(now + 2_000, vec![process(100, 1, 11, 500)]);
+        assert!(tracker.observe_processes(&reused, now + 2_000).is_empty());
+        let view = tracker.explain(100, now + 2_000).unwrap();
+        assert_eq!(view.key, ProcessKey { pid: 100, start: 11 });
+        assert_eq!(view.attribution, Attribution::Unknown);
+        assert!(view.owner.is_none());
+    }
+
+    #[test]
+    fn missing_process_marks_growth_lost_without_claiming_recovery() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let root = process(100, 1, 10, 500);
+        assert!(tracker.observe_processes(&scan(0, vec![root.clone(), process(101, 100, 20, 1_000)]), 0).is_empty());
+        let mut memory = 1_000;
+        for tick in 1..=3 {
+            memory += 100;
+            tracker.observe_processes(&scan(tick * 1_000, vec![root.clone(), process(101, 100, 20, memory)]), tick * 1_000);
+        }
+        assert_eq!(tracker.active_warnings(3_000).len(), 1);
+        let missing = tracker.observe_processes(&scan(6_000, vec![root.clone()]), 6_000);
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].transition, Transition::Lost);
+        assert!(missing[0].stale);
+        let active = tracker.active_warnings(6_000);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].status, WarningStatus::Active);
+        assert_eq!(active[0].evidence.trend, "unobserved");
+    }
+
+    #[test]
+    fn journal_rotation_reports_gap_and_preserves_active_state() {
+        let mut settings = RuleSettings::test();
+        settings.journal_capacity = 2;
+        let mut tracker = Tracker::new(settings, None, None);
+        let first = tracker.observe_pressure(pressure(0, PressureLevel::Critical));
+        assert_eq!(first.len(), 1);
+        assert!(tracker.observe_pressure(pressure(3_000, PressureLevel::Normal)).is_empty());
+        let recover = tracker.observe_pressure(pressure(6_000, PressureLevel::Normal));
+        assert_eq!(recover.len(), 1);
+        let care = tracker.observe_pressure(pressure(7_000, PressureLevel::Critical));
+        assert_eq!(care.len(), 1);
+        let (events, gap) = tracker.events_after(0);
+        assert_eq!(events.len(), 2);
+        assert_eq!(gap, Some(events[0].sequence));
+        assert_eq!(tracker.active_warnings(7_000).len(), 1);
+    }
+
+    #[test]
+    fn early_parent_exit_reparenting_keeps_verified_owner_and_nested_registration_wins_nearest_root() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let root = process(100, 1, 10, 500);
+        let child = process(101, 100, 20, 1_000);
+        let grandchild = process(102, 101, 30, 1_000);
+        assert!(tracker.observe_processes(&scan(0, vec![root, child.clone(), grandchild.clone()]), 0).is_empty());
+        tracker.register(RegistrationInput { pid: 100, start: Some(10), owner: Some(owner("run-1")) }, 0, 0).unwrap();
+        assert_eq!(tracker.preview_attribution(ProcessKey { pid: 102, start: 30 }).1, Attribution::VerifiedDescendant);
+        assert_eq!(tracker.active_owner_root(ProcessKey { pid: 102, start: 30 }), Some(ProcessKey { pid: 100, start: 10 }));
+
+        let mut reparented = grandchild.clone();
+        reparented.ppid = 1;
+        assert!(tracker.observe_processes(&scan(1_000, vec![reparented.clone()]), 1_000).is_empty());
+        let (owner_value, attribution) = tracker.preview_attribution(ProcessKey { pid: 102, start: 30 });
+        assert_eq!(attribution, Attribution::VerifiedDescendant);
+        assert_eq!(owner_value.unwrap().run_id.as_deref(), Some("run-1"));
+
+        tracker.register(RegistrationInput { pid: 101, start: Some(20), owner: Some(owner("run-2")) }, 1_000, 0).unwrap();
+        let (owner_value, attribution) = tracker.preview_attribution(ProcessKey { pid: 102, start: 30 });
+        assert_eq!(attribution, Attribution::VerifiedDescendant);
+        assert_eq!(owner_value.unwrap().run_id.as_deref(), Some("run-2"));
+
+        let (_, repeated) = (tracker.preview_attribution(ProcessKey { pid: 102, start: 30 }).0, tracker.preview_attribution(ProcessKey { pid: 102, start: 30 }).0);
+        let _ = repeated;
+        assert!(tracker.observe_processes(&scan(2_000, vec![process(102, 1, 30, 1_000)]), 2_000).is_empty());
+        assert_eq!(tracker.explain(102, 2_000).unwrap().attribution, Attribution::VerifiedDescendant);
+    }
+
+    #[test]
+    fn two_simultaneous_runs_charge_each_child_once_and_unverified_processes_stay_unowned() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let root_a = process(100, 1, 10, 500);
+        let root_b = process(200, 1, 10, 500);
+        let child_a = process(101, 100, 20, 1_000);
+        let child_b = process(201, 200, 20, 1_000);
+        let stranger = process(300, 1, 20, 1_000);
+        assert!(tracker.observe_processes(&scan(0, vec![root_a, root_b, child_a, child_b, stranger]), 0).is_empty());
+        tracker.register(RegistrationInput { pid: 100, start: Some(10), owner: Some(owner("run-a")) }, 0, 0).unwrap();
+        tracker.register(RegistrationInput { pid: 200, start: Some(10), owner: Some(owner("run-b")) }, 0, 0).unwrap();
+        let views = tracker.processes(1_000);
+        let a = views.iter().find(|view| view.key.pid == 101).unwrap();
+        let b = views.iter().find(|view| view.key.pid == 201).unwrap();
+        let unowned = views.iter().find(|view| view.key.pid == 300).unwrap();
+        assert_eq!(a.owner.as_ref().unwrap().run_id.as_deref(), Some("run-a"));
+        assert_eq!(b.owner.as_ref().unwrap().run_id.as_deref(), Some("run-b"));
+        assert_eq!(unowned.attribution, Attribution::Unknown);
+        assert!(unowned.owner.is_none());
+        let memory_sum: u64 = views.iter().map(|view| view.footprint_bytes.unwrap()).sum();
+        assert_eq!(memory_sum, 4_000);
+    }
+
+    #[test]
+    fn growth_below_threshold_or_broken_sequence_never_opens_and_cpu_regression_clears_rate() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let root = process(100, 1, 10, 500);
+        assert!(tracker.observe_processes(&scan(0, vec![root.clone(), process(101, 100, 20, 1_000)]), 0).is_empty());
+        let mut memory = 1_000;
+        for tick in 1..=2 {
+            memory += 100;
+            assert!(tracker.observe_processes(&scan(tick * 1_000, vec![root.clone(), process(101, 100, 20, memory)]), tick * 1_000).is_empty());
+        }
+        let calm = tracker.observe_processes(&scan(3_000, vec![root.clone(), process(101, 100, 20, memory)]), 3_000);
+        assert!(calm.is_empty());
+        memory += 100;
+        assert!(tracker.observe_processes(&scan(4_000, vec![root.clone(), process(101, 100, 20, memory)]), 4_000).is_empty());
+        memory += 100;
+        assert!(tracker.observe_processes(&scan(5_000, vec![root.clone(), process(101, 100, 20, memory)]), 5_000).is_empty());
+        assert!(tracker.observe_processes(&scan(6_000, vec![root.clone(), process(101, 100, 20, memory)]), 6_000).is_empty());
+        assert!(tracker.active_warnings(6_000).is_empty());
+        let views = tracker.processes(6_000);
+        assert!(views.iter().all(|view| view.key.pid != 101 || view.growth_bytes_per_min.is_some()));
+
+        let mut before = process(101, 100, 20, memory);
+        before.cpu_time_ns = Some(5_000_000);
+        assert!(tracker.observe_processes(&scan(7_000, vec![root.clone(), before]), 7_000).is_empty());
+        let mut regressed = process(101, 100, 20, memory);
+        regressed.cpu_time_ns = Some(1_000_000);
+        assert!(tracker.observe_processes(&scan(8_000, vec![root.clone(), regressed]), 8_000).is_empty());
+        let view = tracker.explain(101, 8_000).unwrap();
+        assert!(view.cpu_percent.is_none());
+    }
+
+    #[test]
+    fn permission_loss_reports_coverage_and_marks_active_growth_lost_without_recovery() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let root = process(100, 1, 10, 500);
+        let mut memory = 1_000;
+        assert!(tracker.observe_processes(&scan(0, vec![root.clone(), process(101, 100, 20, memory)]), 0).is_empty());
+        for tick in 1..=3 {
+            memory += 100;
+            tracker.observe_processes(&scan(tick * 1_000, vec![root.clone(), process(101, 100, 20, memory)]), tick * 1_000);
+        }
+        assert_eq!(tracker.active_warnings(3_000).len(), 1);
+        let mut partial = scan(4_000, vec![root.clone()]);
+        partial.listed = 2;
+        partial.denied = 1;
+        partial.complete = false;
+        let events = tracker.observe_processes(&partial, 4_000);
+        assert!(events.is_empty());
+        let mut partial_late = scan(5_500, vec![root]);
+        partial_late.listed = 2;
+        partial_late.denied = 1;
+        partial_late.complete = false;
+        let events = tracker.observe_processes(&partial_late, 5_500);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].transition, Transition::Lost);
+        let status = tracker.status(5_500, 1_700_000_005_500);
+        assert_eq!(status.coverage.processes_listed, 2);
+        assert_eq!(status.coverage.processes_observed, 1);
+        assert_eq!(status.coverage.processes_denied, 1);
+        assert_eq!(status.active_warnings.len(), 1);
+        assert!(status.active_warnings[0].stale);
+        assert_eq!(status.active_warnings[0].status, WarningStatus::Active);
+    }
+
+    #[test]
+    fn cursor_replay_is_idempotent_and_exposes_gap_only_after_rotation() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let opening = tracker.observe_pressure(pressure(0, PressureLevel::Critical));
+        assert_eq!(opening.len(), 1);
+        let lost = tracker.observe_pressure(pressure(3_000, PressureLevel::Unknown));
+        assert_eq!(lost.len(), 1);
+        let (events, gap) = tracker.events_after(opening[0].sequence);
+        assert_eq!(gap, None);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].sequence, lost[0].sequence);
+        let (replayed, gap) = tracker.events_after(opening[0].sequence);
+        assert_eq!(gap, None);
+        assert_eq!(replayed, events);
+        let (none, gap) = tracker.events_after(lost[0].sequence);
+        assert!(none.is_empty());
+        assert_eq!(gap, None);
+    }
+
+    #[test]
+    fn pressure_gap_requires_sustained_recovery_and_does_not_duplicate_active_episode() {
+        let mut settings = RuleSettings::test();
+        settings.gap_reset_ms = 4_000;
+        let mut tracker = Tracker::new(settings, None, None);
+        let opening = tracker.observe_pressure(pressure(0, PressureLevel::Critical));
+        assert_eq!(opening.len(), 1);
+        assert!(tracker.observe_pressure(pressure(10_000, PressureLevel::Critical)).is_empty());
+        let active = tracker.active_warnings(10_000);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].id, opening[0].id);
+        assert!(tracker.observe_pressure(pressure(11_000, PressureLevel::Normal)).is_empty());
+        assert_eq!(tracker.active_warnings(11_000).len(), 1);
+        let recovery = tracker.observe_pressure(pressure(14_000, PressureLevel::Normal));
+        assert_eq!(recovery.len(), 1);
+        assert_eq!(recovery[0].id, opening[0].id);
+        assert_eq!(recovery[0].transition, Transition::Recovery);
+        assert!(tracker.active_warnings(14_000).is_empty());
+    }
+
+    #[test]
+    fn registration_prunes_after_root_and_descendants_disappear() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let root = process(100, 1, 10, 500);
+        let child = process(101, 100, 20, 1_000);
+        tracker.observe_processes(&scan(0, vec![root, child]), 0);
+        tracker.register(RegistrationInput { pid: 100, start: Some(10), owner: Some(owner("run-1")) }, 0, 0).unwrap();
+        assert_eq!(tracker.status(0, 0).coverage.registrations, 1);
+        let empty = scan(11_000, vec![]);
+        tracker.observe_processes(&empty, 11_000);
+        tracker.observe_processes(&scan(30_000, vec![]), 30_000);
+        let status = tracker.status(30_000, 1_700_000_030_000);
+        assert_eq!(status.coverage.registrations, 0);
+        assert!(tracker.processes(30_000).is_empty());
+    }
+
+    #[test]
+    fn growth_recovery_requires_two_low_windows_and_rearms_cleanly() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let root = process(100, 1, 10, 500);
+        let mut memory = 1_000;
+        tracker.observe_processes(&scan(0, vec![root.clone(), process(101, 100, 20, memory)]), 0);
+        for tick in 1..=3 {
+            memory += 100;
+            tracker.observe_processes(&scan(tick * 1_000, vec![root.clone(), process(101, 100, 20, memory)]), tick * 1_000);
+        }
+        assert_eq!(tracker.active_warnings(3_000).len(), 1);
+        let first_low = tracker.observe_processes(&scan(4_000, vec![root.clone(), process(101, 100, 20, memory)]), 4_000);
+        assert!(first_low.is_empty());
+        let second_low = tracker.observe_processes(&scan(5_000, vec![root.clone(), process(101, 100, 20, memory)]), 5_000);
+        assert_eq!(second_low.len(), 1);
+        assert_eq!(second_low[0].transition, Transition::Recovery);
+        for tick in 6..=8 {
+            memory += 100;
+            let events = tracker.observe_processes(&scan(tick * 1_000, vec![root.clone(), process(101, 100, 20, memory)]), tick * 1_000);
+            if tick == 8 {
+                assert_eq!(events.len(), 1);
+                assert_eq!(events[0].transition, Transition::Opening);
+                assert_ne!(events[0].id, second_low[0].id);
+            } else {
+                assert!(events.is_empty());
+            }
+        }
+    }
+
+}
