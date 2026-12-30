@@ -99,7 +99,11 @@ The check prints one line per measurement. It fails on an induced episode that t
 follower does not hear of, a pressure warning later than 5 seconds, a growth
 warning later than 200 seconds or without its owner, an episode that was not
 induced, a missing end or recovery, or a lost or duplicated episode; each has its
-own `failure` line. Contention stays inside the VM.
+own `failure` line. Contention stays inside the VM. Latency counts from the start
+of the first stretch in which the rule held for a whole sampling interval.
+
+On macOS the same profiles exhaust the machine they run on, so they run only on a
+disposable runner: `gh workflow run awareness-macos.yml`.
 
 For a live local check, point an agent config at a closed loopback endpoint,
 run it with `XDG_RUNTIME_DIR` set to scratch under `.work/tmp`, and use `stats

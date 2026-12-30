@@ -2,9 +2,11 @@
 //! CPU, memory or both, and fails when a warning is missed, late, duplicated or invented.
 //!
 //! Usage: cargo run --release --example awareness_contention -- pressure|growth [CYCLES] [AGENT_BINARY]
+//!        cargo run --release --example awareness_contention -- here pressure|growth CYCLES AGENT_BINARY
 //!
-//! On the host this program boots a 2-CPU VM whose memory and disk rate are capped, and stops it on exit
-//! or after an hour. The same program, built for Linux, is the VM's init process. A separate locked,
+//! The first form boots a 2-CPU Linux VM whose memory and disk rate are capped, and stops it on exit or
+//! after an hour. The same program, built for Linux, is the VM's init process. The second form exhausts
+//! the memory of the Mac it runs on, so it refuses to start outside a disposable CI runner. A separate
 //! high-priority process reads the kernel's pressure figures every 100 ms, so the reference time of an
 //! episode does not come from the agent.
 
@@ -27,17 +29,19 @@ const TIME_LIMIT: Duration = Duration::from_secs(3600);
 const USAGE: &str = "usage: awareness_contention pressure|growth [CYCLES] [AGENT_BINARY]";
 
 fn main() -> ExitCode {
-    #[cfg(target_os = "linux")]
-    {
-        let mut arguments = std::env::args().skip(1);
-        if arguments.next().as_deref() == Some("worker") {
-            guest::worker(&arguments.collect::<Vec<_>>());
-        }
-        if std::process::id() == 1 {
-            guest::run();
-        }
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.first().is_some_and(|argument| argument == "worker") {
+        check::worker(&arguments[1..]);
     }
-    match host() {
+    #[cfg(target_os = "linux")]
+    if std::process::id() == 1 {
+        check::run_as_init();
+    }
+    #[cfg(target_os = "macos")]
+    if arguments.first().is_some_and(|argument| argument == "here") {
+        return check::run_here(&arguments[1..]);
+    }
+    match host(&arguments) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
@@ -56,8 +60,7 @@ impl Drop for Machine {
     }
 }
 
-fn host() -> Result<bool, Box<dyn Error>> {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
+fn host(arguments: &[String]) -> Result<bool, Box<dyn Error>> {
     let profile = arguments.first().ok_or(USAGE)?;
     let memory = match profile.as_str() {
         "pressure" => "1024",
@@ -202,7 +205,7 @@ fn write_initramfs(path: &Path, guest: &[u8], agent: &[u8], certificates: &[u8],
         archive.extend_from_slice(data);
         archive.resize(archive.len().next_multiple_of(4), 0);
     };
-    for directory in ["dev", "etc", "etc/ssl", "etc/ssl/certs", "etc/stats", "modules", "proc", "root", "run", "sys", "usr", "usr/local", "usr/local/bin"] {
+    for directory in ["dev", "etc", "etc/ssl", "etc/ssl/certs", "modules", "proc", "root", "run", "sys", "usr", "usr/local", "usr/local/bin"] {
         add(directory, DIRECTORY, &[]);
     }
     add("init", EXECUTABLE, guest);
@@ -217,35 +220,39 @@ fn write_initramfs(path: &Path, guest: &[u8], agent: &[u8], certificates: &[u8],
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
-mod guest {
+mod check {
     use super::{FAILED, MARK, PASSED};
-    use stats::awareness::model::{CoverageView, Operation, Owner, RegistrationInput, Request, RuleKind, Transition, WarningView};
-    use stats::awareness::server::{call, follow};
-    use std::ffi::CString;
+    use stats::awareness::model::{CoverageView, Operation, Owner, RegistrationInput, Request, Response, RuleKind, Transition, WarningView};
+    use stats::awareness::server::{ClientError, call, follow};
     use std::fs::{self, File, OpenOptions};
     use std::io::{Read, Seek, SeekFrom, Write};
     use std::net::TcpListener;
     use std::os::fd::AsRawFd;
-    use std::os::unix::fs::{FileExt, OpenOptionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::net::UnixStream;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::{Child, Command};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
     use std::thread::{self, sleep};
     use std::time::Duration;
 
-    const STATS: &str = "/usr/local/bin/stats";
-    const RUNTIME: &str = "/run/awareness";
-    const STATE: &str = "/run/awareness/stats";
-    const SOCKET: &str = "/run/awareness/stats/awareness-v1.sock";
-    const FILLER: &str = "/run/awareness/stats/filler";
-    const FIGURES: &str = "/run/figures";
-    const DISK: &str = "/dev/vda";
-    /// The documented critical rule.
-    const CRITICAL_FULL: f64 = 10.0;
-    const CRITICAL_SOME: f64 = 20.0;
+    #[cfg(target_os = "linux")]
+    use linux as platform;
+    #[cfg(target_os = "macos")]
+    use macos as platform;
+
+    /// The agent's `XDG_RUNTIME_DIR`, below the platform's scratch directory.
+    const RUNTIME: &str = "awareness";
+    /// A volume small enough to fill.
+    const STATE: &str = "awareness/stats";
+    const SOCKET: &str = "awareness/stats/awareness-v1.sock";
+    const FILLER: &str = "awareness/stats/filler";
+    const FIGURES: &str = "figures";
+    const TOKEN: &str = "token";
+    const CONFIG: &str = "agent.json";
+    /// How long the rule must hold to count as sustained: the agent's own sampling interval.
+    const SUSTAINED: f64 = 2.0;
     const RECEIPT_LIMIT: f64 = 5.0;
     const RECEIPT_TIMEOUT: f64 = 90.0;
     const RECOVERY_TIMEOUT: f64 = 150.0;
@@ -256,9 +263,6 @@ mod guest {
     const GROWTH_MIB_PER_MINUTE: u64 = 700;
     const GROWTH_MIB: u64 = 2940;
     const GROWTH_STEP_MIB: u64 = 8;
-    const FREE_MIB: u64 = 140;
-    const THRASH_MIB: usize = 260;
-    const THRASHERS: usize = 24;
     const SPINNERS: usize = 16;
     const MIB: usize = 1 << 20;
     const PAGE: usize = 4096;
@@ -272,7 +276,7 @@ mod guest {
     fn now() -> f64 {
         let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
         // SAFETY: clock_gettime writes one timespec to a live local.
-        unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &raw mut time) };
+        unsafe { libc::clock_gettime(platform::CLOCK, &raw mut time) };
         time.tv_sec as f64 + time.tv_nsec as f64 / 1e9
     }
 
@@ -286,29 +290,40 @@ mod guest {
         value.map_or_else(|| "none".to_owned(), |value| format!("{value:.2}"))
     }
 
-    fn available_mib() -> u64 {
-        kib_field(&fs::read_to_string("/proc/meminfo").unwrap(), "MemAvailable:").unwrap() / 1024
+    fn scratch(name: &str) -> PathBuf {
+        platform::scratch().join(name)
     }
 
-    fn kib_field(text: &str, name: &str) -> Option<u64> {
-        text.lines().find_map(|line| line.strip_prefix(name))?.split_whitespace().next()?.parse().ok()
+    /// One look at the kernel's own figures.
+    struct Reading {
+        /// Named by `platform::FIGURES`.
+        figures: [f64; 2],
+        available_mib: f64,
+        /// Whether they meet the documented critical rule.
+        critical: bool,
     }
 
     /// Figures the reference process publishes in shared memory, as f64 bits.
     #[repr(C)]
     struct Figures {
-        some: AtomicU64,
-        full: AtomicU64,
+        peaks: [AtomicU64; 2],
         low_mib: AtomicU64,
         /// When the figures first met the critical rule, or 0.
         crossed: AtomicU64,
-        /// Set by the check, cleared by the reference process once it starts again.
-        reset: AtomicU64,
+        /// When the first stretch of at least `SUSTAINED` began in which every sample met the rule, or 0.
+        sustained: AtomicU64,
+        /// The share of samples since `crossed` that met the rule.
+        critical_share: AtomicU64,
+        /// `RESTART` until the reference process has started again, or `FINISH` to end it.
+        request: AtomicU64,
     }
+
+    const RESTART: u64 = 1;
+    const FINISH: u64 = 2;
 
     impl Figures {
         fn open() -> &'static Self {
-            let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(FIGURES).unwrap();
+            let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(scratch(FIGURES)).unwrap();
             file.set_len(PAGE as u64).unwrap();
             // SAFETY: the file holds one page, the mapping is never unmapped, a new page reads as zeros,
             // and every field is an atomic that both processes access only atomically.
@@ -320,20 +335,22 @@ mod guest {
         }
 
         fn restart(&self) {
-            self.reset.store(1, Ordering::SeqCst);
+            self.request.store(RESTART, Ordering::SeqCst);
         }
 
-        fn crossed(&self) -> Option<f64> {
-            Some(load(&self.crossed)).filter(|at| *at > 0.0)
-        }
 
         fn peaks(&self) -> String {
-            format!("peak_some={:.2} peak_full={:.2} low_available_mib={:.0}", load(&self.some), load(&self.full), load(&self.low_mib))
+            let [first, second] = platform::FIGURES;
+            format!("peak_{first}={:.2} peak_{second}={:.2} low_available_mib={:.0} critical_share={:.2}", load(&self.peaks[0]), load(&self.peaks[1]), load(&self.low_mib), load(&self.critical_share))
         }
     }
 
     fn load(cell: &AtomicU64) -> f64 {
         f64::from_bits(cell.load(Ordering::SeqCst))
+    }
+
+    fn time(cell: &AtomicU64) -> Option<f64> {
+        Some(load(cell)).filter(|at| *at > 0.0)
     }
 
     fn store(cell: &AtomicU64, value: f64) {
@@ -345,7 +362,7 @@ mod guest {
         if arguments[0] == "reference" {
             reference();
         }
-        fs::write("/proc/self/oom_score_adj", "1000").unwrap();
+        platform::make_expendable();
         match arguments[0].as_str() {
             "exit" => std::process::exit(0),
             "spin" => loop {
@@ -355,12 +372,6 @@ mod guest {
                 start("exit", 0).wait().unwrap();
             },
             "stream" => stream(),
-            "thrash" => thrash(number(1)),
-            "hold" => {
-                let block = vec![1_u8; number(1) as usize * MIB];
-                std::hint::black_box(&block);
-                pause_forever()
-            }
             "grow" => {
                 let mut blocks = Vec::new();
                 for _ in 0..GROWTH_MIB / GROWTH_STEP_MIB {
@@ -370,73 +381,59 @@ mod guest {
                 }
                 pause_forever()
             }
-            other => panic!("unknown worker: {other}"),
+            other => platform::worker(other, number(1)),
         }
     }
 
     fn start(worker: &str, argument: u64) -> Child {
-        Command::new("/proc/self/exe").args(["worker", worker, &argument.to_string()]).spawn().unwrap()
+        Command::new(std::env::current_exe().unwrap()).args(["worker", worker, &argument.to_string()]).spawn().unwrap()
     }
 
-    /// Publishes the peak figures and the first time they met the critical rule.
+    /// Publishes the peak figures and when they met the critical rule.
     fn reference() -> ! {
         let figures = Figures::open();
-        let pressure = File::open("/proc/pressure/memory").unwrap();
-        let memory = File::open("/proc/meminfo").unwrap();
-        fs::write("/proc/self/oom_score_adj", "-1000").unwrap();
-        // SAFETY: neither call takes a pointer.
-        unsafe {
-            assert_eq!(libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE), 0);
-            assert_eq!(libc::setpriority(libc::PRIO_PROCESS, 0, -15), 0);
-        }
-        let mut buffer = [0_u8; PAGE];
+        platform::raise_priority();
+        let mut source = platform::Source::open();
+        let (mut critical_samples, mut samples) = (0_u32, 0_u32);
+        let mut stretch = None;
         loop {
-            if figures.reset.load(Ordering::SeqCst) != 0 {
-                store(&figures.some, 0.0);
-                store(&figures.full, 0.0);
-                store(&figures.low_mib, f64::MAX);
-                store(&figures.crossed, 0.0);
-                figures.reset.store(0, Ordering::SeqCst);
+            let request = figures.request.load(Ordering::SeqCst);
+            if request == FINISH {
+                std::process::exit(0);
             }
-            let length = pressure.read_at(&mut buffer, 0).unwrap();
-            let text = std::str::from_utf8(&buffer[..length]).unwrap();
-            let average = |kind: &str| -> f64 { text.lines().find_map(|line| line.strip_prefix(kind)).unwrap().split_whitespace().next().unwrap().parse().unwrap() };
-            let (some, full) = (average("some avg10="), average("full avg10="));
-            let length = memory.read_at(&mut buffer, 0).unwrap();
-            let text = std::str::from_utf8(&buffer[..length]).unwrap();
-            let total = kib_field(text, "MemTotal:").unwrap() as f64;
-            let available = kib_field(text, "MemAvailable:").unwrap() as f64;
-            store(&figures.some, load(&figures.some).max(some));
-            store(&figures.full, load(&figures.full).max(full));
-            store(&figures.low_mib, load(&figures.low_mib).min(available / 1024.0));
-            let critical = full >= CRITICAL_FULL || some >= CRITICAL_SOME && available < total / 10.0;
-            if critical && figures.crossed().is_none() {
-                store(&figures.crossed, now());
+            if request == RESTART {
+                store(&figures.low_mib, f64::MAX);
+                for cell in [&figures.peaks[0], &figures.peaks[1], &figures.crossed, &figures.sustained, &figures.critical_share] {
+                    store(cell, 0.0);
+                }
+                (critical_samples, samples, stretch) = (0, 0, None);
+                figures.request.store(0, Ordering::SeqCst);
+            }
+            let Reading { figures: latest, available_mib, critical } = source.read();
+            for (peak, value) in figures.peaks.iter().zip(latest) {
+                store(peak, load(peak).max(value));
+            }
+            store(&figures.low_mib, load(&figures.low_mib).min(available_mib));
+            let at = now();
+            if critical && samples == 0 {
+                store(&figures.crossed, at);
+            }
+            stretch = critical.then(|| stretch.unwrap_or(at));
+            if let Some(since) = stretch.filter(|since| at - since >= SUSTAINED && time(&figures.sustained).is_none()) {
+                store(&figures.sustained, since);
+            }
+            if critical || samples > 0 {
+                samples += 1;
+                critical_samples += u32::from(critical);
+                store(&figures.critical_share, f64::from(critical_samples) / f64::from(samples));
             }
             sleep(Duration::from_millis(100));
         }
     }
 
-    /// Reuses slightly more file pages than fit in memory, so the kernel keeps evicting pages it needs again.
-    fn thrash(seed: u64) -> ! {
-        let disk = File::open(DISK).unwrap();
-        // SAFETY: a read-only shared mapping of an open file that nothing writes or truncates.
-        let area = unsafe { libc::mmap(std::ptr::null_mut(), THRASH_MIB * MIB, libc::PROT_READ, libc::MAP_SHARED, disk.as_raw_fd(), 0) };
-        assert_ne!(area, libc::MAP_FAILED);
-        let mut random = seed + 1;
-        loop {
-            random ^= random << 13;
-            random ^= random >> 7;
-            random ^= random << 17;
-            let offset = (random >> 16) as usize % (THRASH_MIB * MIB);
-            // SAFETY: offset is within the mapping, which is never unmapped.
-            unsafe { area.cast::<u8>().add(offset).read_volatile() };
-        }
-    }
-
     /// Reads the disk through the page cache, which stays reclaimable.
     fn stream() -> ! {
-        let mut disk = File::open(DISK).unwrap();
+        let mut disk = File::open(platform::disk()).unwrap();
         let mut buffer = vec![0_u8; MIB];
         loop {
             if disk.read(&mut buffer).unwrap() == 0 {
@@ -454,12 +451,6 @@ mod guest {
             self.0.extend((0..count).map(|index| start(worker, index as u64)));
         }
 
-        /// Fills memory until only the pages the thrashers compete for remain.
-        fn thrashing() -> Self {
-            let mut pool = Self(vec![start("hold", available_mib().saturating_sub(FREE_MIB).max(16))]);
-            pool.add(THRASHERS, "thrash");
-            pool
-        }
     }
 
     impl Drop for Pool {
@@ -492,9 +483,10 @@ mod guest {
             let follower = Arc::clone(&supervisor);
             thread::spawn(move || {
                 let mut after = None;
+                let socket = scratch(SOCKET);
                 loop {
                     let resume = after;
-                    let _ = follow(Some(Path::new(SOCKET)), resume, |frame| {
+                    let _ = follow(Some(&socket), resume, |frame| {
                         let at = now();
                         let mut received = follower.received.lock().unwrap();
                         received.frames.push(at);
@@ -577,9 +569,13 @@ mod guest {
         }
     }
 
+    fn ask(request: &Request) -> Result<Response, ClientError> {
+        call(Some(&scratch(SOCKET)), request)
+    }
+
     /// Whether the collector calls its evidence stale, and its coverage.
     fn status() -> Option<(bool, CoverageView)> {
-        let status = call(Some(Path::new(SOCKET)), &Request::new(Operation::Status)).ok()?.status?;
+        let status = ask(&Request::new(Operation::Status)).ok()?.status?;
         Some((status.stale, status.coverage))
     }
 
@@ -596,14 +592,15 @@ mod guest {
         port
     }
 
-    fn write_private(path: &str, text: &str) {
+    fn write_private(path: &Path, text: &str) {
         OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path).unwrap().write_all(text.as_bytes()).unwrap();
     }
 
-    fn start_agent(port: u16) -> Child {
-        write_private("/etc/stats/token", &format!("nft_{}", "0".repeat(43)));
-        write_private("/etc/stats/agent.json", &format!(r#"{{"endpoint":"http://127.0.0.1:{port}","hostId":"h_{}","tokenFile":"/etc/stats/token"}}"#, "0".repeat(32)));
-        let agent = Command::new(STATS).args(["--config", "/etc/stats/agent.json"]).env_clear().env("XDG_RUNTIME_DIR", RUNTIME).env("HOME", "/root").spawn().unwrap();
+    fn start_agent(binary: &Path, port: u16) -> Child {
+        let (config, token) = (scratch(CONFIG), scratch(TOKEN));
+        write_private(&token, &format!("nft_{}", "0".repeat(43)));
+        write_private(&config, &format!(r#"{{"endpoint":"http://127.0.0.1:{port}","hostId":"h_{}","tokenFile":"{}"}}"#, "0".repeat(32), token.display()));
+        let agent = platform::agent(binary).arg("--config").arg(config).env_clear().env("XDG_RUNTIME_DIR", scratch(RUNTIME)).env("HOME", platform::scratch()).spawn().unwrap();
         let deadline = now() + 60.0;
         while status().is_none() {
             assert!(now() < deadline, "the agent did not start");
@@ -612,31 +609,20 @@ mod guest {
         agent
     }
 
-    fn usage(agent: &Child) -> String {
-        let status = fs::read_to_string(format!("/proc/{}/status", agent.id())).unwrap();
-        let stat = fs::read_to_string(format!("/proc/{}/stat", agent.id())).unwrap();
-        let fields: Vec<&str> = stat.rsplit_once(')').unwrap().1.split_whitespace().collect();
-        let ticks: u64 = fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap();
-        // SAFETY: sysconf takes no pointer.
-        let rate = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
-        let memory = |name| kib_field(&status, name).unwrap();
-        let kills = kib_field(&fs::read_to_string("/proc/vmstat").unwrap(), "oom_kill ").unwrap();
-        format!("rss_kib={} peak_rss_kib={} cpu_s={:.2} oom_kills={kills}", memory("VmRSS:"), memory("VmHWM:"), ticks as f64 / rate)
-    }
-
     fn signal(agent: &Child, signal: libc::c_int) {
         // SAFETY: kill takes no pointer; the unreaped child keeps its PID.
         assert_eq!(unsafe { libc::kill(agent.id() as libc::pid_t, signal) }, 0);
     }
 
     fn fill_journal() {
-        let mut filler = File::create(FILLER).unwrap();
+        let mut filler = File::create(scratch(FILLER)).unwrap();
         while filler.write_all(&[0; PAGE]).is_ok() {}
     }
 
     struct Check {
         supervisor: Arc<Supervisor>,
         figures: &'static Figures,
+        binary: PathBuf,
         agent: Child,
         port: u16,
         failed: bool,
@@ -674,7 +660,7 @@ mod guest {
             if everything {
                 background.add(2, "churn");
                 fill_journal();
-                let mut stream = UnixStream::connect(SOCKET).unwrap();
+                let mut stream = UnixStream::connect(scratch(SOCKET)).unwrap();
                 stream.write_all(b"{\"version\":1,\"op\":\"follow\"}\n").unwrap();
                 slow_subscriber = Some(stream);
             }
@@ -683,25 +669,28 @@ mod guest {
                 let start = self.supervisor.count();
                 self.figures.restart();
                 let begin = now();
-                let load = Pool::thrashing();
+                let load = platform::exhaust_memory();
                 let received = self.supervisor.critical(start).map(|(at, _)| at);
                 // The stall figures keep rising after the first receipt; a short hold records how far.
                 sleep(Duration::from_secs(5));
                 drop(load);
-                let eligible = self.figures.crossed();
+                let crossed = time(&self.figures.crossed);
+                let sustained = time(&self.figures.sustained);
                 let recovered = received.and_then(|_| self.supervisor.wait(start, RuleKind::HostPressureCritical, &[Transition::Recovery], RECOVERY_TIMEOUT)).map(|(at, _)| at);
-                let latency = received.zip(eligible).map(|(at, eligible)| at - eligible);
+                let latency = received.zip(sustained).map(|(at, sustained)| at - sustained);
                 report!(
-                    "episode profile={profile} cycle={cycle} missed={} latency_s={} eligible_after_s={} received_after_s={} recovered_after_s={} {} transitions={}",
+                    "episode profile={profile} cycle={cycle} missed={} latency_s={} crossed_after_s={} sustained_after_s={} received_after_s={} recovered_after_s={} {} transitions={}",
                     received.is_none(),
                     seconds(latency),
-                    seconds(eligible.map(|at| at - begin)),
+                    seconds(crossed.map(|at| at - begin)),
+                    seconds(sustained.map(|at| at - begin)),
                     seconds(received.map(|at| at - begin)),
                     seconds(recovered.map(|at| at - begin)),
                     self.figures.peaks(),
                     self.supervisor.transitions(start, begin),
                 );
-                self.expect(latency.is_some_and(|latency| (-REFERENCE_SKEW..RECEIPT_LIMIT).contains(&latency)), "no warning within 5 s of critical pressure");
+                self.expect(latency.is_some_and(|latency| latency < RECEIPT_LIMIT), "no warning within 5 s of sustained critical pressure");
+                self.expect(received.zip(crossed).is_some_and(|(at, crossed)| at - crossed > -REFERENCE_SKEW), "a warning without critical pressure");
                 self.expect(recovered.is_some(), "no recovery");
                 sleep(Duration::from_secs(2));
             }
@@ -709,14 +698,14 @@ mod guest {
             drop(background);
             drop(slow_subscriber);
             if everything {
-                fs::remove_file(FILLER).unwrap();
+                fs::remove_file(scratch(FILLER)).unwrap();
             }
-            report!("agent after={profile} {}", usage(&self.agent));
+            report!("agent after={profile} {}", platform::usage(&self.agent));
         }
 
         fn suspension(&mut self) {
             let start = self.supervisor.count();
-            let load = Pool::thrashing();
+            let load = platform::exhaust_memory();
             let opened = self.supervisor.critical(start).is_some();
             signal(&self.agent, libc::SIGSTOP);
             let stopped = now();
@@ -740,19 +729,19 @@ mod guest {
 
         fn restart(&mut self) {
             let start = self.supervisor.count();
-            let load = Pool::thrashing();
+            let load = platform::exhaust_memory();
             let opened = self.supervisor.critical(start).map(|(_, event)| event.id);
             sleep(Duration::from_secs(3));
             self.agent.kill().unwrap();
             self.agent.wait().unwrap();
             let killed = now();
             sleep(Duration::from_secs(5));
-            self.agent = start_agent(self.port);
+            self.agent = start_agent(&self.binary, self.port);
             let blind = now() - killed;
             sleep(Duration::from_secs(10));
             let mut request = Request::new(Operation::Warnings);
             request.active = Some(true);
-            let active: Vec<String> = call(Some(Path::new(SOCKET)), &request).unwrap().warnings.unwrap_or_default().into_iter().map(|warning| warning.id).collect();
+            let active: Vec<String> = ask(&request).unwrap().warnings.unwrap_or_default().into_iter().map(|warning| warning.id).collect();
             drop(load);
             report!("restart opened={opened:?} blind_s={blind:.2} active={active:?} transitions={}", self.supervisor.transitions(start, killed));
             self.expect(opened.is_some_and(|id| active == [id]), "a restarted agent lost or duplicated the active warning");
@@ -767,7 +756,7 @@ mod guest {
             let own_pid = std::process::id();
             let mut request = Request::new(Operation::Register);
             request.registration = Some(RegistrationInput { pid: own_pid, start: None, owner: Some(owner.clone()) });
-            call(Some(Path::new(SOCKET)), &request).unwrap();
+            ask(&request).unwrap();
             let start_index = self.supervisor.count();
             let begin = now();
             let mut load = Pool(vec![start("grow", 0)]);
@@ -777,7 +766,7 @@ mod guest {
             let names = |warning: &WarningView| warning.subject.as_ref().is_some_and(|subject| subject.key.pid == pid);
             let mut request = Request::new(Operation::Warnings);
             request.pid = Some(own_pid);
-            let owner_query = call(Some(Path::new(SOCKET)), &request).unwrap().warnings.unwrap_or_default().iter().any(names);
+            let owner_query = ask(&request).unwrap().warnings.unwrap_or_default().iter().any(names);
             let names_child = received.as_ref().is_some_and(|(_, warning)| names(warning));
             let names_owner = received.as_ref().is_some_and(|(_, warning)| warning.owner.as_ref() == Some(&owner));
             drop(load);
@@ -794,62 +783,15 @@ mod guest {
         }
     }
 
-    fn mount(kind: &str, target: &str, options: &str) {
-        fs::create_dir_all(target).unwrap();
-        let [kind, target, options] = [kind, target, options].map(|text| CString::new(text).unwrap());
-        // SAFETY: every pointer is to a NUL-terminated string that outlives the call.
-        assert_eq!(unsafe { libc::mount(kind.as_ptr(), target.as_ptr(), kind.as_ptr(), 0, options.as_ptr().cast()) }, 0, "mount {target:?}");
-    }
-
-    /// Loads modules until a pass adds none, which orders them by dependency.
-    fn load_modules() {
-        let mut waiting: Vec<_> = fs::read_dir("/modules").unwrap().map(|entry| entry.unwrap().path()).collect();
-        loop {
-            let before = waiting.len();
-            waiting.retain(|path| {
-                let module = File::open(path).unwrap();
-                // SAFETY: the descriptor is open and the parameter string is NUL-terminated.
-                unsafe { libc::syscall(libc::SYS_finit_module, module.as_raw_fd(), c"".as_ptr(), 0) != 0 }
-            });
-            if waiting.len() == before {
-                return;
-            }
-        }
-    }
-
-    fn raise_loopback() {
-        let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
-        // SAFETY: a zeroed ifreq is valid; the name is NUL-terminated and the socket is open.
-        unsafe {
-            let mut request: libc::ifreq = std::mem::zeroed();
-            for (slot, byte) in request.ifr_name.iter_mut().zip(b"lo") {
-                *slot = *byte as libc::c_char;
-            }
-            request.ifr_ifru.ifru_flags = libc::IFF_UP as libc::c_short;
-            assert_eq!(libc::ioctl(socket.as_raw_fd(), libc::SIOCSIFFLAGS as _, &raw const request), 0);
-        }
-    }
-
-    pub fn run() -> ! {
-        mount("proc", "/proc", "");
-        mount("sysfs", "/sys", "");
-        mount("devtmpfs", "/dev", "");
-        mount("tmpfs", "/run", "");
-        load_modules();
-        raise_loopback();
-        // Holds the journal; small, so that it can be filled.
-        mount("tmpfs", STATE, "size=1m,mode=0700");
-        // The kernel passes unknown name=value parameters to init as environment.
-        let contention = std::env::var("contention").unwrap();
-        let (profile, cycles) = contention.split_once(',').unwrap();
-        let cycles: usize = cycles.parse().unwrap();
-
-        let _reference = start("reference", 0);
+    /// Runs one profile and says whether it passed.
+    fn run(binary: PathBuf, profile: &str, cycles: usize) -> bool {
+        let figures = Figures::open();
+        let _reference = platform::start_reference();
         let port = stalled_upload();
-        let agent = start_agent(port);
-        let mut check = Check { supervisor: Supervisor::start(), figures: Figures::open(), agent, port, failed: false };
+        let agent = start_agent(&binary, port);
+        let mut check = Check { supervisor: Supervisor::start(), figures, binary, agent, port, failed: false };
         sleep(Duration::from_secs(5));
-        report!("start profile={profile} available_mib={} {}", available_mib(), usage(&check.agent));
+        report!("start profile={profile} {}", platform::usage(&check.agent));
         let induced = if profile == "pressure" {
             check.healthy_load();
             check.pressure_episodes("memory", cycles, false, false);
@@ -872,14 +814,326 @@ mod guest {
         let running = check.agent.try_wait().unwrap().is_none();
         check.expect(running, "the agent died");
         if running {
-            report!("agent after=all {}", usage(&check.agent));
+            report!("agent after=all {}", platform::usage(&check.agent));
         }
+        let _ = check.agent.kill();
+        check.figures.request.store(FINISH, Ordering::SeqCst);
         println!("{MARK}{}", if check.failed { FAILED } else { PASSED });
-        // SAFETY: neither call takes a pointer.
-        unsafe {
-            libc::tcdrain(1);
-            libc::reboot(libc::RB_POWER_OFF);
+        !check.failed
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn run_as_init() -> ! {
+        linux::prepare();
+        // The kernel passes unknown name=value parameters to init as environment.
+        let contention = std::env::var("contention").unwrap();
+        let (profile, cycles) = contention.split_once(',').unwrap();
+        run(PathBuf::from("/usr/local/bin/stats"), profile, cycles.parse().unwrap());
+        linux::power_off()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn run_here(arguments: &[String]) -> std::process::ExitCode {
+        let [profile, cycles, binary] = arguments else {
+            eprintln!("{}", super::USAGE);
+            return std::process::ExitCode::from(2);
+        };
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            eprintln!("awareness_contention: this exhausts the host's memory; run it only on a disposable CI runner");
+            return std::process::ExitCode::from(2);
         }
-        unreachable!("the VM is off")
+        macos::prepare();
+        let passed = run(fs::canonicalize(binary).unwrap(), profile, cycles.parse().unwrap());
+        macos::clean_up();
+        std::process::ExitCode::from(u8::from(!passed))
+    }
+
+    #[cfg(target_os = "linux")]
+    mod linux {
+        use super::*;
+        use std::ffi::CString;
+        use std::os::unix::fs::FileExt;
+
+        pub const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+        pub const FIGURES: [&str; 2] = ["some", "full"];
+        const CRITICAL_FULL: f64 = 10.0;
+        const CRITICAL_SOME: f64 = 20.0;
+        const FREE_MIB: u64 = 140;
+        const THRASH_MIB: usize = 260;
+        const THRASHERS: usize = 24;
+        const DISK: &str = "/dev/vda";
+
+        pub fn scratch() -> &'static Path {
+            Path::new("/run")
+        }
+
+        pub fn disk() -> PathBuf {
+            PathBuf::from(DISK)
+        }
+
+        pub fn agent(binary: &Path) -> Command {
+            Command::new(binary)
+        }
+
+        pub fn make_expendable() {
+            fs::write("/proc/self/oom_score_adj", "1000").unwrap();
+        }
+
+        pub fn start_reference() -> Child {
+            start("reference", 0)
+        }
+
+        pub fn raise_priority() {
+            fs::write("/proc/self/oom_score_adj", "-1000").unwrap();
+            // SAFETY: neither call takes a pointer.
+            unsafe {
+                assert_eq!(libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE), 0);
+                assert_eq!(libc::setpriority(libc::PRIO_PROCESS, 0, -15), 0);
+            }
+        }
+
+        fn kib_field(text: &str, name: &str) -> Option<u64> {
+            text.lines().find_map(|line| line.strip_prefix(name))?.split_whitespace().next()?.parse().ok()
+        }
+
+        pub struct Source {
+            pressure: File,
+            memory: File,
+            buffer: [u8; PAGE],
+        }
+
+        impl Source {
+            pub fn open() -> Self {
+                Self { pressure: File::open("/proc/pressure/memory").unwrap(), memory: File::open("/proc/meminfo").unwrap(), buffer: [0; PAGE] }
+            }
+
+            pub fn read(&mut self) -> Reading {
+                let length = self.pressure.read_at(&mut self.buffer, 0).unwrap();
+                let text = std::str::from_utf8(&self.buffer[..length]).unwrap();
+                let average = |kind: &str| -> f64 { text.lines().find_map(|line| line.strip_prefix(kind)).unwrap().split_whitespace().next().unwrap().parse().unwrap() };
+                let (some, full) = (average("some avg10="), average("full avg10="));
+                let length = self.memory.read_at(&mut self.buffer, 0).unwrap();
+                let text = std::str::from_utf8(&self.buffer[..length]).unwrap();
+                let total = kib_field(text, "MemTotal:").unwrap() as f64;
+                let available = kib_field(text, "MemAvailable:").unwrap() as f64;
+                Reading { figures: [some, full], available_mib: available / 1024.0, critical: full >= CRITICAL_FULL || some >= CRITICAL_SOME && available < total / 5.0 }
+            }
+        }
+
+        pub fn worker(name: &str, argument: u64) -> ! {
+            match name {
+                "thrash" => thrash(argument),
+                "hold" => {
+                    let block = vec![1_u8; argument as usize * MIB];
+                    std::hint::black_box(&block);
+                    pause_forever()
+                }
+                other => panic!("unknown worker: {other}"),
+            }
+        }
+
+        /// Reuses slightly more file pages than fit in memory, so the kernel keeps evicting pages it needs again.
+        fn thrash(seed: u64) -> ! {
+            let disk = File::open(DISK).unwrap();
+            // SAFETY: a read-only shared mapping of an open file that nothing writes or truncates.
+            let area = unsafe { libc::mmap(std::ptr::null_mut(), THRASH_MIB * MIB, libc::PROT_READ, libc::MAP_SHARED, disk.as_raw_fd(), 0) };
+            assert_ne!(area, libc::MAP_FAILED);
+            let mut random = seed + 1;
+            loop {
+                random ^= random << 13;
+                random ^= random >> 7;
+                random ^= random << 17;
+                let offset = (random >> 16) as usize % (THRASH_MIB * MIB);
+                // SAFETY: offset is within the mapping, which is never unmapped.
+                unsafe { area.cast::<u8>().add(offset).read_volatile() };
+            }
+        }
+
+        /// Fills memory until only the pages the thrashers compete for remain.
+        pub fn exhaust_memory() -> Pool {
+            let available = Source::open().read().available_mib as u64;
+            let mut pool = Pool(vec![start("hold", available.saturating_sub(FREE_MIB).max(16))]);
+            pool.add(THRASHERS, "thrash");
+            pool
+        }
+
+        pub fn usage(agent: &Child) -> String {
+            let status = fs::read_to_string(format!("/proc/{}/status", agent.id())).unwrap();
+            let stat = fs::read_to_string(format!("/proc/{}/stat", agent.id())).unwrap();
+            let fields: Vec<&str> = stat.rsplit_once(')').unwrap().1.split_whitespace().collect();
+            let ticks: u64 = fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap();
+            // SAFETY: sysconf takes no pointer.
+            let rate = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
+            let memory = |name| kib_field(&status, name).unwrap();
+            let kills = kib_field(&fs::read_to_string("/proc/vmstat").unwrap(), "oom_kill ").unwrap();
+            format!("available_mib={:.0} rss_kib={} peak_rss_kib={} cpu_s={:.2} oom_kills={kills}", Source::open().read().available_mib, memory("VmRSS:"), memory("VmHWM:"), ticks as f64 / rate)
+        }
+
+        fn mount(kind: &str, target: &Path, options: &str) {
+            fs::create_dir_all(target).unwrap();
+            let [kind, target, options] = [kind, target.to_str().unwrap(), options].map(|text| CString::new(text).unwrap());
+            // SAFETY: every pointer is to a NUL-terminated string that outlives the call.
+            assert_eq!(unsafe { libc::mount(kind.as_ptr(), target.as_ptr(), kind.as_ptr(), 0, options.as_ptr().cast()) }, 0, "mount {target:?}");
+        }
+
+        /// Loads modules until a pass adds none, which orders them by dependency.
+        fn load_modules() {
+            let mut waiting: Vec<_> = fs::read_dir("/modules").unwrap().map(|entry| entry.unwrap().path()).collect();
+            loop {
+                let before = waiting.len();
+                waiting.retain(|path| {
+                    let module = File::open(path).unwrap();
+                    // SAFETY: the descriptor is open and the parameter string is NUL-terminated.
+                    unsafe { libc::syscall(libc::SYS_finit_module, module.as_raw_fd(), c"".as_ptr(), 0) != 0 }
+                });
+                if waiting.len() == before {
+                    return;
+                }
+            }
+        }
+
+        fn raise_loopback() {
+            let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+            // SAFETY: a zeroed ifreq is valid; the name is NUL-terminated and the socket is open.
+            unsafe {
+                let mut request: libc::ifreq = std::mem::zeroed();
+                for (slot, byte) in request.ifr_name.iter_mut().zip(b"lo") {
+                    *slot = *byte as libc::c_char;
+                }
+                request.ifr_ifru.ifru_flags = libc::IFF_UP as libc::c_short;
+                assert_eq!(libc::ioctl(socket.as_raw_fd(), libc::SIOCSIFFLAGS as _, &raw const request), 0);
+            }
+        }
+
+        pub fn prepare() {
+            mount("proc", Path::new("/proc"), "");
+            mount("sysfs", Path::new("/sys"), "");
+            mount("devtmpfs", Path::new("/dev"), "");
+            mount("tmpfs", scratch(), "");
+            load_modules();
+            raise_loopback();
+            mount("tmpfs", &super::scratch(STATE), "size=1m,mode=0700");
+        }
+
+        pub fn power_off() -> ! {
+            // SAFETY: neither call takes a pointer.
+            unsafe {
+                libc::tcdrain(1);
+                libc::reboot(libc::RB_POWER_OFF);
+            }
+            unreachable!("the VM is off")
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    mod macos {
+        use super::*;
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::OnceLock;
+
+        pub const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
+        pub const FIGURES: [&str; 2] = ["level", "compressor_mib"];
+        const CRITICAL_LEVEL: u64 = 4;
+        const HOLD_MIB: u64 = 512;
+
+        pub fn scratch() -> &'static Path {
+            static SCRATCH: OnceLock<PathBuf> = OnceLock::new();
+            SCRATCH.get_or_init(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.work/tmp/contention"))
+        }
+
+        pub fn disk() -> PathBuf {
+            super::scratch("disk")
+        }
+
+        /// Runs the agent as its LaunchAgent does, in the background scheduling band.
+        pub fn agent(binary: &Path) -> Command {
+            let mut command = Command::new("/usr/sbin/taskpolicy");
+            command.arg("-b").arg(binary);
+            command
+        }
+
+        pub fn make_expendable() {}
+
+        pub fn start_reference() -> Child {
+            Command::new("sudo").args(["-n", "nice", "-n", "-15"]).arg(std::env::current_exe().unwrap()).args(["worker", "reference", "0"]).spawn().unwrap()
+        }
+
+        pub fn raise_priority() {}
+
+        fn sysctl(name: &std::ffi::CStr) -> u64 {
+            let mut value = 0_u64;
+            let mut size = size_of::<u64>();
+            // SAFETY: the name is NUL-terminated and the kernel writes at most size bytes; a four-byte
+            // value leaves the upper half zero on these little-endian hosts.
+            let result = unsafe { libc::sysctlbyname(name.as_ptr(), (&raw mut value).cast(), &raw mut size, std::ptr::null_mut(), 0) };
+            assert_eq!(result, 0, "{name:?}");
+            value
+        }
+
+        pub struct Source;
+
+        impl Source {
+            pub fn open() -> Self {
+                Self
+            }
+
+            pub fn read(&mut self) -> Reading {
+                let level = sysctl(c"kern.memorystatus_vm_pressure_level");
+                Reading {
+                    figures: [level as f64, sysctl(c"vm.compressor_bytes_used") as f64 / MIB as f64],
+                    available_mib: sysctl(c"hw.memsize") as f64 / MIB as f64 * sysctl(c"kern.memorystatus_level") as f64 / 100.0,
+                    critical: level >= CRITICAL_LEVEL,
+                }
+            }
+        }
+
+        pub fn worker(name: &str, argument: u64) -> ! {
+            assert_eq!(name, "hold");
+            let mut random = argument + 1;
+            let mut block = vec![0_u64; HOLD_MIB as usize * MIB / size_of::<u64>()];
+            loop {
+                // Random contents do not compress, and rewriting them keeps every page in use.
+                for word in &mut block {
+                    random ^= random << 13;
+                    random ^= random >> 7;
+                    random ^= random << 17;
+                    *word = random;
+                }
+                std::hint::black_box(&block);
+            }
+        }
+
+        /// Keeps half as much memory again as the host has in use.
+        pub fn exhaust_memory() -> Pool {
+            let mut pool = Pool::default();
+            pool.add((sysctl(c"hw.memsize") / MIB as u64 * 3 / 2 / HOLD_MIB) as usize, "hold");
+            pool
+        }
+
+        /// What the agent reports about itself.
+        pub fn usage(agent: &Child) -> String {
+            let processes = ask(&Request::new(Operation::Ps)).ok().and_then(|response| response.processes).unwrap_or_default();
+            processes.iter().find(|process| process.key.pid == agent.id()).map_or_else(
+                || "agent=unobserved".to_owned(),
+                |process| format!("footprint_kib={:?} peak_kib={:?} cpu_ms={:?}", process.footprint_bytes.map(|bytes| bytes / 1024), process.peak_bytes.map(|bytes| bytes / 1024), process.cpu_time_ns.map(|time| time / 1_000_000)),
+            )
+        }
+
+        fn run_tool(command: &mut Command) {
+            assert!(command.status().unwrap().success(), "{command:?}");
+        }
+
+        pub fn prepare() {
+            fs::create_dir_all(super::scratch(STATE)).unwrap();
+            File::create(disk()).unwrap().set_len(1 << 30).unwrap();
+            let image = super::scratch("state.dmg");
+            run_tool(Command::new("hdiutil").args(["create", "-quiet", "-size", "1m", "-fs", "HFS+", "-volname", "awareness"]).arg(&image));
+            run_tool(Command::new("hdiutil").args(["attach", "-quiet", "-nobrowse", "-owners", "on", "-mountpoint"]).arg(super::scratch(STATE)).arg(&image));
+            fs::set_permissions(super::scratch(STATE), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+
+        pub fn clean_up() {
+            run_tool(Command::new("hdiutil").args(["detach", "-quiet", "-force"]).arg(super::scratch(STATE)));
+        }
     }
 }
