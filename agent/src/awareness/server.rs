@@ -1277,7 +1277,7 @@ mod tests {
     #[test]
     fn restart_on_the_same_boot_reconciles_active_warning_and_registration_without_duplicate_opening() {
         static COUNTER: AtomicU64 = AtomicU64::new(100);
-        let unique = format!("stats-awareness-restart-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
+        let unique = format!("stats-restart-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
         let dir = std::env::temp_dir().join(&unique);
         let socket = dir.join("awareness.sock");
         let pid = std::process::id();
