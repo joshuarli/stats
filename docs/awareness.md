@@ -47,7 +47,7 @@ Active rules:
 
 - `host_pressure_critical`: macOS `kern.memorystatus_vm_pressure_level` critical;
   Linux PSI memory `full avg10 >= 10`, or `some avg10 >= 20` while `MemAvailable`
-  is below a tenth of `MemTotal`. The second condition is needed because `full`
+  is below a fifth of `MemTotal`. The second condition is needed because `full`
   excludes time in which any task runs, so CPU-bound processes hide a stall from
   it. The Linux reader reports `unknown` when PSI is unavailable.
   The `awareness_contention` example checks both thresholds in a disposable VM; they

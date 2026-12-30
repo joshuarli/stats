@@ -16,7 +16,8 @@ pub struct PressureReading {
 /// no task could run, so runnable CPU-bound tasks hide a stall from it. `some` still shows that stall,
 /// but a single stalled task raises it, so it needs scarce memory beside it.
 #[cfg(any(target_os = "linux", test))]
-fn memory_stall_level(some: Option<f64>, full: Option<f64>, scarce: bool) -> PressureLevel {
+fn memory_stall_level(some: Option<f64>, full: Option<f64>, available: Option<u64>, total: u64) -> PressureLevel {
+    let scarce = available.is_some_and(|available| available < total / 5);
     match (some, full) {
         (_, Some(full)) if full >= 10.0 => PressureLevel::Critical,
         (Some(some), _) if some >= 20.0 && scarce => PressureLevel::Critical,
@@ -306,7 +307,7 @@ mod imp {
             Some(text) => (psi_avg10(text, "some"), psi_avg10(text, "full")),
             None => (None, None),
         };
-        let level = super::memory_stall_level(some, full, available.is_some_and(|available| available < total_bytes / 10));
+        let level = super::memory_stall_level(some, full, available, total_bytes);
         Some(PressureReading {
             mono_ms,
             wall_ms,
@@ -468,14 +469,15 @@ mod tests {
 
     #[test]
     fn a_stall_hidden_from_full_by_busy_cpus_is_critical_only_when_memory_is_scarce() {
-        let level = |some, full, scarce| memory_stall_level(Some(some), Some(full), scarce);
-        assert_eq!(level(33.96, 9.34, true), PressureLevel::Critical);
-        assert_eq!(level(33.96, 9.34, false), PressureLevel::Warn);
-        assert_eq!(level(33.96, 0.0, false), PressureLevel::Normal);
-        assert_eq!(level(19.9, 9.9, true), PressureLevel::Warn);
-        assert_eq!(level(12.0, 10.0, false), PressureLevel::Critical);
-        assert_eq!(level(0.0, 0.0, true), PressureLevel::Normal);
-        assert_eq!(memory_stall_level(None, None, true), PressureLevel::Unknown);
+        let level = |some, full, available| memory_stall_level(Some(some), Some(full), Some(available), 990);
+        assert_eq!(level(33.96, 9.34, 94), PressureLevel::Critical);
+        assert_eq!(level(78.63, 3.97, 108), PressureLevel::Critical);
+        assert_eq!(level(33.96, 9.34, 866), PressureLevel::Warn);
+        assert_eq!(level(33.96, 0.0, 866), PressureLevel::Normal);
+        assert_eq!(level(19.9, 9.9, 94), PressureLevel::Warn);
+        assert_eq!(level(12.0, 10.0, 866), PressureLevel::Critical);
+        assert_eq!(level(0.0, 0.0, 94), PressureLevel::Normal);
+        assert_eq!(memory_stall_level(None, None, Some(94), 990), PressureLevel::Unknown);
     }
 
     #[test]
