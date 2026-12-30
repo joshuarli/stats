@@ -6,15 +6,28 @@ use std::path::PathBuf;
 
 const PRETTY: SerializerConfig = SerializerConfig::builder().pretty(Indent::Spaces(2)).build();
 
-const USAGE: &str = "usage: stats status [--json] [--socket PATH]\n       stats ps [--json] [--group-by agent|repo] [--socket PATH]\n       stats warnings [--json] [--active|--all] [--follow] [--after N] [--socket PATH]\n       stats explain --pid PID [--json] [--socket PATH]\n       stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] [--parent ID] [--lane NAME] [--coordinator ID] [--socket PATH]\n       stats unregister --pid PID [--start N] [--socket PATH]";
-
-pub fn is_subcommand(name: &str) -> bool {
-    matches!(name, "status" | "ps" | "warnings" | "explain" | "register" | "unregister")
+pub struct Subcommand {
+    pub name: &'static str,
+    pub usage: &'static str,
+    pub description: &'static str,
+    pub example: &'static str,
+    run: fn(&[String]) -> i32,
 }
+
+pub const SUBCOMMANDS: &[Subcommand] = &[
+    Subcommand { name: "status", usage: "stats status [--json] [--socket PATH]", description: "Show pressure, freshness, coverage and active warnings.", example: "stats status --json", run: command_status },
+    Subcommand { name: "ps", usage: "stats ps [--json] [--group-by agent|repo] [--socket PATH]", description: "List observed processes with ownership and attribution.", example: "stats ps --group-by agent", run: command_ps },
+    Subcommand { name: "warnings", usage: "stats warnings [--json] [--active|--all] [--follow] [--after N] [--socket PATH]", description: "Print warnings; --follow streams until interrupted (Ctrl-C exits 130).", example: "stats warnings --follow --after 0", run: command_warnings },
+    Subcommand { name: "explain", usage: "stats explain --pid PID [--json] [--socket PATH]", description: "Explain one process identity, evidence and owner.", example: "stats explain --pid 1234", run: command_explain },
+    Subcommand { name: "register", usage: "stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] [--parent ID] [--lane NAME] [--coordinator ID] [--socket PATH]", description: "Register a process root and its bounded owner labels.", example: "stats register --pid 1234 --run run-42 --agent worker", run: command_register },
+    Subcommand { name: "unregister", usage: "stats unregister --pid PID [--start N] [--socket PATH]", description: "Remove a registered process root.", example: "stats unregister --pid 1234", run: command_unregister },
+];
 
 fn usage_error(message: &str) -> i32 {
     eprintln!("usage: stats: {message}");
-    eprintln!("{USAGE}");
+    for subcommand in SUBCOMMANDS {
+        eprintln!("       {}", subcommand.usage);
+    }
     2
 }
 
@@ -66,35 +79,14 @@ fn parse_options(arguments: &[String], flags: &[&str], values: &[&str]) -> Resul
     Ok((set, values_map))
 }
 
-fn socket_path(values: &BTreeMap<String, String>, allowed: &[&str]) -> Option<PathBuf> {
-    values.get("--socket").filter(|_| allowed.contains(&"--socket")).map(PathBuf::from)
-}
-
-fn validate_only(values: &BTreeMap<String, String>, allowed: &[&str]) -> Result<(), String> {
-    for key in values.keys() {
-        if !allowed.contains(&key.as_str()) {
-            return Err(format!("unexpected option {key}"));
-        }
-    }
-    Ok(())
+fn socket_path(values: &BTreeMap<String, String>) -> Option<PathBuf> {
+    values.get("--socket").map(PathBuf::from)
 }
 
 pub fn run(arguments: &[String]) -> Option<i32> {
     let name = arguments.first()?.as_str();
-    if !is_subcommand(name) {
-        return None;
-    }
-    let rest = &arguments[1..];
-    let status = match name {
-        "status" => command_status(rest),
-        "ps" => command_ps(rest),
-        "warnings" => command_warnings(rest),
-        "explain" => command_explain(rest),
-        "register" => command_register(rest),
-        "unregister" => command_unregister(rest),
-        _ => return None,
-    };
-    Some(status)
+    let subcommand = SUBCOMMANDS.iter().find(|subcommand| subcommand.name == name)?;
+    Some((subcommand.run)(&arguments[1..]))
 }
 
 fn parse_simple(rest: &[String], flags: &[&str], values: &[&str]) -> Result<(Vec<String>, BTreeMap<String, String>), i32> {
@@ -107,12 +99,12 @@ fn command_status(rest: &[String]) -> i32 {
         Err(status) => return status,
     };
     let json = flags.iter().any(|flag| flag == "--json");
-    let request = Request::new("status");
-    let response = match server::call(socket_path(&values, &["--socket"]).as_deref(), &request) {
+    let request = Request::new(Operation::Status);
+    let response = match server::call(socket_path(&values).as_deref(), &request) {
         Ok(response) => response,
         Err(error) => return client_error(error),
     };
-    let Some(status) = response.status else { return client_error(ClientError::Protocol("missing status".to_owned())) };
+    let Some(status) = response.status else { return client_error(ClientError::new("missing status")) };
     if json {
         return print_json(&status);
     }
@@ -138,13 +130,17 @@ fn command_ps(rest: &[String]) -> i32 {
         Err(status) => return status,
     };
     let json = flags.iter().any(|flag| flag == "--json");
-    let mut request = Request::new("ps");
-    request.group_by = values.get("--group-by").cloned();
-    let response = match server::call(socket_path(&values, &["--socket"]).as_deref(), &request) {
+    if let Some(group_by) = values.get("--group-by") {
+        if !matches!(group_by.as_str(), "agent" | "repo") {
+            return usage_error("--group-by accepts agent or repo");
+        }
+    }
+    let request = Request::new(Operation::Ps);
+    let response = match server::call(socket_path(&values).as_deref(), &request) {
         Ok(response) => response,
         Err(error) => return client_error(error),
     };
-    let Some(processes) = response.processes else { return client_error(ClientError::Protocol("missing processes".to_owned())) };
+    let Some(processes) = response.processes else { return client_error(ClientError::new("missing processes")) };
     if json {
         return print_json(&processes);
     }
@@ -272,7 +268,7 @@ fn command_warnings(rest: &[String]) -> i32 {
         },
         None => None,
     };
-    let path = socket_path(&values, &["--socket"]);
+    let path = socket_path(&values);
     if follow {
         let print = |response: &Response| -> bool {
             if let Some(gap) = response.gap_from_sequence {
@@ -317,7 +313,7 @@ fn command_warnings(rest: &[String]) -> i32 {
             Err(error) => client_error(error),
         };
     }
-    let mut request = Request::new("warnings");
+    let mut request = Request::new(Operation::Warnings);
     request.active = Some(!flags.iter().any(|flag| flag == "--all"));
     request.after = after;
     let response = match server::call(path.as_deref(), &request) {
@@ -342,14 +338,14 @@ fn command_explain(rest: &[String]) -> i32 {
     let Some(pid_text) = values.get("--pid") else { return usage_error("explain requires --pid") };
     let Ok(pid) = pid_text.parse::<u32>() else { return usage_error("--pid needs a process id") };
     let json = flags.iter().any(|flag| flag == "--json");
-    let mut request = Request::new("explain");
+    let mut request = Request::new(Operation::Explain);
     request.pid = Some(pid);
-    let response = match server::call(socket_path(&values, &["--socket"]).as_deref(), &request) {
+    let response = match server::call(socket_path(&values).as_deref(), &request) {
         Ok(response) => response,
         Err(error) => return client_error(error),
     };
     let Some(process) = response.processes.and_then(|mut processes| processes.pop()) else {
-        return client_error(ClientError::Protocol("missing process".to_owned()));
+        return client_error(ClientError::new("missing process"));
     };
     if json {
         return print_json(&process);
@@ -387,9 +383,6 @@ fn command_register(rest: &[String]) -> i32 {
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
-    if flags.iter().any(|flag| flag == "--json") {
-        let _ = validate_only(&values, &["--socket", "--pid", "--start", "--run", "--agent", "--repo", "--worktree", "--branch", "--campaign", "--session", "--parent", "--lane", "--coordinator"]);
-    }
     let Some(pid_text) = values.get("--pid") else { return usage_error("register requires --pid") };
     let Ok(pid) = pid_text.parse::<u32>() else { return usage_error("--pid needs a process id") };
     let start = match values.get("--start") {
@@ -412,9 +405,9 @@ fn command_register(rest: &[String]) -> i32 {
         coordinator: values.get("--coordinator").cloned(),
     };
     let owner = if owner.is_empty() { None } else { Some(owner) };
-    let mut request = Request::new("register");
+    let mut request = Request::new(Operation::Register);
     request.registration = Some(RegistrationInput { pid, start, owner });
-    let response = match server::call(socket_path(&values, &["--socket"]).as_deref(), &request) {
+    let response = match server::call(socket_path(&values).as_deref(), &request) {
         Ok(response) => response,
         Err(error) => return client_error(error),
     };
@@ -443,10 +436,10 @@ fn command_unregister(rest: &[String]) -> i32 {
         },
         None => None,
     };
-    let mut request = Request::new("unregister");
+    let mut request = Request::new(Operation::Unregister);
     request.pid = Some(pid);
     request.registration = Some(RegistrationInput { pid, start, owner: None });
-    let response = match server::call(socket_path(&values, &["--socket"]).as_deref(), &request) {
+    let response = match server::call(socket_path(&values).as_deref(), &request) {
         Ok(response) => response,
         Err(error) => return client_error(error),
     };

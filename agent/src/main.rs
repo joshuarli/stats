@@ -49,21 +49,17 @@ fn print_help() {
         let separator = if arguments.is_empty() { "" } else { " " };
         println!("  {}{}{}\n      {}", invocation.flag, separator, arguments, invocation.description);
     }
-    println!("\nEach invocation takes only the arguments shown; there are no CLI defaults or environment inputs.");
+    println!("\nEach option above takes only the arguments shown.");
     println!("\nLocal awareness subcommands talk to the running agent over a Unix socket:");
-    for line in [
-        "  stats status [--json] [--socket PATH]",
-        "  stats ps [--json] [--group-by agent|repo] [--socket PATH]",
-        "  stats warnings [--json] [--active|--all] [--follow] [--after N] [--socket PATH]",
-        "  stats explain --pid PID [--json] [--socket PATH]",
-        "  stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--lane NAME] [--coordinator ID] [--socket PATH]",
-        "  stats unregister --pid PID [--start N] [--socket PATH]",
-    ] {
-        println!("{line}");
+    for subcommand in stats::awareness::cli::SUBCOMMANDS {
+        println!("  {}\n      {}", subcommand.usage, subcommand.description);
     }
     println!("\nExamples:");
     for invocation in INVOCATIONS {
         println!("  {}", invocation.example);
+    }
+    for subcommand in stats::awareness::cli::SUBCOMMANDS {
+        println!("  {}", subcommand.example);
     }
     println!("\n{FOOTER}");
 }

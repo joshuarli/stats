@@ -357,15 +357,25 @@ pub struct Checkpoint {
     pub registrations: Vec<Registration>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[deser(rename_all = "snake_case")]
+pub enum Operation {
+    Status,
+    Ps,
+    Warnings,
+    Explain,
+    Register,
+    Unregister,
+    Follow,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[deser(deny_unknown_fields)]
 pub struct Request {
     pub version: u32,
-    pub op: String,
+    pub op: Operation,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub pid: Option<u32>,
-    #[deser(default, skip_serializing_if = Option::is_none)]
-    pub group_by: Option<String>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub active: Option<bool>,
     #[deser(default, skip_serializing_if = Option::is_none)]
@@ -375,8 +385,8 @@ pub struct Request {
 }
 
 impl Request {
-    pub fn new(op: &str) -> Self {
-        Self { version: PROTOCOL_VERSION, op: op.to_owned(), pid: None, group_by: None, active: None, after: None, registration: None }
+    pub fn new(op: Operation) -> Self {
+        Self { version: PROTOCOL_VERSION, op, pid: None, active: None, after: None, registration: None }
     }
 }
 

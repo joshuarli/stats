@@ -49,7 +49,7 @@ impl Shared {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state.lock().expect("awareness state lock poisoned")
     }
 
     fn publish(&self, state: &mut State, events: &[WarningView]) {
@@ -83,39 +83,10 @@ impl Shared {
     }
 }
 
-struct CheckpointWriter {
-    path: PathBuf,
-    lock: Mutex<()>,
-    last_error_reported: Mutex<bool>,
-}
-
-impl CheckpointWriter {
-    fn new(path: PathBuf) -> Self {
-        Self { path, lock: Mutex::new(()), last_error_reported: Mutex::new(false) }
-    }
-
-    fn write(&self, revision: u64, checkpoint: &Checkpoint) -> Option<u64> {
-        let _guard = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        match store::save(&self.path, checkpoint) {
-            Ok(()) => {
-                *self.last_error_reported.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = false;
-                Some(revision)
-            }
-            Err(error) => {
-                let mut reported = self.last_error_reported.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                if !*reported {
-                    *reported = true;
-                    crate::diagnostics::line(format_args!("stats: awareness checkpoint write failed: {}", error.kind()));
-                }
-                None
-            }
-        }
-    }
-}
-
-fn checkpoint_loop(shared: Arc<Shared>, writer: Arc<CheckpointWriter>, stop: &'static Stop) {
+fn checkpoint_loop(shared: Arc<Shared>, path: PathBuf, stop: &'static Stop) {
     let mut written = { shared.lock().tracker.revision() };
-    let persist = |shared: &Shared, writer: &CheckpointWriter, written: &mut u64| {
+    let mut error_reported = false;
+    let persist = |shared: &Shared, written: &mut u64, error_reported: &mut bool| {
         let candidate = {
             let state = shared.lock();
             let revision = state.tracker.revision();
@@ -126,15 +97,24 @@ fn checkpoint_loop(shared: Arc<Shared>, writer: Arc<CheckpointWriter>, stop: &'s
             }
         };
         if let Some((revision, checkpoint)) = candidate {
-            if let Some(value) = writer.write(revision, &checkpoint) {
-                *written = value;
+            match store::save(&path, &checkpoint) {
+                Ok(()) => {
+                    *written = revision;
+                    *error_reported = false;
+                }
+                Err(error) => {
+                    if !*error_reported {
+                        *error_reported = true;
+                        crate::diagnostics::line(format_args!("stats: awareness checkpoint write failed: {}", error.kind()));
+                    }
+                }
             }
         }
     };
     while stop.sleep(Duration::from_millis(150)) {
-        persist(&shared, &writer, &mut written);
+        persist(&shared, &mut written, &mut error_reported);
     }
-    persist(&shared, &writer, &mut written);
+    persist(&shared, &mut written, &mut error_reported);
 }
 
 pub struct ServiceHandle {
@@ -235,7 +215,6 @@ pub fn start_service(options: ServiceOptions, host_id: Option<String>, stop: &'s
         tracker.restore_checkpoint(checkpoint, now);
     }
     let shared = Arc::new(Shared::new(tracker));
-    let writer = Arc::new(CheckpointWriter::new(checkpoint_path));
     let mut threads = Vec::with_capacity(4);
 
     {
@@ -258,7 +237,7 @@ pub fn start_service(options: ServiceOptions, host_id: Option<String>, stop: &'s
     }
     {
         let shared = Arc::clone(&shared);
-        threads.push(thread::Builder::new().name("stats-awareness-checkpoint".to_owned()).spawn(move || checkpoint_loop(shared, writer, stop))?);
+        threads.push(thread::Builder::new().name("stats-awareness-checkpoint".to_owned()).spawn(move || checkpoint_loop(shared, checkpoint_path, stop))?);
     }
     Ok(ServiceHandle { threads })
 }
@@ -511,7 +490,7 @@ fn handle_connection(mut stream: UnixStream, shared: &Shared, stop: &'static Sto
         let _ = write_response(&mut stream, &Response::error("unsupported protocol version"));
         return;
     }
-    if request.op == "follow" {
+    if request.op == Operation::Follow {
         handle_follow(stream, shared, stop, source, request);
         return;
     }
@@ -523,20 +502,15 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
     let now_mono = source.monotonic_ms().unwrap_or(0);
     let now_wall = source.wall_ms().unwrap_or(0);
     let mut state = shared.lock();
-    match request.op.as_str() {
-        "status" => {
+    match request.op {
+        Operation::Status => {
             let mut status = state.tracker.status(now_mono, now_wall);
             status.coverage.subscriber_dropped = state.subscriber_dropped;
             let mut response = Response::ok();
             response.status = Some(status);
             response
         }
-        "ps" => {
-            if let Some(group_by) = request.group_by.as_deref() {
-                if !matches!(group_by, "agent" | "repo" | "pid" | "owner") {
-                    return Response::error("unsupported group_by");
-                }
-            }
+        Operation::Ps => {
             let mut processes = state.tracker.processes(now_mono);
             processes.truncate(MAX_PS_PROCESSES);
             let mut response = Response::ok();
@@ -544,7 +518,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
             response.processes = Some(processes);
             response
         }
-        "warnings" => {
+        Operation::Warnings => {
             let mut response = Response::ok();
             if let Some(after) = request.after {
                 let (events, gap) = state.tracker.events_after(after);
@@ -559,7 +533,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
             }
             response
         }
-        "explain" => {
+        Operation::Explain => {
             let Some(pid) = request.pid else { return Response::error("pid is required") };
             match state.tracker.explain(pid, now_mono) {
                 Some(view) => {
@@ -570,7 +544,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
                 None => Response::error("pid is not currently observed"),
             }
         }
-        "register" => {
+        Operation::Register => {
             let Some(input) = request.registration.as_ref() else { return Response::error("registration is required") };
             if let Err(error) = validate_owner(&input.owner) {
                 return Response::error(error);
@@ -610,7 +584,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
                 Err(error) => Response::error(error),
             }
         }
-        "unregister" => {
+        Operation::Unregister => {
             let Some(pid) = request.pid else { return Response::error("pid is required") };
             let start = request.registration.as_ref().and_then(|registration| registration.start);
             let Some(root) = state.tracker.registration_root(pid, start) else {
@@ -634,7 +608,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
             let removed = state.tracker.unregister(pid, start);
             if removed { Response::ok() } else { Response::error("registration not found") }
         }
-        _ => Response::error("unsupported operation"),
+        Operation::Follow => Response::error("follow must use a streaming connection"),
     }
 }
 
@@ -747,21 +721,17 @@ fn request(stream: &mut UnixStream, request: &Request) -> std::io::Result<String
 }
 
 #[derive(Debug)]
-pub enum ClientError {
-    NoHome,
-    Io(std::io::Error),
-    Protocol(String),
-    Server(String),
+pub struct ClientError(String);
+
+impl ClientError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
 }
 
 impl std::fmt::Display for ClientError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NoHome => formatter.write_str("HOME is not set"),
-            Self::Io(error) => write!(formatter, "{error}"),
-            Self::Protocol(error) => write!(formatter, "{error}"),
-            Self::Server(error) => formatter.write_str(error),
-        }
+        formatter.write_str(&self.0)
     }
 }
 
@@ -769,14 +739,14 @@ impl std::error::Error for ClientError {}
 
 impl From<std::io::Error> for ClientError {
     fn from(error: std::io::Error) -> Self {
-        Self::Io(error)
+        Self(error.to_string())
     }
 }
 
 pub fn connect(path: Option<&Path>) -> Result<UnixStream, ClientError> {
     let path = match path {
         Some(path) => path.to_path_buf(),
-        None => default_socket_path().ok_or(ClientError::NoHome)?,
+        None => default_socket_path().ok_or_else(|| ClientError::new("HOME is not set"))?,
     };
     Ok(UnixStream::connect(path)?)
 }
@@ -786,9 +756,9 @@ pub fn call(path: Option<&Path>, request_value: &Request) -> Result<Response, Cl
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let line = request(&mut stream, request_value)?;
-    let response: Response = deser_json::from_str(line.trim()).map_err(|error| ClientError::Protocol(format!("invalid server response: {error}")))?;
+    let response: Response = deser_json::from_str(line.trim()).map_err(|error| ClientError::new(format!("invalid server response: {error}")))?;
     if !response.ok {
-        return Err(ClientError::Server(response.error.unwrap_or_else(|| "server rejected request".to_owned())));
+        return Err(ClientError::new(response.error.unwrap_or_else(|| "server rejected request".to_owned())));
     }
     Ok(response)
 }
@@ -798,17 +768,17 @@ where
     F: FnMut(&Response) -> bool,
 {
     let mut stream = connect(path)?;
-    let mut req = Request::new("follow");
+    let mut req = Request::new(Operation::Follow);
     req.after = after;
-    let mut text = deser_json::to_string(&req).map_err(|error| ClientError::Protocol(error.to_string()))?;
+    let mut text = deser_json::to_string(&req).map_err(|error| ClientError::new(error.to_string()))?;
     text.push('\n');
     stream.write_all(text.as_bytes())?;
     stream.flush()?;
     let mut reader = BufReader::new(stream.try_clone()?);
     while let Some(line) = read_line_bounded(&mut reader, MAX_RESPONSE_BYTES)? {
-        let response: Response = deser_json::from_str(line.trim()).map_err(|error| ClientError::Protocol(format!("invalid server response: {error}")))?;
+        let response: Response = deser_json::from_str(line.trim()).map_err(|error| ClientError::new(format!("invalid server response: {error}")))?;
         if !response.ok {
-            return Err(ClientError::Server(response.error.unwrap_or_else(|| "server rejected request".to_owned())));
+            return Err(ClientError::new(response.error.unwrap_or_else(|| "server rejected request".to_owned())));
         }
         if !on_event(&response) {
             break;
@@ -977,7 +947,7 @@ mod tests {
         let server = TestServer::start(pressure(PressureLevel::Normal), vec![process(pid, 1, 100, uid, 10_000_000), process(child_pid, pid, 200, uid, 20_000_000)]);
 
         let ready = wait_until(|| {
-            let Ok(response) = server.call(Request::new("status")) else { return false };
+            let Ok(response) = server.call(Request::new(Operation::Status)) else { return false };
             let status = response.status.unwrap();
             status.coverage.processes_observed == 2 && status.pressure.level == PressureLevel::Normal
         }, Duration::from_secs(2));
@@ -988,7 +958,7 @@ mod tests {
         let dir_metadata = fs::metadata(server.dir.clone()).unwrap();
         assert_eq!(dir_metadata.mode() & 0o777, 0o700);
 
-        let status = server.call(Request::new("status")).unwrap().status.unwrap();
+        let status = server.call(Request::new(Operation::Status)).unwrap().status.unwrap();
         assert_eq!(status.version, PROTOCOL_VERSION);
         assert_eq!(status.boot_id.as_deref(), Some("test-boot"));
         assert_eq!(status.host_id.as_deref(), Some("host-test"));
@@ -996,7 +966,7 @@ mod tests {
         assert_eq!(status.coverage.processes_listed, 2);
         assert!(status.recent_events.is_empty());
 
-        let mut register = Request::new("register");
+        let mut register = Request::new(Operation::Register);
         register.registration = Some(RegistrationInput {
             pid,
             start: Some(100),
@@ -1006,26 +976,26 @@ mod tests {
         assert_eq!(registration.root, ProcessKey { pid, start: 100 });
         assert_eq!(registration.owner.unwrap().run_id.as_deref(), Some("run-1"));
 
-        let ps = server.call(Request::new("ps")).unwrap().processes.unwrap();
+        let ps = server.call(Request::new(Operation::Ps)).unwrap().processes.unwrap();
         let child = ps.iter().find(|view| view.key.pid == child_pid).unwrap();
         assert_eq!(child.attribution, Attribution::VerifiedDescendant);
         assert_eq!(child.owner.as_ref().unwrap().run_id.as_deref(), Some("run-1"));
 
-        let mut explain = Request::new("explain");
+        let mut explain = Request::new(Operation::Explain);
         explain.pid = Some(child_pid);
         let explained = server.call(explain).unwrap().processes.unwrap().pop().unwrap();
         assert_eq!(explained.key, ProcessKey { pid: child_pid, start: 200 });
         assert_eq!(explained.owner.unwrap().agent.as_deref(), Some("worker"));
 
-        let mut wrong_start = Request::new("register");
+        let mut wrong_start = Request::new(Operation::Register);
         wrong_start.registration = Some(RegistrationInput { pid, start: Some(101), owner: None });
         assert!(server.call(wrong_start).unwrap_err().to_string().contains("pid identity does not match"));
 
-        let mut spoofed_root = Request::new("register");
+        let mut spoofed_root = Request::new(Operation::Register);
         spoofed_root.registration = Some(RegistrationInput { pid: child_pid, start: Some(200), owner: None });
         assert!(server.call(spoofed_root).unwrap_err().to_string().contains("not rooted at pid"));
 
-        let mut oversized = Request::new("register");
+        let mut oversized = Request::new(Operation::Register);
         oversized.registration = Some(RegistrationInput {
             pid,
             start: Some(100),
@@ -1033,7 +1003,7 @@ mod tests {
         });
         assert!(server.call(oversized).unwrap_err().to_string().contains("oversized"));
 
-        let mut control = Request::new("register");
+        let mut control = Request::new(Operation::Register);
         control.registration = Some(RegistrationInput {
             pid,
             start: Some(100),
@@ -1043,11 +1013,11 @@ mod tests {
 
         server.source.set_pressure(PressureLevel::Critical);
         let open = wait_until(|| {
-            let Ok(response) = server.call(Request::new("warnings")) else { return false };
+            let Ok(response) = server.call(Request::new(Operation::Warnings)) else { return false };
             response.warnings.as_ref().is_some_and(|warnings| warnings.iter().any(|warning| warning.rule == RuleKind::HostPressureCritical && warning.transition == Transition::Opening))
         }, Duration::from_secs(2));
         assert!(open, "critical pressure did not open a warning");
-        let warning = server.call(Request::new("warnings")).unwrap().warnings.unwrap().pop().unwrap();
+        let warning = server.call(Request::new(Operation::Warnings)).unwrap().warnings.unwrap().pop().unwrap();
         assert_eq!(warning.severity, Severity::Critical);
         assert_eq!(warning.owner, None);
         let opening_sequence = warning.sequence;
@@ -1074,9 +1044,7 @@ mod tests {
             response.event.as_ref().is_some_and(|event| event.transition == Transition::Recovery)
         }, Duration::from_secs(1));
         assert!(recovery, "follow never received recovery event");
-        let mut unknown = Request::new("nope");
-        unknown.version = 1;
-        assert!(server.call(unknown).unwrap_err().to_string().contains("unsupported operation"));
+
         server.stop.request();
         follower.join().unwrap().unwrap();
         let state = server.source.pressure.lock().unwrap().clone().unwrap();
@@ -1103,18 +1071,18 @@ mod tests {
         let first_options = ServiceOptions { socket_path: socket.clone(), settings: settings.clone(), pressure_interval: Duration::from_millis(15), process_interval: Duration::from_millis(15), source: first_source };
         let first = start_service(first_options, Some("host-test".to_owned()), stop_first).unwrap();
         assert!(wait_until(|| {
-            let Ok(response) = call(Some(&socket), &Request::new("status")) else { return false };
+            let Ok(response) = call(Some(&socket), &Request::new(Operation::Status)) else { return false };
             let status = response.status.unwrap();
             status.coverage.processes_observed == 2 && status.active_warnings.iter().any(|warning| warning.rule == RuleKind::HostPressureCritical)
         }, Duration::from_secs(2)));
-        let mut register = Request::new("register");
+        let mut register = Request::new(Operation::Register);
         register.registration = Some(RegistrationInput {
             pid,
             start: Some(100),
             owner: Some(Owner { run_id: Some("run-restart".to_owned()), agent: Some("worker".to_owned()), repo: None, worktree: None, branch: None, campaign: None, session: None, parent: None, lane: None, coordinator: None }),
         });
         call(Some(&socket), &register).unwrap();
-        let opening = call(Some(&socket), &Request::new("warnings")).unwrap().warnings.unwrap().pop().unwrap();
+        let opening = call(Some(&socket), &Request::new(Operation::Warnings)).unwrap().warnings.unwrap().pop().unwrap();
         assert_eq!(opening.rule, RuleKind::HostPressureCritical);
         stop_first.request();
         first.finish();
@@ -1129,12 +1097,12 @@ mod tests {
         let second_options = ServiceOptions { socket_path: socket.clone(), settings, pressure_interval: Duration::from_millis(15), process_interval: Duration::from_millis(15), source: second_source };
         let second = start_service(second_options, Some("host-test".to_owned()), stop_second).unwrap();
         assert!(wait_until(|| {
-            let Ok(response) = call(Some(&socket), &Request::new("ps")) else { return false };
+            let Ok(response) = call(Some(&socket), &Request::new(Operation::Ps)) else { return false };
             let processes = response.processes.unwrap_or_default();
             processes.iter().any(|view| view.key.pid == child_pid && view.attribution == Attribution::VerifiedDescendant && view.owner.as_ref().and_then(|owner| owner.run_id.as_deref()) == Some("run-restart"))
         }, Duration::from_secs(2)), "restored registration did not attribute the child after restart");
 
-        let mut all = Request::new("warnings");
+        let mut all = Request::new(Operation::Warnings);
         all.active = Some(false);
         assert!(wait_until(|| {
             let Ok(response) = call(Some(&socket), &all) else { return false };
@@ -1153,7 +1121,7 @@ mod tests {
     #[test]
     fn malformed_and_oversized_requests_are_rejected_without_crashing_the_service() {
         let server = TestServer::start(pressure(PressureLevel::Normal), vec![process(std::process::id(), 1, 100, unsafe { libc::geteuid() }, 1024)]);
-        assert!(wait_until(|| server.call(Request::new("status")).is_ok(), Duration::from_secs(2)));
+        assert!(wait_until(|| server.call(Request::new(Operation::Status)).is_ok(), Duration::from_secs(2)));
 
         let mut raw = UnixStream::connect(&server.socket).unwrap();
         let _ = raw.set_read_timeout(Some(Duration::from_secs(1)));
@@ -1179,7 +1147,7 @@ mod tests {
             assert!(String::from_utf8_lossy(&buffer[..read]).contains("message exceeds limit"));
         }
 
-        assert!(server.call(Request::new("status")).is_ok());
+        assert!(server.call(Request::new(Operation::Status)).is_ok());
     }
 
     #[test]
