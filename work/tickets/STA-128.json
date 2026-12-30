@@ -13,5 +13,6 @@
   "scope": [
     "bench/results/2026-11-17-observation-overhead/README.md",
     "bench/results/2026-11-17-term-fence-diagnosis/README.md"
-  ]
+  ],
+  "campaign": "performance"
 }
