@@ -472,6 +472,8 @@ mod tests {
         let level = |some, full, available| memory_stall_level(Some(some), Some(full), Some(available), 990);
         assert_eq!(level(33.96, 9.34, 94), PressureLevel::Critical);
         assert_eq!(level(78.63, 3.97, 108), PressureLevel::Critical);
+        assert_eq!(level(33.96, 9.34, 197), PressureLevel::Critical);
+        assert_eq!(level(33.96, 9.34, 198), PressureLevel::Warn);
         assert_eq!(level(33.96, 9.34, 866), PressureLevel::Warn);
         assert_eq!(level(33.96, 0.0, 866), PressureLevel::Normal);
         assert_eq!(level(19.9, 9.9, 94), PressureLevel::Warn);

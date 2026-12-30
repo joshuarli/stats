@@ -26,7 +26,31 @@ const FAILED: &str = "end failed";
 /// Read by the agent at start, whatever its endpoint.
 const CERTIFICATES: &str = "etc/ssl/certs/ca-certificates.crt";
 const TIME_LIMIT: Duration = Duration::from_secs(3600);
-const USAGE: &str = "usage: awareness_contention pressure|growth [CYCLES] [AGENT_BINARY]";
+const USAGE: &str = "usage: awareness_contention [here] pressure|growth [CYCLES] [AGENT_BINARY]";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Profile {
+    Pressure,
+    Growth,
+}
+
+impl std::fmt::Display for Profile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Pressure => "pressure",
+            Self::Growth => "growth",
+        })
+    }
+}
+
+fn parse_run(profile: &str, cycles: &str) -> Option<(Profile, usize)> {
+    let profile = match profile {
+        "pressure" => Profile::Pressure,
+        "growth" => Profile::Growth,
+        _ => return None,
+    };
+    Some((profile, cycles.parse().ok().filter(|cycles| *cycles > 0)?))
+}
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -61,16 +85,12 @@ impl Drop for Machine {
 }
 
 fn host(arguments: &[String]) -> Result<bool, Box<dyn Error>> {
-    let profile = arguments.first().ok_or(USAGE)?;
-    let memory = match profile.as_str() {
-        "pressure" => "1024",
-        "growth" => "4096",
-        _ => return Err(USAGE.into()),
+    let argument = |index: usize| arguments.get(index).map(String::as_str);
+    let (profile, cycles) = parse_run(argument(0).unwrap_or_default(), argument(1).unwrap_or("5")).ok_or(USAGE)?;
+    let memory = match profile {
+        Profile::Pressure => "1024",
+        Profile::Growth => "4096",
     };
-    let cycles: u32 = arguments.get(1).map_or(Ok(5), |value| value.parse()).map_err(|_| USAGE)?;
-    if cycles == 0 {
-        return Err(USAGE.into());
-    }
     let arch = std::env::consts::ARCH;
     let (platform, machine, console) = match arch {
         "aarch64" => ("linux/arm64", "virt", "ttyAMA0"),
@@ -139,7 +159,8 @@ fn host(arguments: &[String]) -> Result<bool, Box<dyn Error>> {
             Ok(line) => {
                 writeln!(log, "{line}")?;
                 if let Some((_, result)) = line.split_once(MARK) {
-                    println!("{result}");
+                    // Not println!: its panic would abort without stopping the VM.
+                    writeln!(std::io::stdout(), "{result}")?;
                     match result {
                         PASSED => verdict = Some(true),
                         FAILED => verdict = Some(false),
@@ -221,9 +242,10 @@ fn write_initramfs(path: &Path, guest: &[u8], agent: &[u8], certificates: &[u8],
 }
 
 mod check {
-    use super::{FAILED, MARK, PASSED};
+    use super::{FAILED, MARK, PASSED, Profile, parse_run};
     use stats::awareness::model::{CoverageView, Operation, Owner, RegistrationInput, Request, Response, RuleKind, Transition, WarningView};
     use stats::awareness::server::{ClientError, call, follow};
+    use std::collections::HashSet;
     use std::fs::{self, File, OpenOptions};
     use std::io::{Read, Seek, SeekFrom, Write};
     use std::net::TcpListener;
@@ -251,15 +273,13 @@ mod check {
     const FIGURES: &str = "figures";
     const TOKEN: &str = "token";
     const CONFIG: &str = "agent.json";
-    /// How long the rule must hold to count as sustained: the agent's own sampling interval.
-    const SUSTAINED: f64 = 2.0;
     const RECEIPT_LIMIT: f64 = 5.0;
     const RECEIPT_TIMEOUT: f64 = 90.0;
     const RECOVERY_TIMEOUT: f64 = 150.0;
     /// The reference and the agent read a figure that moves every 2 s at different moments.
     const REFERENCE_SKEW: f64 = 0.5;
     /// Three one-minute windows of growth, plus the scans at either end.
-    const GROWTH_RECEIPT_TIMEOUT: f64 = 200.0;
+    const GROWTH_RECEIPT: std::ops::RangeInclusive<f64> = 178.0..=200.0;
     const GROWTH_MIB_PER_MINUTE: u64 = 700;
     const GROWTH_MIB: u64 = 2940;
     const GROWTH_STEP_MIB: u64 = 8;
@@ -310,8 +330,6 @@ mod check {
         low_mib: AtomicU64,
         /// When the figures first met the critical rule, or 0.
         crossed: AtomicU64,
-        /// When the first stretch of at least `SUSTAINED` began in which every sample met the rule, or 0.
-        sustained: AtomicU64,
         /// The share of samples since `crossed` that met the rule.
         critical_share: AtomicU64,
         /// `RESTART` until the reference process has started again, or `FINISH` to end it.
@@ -395,7 +413,6 @@ mod check {
         platform::raise_priority();
         let mut source = platform::Source::open();
         let (mut critical_samples, mut samples) = (0_u32, 0_u32);
-        let mut stretch = None;
         loop {
             let request = figures.request.load(Ordering::SeqCst);
             if request == FINISH {
@@ -403,10 +420,10 @@ mod check {
             }
             if request == RESTART {
                 store(&figures.low_mib, f64::MAX);
-                for cell in [&figures.peaks[0], &figures.peaks[1], &figures.crossed, &figures.sustained, &figures.critical_share] {
+                for cell in [&figures.peaks[0], &figures.peaks[1], &figures.crossed, &figures.critical_share] {
                     store(cell, 0.0);
                 }
-                (critical_samples, samples, stretch) = (0, 0, None);
+                (critical_samples, samples) = (0, 0);
                 figures.request.store(0, Ordering::SeqCst);
             }
             let Reading { figures: latest, available_mib, critical } = source.read();
@@ -414,13 +431,8 @@ mod check {
                 store(peak, load(peak).max(value));
             }
             store(&figures.low_mib, load(&figures.low_mib).min(available_mib));
-            let at = now();
             if critical && samples == 0 {
-                store(&figures.crossed, at);
-            }
-            stretch = critical.then(|| stretch.unwrap_or(at));
-            if let Some(since) = stretch.filter(|since| at - since >= SUSTAINED && time(&figures.sustained).is_none()) {
-                store(&figures.sustained, since);
+                store(&figures.crossed, now());
             }
             if critical || samples > 0 {
                 samples += 1;
@@ -490,8 +502,10 @@ mod check {
                         let at = now();
                         let mut received = follower.received.lock().unwrap();
                         received.frames.push(at);
+                        // A reconnection brings the events it missed, or after a gap the active warnings.
+                        let missed = frame.warnings.iter().flatten().filter(|event| after.is_some_and(|seen| event.sequence > seen));
+                        received.events.extend(missed.chain(&frame.event).map(|event| (at, event.clone())));
                         after = frame.cursor.or(after).max(frame.event.as_ref().map(|event| event.sequence));
-                        received.events.extend(frame.event.clone().map(|event| (at, event)));
                         follower.changed.notify_all();
                         true
                     });
@@ -529,6 +543,10 @@ mod check {
 
         fn critical(&self, start: usize) -> Option<(f64, WarningView)> {
             self.wait(start, RuleKind::HostPressureCritical, &[Transition::Opening, Transition::Escalation], RECEIPT_TIMEOUT)
+        }
+
+        fn recovery(&self, start: usize) -> Option<f64> {
+            self.wait(start, RuleKind::HostPressureCritical, &[Transition::Recovery], RECOVERY_TIMEOUT).map(|(at, _)| at)
         }
     }
 
@@ -636,6 +654,13 @@ mod check {
             }
         }
 
+        /// The delay from critical pressure, as the reference saw it, to the warning.
+        fn expect_in_time(&mut self, received: Option<f64>) -> Option<f64> {
+            let latency = received.zip(time(&self.figures.crossed)).map(|(at, crossed)| at - crossed);
+            self.expect(latency.is_some_and(|latency| (-REFERENCE_SKEW..RECEIPT_LIMIT).contains(&latency)), "no warning within 5 s of critical pressure");
+            latency
+        }
+
         /// A busy host with memory to spare must not warn.
         fn healthy_load(&mut self) {
             let start = self.supervisor.count();
@@ -674,23 +699,18 @@ mod check {
                 // The stall figures keep rising after the first receipt; a short hold records how far.
                 sleep(Duration::from_secs(5));
                 drop(load);
-                let crossed = time(&self.figures.crossed);
-                let sustained = time(&self.figures.sustained);
-                let recovered = received.and_then(|_| self.supervisor.wait(start, RuleKind::HostPressureCritical, &[Transition::Recovery], RECOVERY_TIMEOUT)).map(|(at, _)| at);
-                let latency = received.zip(sustained).map(|(at, sustained)| at - sustained);
+                let latency = self.expect_in_time(received);
+                let recovered = received.and_then(|_| self.supervisor.recovery(start));
                 report!(
-                    "episode profile={profile} cycle={cycle} missed={} latency_s={} crossed_after_s={} sustained_after_s={} received_after_s={} recovered_after_s={} {} transitions={}",
+                    "episode profile={profile} cycle={cycle} missed={} latency_s={} crossed_after_s={} received_after_s={} recovered_after_s={} {} transitions={}",
                     received.is_none(),
                     seconds(latency),
-                    seconds(crossed.map(|at| at - begin)),
-                    seconds(sustained.map(|at| at - begin)),
+                    seconds(time(&self.figures.crossed).map(|at| at - begin)),
                     seconds(received.map(|at| at - begin)),
                     seconds(recovered.map(|at| at - begin)),
                     self.figures.peaks(),
                     self.supervisor.transitions(start, begin),
                 );
-                self.expect(latency.is_some_and(|latency| latency < RECEIPT_LIMIT), "no warning within 5 s of sustained critical pressure");
-                self.expect(received.zip(crossed).is_some_and(|(at, crossed)| at - crossed > -REFERENCE_SKEW), "a warning without critical pressure");
                 self.expect(recovered.is_some(), "no recovery");
                 sleep(Duration::from_secs(2));
             }
@@ -705,8 +725,10 @@ mod check {
 
         fn suspension(&mut self) {
             let start = self.supervisor.count();
+            self.figures.restart();
             let load = platform::exhaust_memory();
-            let opened = self.supervisor.critical(start).is_some();
+            let opened = self.supervisor.critical(start).map(|(at, _)| at);
+            let latency = self.expect_in_time(opened);
             signal(&self.agent, libc::SIGSTOP);
             let stopped = now();
             let answered = status().is_some();
@@ -722,15 +744,18 @@ mod check {
             drop(load);
             let frames = self.supervisor.received.lock().unwrap().frames.iter().filter(|at| (stopped + 1.0..resumed).contains(at)).count();
             let stale = first.as_ref().map(|(stale, _)| *stale);
-            report!("suspension opened={opened} answered_while_stopped={answered} frames_while_stopped={frames} first_status_after_s={after:.2} stale={stale:?} transitions={}", self.supervisor.transitions(start, stopped));
-            self.expect(opened, "suspension: no warning of critical pressure");
+            let recovered = self.supervisor.recovery(start);
+            report!("suspension latency_s={} answered_while_stopped={answered} frames_while_stopped={frames} first_status_after_s={after:.2} stale={stale:?} transitions={}", seconds(latency), self.supervisor.transitions(start, stopped));
             self.expect(stale == Some(true), "a resumed agent presented old samples as fresh");
+            self.expect(recovered.is_some(), "no recovery after a suspension");
         }
 
         fn restart(&mut self) {
             let start = self.supervisor.count();
+            self.figures.restart();
             let load = platform::exhaust_memory();
-            let opened = self.supervisor.critical(start).map(|(_, event)| event.id);
+            let opened = self.supervisor.critical(start);
+            let latency = self.expect_in_time(opened.as_ref().map(|(at, _)| *at));
             sleep(Duration::from_secs(3));
             self.agent.kill().unwrap();
             self.agent.wait().unwrap();
@@ -743,8 +768,10 @@ mod check {
             request.active = Some(true);
             let active: Vec<String> = ask(&request).unwrap().warnings.unwrap_or_default().into_iter().map(|warning| warning.id).collect();
             drop(load);
-            report!("restart opened={opened:?} blind_s={blind:.2} active={active:?} transitions={}", self.supervisor.transitions(start, killed));
-            self.expect(opened.is_some_and(|id| active == [id]), "a restarted agent lost or duplicated the active warning");
+            let recovered = self.supervisor.recovery(start);
+            report!("restart latency_s={} blind_s={blind:.2} active={active:?} transitions={}", seconds(latency), self.supervisor.transitions(start, killed));
+            self.expect(opened.is_some_and(|(_, event)| active == [event.id]), "a restarted agent lost or duplicated the active warning");
+            self.expect(recovered.is_some(), "no recovery after a restart");
         }
 
         fn growth(&mut self, cpu: bool) {
@@ -761,7 +788,7 @@ mod check {
             let begin = now();
             let mut load = Pool(vec![start("grow", 0)]);
             let pid = load.0[0].id();
-            let received = self.supervisor.wait(start_index, RuleKind::ProcessMemoryGrowth, &[Transition::Opening], GROWTH_RECEIPT_TIMEOUT);
+            let received = self.supervisor.wait(start_index, RuleKind::ProcessMemoryGrowth, &[Transition::Opening], *GROWTH_RECEIPT.end());
             let alive = load.0[0].try_wait().unwrap().is_none();
             let names = |warning: &WarningView| warning.subject.as_ref().is_some_and(|subject| subject.key.pid == pid);
             let mut request = Request::new(Operation::Warnings);
@@ -772,11 +799,13 @@ mod check {
             drop(load);
             drop(background);
             let ended = self.supervisor.wait(start_index, RuleKind::ProcessMemoryGrowth, &[Transition::Ended, Transition::Recovery], 180.0);
+            let received_after = received.as_ref().map(|(at, _)| at - begin);
             report!(
                 "growth cpu={cpu} received_after_s={} child_alive={alive} names_child={names_child} names_owner={names_owner} owner_query={owner_query} transitions={}",
-                seconds(received.map(|(at, _)| at - begin)),
+                seconds(received_after),
                 self.supervisor.transitions(start_index, begin),
             );
+            self.expect(received_after.is_some_and(|after| GROWTH_RECEIPT.contains(&after)), "the growth warning did not come after three windows of growth");
             self.expect(alive && names_child && owner_query, "no growth warning for the child while it ran");
             self.expect(names_owner, "the growth warning does not name the registered owner");
             self.expect(ended.is_some(), "no end of the growth warning after the child exited");
@@ -784,7 +813,7 @@ mod check {
     }
 
     /// Runs one profile and says whether it passed.
-    fn run(binary: PathBuf, profile: &str, cycles: usize) -> bool {
+    fn run(binary: PathBuf, profile: Profile, cycles: usize) -> bool {
         let figures = Figures::open();
         let _reference = platform::start_reference();
         let port = stalled_upload();
@@ -792,13 +821,12 @@ mod check {
         let mut check = Check { supervisor: Supervisor::start(), figures, binary, agent, port, failed: false };
         sleep(Duration::from_secs(5));
         report!("start profile={profile} {}", platform::usage(&check.agent));
-        let induced = if profile == "pressure" {
+        let induced = if profile == Profile::Pressure {
             check.healthy_load();
             check.pressure_episodes("memory", cycles, false, false);
             check.pressure_episodes("cpu-memory", cycles, true, false);
             check.pressure_episodes("combined", cycles, true, true);
             check.suspension();
-            sleep(Duration::from_secs(60));
             check.restart();
             3 * cycles + 2
         } else {
@@ -806,11 +834,11 @@ mod check {
             check.growth(true);
             2
         };
-        let mut opened: Vec<String> = check.supervisor.received.lock().unwrap().events.iter().map(|(_, event)| event.id.clone()).collect();
-        opened.sort_unstable();
-        opened.dedup();
-        report!("episodes induced={induced} reported={}", opened.len());
-        check.expect(opened.len() == induced, "the reported episodes are not the induced ones");
+        let received = check.supervisor.received.lock().unwrap().events.clone();
+        let ids: HashSet<&str> = received.iter().map(|(_, event)| event.id.as_str()).collect();
+        let openings = received.iter().filter(|(_, event)| event.transition == Transition::Opening).count();
+        report!("episodes induced={induced} reported={} openings={openings}", ids.len());
+        check.expect(ids.len() == induced && openings == induced, "the induced episodes did not each open once");
         let running = check.agent.try_wait().unwrap().is_none();
         check.expect(running, "the agent died");
         if running {
@@ -828,13 +856,17 @@ mod check {
         // The kernel passes unknown name=value parameters to init as environment.
         let contention = std::env::var("contention").unwrap();
         let (profile, cycles) = contention.split_once(',').unwrap();
-        run(PathBuf::from("/usr/local/bin/stats"), profile, cycles.parse().unwrap());
+        let (profile, cycles) = parse_run(profile, cycles).unwrap();
+        run(PathBuf::from("/usr/local/bin/stats"), profile, cycles);
         linux::power_off()
     }
 
     #[cfg(target_os = "macos")]
     pub fn run_here(arguments: &[String]) -> std::process::ExitCode {
-        let [profile, cycles, binary] = arguments else {
+        let Some(((profile, cycles), binary)) = (match arguments {
+            [profile, cycles, binary] => parse_run(profile, cycles).zip(Some(binary)),
+            _ => None,
+        }) else {
             eprintln!("{}", super::USAGE);
             return std::process::ExitCode::from(2);
         };
@@ -843,7 +875,7 @@ mod check {
             return std::process::ExitCode::from(2);
         }
         macos::prepare();
-        let passed = run(fs::canonicalize(binary).unwrap(), profile, cycles.parse().unwrap());
+        let passed = run(fs::canonicalize(binary).unwrap(), profile, cycles);
         macos::clean_up();
         std::process::ExitCode::from(u8::from(!passed))
     }
