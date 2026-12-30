@@ -1133,7 +1133,7 @@ mod tests {
     }
 
     fn owner(run: &str) -> Owner {
-        Owner { run_id: Some(run.to_owned()), agent: Some("worker".to_owned()), repo: None, worktree: None, branch: None, campaign: None, lane: None, coordinator: None }
+        Owner { run_id: Some(run.to_owned()), agent: Some("worker".to_owned()), repo: None, worktree: None, branch: None, campaign: None, session: None, parent: None, lane: None, coordinator: None }
     }
 
     #[test]

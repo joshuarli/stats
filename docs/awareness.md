@@ -86,8 +86,8 @@ stats ps [--json] [--group-by agent|repo] [--socket PATH]
 stats warnings [--json] [--active|--all] [--follow] [--after N] [--socket PATH]
 stats explain --pid PID [--json] [--socket PATH]
 stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] \
-  [--worktree PATH] [--branch NAME] [--campaign NAME] [--lane NAME] \
-  [--coordinator ID] [--socket PATH]
+  [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] \
+  [--parent ID] [--lane NAME] [--coordinator ID] [--socket PATH]
 stats unregister --pid PID [--start N] [--socket PATH]
 ```
 

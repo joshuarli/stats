@@ -150,7 +150,7 @@ mod tests {
         let child = |memory: u64| ProcessSnapshot { pid: 101, ppid: 100, pgid: 101, uid: 501, start: 20, name: "child".to_owned(), footprint_bytes: Some(memory), resident_bytes: Some(memory), peak_bytes: None, cpu_time_ns: Some(0), disk_read_bytes: None, disk_write_bytes: None };
         let scan = |now: u64, processes: Vec<ProcessSnapshot>| ProcessScan { mono_ms: now, wall_ms: 1_700_000_000_000 + now, listed: processes.len() as u32, denied: 0, elapsed_ms: 1, processes, complete: true };
         tracker.observe_processes(&scan(0, vec![root.clone(), child(1_000)]), 0);
-        tracker.register(RegistrationInput { pid: 100, start: Some(10), owner: Some(Owner { run_id: Some("run-1".to_owned()), agent: Some("worker".to_owned()), repo: None, worktree: None, branch: None, campaign: None, lane: None, coordinator: None }) }, 0, 0).unwrap();
+        tracker.register(RegistrationInput { pid: 100, start: Some(10), owner: Some(Owner { run_id: Some("run-1".to_owned()), agent: Some("worker".to_owned()), repo: None, worktree: None, branch: None, campaign: None, session: None, parent: None, lane: None, coordinator: None }) }, 0, 0).unwrap();
         let mut memory = 1_000;
         let mut opening = Vec::new();
         for tick in 1..=3 {

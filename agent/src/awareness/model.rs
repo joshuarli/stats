@@ -95,6 +95,10 @@ pub struct Owner {
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub campaign: Option<String>,
     #[deser(default, skip_serializing_if = Option::is_none)]
+    pub session: Option<String>,
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub parent: Option<String>,
+    #[deser(default, skip_serializing_if = Option::is_none)]
     pub lane: Option<String>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub coordinator: Option<String>,
@@ -108,6 +112,8 @@ impl Owner {
         self.worktree = bounded_label(self.worktree);
         self.branch = bounded_label(self.branch);
         self.campaign = bounded_label(self.campaign);
+        self.session = bounded_label(self.session);
+        self.parent = bounded_label(self.parent);
         self.lane = bounded_label(self.lane);
         self.coordinator = bounded_label(self.coordinator);
         self
@@ -120,6 +126,8 @@ impl Owner {
             && self.worktree.is_none()
             && self.branch.is_none()
             && self.campaign.is_none()
+            && self.session.is_none()
+            && self.parent.is_none()
             && self.lane.is_none()
             && self.coordinator.is_none()
     }

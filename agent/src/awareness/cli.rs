@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 const PRETTY: SerializerConfig = SerializerConfig::builder().pretty(Indent::Spaces(2)).build();
 
-const USAGE: &str = "usage: stats status [--json] [--socket PATH]\n       stats ps [--json] [--group-by agent|repo] [--socket PATH]\n       stats warnings [--json] [--active|--all] [--follow] [--after N] [--socket PATH]\n       stats explain --pid PID [--json] [--socket PATH]\n       stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--lane NAME] [--coordinator ID] [--socket PATH]\n       stats unregister --pid PID [--start N] [--socket PATH]";
+const USAGE: &str = "usage: stats status [--json] [--socket PATH]\n       stats ps [--json] [--group-by agent|repo] [--socket PATH]\n       stats warnings [--json] [--active|--all] [--follow] [--after N] [--socket PATH]\n       stats explain --pid PID [--json] [--socket PATH]\n       stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] [--parent ID] [--lane NAME] [--coordinator ID] [--socket PATH]\n       stats unregister --pid PID [--start N] [--socket PATH]";
 
 pub fn is_subcommand(name: &str) -> bool {
     matches!(name, "status" | "ps" | "warnings" | "explain" | "register" | "unregister")
@@ -206,6 +206,8 @@ fn owner_summary(owner: &Option<Owner>) -> String {
         ("worktree", &owner.worktree),
         ("branch", &owner.branch),
         ("campaign", &owner.campaign),
+        ("session", &owner.session),
+        ("parent", &owner.parent),
         ("lane", &owner.lane),
         ("coordinator", &owner.coordinator),
     ] {
@@ -380,13 +382,13 @@ fn command_register(rest: &[String]) -> i32 {
     let (flags, values) = match parse_simple(
         rest,
         &["--json"],
-        &["--socket", "--pid", "--start", "--run", "--agent", "--repo", "--worktree", "--branch", "--campaign", "--lane", "--coordinator"],
+        &["--socket", "--pid", "--start", "--run", "--agent", "--repo", "--worktree", "--branch", "--campaign", "--session", "--parent", "--lane", "--coordinator"],
     ) {
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
     if flags.iter().any(|flag| flag == "--json") {
-        let _ = validate_only(&values, &["--socket", "--pid", "--start", "--run", "--agent", "--repo", "--worktree", "--branch", "--campaign", "--lane", "--coordinator"]);
+        let _ = validate_only(&values, &["--socket", "--pid", "--start", "--run", "--agent", "--repo", "--worktree", "--branch", "--campaign", "--session", "--parent", "--lane", "--coordinator"]);
     }
     let Some(pid_text) = values.get("--pid") else { return usage_error("register requires --pid") };
     let Ok(pid) = pid_text.parse::<u32>() else { return usage_error("--pid needs a process id") };
@@ -404,6 +406,8 @@ fn command_register(rest: &[String]) -> i32 {
         worktree: values.get("--worktree").cloned(),
         branch: values.get("--branch").cloned(),
         campaign: values.get("--campaign").cloned(),
+        session: values.get("--session").cloned(),
+        parent: values.get("--parent").cloned(),
         lane: values.get("--lane").cloned(),
         coordinator: values.get("--coordinator").cloned(),
     };

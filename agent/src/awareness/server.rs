@@ -443,7 +443,7 @@ fn write_response(stream: &mut UnixStream, response: &Response) -> std::io::Resu
 
 fn validate_owner(owner: &Option<Owner>) -> Result<(), &'static str> {
     let Some(owner) = owner else { return Ok(()) };
-    let fields = [&owner.run_id, &owner.agent, &owner.repo, &owner.worktree, &owner.branch, &owner.campaign, &owner.lane, &owner.coordinator];
+    let fields = [&owner.run_id, &owner.agent, &owner.repo, &owner.worktree, &owner.branch, &owner.campaign, &owner.session, &owner.parent, &owner.lane, &owner.coordinator];
     for field in fields.into_iter().flatten() {
         if field.len() > MAX_LABEL_BYTES || field.chars().any(char::is_control) {
             return Err("label is oversized or contains control characters");
@@ -1000,7 +1000,7 @@ mod tests {
         register.registration = Some(RegistrationInput {
             pid,
             start: Some(100),
-            owner: Some(Owner { run_id: Some("run-1".to_owned()), agent: Some("worker".to_owned()), repo: Some("stats".to_owned()), worktree: None, branch: None, campaign: None, lane: None, coordinator: None }),
+            owner: Some(Owner { run_id: Some("run-1".to_owned()), agent: Some("worker".to_owned()), repo: Some("stats".to_owned()), worktree: None, branch: None, campaign: None, session: None, parent: None, lane: None, coordinator: None }),
         });
         let registration = server.call(register).unwrap().registration.unwrap();
         assert_eq!(registration.root, ProcessKey { pid, start: 100 });
@@ -1029,7 +1029,7 @@ mod tests {
         oversized.registration = Some(RegistrationInput {
             pid,
             start: Some(100),
-            owner: Some(Owner { run_id: Some("x".repeat(MAX_LABEL_BYTES + 1)), agent: None, repo: None, worktree: None, branch: None, campaign: None, lane: None, coordinator: None }),
+            owner: Some(Owner { run_id: Some("x".repeat(MAX_LABEL_BYTES + 1)), agent: None, repo: None, worktree: None, branch: None, campaign: None, session: None, parent: None, lane: None, coordinator: None }),
         });
         assert!(server.call(oversized).unwrap_err().to_string().contains("oversized"));
 
@@ -1037,7 +1037,7 @@ mod tests {
         control.registration = Some(RegistrationInput {
             pid,
             start: Some(100),
-            owner: Some(Owner { run_id: Some("bad\nlabel".to_owned()), agent: None, repo: None, worktree: None, branch: None, campaign: None, lane: None, coordinator: None }),
+            owner: Some(Owner { run_id: Some("bad\nlabel".to_owned()), agent: None, repo: None, worktree: None, branch: None, campaign: None, session: None, parent: None, lane: None, coordinator: None }),
         });
         assert!(server.call(control).unwrap_err().to_string().contains("control"));
 
@@ -1111,7 +1111,7 @@ mod tests {
         register.registration = Some(RegistrationInput {
             pid,
             start: Some(100),
-            owner: Some(Owner { run_id: Some("run-restart".to_owned()), agent: Some("worker".to_owned()), repo: None, worktree: None, branch: None, campaign: None, lane: None, coordinator: None }),
+            owner: Some(Owner { run_id: Some("run-restart".to_owned()), agent: Some("worker".to_owned()), repo: None, worktree: None, branch: None, campaign: None, session: None, parent: None, lane: None, coordinator: None }),
         });
         call(Some(&socket), &register).unwrap();
         let opening = call(Some(&socket), &Request::new("warnings")).unwrap().warnings.unwrap().pop().unwrap();
