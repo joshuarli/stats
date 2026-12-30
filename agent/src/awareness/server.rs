@@ -1114,6 +1114,10 @@ mod tests {
 
     impl TestServer {
         fn start(pressure: PressureReading, processes: Vec<ProcessSnapshot>) -> Self {
+            Self::start_with(test_settings(), pressure, processes)
+        }
+
+        fn start_with(settings: RuleSettings, pressure: PressureReading, processes: Vec<ProcessSnapshot>) -> Self {
             static COUNTER: AtomicU64 = AtomicU64::new(1);
             let unique = format!("stats-awareness-test-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
             let dir = std::env::temp_dir().join(&unique);
@@ -1122,7 +1126,7 @@ mod tests {
             let options = ServiceOptions {
                 socket_path: socket.clone(),
                 access: Access::OwnUser,
-                settings: test_settings(),
+                settings,
                 pressure_interval: Duration::from_millis(15),
                 process_interval: Duration::from_millis(15),
                 heartbeat_interval: Duration::from_millis(50),
@@ -1472,6 +1476,64 @@ mod tests {
         assert_eq!(refusals.iter().filter(|error| error.contains(BUSY)).count(), 40 - MAX_SCAN_WAITERS);
         server.source.scans_block.store(false, Ordering::SeqCst);
         assert_eq!(register(), Ok(()));
+    }
+
+    #[test]
+    fn critical_pressure_reaches_a_follower_while_scans_journal_checkpoints_and_other_clients_are_blocked() {
+        let settings = RuleSettings { journal_capacity: 4, ..test_settings() };
+        let server = TestServer::start_with(settings, pressure(PressureLevel::Normal), Vec::new());
+        let status = || server.call(Request::new(Operation::Status)).unwrap().status.unwrap();
+        let blocked_followers: Vec<_> = (0..MAX_FOLLOWERS - 1)
+            .map(|_| {
+                let mut stream = UnixStream::connect(&server.socket).unwrap();
+                stream.write_all(b"{\"version\":1,\"op\":\"follow\"}\n").unwrap();
+                stream
+            })
+            .collect();
+        let checkpoint = server.dir.join(crate::awareness::store::CHECKPOINT_FILE_NAME);
+        let blocked = wait_until(
+            || {
+                let _ = fs::remove_file(&checkpoint);
+                fs::create_dir(&checkpoint).is_ok()
+            },
+            Duration::from_secs(2),
+        );
+        assert!(blocked);
+        for _ in 0..3 {
+            server.source.set_pressure(PressureLevel::Critical);
+            assert!(wait_until(|| !status().active_warnings.is_empty(), Duration::from_secs(5)));
+            server.source.set_pressure(PressureLevel::Normal);
+            assert!(wait_until(|| status().active_warnings.is_empty(), Duration::from_secs(5)));
+        }
+        assert_eq!(status().coverage.journal_dropped, 2);
+
+        server.source.scans_block.store(true, Ordering::SeqCst);
+        thread::scope(|scope| {
+            for _ in 0..MAX_SCAN_WAITERS {
+                scope.spawn(|| {
+                    let mut request = Request::new(Operation::Register);
+                    request.registration = Some(RegistrationInput { pid: std::process::id(), start: None, owner: None });
+                    server.call(request)
+                });
+            }
+            thread::sleep(Duration::from_millis(200));
+            let mut raised = None;
+            let mut received = None;
+            let followed = follow(Some(&server.socket), None, |frame| {
+                let Some(raised_at) = raised else {
+                    raised = Some(Instant::now());
+                    server.source.set_pressure(PressureLevel::Critical);
+                    return true;
+                };
+                received = frame.event.as_ref().map(|event| (event.rule, event.transition));
+                received.is_none() && Instant::now() < raised_at + Duration::from_secs(5)
+            });
+            server.source.scans_block.store(false, Ordering::SeqCst);
+            assert!(followed.is_ok());
+            assert_eq!(received, Some((RuleKind::HostPressureCritical, Transition::Opening)));
+        });
+        assert!(checkpoint.is_dir());
+        drop(blocked_followers);
     }
 
     #[test]
