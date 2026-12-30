@@ -362,6 +362,29 @@ the last two fixes each moved their metric by less than one sample of noise. Do
 not reduce retention, resolution, collection cadence, sample persistence, or
 access-control coverage as an optimization.
 
+## Local resource awareness
+
+The agent starts its local awareness server with the collector when the runtime
+socket directory is available (`$XDG_RUNTIME_DIR/stats` or
+`$HOME/.local/state/stats`). It survives upload failures and continues until
+the agent stops; the runtime joins the service threads before exiting. Usage,
+bounds and rollback are in [awareness.md](awareness.md).
+
+```sh
+stats status --json
+stats ps --group-by agent
+stats warnings --active --json
+stats warnings --follow --after N
+stats explain --pid PID
+stats register --pid PID --run RUN --agent NAME --repo REPO
+```
+
+The server runs only on the local host and does not require the receiver,
+Threadripper, a menu bar or a privileged helper. To roll back the awareness
+surface, stop the viewer and hooks first, then deploy the previous agent binary;
+the Unix socket and checkpoint beside it are private per-user state. Deleting
+that state only loses local warning history, not host telemetry.
+
 ## Observability
 
 `cloudflare.config.ts` enables Workers Logs and Workers traces, each at 10%

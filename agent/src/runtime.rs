@@ -252,7 +252,7 @@ impl Stop {
         self.requested.load(Ordering::SeqCst)
     }
 
-    fn sleep(&self, duration: Duration) -> bool {
+    pub(crate) fn sleep(&self, duration: Duration) -> bool {
         let deadline = Instant::now() + duration;
         loop {
             if self.requested() {
@@ -269,6 +269,17 @@ impl Stop {
             if unsafe { libc::poll(&raw mut wake, 1, timeout) } < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
                 thread::sleep(remaining.min(Duration::from_millis(250)));
             }
+        }
+    }
+}
+
+impl Stop {
+    /// Blocks until `source` is readable or a stop is requested.
+    pub(crate) fn wait_readable(&self, source: &impl AsRawFd) {
+        let mut wait = [self.wake_read.as_raw_fd(), source.as_raw_fd()].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+        // SAFETY: poll(2) reads and writes the two pollfds it is given.
+        if unsafe { libc::poll(wait.as_mut_ptr(), 2, -1) } < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            thread::sleep(Duration::from_millis(250));
         }
     }
 }
@@ -424,6 +435,7 @@ pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<R
         Err(error) => diagnostics::line(format_args!("stats: {error}; the host page will not show it")),
     }
     let sender: Arc<dyn BatchSender> = Arc::new(transport);
+    let awareness = crate::awareness::server::start(Some(config.host_id.clone()), stop);
     let queue = Arc::new(Mutex::new(Queue::new(config.max_queue_samples)));
 
     let uploader = {
@@ -454,6 +466,9 @@ pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<R
     }
     stop.request();
     let uploaded = flush_remaining(&queue, sender.as_ref(), &boot_id, uploader.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+    if let Some(awareness) = awareness {
+        awareness.finish();
+    }
     report.accepted = uploaded.accepted;
     report.duplicates = uploaded.duplicates;
     report.rejected_by_server = uploaded.rejected_by_server;

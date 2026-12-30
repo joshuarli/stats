@@ -49,9 +49,18 @@ fn print_help() {
         let separator = if arguments.is_empty() { "" } else { " " };
         println!("  {}{}{}\n      {}", invocation.flag, separator, arguments, invocation.description);
     }
-    println!("\nEach invocation takes only the arguments shown; there are no CLI defaults or environment inputs.\n\nExamples:");
+    println!("\nEach option above takes only the arguments shown.");
+    println!("\nLocal awareness subcommands talk to the running agent over a Unix socket:");
+    for subcommand in stats::awareness::cli::SUBCOMMANDS {
+        println!("  {}\n      {}", subcommand.usage, subcommand.description);
+    }
+    println!("  {}", stats::awareness::cli::ENVIRONMENT);
+    println!("\nExamples:");
     for invocation in INVOCATIONS {
         println!("  {}", invocation.example);
+    }
+    for subcommand in stats::awareness::cli::SUBCOMMANDS {
+        println!("  {}", subcommand.example);
     }
     println!("\n{FOOTER}");
 }
@@ -155,6 +164,9 @@ fn once() -> i32 {
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(status) = stats::awareness::cli::run(&arguments) {
+        std::process::exit(status);
+    }
     let status = match parse(&arguments) {
         Some(Action::Help) => {
             print_help();

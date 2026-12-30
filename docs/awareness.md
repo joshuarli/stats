@@ -1,0 +1,243 @@
+# Agent resource awareness
+
+The Rust agent runs one local collector beside the existing host sampler. It
+observes host memory pressure and per-process memory/CPU every two seconds and
+serves them over a private Unix socket to CLI clients, agent hooks and the
+menu-bar viewer. Collection and delivery do not depend on uploads, the network,
+the menu bar or the Threadripper receiver. The host wire format, sample
+interval, queue and STB2 fixtures are unchanged.
+
+The contract and acceptance gates are in
+[STA-167](rfc/STA-167-resource-awareness.md). This page records the portable
+model, local API, R0 measurements and the procedures for measurement, soak and
+rollback.
+
+## Identity and evidence
+
+A process identity is `{ pid, start }`, where `start` is the kernel start value
+in the reader's native precision: microseconds since the epoch on macOS
+(`pbi_start_tvsec`/`pbi_start_tvusec`) and clock ticks since boot on Linux
+(`/proc/PID/stat` field 22). PIDs are never identity on their own. Every scan
+validates the start value around the counter read; a changed PID or failed read is reported as denied/missing coverage, never as a new process with
+zero usage.
+
+A warning has a stable episode `id`, rule, severity, sequence, monotonic and wall
+times, `subject` (when process-scoped), bounded owner labels, and `evidence`.
+Evidence keeps missing fields absent: `observed`, `baseline`, rate, threshold,
+unit, sample age and trend are explicit. An inaccessible field is not zero.
+`confidence` is `verified` when the subject is a registered root or its verified
+descendant, `partial` when no owner is known, and `host` for host-wide warnings. A PID reused by a different kernel start never
+inherits an old warning or owner.
+
+Ownership comes only from explicit registration or verified ancestry in the
+current scan. An unregistered process is `unknown`. Labels are bounded to 128
+bytes, controls are rejected, and raw arguments, environments, tokens and
+private paths are never collected. `register` and `unregister` take a process
+scan after the request arrives and decide from it: the root must be running
+under the peer's user, and the peer must be the root or its descendant. At most
+256 roots are registered at once; the next one is refused. A registration and
+its recorded ancestry last as long as any descendant is observed, so a worker
+reparented after its launcher exits keeps its owner. Concurrent requests share
+one scan; at most 4 wait for it, for 3 seconds, and the rest are refused. Process
+groups, executables and shared checkouts are not attribution evidence.
+
+## Rules and transitions
+
+Active rules:
+
+- `host_pressure_critical`: macOS `kern.memorystatus_vm_pressure_level` critical;
+  Linux PSI memory `full avg10 >= 10` or, when `full` is absent, `some avg10 >=
+  25`. Linux thresholds are calibration candidates, not release-qualified. The
+  Linux reader reports `unknown` when only unavailable pressure data remains.
+- `process_memory_growth`: three consecutive 60-second windows above 512 MiB per
+  minute, measured from the process memory source (macOS physical footprint,
+  otherwise resident memory). Recovery requires two sustained low windows below
+  the lower threshold. A missing observation cannot prove recovery.
+
+Critical pressure opens immediately and stays active through `unknown` reads. It
+recovers only after the configured sustained normal interval (30 seconds).
+Pressure or process-read failure marks an active episode stale and emits one
+`lost` transition; a later fresh observation emits `escalation` without opening
+a duplicate episode, and each further loss emits `lost` again. An unread or
+`unknown` pressure sample restarts the recovery interval. When successful scans
+have not listed a growing process for 120 seconds, its episode closes with
+status and transition `ended`, which is not a recovery. Growth windows reset on
+gaps, sleep, unreadable memory or boot change, and time without scans counts
+toward those 120 seconds only up to the gap limit (15 seconds per gap). A restored same-boot checkpoint reconciles active episodes against
+the new scan without duplicating `opening`.
+
+Transitions (`opening`, `escalation`, `recovery`, `lost`, `ended`) are
+stored in a bounded journal (256 transitions) with sequence numbers. Each
+collector start continues in an unused sequence range, no lower than the wall
+time in microseconds, so the cursor of an event lost in a crash or an earlier
+boot is not mistaken for a current one. The one exception needs the wall clock to
+be set back and the collector to crash before its first checkpoint. `--after N`
+replays events after `N`; a cursor the journal cannot continue from receives
+`gap_from_sequence` and the current active snapshot. A subscriber that cannot keep up gets that same
+gap and snapshot, is disconnected, and is counted in
+`coverage.subscriber_dropped`. Unrelated responsive subscribers continue
+receiving events.
+
+A follow stream sends a heartbeat every 5 seconds. The first frame and each
+heartbeat carry `stale`, which is true when the collector has no usable pressure
+or process sample from the last 10 seconds, plus sample ages in `coverage`. The
+first frame also carries `cursor`, the sequence to resume from. A client treats
+a closed stream or 30 seconds of silence as a lost collector, never as healthy.
+`stats warnings --follow` prints one `freshness` line when that state changes
+and reconnects from its cursor until its output closes; it exits non-zero only
+when the first connection fails.
+
+## Local API
+
+The default socket is `$XDG_RUNTIME_DIR/stats/awareness-v1.sock` (must be an
+absolute path) or `$HOME/.local/state/stats/awareness-v1.sock`. The parent is
+created mode `0700`, the socket `0600`, and non-socket/symlink paths are
+refused. On macOS peer credentials use `getpeereid` plus `LOCAL_PEERPID`; on
+Linux `SO_PEERCRED`. Requests from another UID are rejected. Requests are
+newline-delimited JSON bounded to 16 KiB and must arrive within 2 seconds in
+total; responses are bounded to 1 MiB. At most 64 connections are served at
+once, of which 24 may follow and 32 may wait for a process scan; a refused connection receives an explicit
+`awareness server is busy` error.
+
+Every request has `{ "version": 1, "op": ... }`. CLI options:
+
+```sh
+stats status [--json] [--socket PATH]
+stats ps [--json] [--group-by agent|repo] [--socket PATH]
+stats warnings [--json] [--active|--all] [--follow] [--after N] [--pid PID] [--socket PATH]
+stats explain --pid PID [--json] [--socket PATH]
+stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] \
+  [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] \
+  [--parent ID] [--lane NAME] [--coordinator ID] [--socket PATH]
+stats unregister --pid PID [--start N] [--socket PATH]
+```
+
+Operations are `status`, `ps`, `warnings`, `explain`, `register`, `unregister`
+and `follow` (server streaming). Status includes pressure level, age, stale flag,
+coverage counters (listed/observed/denied/attributed, scan time, ages, dropped
+journal/subscriber, skipped ticks) and active/recent warnings. `ps` returns at
+most 512 observed processes with owner, attribution and age. `explain` resolves a
+PID to its current identity and evidence; if the PID disappeared it fails
+instead of inventing a process.
+
+`warnings --pid PID` is the query for hooks and supervisors. It returns active
+host-wide warnings plus those whose subject is `PID` or its verified descendant,
+so a launcher sees its workers' warnings and an unrelated session does not. With
+`--after N` it replays the events that concerned `PID` when they happened, so an
+episode that began and ended during one long tool call is still delivered. The
+response also carries `stale`, `cursor` and the registration that owns `PID`: its
+own, or its nearest registered ancestor's. It reads collector state only and
+never starts a scan.
+
+## Portable behavior examples
+
+The agent unit tests are executable examples. Expected recipient sets are:
+
+| Situation | Owner / subject | Recipients |
+| --- | --- | --- |
+| Growth under a registered run root | verified descendant, nearest root owner | that run's supervisor/owner; coordinator receives summary |
+| Host critical pressure | host, no process subject | every active verified session on the host |
+| Unregistered worker growth | unknown subject, no verified owner | host/supervisor summary only; no guessed owner |
+| Process disappears during warning | retained original identity, `lost` and stale, then `ended` | warning recipients once per transition; no recovery claim |
+| Cursor expired after rotation | current state | reconnecting subscriber gets gap + active snapshot, deduplicated by episode/sequence |
+| Collector stops or socket disappears | latest observation retained | client detects stale/disconnect; reconnect gets snapshot/gap |
+| PID reused (different `start`) | new identity | no inheritance of owner or episode |
+
+A representative CLI explanation after registration:
+
+```text
+$ stats register --pid 1234 --run run-42 --agent worker --repo stats
+registered pid=1234 start=1700000000000000 owner=run-42
+$ stats warnings --active
+status=active severity=warning rule=process_memory_growth transition=opening confidence=Verified seq=3 id=... subject=[pid=1234 start=... name=linker attribution=VerifiedDescendant] owner=[run=run-42 agent=worker repo=stats] evidence=[metric=memory_growth observed=... baseline=... rate_bytes_per_min=... threshold=... unit=bytes_per_minute sample_age_ms=0 trend=rising] inspect="stats explain --pid 1234"
+```
+
+Exact labels depend on the live registration. `stats warnings --json` emits the
+same structure plus policy fields.
+
+## Persistence and failure behavior
+
+Changes are checkpointed atomically to `awareness-state-v1.json` beside the
+socket (mode `0600`, 2 MiB cap, symlink/non-regular files rejected). The oldest
+journal entries are dropped when it would exceed the cap. It stores active
+episodes, registrations and the ancestry below registered roots; a change that
+only adds ancestry is written at most every 30 seconds and on clean shutdown. A checkpoint is used only when its boot identity matches the current
+boot. A missing or mismatched checkpoint starts clean and cannot claim old
+ownership. Checkpoint writes are coalesced by a writer thread and never run on
+the sampling or pressure path; failed writes are retried with a delay that
+doubles from 2 to 30 seconds. A full or failing disk loses only future
+checkpoint progress; the live collector, warnings and local API continue.
+
+The pressure and process readers run on independent threads, one outstanding
+read per source. Missed ticks are skipped and counted, never replayed as a
+burst. The sampling loop takes a short state lock; slow clients have their own
+bounded 32-event channel and network writes happen outside the lock. Full scans
+are capped at 512 returned processes (`ps`) and process state is bounded by
+retention pruning; checkpoint and journal sizes are bounded.
+
+## R0 host record (2026-12-30, Mac17,7)
+
+- Host: macOS 27.3.0 arm64, Apple M5 Max, 18 CPUs, 48 GiB RAM (51,539,607,552
+  bytes), page size 16 KiB. Host boot UUID recorded through the existing Mac
+  boot identity source.
+- Installed service: `~/.local/bin/stats` 0.1.0 under LaunchAgent
+  `xyz.17166969.stats` (`~/Library/LaunchAgents/xyz.17166969.stats.plist`,
+  runtime PID 944 at measurement). Candidate worktree binary reported
+  `stats 0.1.0` from commit `2d47d036`; **candidate and installed versions are
+  identified independently** and must not be conflated in later qualification.
+- Toolchain: rustc/cargo 1.102.0-nightly (2026-11-08), Swift 6.4.2. Existing host
+  telemetry and fixtures remained unchanged.
+- Visibility: a candidate smoke run with upload pointed at closed
+  `127.0.0.1:9` reported 658 listed processes, 385 observed, 273 denied and 385
+  with both footprint and CPU evidence; pressure `normal`, scan age ~1 s after
+  two samples. The service kept serving local status/ps/explain while the
+  uploader failed with connection refused. Denied other-user processes remain
+  explicit `processes_denied`; they are never presented as healthy/zero.
+- Managed launcher/supervisor: usr `agent-run` launches lane processes and
+  records run metadata; `usr-hook` is the native fast path for harness hooks.
+  The live Mac milestone uses those components; exact usr revision and receipt
+  evidence are recorded when the integration lands.
+- Host policy: measurements run under the host performance policy
+  (`~/.agents/instructions/performance.md`), including quiet/busy checks and
+  interleaved warmed trials. Scratch and temporary state belong under the repo
+  `.work/tmp`.
+
+## Contention profiles (defined before results)
+
+These profiles use deterministic fault injection first and isolated disposable
+hosts or guests for resource limits. On the shared Mac use natural contention
+only; never manufacture host-wide exhaustion. Each profile records
+repetitions, duration, safety cutoffs and queue caps before running.
+
+1. **CPU contention.** Natural or isolated busy load at a fixed cap; assert
+   optional readers do not overlap, pressure checks keep their interval, and a
+   supervisor receives a warning while a tool remains blocked.
+2. **Memory pressure.** Isolated guest or injected tracker/source with bounded
+   allocation failure; assert optional buffers/queues can be exhausted while
+   reserved critical state, freshness and memory bounds remain readable.
+3. **Combined contention.** Add process churn, stalled upload, blocked journal
+   and a slow subscriber; a second responsive subscriber must get the critical
+   warning with bounded queues and no catch-up burst.
+4. **Suspension/termination.** Stop or freeze the collector/observer; assert
+   clients report stale/disconnect, then reconcile snapshot/gap on restart with
+   no false recovery or duplicate opening.
+
+Pass criteria are the STA-167 gates: zero missed sustained critical episodes in
+schedulable profiles, p95 eligibility-to-receipt below 5 seconds (max delay and
+sample age recorded), healthy idle collector CPU below 0.5% of a core, added
+memory below 16 MiB at 1,000 processes, bounded disk state at most 32 MiB,
+incremental healthy hook p95 below 5 ms, zero healthy model calls/tokens,
+zero PID-reuse errors and zero automatic terminations. Results are recorded only
+after collection; none are claimed here beyond the deterministic unit tests.
+
+## Soak, rollout and rollback
+
+The release gate requires seven consecutive days per platform with real
+autonomous sessions, recording sample gaps, coverage, restarts, stale periods,
+warnings, delivery tails and false alerts/misses. The Mac and Linux canaries
+must also pass the contention matrix with production settings. A soak is not
+complete until those days have elapsed; starting a canary is not a substitute.
+Disable consumers (hooks, viewer) before incompatible collector changes and
+keep ordinary host telemetry running. Roll back collector and hooks
+independently; automatic process termination and admission changes are out of
+scope.

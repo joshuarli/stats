@@ -234,6 +234,16 @@ only a count every 60 seconds. A line that stderr cannot take, because its disk
 is full or nobody reads it, is dropped and the agent goes on. On exit it prints `accepted`, `duplicates`,
 `rejected_by_server`, `dropped_local`, and `upload_failures` counts.
 
+## Local resource awareness
+
+The agent also serves local pressure and process warnings over a private Unix
+socket, independent of uploads and the dashboard. Query it with `stats status`,
+`stats ps`, `stats warnings --follow`, `stats explain --pid PID`, and register
+managed run roots with `stats register`/`stats unregister`. See
+[docs/awareness.md](docs/awareness.md) for the identity, evidence, threshold,
+API, contention and rollout contract. These local subcommands do not change the
+host telemetry wire format or sampling interval.
+
 ## Dashboard
 
 Open `https://stats.17166969.xyz` from a tailnet device (no login), or use the Node

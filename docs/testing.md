@@ -53,6 +53,23 @@ macOS, or Linux with user and network namespaces enabled.
 | Dashboard behavior and assets | `cloudflare/test/ui/` |
 | Performance | `make ingest-bench`, `make dashboard-bench`, [benchmarks](../bench/README.md) |
 
+## Resource awareness checks
+
+`make agent-test` includes the deterministic awareness tracker, checkpoint and
+Unix-socket tests: pressure critical/recovery/gap, growth windows and recovery,
+PID reuse, reparenting/nested attribution and nearest-root charging, permission
+loss coverage, cursor replay/gap, bounded malformed requests and slow
+subscriber drop, and same-boot restart reconciliation. The portable contract and
+the Mac R0 record are in [awareness.md](awareness.md).
+
+For a live local check, point an agent config at a closed loopback endpoint,
+run it with `XDG_RUNTIME_DIR` set to scratch under `.work/tmp`, and use `stats
+status --json`, `stats ps --json` and `stats explain --pid PID` against that
+runtime socket while uploads fail. Never point tests at production or print
+token files. Contention and seven-day soak results must follow the profiles in
+[awareness.md](awareness.md); deterministic tests alone do not qualify a
+milestone.
+
 ## Process shutdown diagnostics
 
 `cloudflare/test/scripts/orange-deploy.test.ts` checks that cancellation terminates

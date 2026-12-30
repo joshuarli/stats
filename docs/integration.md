@@ -756,3 +756,24 @@ readers query `/api/observe/stats-infra/metrics/sources` with `from`, `to`, and
 `release=runtime` or `release=app`. Metrics have a separate store and are not
 included in logical backups. Scrape failures and queue drops remain visible in
 the source evidence.
+
+
+## Local agent awareness (STA-167)
+
+Agent harnesses and the menu bar use the same local agent socket described in
+[awareness.md](awareness.md). They do not add fields to the ingest contract.
+Launchers should register the live run root with `stats register --start` after
+spawn or before exec and unregister at closure, carrying only bounded run/agent/
+repo/worktree/branch/campaign/lane/coordinator labels. Never pass argv,
+environment or token data. Registration is accepted only for a PID owned by the
+peer UID and either equal to the peer PID or verified as its ancestor in a fresh
+scan; unregister uses the same authority. Unregistered processes remain
+`unknown` and never receive guessed ownership.
+
+Supervisors and hooks read active warnings and `warnings --follow --after N`.
+Deliver owner detail only for the verified root and host critical summaries to
+affected sessions; coalesce recovery/gap events by episode and sequence, keep
+delivery off tool results and model context for healthy states, and never wake
+idle sessions. A stale or lost observation is not recovery. The harness
+integration must be tested against a running tool with upload disabled; see
+`docs/awareness.md` for the Mac milestone and soak gates.
