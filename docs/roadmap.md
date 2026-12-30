@@ -4,6 +4,8 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
+- **Agent resource awareness and the Stats menu bar (P1, planning only, 2026-12-30).** Start with [STA-167](../work/tickets/STA-167.json) on Mac17,7 once implementation is authorized. The [draft design](rfc/STA-167-resource-awareness.md) links the dependency graph through STA-176. Prove a warning reaches the responsible supervisor during a running command with upload stalled. Reuse the archived mactop frontend and compare equivalent readers before changing the Mac backend.
+
 - **XSH host agent.** The [Linux pilot](../packages/xsh-wire/README.md) collects two real CPU samples, sends STB2 to the existing Node receiver and verifies STA2, stored history and a separate XSH reader. The Rust agent and TypeScript CLI remain in production. Next, compare against the same captured inputs in Rust, cover the remaining metric families and qualify scheduling, retries, queue limits, overhead, supported XSH pins and macOS before switching callers.
 
 **Owner decision, 2026-12-16: pause P6–P9 and speculative performance research indefinitely.** Preserve all drafts and evidence; ordinary production reliability, compatibility, security and necessary maintenance remain in scope. The candidate qualification is separate. Resume performance work only on explicit owner direction identifying a measured operational bottleneck.
