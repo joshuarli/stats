@@ -50,7 +50,7 @@ Active rules:
   is below a tenth of `MemTotal`. The second condition is needed because `full`
   excludes time in which any task runs, so CPU-bound processes hide a stall from
   it. The Linux reader reports `unknown` when PSI is unavailable.
-  `bench/awareness-contention.sh` checks both thresholds in a disposable VM; they
+  The `awareness_contention` example checks both thresholds in a disposable VM; they
   are not yet qualified on production hosts.
 - `process_memory_growth`: three consecutive 60-second windows above 512 MiB per
   minute, measured from the process memory source (macOS physical footprint,
