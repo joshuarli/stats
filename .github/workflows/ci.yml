@@ -4,7 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
-    paths-ignore: [work/**, .github/workflows/fleet-policy.yml]
+    paths-ignore: [docs/roadmap.md, work/**, .github/workflows/fleet-policy.yml]
 
 permissions: {}
 
