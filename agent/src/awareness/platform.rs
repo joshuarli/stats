@@ -112,6 +112,19 @@ mod imp {
         disk_write: Option<u64>,
     }
 
+    /// libproc reports task CPU time in Mach ticks, which are nanoseconds only on Intel.
+    #[allow(deprecated, reason = "libc points to the mach2 crate; one call does not justify a dependency")]
+    fn ticks_to_ns(ticks: u64) -> Option<u64> {
+        static TIMEBASE: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
+        let (numer, denom) = (*TIMEBASE.get_or_init(|| {
+            let mut info = libc::mach_timebase_info { numer: 0, denom: 0 };
+            // SAFETY: mach_timebase_info fills the provided struct and retains no pointer.
+            let status = unsafe { libc::mach_timebase_info(&mut info) };
+            (status == 0 && info.denom != 0).then_some((info.numer, info.denom))
+        }))?;
+        u64::try_from(u128::from(ticks) * u128::from(numer) / u128::from(denom)).ok()
+    }
+
     fn rusage(pid: u32) -> Option<Rusage> {
         let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
         let result = unsafe { libc::proc_pid_rusage(pid as libc::c_int, libc::RUSAGE_INFO_V2, (&mut info as *mut libc::rusage_info_v2).cast()) };
@@ -121,17 +134,17 @@ mod imp {
         Some(Rusage {
             resident: Some(info.ri_resident_size),
             footprint: Some(info.ri_phys_footprint),
-            cpu_time_ns: Some(info.ri_user_time.saturating_add(info.ri_system_time)),
+            cpu_time_ns: ticks_to_ns(info.ri_user_time.saturating_add(info.ri_system_time)),
             disk_read: Some(info.ri_diskio_bytesread),
             disk_write: Some(info.ri_diskio_byteswritten),
         })
     }
 
-    fn taskinfo(pid: u32) -> Option<(u64, u64)> {
+    fn taskinfo(pid: u32) -> Option<(u64, Option<u64>)> {
         let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
         let got = unsafe { libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTASKINFO, 0, (&mut info as *mut libc::proc_taskinfo).cast(), size) };
-        (got == size).then(|| (info.pti_resident_size, info.pti_total_user.saturating_add(info.pti_total_system)))
+        (got == size).then(|| (info.pti_resident_size, ticks_to_ns(info.pti_total_user.saturating_add(info.pti_total_system))))
     }
 
     pub fn scan_processes() -> Option<ProcessScan> {
@@ -157,11 +170,10 @@ mod imp {
                 denied += 1;
                 continue;
             }
-            let start = before.start_usec.saturating_mul(1000);
             let (resident_bytes, footprint_bytes, cpu_time_ns, disk_read_bytes, disk_write_bytes) = match rusage {
                 Some(info) => (info.resident, info.footprint, info.cpu_time_ns, info.disk_read, info.disk_write),
                 None => match task {
-                    Some((resident, cpu)) => (Some(resident), None, Some(cpu), None, None),
+                    Some((resident, cpu)) => (Some(resident), None, cpu, None, None),
                     None => {
                         denied += 1;
                         (None, None, None, None, None)
@@ -173,7 +185,7 @@ mod imp {
                 ppid: after.ppid,
                 pgid: after.pgid,
                 uid: after.uid,
-                start,
+                start: before.start_usec,
                 name: after.name,
                 footprint_bytes,
                 resident_bytes,
@@ -261,7 +273,7 @@ mod imp {
             Some(full) if full >= 2.0 => PressureLevel::Warn,
             Some(_) => PressureLevel::Normal,
             None => match (some, available) {
-                (Some(some), _) if some >= 25.0 => PressureLevel::Warn,
+                (Some(some), _) if some >= 25.0 => PressureLevel::Critical,
                 (Some(_), _) => PressureLevel::Normal,
                 (None, _) => PressureLevel::Unknown,
             },
@@ -344,6 +356,11 @@ mod imp {
                 denied += 1;
                 continue;
             };
+            let unchanged = bounded(&format!("/proc/{pid}/stat"), 4096).and_then(|after| parse_stat(&after)).is_some_and(|after| after.3 == starttime);
+            if !unchanged {
+                denied += 1;
+                continue;
+            }
             processes.push(ProcessSnapshot {
                 pid,
                 ppid,
@@ -395,5 +412,34 @@ impl Source for PlatformSource {
 
     fn scan_processes(&self) -> Option<ProcessScan> {
         scan_processes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_process_reports_kernel_start_time_and_cpu_time_in_nanoseconds() {
+        let read = || scan_processes().unwrap().processes.into_iter().find(|process| process.pid == std::process::id()).unwrap();
+        let cpu = |clock| {
+            let mut value = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            // SAFETY: clock_gettime fills the provided timespec.
+            assert_eq!(unsafe { libc::clock_gettime(clock, &mut value) }, 0);
+            value.tv_sec as u64 * 1_000_000_000 + value.tv_nsec as u64
+        };
+        let until = cpu(libc::CLOCK_PROCESS_CPUTIME_ID) + 200_000_000;
+        while cpu(libc::CLOCK_PROCESS_CPUTIME_ID) < until {
+            std::hint::black_box(0);
+        }
+        let before = cpu(libc::CLOCK_PROCESS_CPUTIME_ID);
+        let process = read();
+        let after = cpu(libc::CLOCK_PROCESS_CPUTIME_ID);
+        let reported = process.cpu_time_ns.unwrap();
+        let slack = 30_000_000;
+        assert!(reported + slack >= before && reported <= after + slack, "reported {reported}, expected {before}..{after}");
+        assert_eq!(read().start, process.start);
+        #[cfg(target_os = "macos")]
+        assert!(process.start / 1_000 <= wall_ms().unwrap() && process.start / 1_000 > wall_ms().unwrap() - 86_400_000);
     }
 }

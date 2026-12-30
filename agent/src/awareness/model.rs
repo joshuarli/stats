@@ -52,6 +52,8 @@ impl RuleKind {
 pub enum WarningStatus {
     Active,
     Recovered,
+    /// The subject left observation while the episode was open; nothing shows that it recovered.
+    Ended,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,7 +63,7 @@ pub enum Transition {
     Escalation,
     Recovery,
     Lost,
-    Snapshot,
+    Ended,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,7 +178,6 @@ pub struct Registration {
 pub enum Attribution {
     RegisteredRoot,
     VerifiedDescendant,
-    InferredNotAllowed,
     Unknown,
 }
 
@@ -344,6 +345,12 @@ pub struct StatusSnapshot {
     pub recent_events: Vec<WarningView>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AncestryLink {
+    pub child: ProcessKey,
+    pub parent: ProcessKey,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[deser(deny_unknown_fields)]
 pub struct Checkpoint {
@@ -355,6 +362,7 @@ pub struct Checkpoint {
     pub active: Vec<WarningView>,
     pub journal: Vec<WarningView>,
     pub registrations: Vec<Registration>,
+    pub links: Vec<AncestryLink>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -410,15 +418,21 @@ pub struct Response {
     pub gap_from_sequence: Option<u64>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub coverage: Option<CoverageView>,
+    /// The newest journal sequence; a follower resumes after it.
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub cursor: Option<u64>,
+    /// Set on follow frames: whether the collector lacks a current pressure or process sample.
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub stale: Option<bool>,
 }
 
 impl Response {
     pub fn ok() -> Self {
-        Self { version: PROTOCOL_VERSION, ok: true, error: None, status: None, processes: None, warnings: None, event: None, registration: None, gap_from_sequence: None, coverage: None }
+        Self { version: PROTOCOL_VERSION, ok: true, error: None, status: None, processes: None, warnings: None, event: None, registration: None, gap_from_sequence: None, coverage: None, cursor: None, stale: None }
     }
 
     pub fn error(message: impl Into<String>) -> Self {
-        Self { version: PROTOCOL_VERSION, ok: false, error: Some(message.into()), status: None, processes: None, warnings: None, event: None, registration: None, gap_from_sequence: None, coverage: None }
+        Self { ok: false, error: Some(message.into()), ..Self::ok() }
     }
 }
 
@@ -436,6 +450,7 @@ impl WarningStatus {
         match self {
             Self::Active => "active",
             Self::Recovered => "recovered",
+            Self::Ended => "ended",
         }
     }
 }
@@ -447,7 +462,7 @@ impl Transition {
             Self::Escalation => "escalation",
             Self::Recovery => "recovery",
             Self::Lost => "lost",
-            Self::Snapshot => "snapshot",
+            Self::Ended => "ended",
         }
     }
 }

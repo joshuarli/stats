@@ -2,7 +2,12 @@ use super::model::*;
 use super::server::{self, ClientError};
 use deser_json::{Indent, SerializerConfig};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const PS_ROWS: usize = 64;
+const FOLLOW_RETRY: Duration = Duration::from_secs(2);
 
 const PRETTY: SerializerConfig = SerializerConfig::builder().pretty(Indent::Spaces(2)).build();
 
@@ -170,7 +175,7 @@ fn command_ps(rest: &[String]) -> i32 {
         return 0;
     }
     println!("pid\tstart\tname\tmemory_mib\tcpu%\tattribution\towner\tstale");
-    for process in processes.iter().take(64) {
+    for process in processes.iter().take(PS_ROWS) {
         let memory = process.footprint_bytes.or(process.resident_bytes).unwrap_or(0) as f64 / 1_048_576.0;
         let owner = process
             .owner
@@ -188,6 +193,9 @@ fn command_ps(rest: &[String]) -> i32 {
             owner,
             process.stale
         );
+    }
+    if processes.len() > PS_ROWS {
+        eprintln!("stats: showing the largest {PS_ROWS} of {} processes; use --json for more", processes.len());
     }
     0
 }
@@ -251,6 +259,79 @@ fn format_warning(warning: &WarningView) -> String {
     )
 }
 
+struct Follower {
+    json: bool,
+    cursor: Option<u64>,
+    stale: bool,
+}
+
+impl Follower {
+    fn warning(&self, out: &mut impl Write, warning: &WarningView) -> std::io::Result<()> {
+        if self.json {
+            writeln!(out, "{}", deser_json::to_string(warning).map_err(std::io::Error::other)?)
+        } else {
+            writeln!(out, "{}", format_warning(warning))
+        }
+    }
+
+    fn freshness(&mut self, out: &mut impl Write, stale: bool, reason: &str) -> std::io::Result<()> {
+        if stale == self.stale {
+            return Ok(());
+        }
+        self.stale = stale;
+        if self.json {
+            let reason = deser_json::to_string(&reason).map_err(std::io::Error::other)?;
+            writeln!(out, "{{\"type\":\"freshness\",\"stale\":{stale},\"reason\":{reason}}}")
+        } else {
+            writeln!(out, "freshness stale={stale} reason=\"{reason}\"")
+        }
+    }
+
+    fn frame(&mut self, out: &mut impl Write, response: &Response) -> std::io::Result<()> {
+        if let Some(gap) = response.gap_from_sequence {
+            if self.json {
+                writeln!(out, "{{\"type\":\"gap\",\"fromSequence\":{gap}}}")?;
+            } else {
+                writeln!(out, "gap from_sequence={gap} next=active-snapshot")?;
+            }
+        }
+        for warning in response.warnings.iter().flatten().chain(&response.event) {
+            self.warning(out, warning)?;
+        }
+        self.cursor = response.event.as_ref().map(|event| event.sequence).or(response.cursor).or(self.cursor);
+        if let Some(stale) = response.stale {
+            self.freshness(out, stale, if stale { "collector samples are old" } else { "collector samples are current" })?;
+        }
+        out.flush()
+    }
+}
+
+/// Reconnects from the last cursor for as long as the output is open. A lost collector prints one
+/// stale line; only a failure to connect the first time ends the command.
+fn follow_warnings(path: Option<&Path>, after: Option<u64>, json: bool) -> i32 {
+    let mut follower = Follower { json, cursor: after, stale: false };
+    let mut connected = false;
+    loop {
+        let mut output = Ok(());
+        let result = server::follow(path, follower.cursor, |response| {
+            connected = true;
+            output = follower.frame(&mut std::io::stdout().lock(), response);
+            output.is_ok()
+        });
+        if let Err(error) = result {
+            if !connected {
+                return client_error(error);
+            }
+            output = follower.freshness(&mut std::io::stdout().lock(), true, &error.to_string());
+        }
+        match output {
+            Ok(()) => std::thread::sleep(FOLLOW_RETRY),
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => return 0,
+            Err(error) => return client_error(error.into()),
+        }
+    }
+}
+
 fn command_warnings(rest: &[String]) -> i32 {
     let (flags, values) = match parse_simple(rest, &["--json", "--active", "--all", "--follow"], &["--socket", "--after"]) {
         Ok(parsed) => parsed,
@@ -270,48 +351,7 @@ fn command_warnings(rest: &[String]) -> i32 {
     };
     let path = socket_path(&values);
     if follow {
-        let print = |response: &Response| -> bool {
-            if let Some(gap) = response.gap_from_sequence {
-                if json {
-                    println!("{{\"type\":\"gap\",\"fromSequence\":{gap}}}");
-                } else {
-                    eprintln!("stats: warning cursor expired; gap from sequence {gap}; current active snapshot follows");
-                }
-            }
-            if let Some(warnings) = &response.warnings {
-                for warning in warnings {
-                    if json {
-                        match deser_json::to_string(warning) {
-                            Ok(text) => println!("{text}"),
-                            Err(error) => {
-                                eprintln!("stats: could not encode warning: {error}");
-                                return false;
-                            }
-                        }
-                    } else {
-                        println!("{}", format_warning(warning));
-                    }
-                }
-            }
-            if let Some(event) = &response.event {
-                if json {
-                    match deser_json::to_string(event) {
-                        Ok(text) => println!("{text}"),
-                        Err(error) => {
-                            eprintln!("stats: could not encode warning: {error}");
-                            return false;
-                        }
-                    }
-                } else {
-                    println!("{}", format_warning(event));
-                }
-            }
-            true
-        };
-        return match server::follow(path.as_deref(), after, print) {
-            Ok(()) => 0,
-            Err(error) => client_error(error),
-        };
+        return follow_warnings(path.as_deref(), after, json);
     }
     let mut request = Request::new(Operation::Warnings);
     request.active = Some(!flags.iter().any(|flag| flag == "--all"));
@@ -320,6 +360,9 @@ fn command_warnings(rest: &[String]) -> i32 {
         Ok(response) => response,
         Err(error) => return client_error(error),
     };
+    if let Some(gap) = response.gap_from_sequence {
+        eprintln!("stats: cursor is outside the journal (oldest retained sequence {gap}); printing the active snapshot");
+    }
     let warnings = response.warnings.unwrap_or_default();
     if json {
         return print_json(&warnings);

@@ -18,8 +18,7 @@ A process identity is `{ pid, start }`, where `start` is the kernel start value
 in the reader's native precision: microseconds since the epoch on macOS
 (`pbi_start_tvsec`/`pbi_start_tvusec`) and clock ticks since boot on Linux
 (`/proc/PID/stat` field 22). PIDs are never identity on their own. Every scan
-validates the start value and user around the counter read; a changed PID or
-failed read is reported as denied/missing coverage, never as a new process with
+validates the start value around the counter read; a changed PID or failed read is reported as denied/missing coverage, never as a new process with
 zero usage.
 
 A warning has a stable episode `id`, rule, severity, sequence, monotonic and wall
@@ -34,9 +33,12 @@ inherits an old warning or owner.
 Ownership comes only from explicit registration or verified ancestry in the
 current scan. An unregistered process is `unknown`. Labels are bounded to 128
 bytes, controls are rejected, and raw arguments, environments, tokens and
-private paths are never collected. A registration root is bound to the Unix
-peer user and either the root PID itself or a peer that is its descendant in a
-fresh scan. Unregister requires the same root/descendant authority. Process
+private paths are never collected. `register` and `unregister` take a process
+scan after the request arrives and decide from it: the root must be running
+under the peer's user, and the peer must be the root or its descendant. At most
+256 roots are registered at once; the next one is refused. A registration and
+its recorded ancestry last as long as any descendant is observed, so a worker
+reparented after its launcher exits keeps its owner. Process
 groups, executables and shared checkouts are not attribution evidence.
 
 ## Rules and transitions
@@ -56,17 +58,31 @@ Critical pressure opens immediately and stays active through `unknown` reads. It
 recovers only after the configured sustained normal interval (30 seconds).
 Pressure or process-read failure marks an active episode stale and emits one
 `lost` transition; a later fresh observation emits `escalation` without opening
-a duplicate episode. Growth windows reset on gaps, counter regression, sleep or
-boot change. A restored same-boot checkpoint reconciles active episodes against
+a duplicate episode, and each further loss emits `lost` again. An unread or
+`unknown` pressure sample restarts the recovery interval. When successful scans
+have not listed a growing process for 120 seconds, its episode closes with
+status and transition `ended`, which is not a recovery. Growth windows reset on
+gaps, sleep or boot change. A restored same-boot checkpoint reconciles active episodes against
 the new scan without duplicating `opening`.
 
-Transitions (`opening`, `escalation`, `recovery`, `lost`, `snapshot`) are stored
-in a bounded journal (1,024 transitions) with sequence numbers. `warnings
---follow --after N` replays events after `N`; a cursor older than the retained
-journal receives `gap_from_sequence` and the current active snapshot. A
-subscriber that cannot keep up is disconnected and counted in
-`coverage.subscriber_dropped`; it reconnects with a gap and snapshot. Unrelated
-responsive subscribers continue receiving events.
+Transitions (`opening`, `escalation`, `recovery`, `lost`, `ended`) are
+stored in a bounded journal (256 transitions) with sequence numbers. A new
+journal starts its sequence at the current wall time in milliseconds, so a
+cursor from an earlier boot is recognised. `--after N` replays events after
+`N`; a cursor the journal cannot continue from receives `gap_from_sequence` and
+the current active snapshot. A subscriber that cannot keep up gets that same
+gap and snapshot, is disconnected, and is counted in
+`coverage.subscriber_dropped`. Unrelated responsive subscribers continue
+receiving events.
+
+A follow stream sends a heartbeat every 5 seconds. The first frame and each
+heartbeat carry `stale`, which is true when the collector has no usable pressure
+or process sample from the last 10 seconds, plus sample ages in `coverage`. The
+first frame also carries `cursor`, the sequence to resume from. A client treats
+a closed stream or 30 seconds of silence as a lost collector, never as healthy.
+`stats warnings --follow` prints one `freshness` line when that state changes
+and reconnects from its cursor until its output closes; it exits non-zero only
+when the first connection fails.
 
 ## Local API
 
@@ -75,8 +91,10 @@ absolute path) or `$HOME/.local/state/stats/awareness-v1.sock`. The parent is
 created mode `0700`, the socket `0600`, and non-socket/symlink paths are
 refused. On macOS peer credentials use `getpeereid` plus `LOCAL_PEERPID`; on
 Linux `SO_PEERCRED`. Requests from another UID are rejected. Requests are
-newline-delimited JSON bounded to 16 KiB; responses are bounded to 1 MiB and at
-most 32 connections are served at once.
+newline-delimited JSON bounded to 16 KiB and must arrive within 2 seconds in
+total; responses are bounded to 1 MiB. At most 32 connections are served at
+once, of which 24 may follow; a refused connection receives an explicit
+`awareness server is busy` error.
 
 Every request has `{ "version": 1, "op": ... }`. CLI options:
 
@@ -108,7 +126,7 @@ The agent unit tests are executable examples. Expected recipient sets are:
 | Growth under a registered run root | verified descendant, nearest root owner | that run's supervisor/owner; coordinator receives summary |
 | Host critical pressure | host, no process subject | every active verified session on the host |
 | Unregistered worker growth | unknown subject, no verified owner | host/supervisor summary only; no guessed owner |
-| Process disappears during warning | retained original identity, `lost` and stale | warning recipients once; no recovery claim |
+| Process disappears during warning | retained original identity, `lost` and stale, then `ended` | warning recipients once per transition; no recovery claim |
 | Cursor expired after rotation | current state | reconnecting subscriber gets gap + active snapshot, deduplicated by episode/sequence |
 | Collector stops or socket disappears | latest observation retained | client detects stale/disconnect; reconnect gets snapshot/gap |
 | PID reused (different `start`) | new identity | no inheritance of owner or episode |
@@ -128,8 +146,10 @@ same structure plus policy fields.
 ## Persistence and failure behavior
 
 Changes are checkpointed atomically to `awareness-state-v1.json` beside the
-socket (mode `0600`, 512 KiB cap, 1,024-record caps, symlink/non-regular files
-rejected). A checkpoint is used only when its boot identity matches the current
+socket (mode `0600`, 2 MiB cap, symlink/non-regular files rejected). The oldest
+journal entries are dropped when it would exceed the cap. It stores active
+episodes, registrations and the ancestry below registered roots; a change that
+only adds ancestry is written at most every 30 seconds and on clean shutdown. A checkpoint is used only when its boot identity matches the current
 boot. A missing or mismatched checkpoint starts clean and cannot claim old
 ownership. Checkpoint writes are coalesced by a writer thread and never run on
 the sampling or pressure path. A full or failing disk loses only future

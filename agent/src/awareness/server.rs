@@ -4,14 +4,14 @@ use super::store::{self, CHECKPOINT_FILE_NAME};
 use super::tracker::{RuleSettings, Tracker};
 use crate::runtime::Stop;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,14 @@ const MAX_RESPONSE_BYTES: usize = 1_048_576;
 const MAX_PS_PROCESSES: usize = 512;
 const SUBSCRIBER_CAPACITY: usize = 32;
 const MAX_CONNECTIONS: usize = 32;
+const MAX_FOLLOWERS: usize = 24;
+const REQUEST_DEADLINE: Duration = Duration::from_secs(2);
+const RESPONSE_DEADLINE: Duration = Duration::from_secs(5);
+const BUSY: &str = "awareness server is busy; retry";
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
+/// A follower treats a longer silence as a stopped collector; it spans several missed heartbeats.
+const FOLLOW_SILENCE_LIMIT: Duration = Duration::from_secs(30);
+const LINKS_CHECKPOINT_INTERVAL: Duration = Duration::from_secs(30);
 
 struct Subscriber {
     id: u64,
@@ -32,89 +40,98 @@ struct State {
     tracker: Tracker,
     subscribers: Vec<Subscriber>,
     next_subscriber: u64,
-    subscriber_dropped: u64,
 }
 
-pub struct Shared {
-    state: Mutex<State>,
-    active_connections: std::sync::atomic::AtomicUsize,
-}
-
-impl Shared {
+impl State {
     fn new(tracker: Tracker) -> Self {
-        Self {
-            state: Mutex::new(State { tracker, subscribers: Vec::new(), next_subscriber: 1, subscriber_dropped: 0 }),
-            active_connections: std::sync::atomic::AtomicUsize::new(0),
-        }
+        Self { tracker, subscribers: Vec::new(), next_subscriber: 1 }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().expect("awareness state lock poisoned")
-    }
-
-    fn publish(&self, state: &mut State, events: &[WarningView]) {
+    fn publish(&mut self, events: &[WarningView]) {
         if events.is_empty() {
             return;
         }
-        let mut kept = Vec::with_capacity(state.subscribers.len());
-        let mut dropped = 0u64;
-        for subscriber in state.subscribers.drain(..) {
-            let mut delivered = true;
-            for event in events {
-                match subscriber.sender.try_send(event.clone()) {
-                    Ok(()) => {}
-                    Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
-                        delivered = false;
-                        break;
-                    }
-                }
+        let before = self.subscribers.len();
+        self.subscribers.retain(|subscriber| events.iter().all(|event| subscriber.sender.try_send(event.clone()).is_ok()));
+        self.tracker.note_subscribers_dropped((before - self.subscribers.len()) as u64);
+    }
+}
+
+struct Shared {
+    state: Mutex<State>,
+    process_reader: Mutex<()>,
+    active_connections: AtomicUsize,
+    heartbeat_interval: Duration,
+}
+
+impl Shared {
+    fn new(tracker: Tracker, heartbeat_interval: Duration) -> Self {
+        Self { state: Mutex::new(State::new(tracker)), process_reader: Mutex::new(()), active_connections: AtomicUsize::new(0), heartbeat_interval }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().expect("awareness state lock poisoned")
+    }
+
+    /// Applies one observation and queues its events under a single lock, so a new follower's
+    /// snapshot and its live events neither overlap nor leave a hole.
+    fn observe(&self, observation: impl FnOnce(&mut Tracker) -> Vec<WarningView>) {
+        let mut state = self.lock();
+        let events = observation(&mut state.tracker);
+        state.publish(&events);
+    }
+
+    /// Runs one process scan at a time; returns false when the reader failed.
+    fn scan(&self, source: &dyn Source) -> bool {
+        let _reader = self.process_reader.lock().expect("awareness process reader lock poisoned");
+        match source.scan_processes() {
+            Some(scan) => {
+                self.observe(|tracker| tracker.observe_processes(&scan));
+                true
             }
-            if delivered {
-                kept.push(subscriber);
-            } else {
-                dropped = dropped.saturating_add(1);
+            None => {
+                let now = source.monotonic_ms().unwrap_or(0);
+                self.observe(|tracker| tracker.note_process_failure(now));
+                false
             }
-        }
-        state.subscribers = kept;
-        if dropped > 0 {
-            state.subscriber_dropped = state.subscriber_dropped.saturating_add(dropped);
-            state.tracker.note_subscriber_dropped();
         }
     }
 }
 
 fn checkpoint_loop(shared: Arc<Shared>, path: PathBuf, stop: &'static Stop) {
-    let mut written = { shared.lock().tracker.revision() };
+    let mut written: Option<(u64, u64)> = None;
+    let mut links_written_at = Instant::now();
     let mut error_reported = false;
-    let persist = |shared: &Shared, written: &mut u64, error_reported: &mut bool| {
+    loop {
+        let running = stop.sleep(Duration::from_millis(150));
         let candidate = {
             let state = shared.lock();
-            let revision = state.tracker.revision();
-            if revision == *written {
-                None
-            } else {
-                Some((revision, state.tracker.checkpoint()))
-            }
+            let current = (state.tracker.revision(), state.tracker.links_revision());
+            let due = match written {
+                None => true,
+                Some((revision, _)) if revision != current.0 => true,
+                Some((_, links)) => links != current.1 && (!running || links_written_at.elapsed() >= LINKS_CHECKPOINT_INTERVAL),
+            };
+            due.then(|| (current, state.tracker.checkpoint()))
         };
-        if let Some((revision, checkpoint)) = candidate {
-            match store::save(&path, &checkpoint) {
+        if let Some((current, checkpoint)) = candidate {
+            match store::save(&path, checkpoint) {
                 Ok(()) => {
-                    *written = revision;
-                    *error_reported = false;
+                    written = Some(current);
+                    links_written_at = Instant::now();
+                    error_reported = false;
                 }
-                Err(error) => {
-                    if !*error_reported {
-                        *error_reported = true;
-                        crate::diagnostics::line(format_args!("stats: awareness checkpoint write failed: {}", error.kind()));
-                    }
+                Err(error) if !error_reported => {
+                    error_reported = true;
+                    crate::diagnostics::line(format_args!("stats: awareness checkpoint write failed: {}", error.kind()));
                 }
+                Err(_) => {}
             }
         }
-    };
-    while stop.sleep(Duration::from_millis(150)) {
-        persist(&shared, &mut written, &mut error_reported);
+        if !running {
+            break;
+        }
     }
-    persist(&shared, &mut written, &mut error_reported);
 }
 
 pub struct ServiceHandle {
@@ -175,6 +192,7 @@ pub struct ServiceOptions {
     pub settings: RuleSettings,
     pub pressure_interval: Duration,
     pub process_interval: Duration,
+    pub heartbeat_interval: Duration,
     pub source: Arc<dyn Source>,
 }
 
@@ -185,6 +203,7 @@ impl Default for ServiceOptions {
             settings: RuleSettings::default(),
             pressure_interval: PRESSURE_INTERVAL,
             process_interval: PROCESS_INTERVAL,
+            heartbeat_interval: HEARTBEAT_INTERVAL,
             source: Arc::new(PlatformSource),
         }
     }
@@ -210,11 +229,11 @@ pub fn start_service(options: ServiceOptions, host_id: Option<String>, stop: &'s
     let bound_identity = (bound_metadata.dev(), bound_metadata.ino());
     let checkpoint_path = options.socket_path.parent().unwrap_or_else(|| Path::new(".")).join(CHECKPOINT_FILE_NAME);
     let mut tracker = Tracker::new(options.settings.clone(), boot_id.clone(), host_id);
-    if let Some(checkpoint) = store::load(&checkpoint_path, boot_id.as_deref()) {
-        let now = options.source.monotonic_ms().unwrap_or(0);
-        tracker.restore_checkpoint(checkpoint, now);
+    match store::load(&checkpoint_path, boot_id.as_deref()) {
+        Some(checkpoint) => tracker.restore_checkpoint(checkpoint),
+        None => tracker.begin_journal_at(options.source.wall_ms().unwrap_or(1)),
     }
-    let shared = Arc::new(Shared::new(tracker));
+    let shared = Arc::new(Shared::new(tracker, options.heartbeat_interval));
     let mut threads = Vec::with_capacity(4);
 
     {
@@ -268,17 +287,10 @@ fn pressure_loop(shared: Arc<Shared>, interval: Duration, stop: &'static Stop, s
     let mut scheduled = Instant::now();
     loop {
         let reading = source.read_pressure();
-        let events = {
-            let mut state = shared.lock();
-            match reading {
-                Some(reading) => state.tracker.observe_pressure(reading),
-                None => {
-                    let now = source.monotonic_ms().unwrap_or(0);
-                    state.tracker.note_pressure_failure(now)
-                }
-            }
-        };
-        shared.publish(&mut shared.lock(), &events);
+        shared.observe(|tracker| match reading {
+            Some(reading) => tracker.observe_pressure(reading),
+            None => tracker.note_pressure_failure(source.monotonic_ms().unwrap_or(0)),
+        });
         let next = schedule_next(&shared, &mut scheduled, interval);
         if !stop.sleep(next.saturating_duration_since(Instant::now())) {
             break;
@@ -289,21 +301,7 @@ fn pressure_loop(shared: Arc<Shared>, interval: Duration, stop: &'static Stop, s
 fn process_loop(shared: Arc<Shared>, interval: Duration, stop: &'static Stop, source: Arc<dyn Source>) {
     let mut scheduled = Instant::now();
     loop {
-        let scan = source.scan_processes();
-        let events = {
-            let mut state = shared.lock();
-            match scan {
-                Some(scan) => {
-                    let now = scan.mono_ms;
-                    state.tracker.observe_processes(&scan, now)
-                }
-                None => {
-                    let now = source.monotonic_ms().unwrap_or(0);
-                    state.tracker.note_process_failure(now)
-                }
-            }
-        };
-        shared.publish(&mut shared.lock(), &events);
+        shared.scan(source.as_ref());
         let next = schedule_next(&shared, &mut scheduled, interval);
         if !stop.sleep(next.saturating_duration_since(Instant::now())) {
             break;
@@ -316,7 +314,7 @@ fn server_loop(listener: UnixListener, shared: Arc<Shared>, stop: &'static Stop,
         match listener.accept() {
             Ok((stream, _)) => {
                 if shared.active_connections.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
-                    drop(stream);
+                    refuse_busy(&stream);
                     continue;
                 }
                 shared.active_connections.fetch_add(1, Ordering::SeqCst);
@@ -346,6 +344,52 @@ fn server_loop(listener: UnixListener, shared: Arc<Shared>, stop: &'static Stop,
         if (metadata.dev(), metadata.ino()) == bound_identity {
             let _ = fs::remove_file(&path);
         }
+    }
+}
+
+fn refuse_busy(mut stream: &UnixStream) {
+    if stream.set_nonblocking(true).is_ok() {
+        if let Ok(mut text) = deser_json::to_string(&Response::error(BUSY)) {
+            text.push('\n');
+            let _ = stream.write_all(text.as_bytes());
+        }
+    }
+}
+
+/// Bounds a whole message, not each read or write, so a peer that trickles bytes cannot hold a slot.
+struct DeadlineStream<'a> {
+    stream: &'a UnixStream,
+    deadline: Instant,
+}
+
+impl<'a> DeadlineStream<'a> {
+    fn new(stream: &'a UnixStream, limit: Duration) -> Self {
+        Self { stream, deadline: Instant::now() + limit }
+    }
+
+    fn remaining(&self) -> std::io::Result<Duration> {
+        self.deadline
+            .checked_duration_since(Instant::now())
+            .filter(|remaining| !remaining.is_zero())
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::TimedOut, "message deadline expired"))
+    }
+}
+
+impl Read for DeadlineStream<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.stream.set_read_timeout(Some(self.remaining()?))?;
+        self.stream.read(buffer)
+    }
+}
+
+impl Write for DeadlineStream<'_> {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.stream.set_write_timeout(Some(self.remaining()?))?;
+        self.stream.write(buffer)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
@@ -410,14 +454,13 @@ fn read_line_bounded<R: BufRead>(reader: &mut R, limit: usize) -> std::io::Resul
     String::from_utf8(bytes).map(Some).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "message is not UTF-8"))
 }
 
-fn write_response(stream: &mut UnixStream, response: &Response) -> std::io::Result<()> {
+fn write_response(stream: &UnixStream, response: &Response) -> std::io::Result<()> {
     let mut text = deser_json::to_string(response).map_err(std::io::Error::other)?;
     if text.len() > MAX_RESPONSE_BYTES {
         text = deser_json::to_string(&Response::error("response exceeds message limit")).map_err(std::io::Error::other)?;
     }
     text.push('\n');
-    stream.write_all(text.as_bytes())?;
-    stream.flush()
+    DeadlineStream::new(stream, RESPONSE_DEADLINE).write_all(text.as_bytes())
 }
 
 fn validate_owner(owner: &Option<Owner>) -> Result<(), &'static str> {
@@ -431,63 +474,36 @@ fn validate_owner(owner: &Option<Owner>) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn fresh_peer_rooted_at(source: &dyn Source, root: ProcessKey, peer_pid: u32) -> bool {
-    let Some(scan) = source.scan_processes() else { return false };
-    let by_pid: std::collections::HashMap<u32, &ProcessSnapshot> = scan.processes.iter().map(|snapshot| (snapshot.pid, snapshot)).collect();
-    let Some(root_snapshot) = by_pid.get(&root.pid) else { return false };
-    if root_snapshot.start != root.start {
-        return false;
+fn handle_connection(stream: UnixStream, shared: &Shared, stop: &'static Stop, source: &dyn Source) {
+    if stream.set_nonblocking(false).is_err() {
+        return;
     }
-    let mut current = peer_pid;
-    let mut visited = std::collections::HashSet::new();
-    for _ in 0..64 {
-        if current == root.pid {
-            return true;
-        }
-        if !visited.insert(current) {
-            return false;
-        }
-        let Some(snapshot) = by_pid.get(&current) else { return false };
-        if snapshot.ppid == 0 || snapshot.ppid == current {
-            return false;
-        }
-        current = snapshot.ppid;
-    }
-    false
-}
-
-fn handle_connection(mut stream: UnixStream, shared: &Shared, stop: &'static Stop, source: &dyn Source) {
-    let _ = stream.set_nonblocking(false);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let Some((peer_uid, peer_pid)) = peer_credentials(&stream) else {
-        let _ = write_response(&mut stream, &Response::error("peer credentials unavailable"));
+        let _ = write_response(&stream, &Response::error("peer credentials unavailable"));
         return;
     };
     // SAFETY: geteuid takes no arguments and always succeeds.
     if peer_uid != unsafe { libc::geteuid() } {
-        let _ = write_response(&mut stream, &Response::error("access denied"));
+        let _ = write_response(&stream, &Response::error("access denied"));
         return;
     }
-    let Ok(reader_stream) = stream.try_clone() else { return };
-    let mut reader = BufReader::new(reader_stream);
-    let line = match read_line_bounded(&mut reader, MAX_REQUEST_BYTES) {
+    let line = match read_line_bounded(&mut BufReader::new(DeadlineStream::new(&stream, REQUEST_DEADLINE)), MAX_REQUEST_BYTES) {
         Ok(Some(line)) => line,
         Ok(None) => return,
         Err(error) => {
-            let _ = write_response(&mut stream, &Response::error(format!("{error}")));
+            let _ = write_response(&stream, &Response::error(format!("{error}")));
             return;
         }
     };
     let request: Request = match deser_json::from_str(line.trim()) {
         Ok(request) => request,
         Err(_) => {
-            let _ = write_response(&mut stream, &Response::error("invalid request"));
+            let _ = write_response(&stream, &Response::error("invalid request"));
             return;
         }
     };
     if request.version != PROTOCOL_VERSION {
-        let _ = write_response(&mut stream, &Response::error("unsupported protocol version"));
+        let _ = write_response(&stream, &Response::error("unsupported protocol version"));
         return;
     }
     if request.op == Operation::Follow {
@@ -495,41 +511,39 @@ fn handle_connection(mut stream: UnixStream, shared: &Shared, stop: &'static Sto
         return;
     }
     let response = handle_request(shared, source, &request, peer_uid, peer_pid);
-    let _ = write_response(&mut stream, &response);
+    let _ = write_response(&stream, &response);
 }
 
 fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_uid: u32, peer_pid: Option<u32>) -> Response {
+    // Authority over a root is decided from a scan taken after the request arrived.
+    if matches!(request.op, Operation::Register | Operation::Unregister) && !shared.scan(source) {
+        return Response::error("process identities are unavailable");
+    }
     let now_mono = source.monotonic_ms().unwrap_or(0);
     let now_wall = source.wall_ms().unwrap_or(0);
     let mut state = shared.lock();
     match request.op {
         Operation::Status => {
-            let mut status = state.tracker.status(now_mono, now_wall);
-            status.coverage.subscriber_dropped = state.subscriber_dropped;
             let mut response = Response::ok();
-            response.status = Some(status);
+            response.status = Some(state.tracker.status(now_mono, now_wall));
             response
         }
         Operation::Ps => {
             let mut processes = state.tracker.processes(now_mono);
             processes.truncate(MAX_PS_PROCESSES);
             let mut response = Response::ok();
-            response.coverage = Some(state.tracker.coverage());
+            response.coverage = Some(state.tracker.coverage(now_mono));
             response.processes = Some(processes);
             response
         }
         Operation::Warnings => {
             let mut response = Response::ok();
             if let Some(after) = request.after {
-                let (events, gap) = state.tracker.events_after(after);
-                response.warnings = Some(events);
-                response.gap_from_sequence = gap;
+                replay(&state.tracker, after, now_mono, &mut response);
             } else if request.active.unwrap_or(true) {
                 response.warnings = Some(state.tracker.active_warnings(now_mono));
             } else {
-                let (events, gap) = state.tracker.events_after(0);
-                response.warnings = Some(events);
-                response.gap_from_sequence = gap;
+                response.warnings = Some(state.tracker.journal());
             }
             response
         }
@@ -549,33 +563,19 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
             if let Err(error) = validate_owner(&input.owner) {
                 return Response::error(error);
             }
-            let Some(snapshot) = state.tracker.processes(now_mono).into_iter().find(|view| view.key.pid == input.pid) else {
+            let Some(view) = state.tracker.explain(input.pid, now_mono) else {
                 return Response::error("pid is not currently observed");
             };
-            if snapshot.uid != peer_uid {
+            if view.uid != peer_uid {
                 return Response::error("pid is not owned by the peer user");
             }
-            if let Some(start) = input.start {
-                if start != snapshot.key.start {
-                    return Response::error("pid identity does not match");
-                }
+            if input.start.is_some_and(|start| start != view.key.start) {
+                return Response::error("pid identity does not match");
             }
-            let Some(peer_pid) = peer_pid.filter(|pid| *pid != 0) else {
-                return Response::error("peer identity unavailable");
-            };
-            if peer_pid != input.pid {
-                let tracked = state.tracker.is_ancestor_of_peer(snapshot.key, peer_pid);
-                let fresh = {
-                    drop(state);
-                    let rooted = fresh_peer_rooted_at(source, snapshot.key, peer_pid);
-                    state = shared.lock();
-                    rooted
-                };
-                if !tracked && !fresh {
-                    return Response::error("peer is not rooted at pid");
-                }
+            if !peer_pid.is_some_and(|peer| state.tracker.is_rooted_at(peer, view.key)) {
+                return Response::error("peer is not rooted at pid");
             }
-            match state.tracker.register(input.clone(), now_mono, now_wall) {
+            match state.tracker.register(view.key, input.owner.clone(), now_mono, now_wall) {
                 Ok(registration) => {
                     let mut response = Response::ok();
                     response.registration = Some(registration);
@@ -590,20 +590,8 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
             let Some(root) = state.tracker.registration_root(pid, start) else {
                 return Response::error("registration not found");
             };
-            let Some(peer_pid) = peer_pid.filter(|pid| *pid != 0) else {
-                return Response::error("peer identity unavailable");
-            };
-            if peer_pid != root.pid {
-                let tracked = state.tracker.is_ancestor_of_peer(root, peer_pid);
-                let fresh = {
-                    drop(state);
-                    let rooted = fresh_peer_rooted_at(source, root, peer_pid);
-                    state = shared.lock();
-                    rooted
-                };
-                if !tracked && !fresh {
-                    return Response::error("peer is not rooted at pid");
-                }
+            if !peer_pid.is_some_and(|peer| state.tracker.is_rooted_at(peer, root)) {
+                return Response::error("peer is not rooted at pid");
             }
             let removed = state.tracker.unregister(pid, start);
             if removed { Response::ok() } else { Response::error("registration not found") }
@@ -627,77 +615,81 @@ fn peer_closed(stream: &UnixStream) -> bool {
     !matches!(error.kind(), std::io::ErrorKind::WouldBlock)
 }
 
-fn handle_follow(mut stream: UnixStream, shared: &Shared, stop: &'static Stop, source: &dyn Source, request: Request) {
-    let (subscriber_id, receiver, initial, last_sequence) = {
+fn replay(tracker: &Tracker, after: u64, now_mono: u64, response: &mut Response) {
+    match tracker.events_after(after) {
+        Ok(events) => response.warnings = Some(events),
+        Err(oldest) => {
+            response.warnings = Some(tracker.active_warnings(now_mono));
+            response.gap_from_sequence = Some(oldest);
+        }
+    }
+}
+
+fn follow_frame(tracker: &Tracker, now_mono: u64) -> Response {
+    let mut response = Response::ok();
+    response.coverage = Some(tracker.coverage(now_mono));
+    response.cursor = Some(tracker.cursor());
+    response.stale = Some(tracker.evidence_stale(now_mono));
+    response
+}
+
+fn handle_follow(stream: UnixStream, shared: &Shared, stop: &'static Stop, source: &dyn Source, request: Request) {
+    let now = || source.monotonic_ms().unwrap_or(0);
+    let (subscriber_id, receiver, initial) = {
         let mut state = shared.lock();
+        if state.subscribers.len() >= MAX_FOLLOWERS {
+            drop(state);
+            let _ = write_response(&stream, &Response::error(BUSY));
+            return;
+        }
         let (sender, receiver) = sync_channel::<WarningView>(SUBSCRIBER_CAPACITY);
         let id = state.next_subscriber;
         state.next_subscriber = state.next_subscriber.saturating_add(1);
         state.subscribers.push(Subscriber { id, sender });
-        let now_mono = source.monotonic_ms().unwrap_or(0);
-        let mut response = Response::ok();
+        let now_mono = now();
+        let mut response = follow_frame(&state.tracker, now_mono);
         match request.after {
-            Some(after) => {
-                let (events, gap) = state.tracker.events_after(after);
-                if let Some(gap) = gap {
-                    response.warnings = Some(state.tracker.active_warnings(now_mono));
-                    response.gap_from_sequence = Some(gap);
-                } else {
-                    response.warnings = Some(events);
-                }
-            }
-            None => {
-                response.warnings = Some(state.tracker.active_warnings(now_mono));
-            }
+            Some(after) => replay(&state.tracker, after, now_mono, &mut response),
+            None => response.warnings = Some(state.tracker.active_warnings(now_mono)),
         }
-        let last_sequence = response
-            .warnings
-            .as_ref()
-            .into_iter()
-            .flatten()
-            .map(|warning| warning.sequence)
-            .max()
-            .unwrap_or(request.after.unwrap_or(0));
-        response.coverage = Some(state.tracker.coverage());
-        (id, receiver, response, last_sequence)
+        (id, receiver, response)
     };
-    if write_response(&mut stream, &initial).is_err() {
-        remove_subscriber(shared, subscriber_id);
-        return;
-    }
-    let mut last_sequence = last_sequence;
-    loop {
-        if stop.requested() {
-            break;
+    let mut next = Some(initial);
+    let mut heartbeat_due = Instant::now() + shared.heartbeat_interval;
+    while !stop.requested() {
+        if let Some(frame) = next.take() {
+            if write_response(&stream, &frame).is_err() {
+                break;
+            }
         }
-        match receiver.recv_timeout(Duration::from_millis(250)) {
+        match receiver.recv_timeout(heartbeat_due.saturating_duration_since(Instant::now()).min(Duration::from_secs(1))) {
             Ok(event) => {
-                last_sequence = last_sequence.max(event.sequence);
                 let mut response = Response::ok();
                 response.event = Some(event);
-                if write_response(&mut stream, &response).is_err() {
-                    break;
-                }
+                next = Some(response);
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            Err(RecvTimeoutError::Timeout) => {
                 if peer_closed(&stream) {
                     break;
                 }
+                if Instant::now() >= heartbeat_due {
+                    let mut frame = follow_frame(&shared.lock().tracker, now());
+                    // An event queued since the timeout is newer than anything the follower has read.
+                    frame.cursor = None;
+                    next = Some(frame);
+                    heartbeat_due = Instant::now() + shared.heartbeat_interval;
+                }
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                let (warnings, gap, coverage) = {
+            Err(RecvTimeoutError::Disconnected) => {
+                let frame = {
                     let state = shared.lock();
-                    let now_mono = source.monotonic_ms().unwrap_or(0);
-                    let (_events, gap) = state.tracker.events_after(last_sequence);
-                    let warnings = state.tracker.active_warnings(now_mono);
-                    let coverage = state.tracker.coverage();
-                    (warnings, gap, coverage)
+                    let now_mono = now();
+                    let mut frame = follow_frame(&state.tracker, now_mono);
+                    frame.warnings = Some(state.tracker.active_warnings(now_mono));
+                    frame.gap_from_sequence = frame.cursor;
+                    frame
                 };
-                let mut response = Response::ok();
-                response.warnings = Some(warnings);
-                response.gap_from_sequence = Some(gap.unwrap_or_else(|| last_sequence.saturating_add(1)));
-                response.coverage = Some(coverage);
-                let _ = write_response(&mut stream, &response);
+                let _ = write_response(&stream, &frame);
                 break;
             }
         }
@@ -748,7 +740,7 @@ pub fn connect(path: Option<&Path>) -> Result<UnixStream, ClientError> {
         Some(path) => path.to_path_buf(),
         None => default_socket_path().ok_or_else(|| ClientError::new("HOME is not set"))?,
     };
-    Ok(UnixStream::connect(path)?)
+    UnixStream::connect(&path).map_err(|error| ClientError::new(format!("awareness service is unavailable at {}: {error}", path.display())))
 }
 
 pub fn call(path: Option<&Path>, request_value: &Request) -> Result<Response, ClientError> {
@@ -763,46 +755,55 @@ pub fn call(path: Option<&Path>, request_value: &Request) -> Result<Response, Cl
     Ok(response)
 }
 
-pub fn follow<F>(path: Option<&Path>, after: Option<u64>, mut on_event: F) -> Result<(), ClientError>
+/// Streams frames until `on_frame` returns false. A closed, silent or refusing server is an error,
+/// so a follower never mistakes a stopped collector for a healthy one.
+pub fn follow<F>(path: Option<&Path>, after: Option<u64>, mut on_frame: F) -> Result<(), ClientError>
 where
     F: FnMut(&Response) -> bool,
 {
     let mut stream = connect(path)?;
-    let mut req = Request::new(Operation::Follow);
-    req.after = after;
-    let mut text = deser_json::to_string(&req).map_err(|error| ClientError::new(error.to_string()))?;
+    stream.set_read_timeout(Some(FOLLOW_SILENCE_LIMIT))?;
+    stream.set_write_timeout(Some(RESPONSE_DEADLINE))?;
+    let mut request = Request::new(Operation::Follow);
+    request.after = after;
+    let mut text = deser_json::to_string(&request).map_err(|error| ClientError::new(error.to_string()))?;
     text.push('\n');
     stream.write_all(text.as_bytes())?;
-    stream.flush()?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    while let Some(line) = read_line_bounded(&mut reader, MAX_RESPONSE_BYTES)? {
+    let mut reader = BufReader::new(stream);
+    loop {
+        let line = match read_line_bounded(&mut reader, MAX_RESPONSE_BYTES) {
+            Ok(Some(line)) => line,
+            Ok(None) => return Err(ClientError::new("awareness service closed the stream")),
+            Err(error) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                return Err(ClientError::new("awareness service stopped sending heartbeats"));
+            }
+            Err(error) => return Err(error.into()),
+        };
         let response: Response = deser_json::from_str(line.trim()).map_err(|error| ClientError::new(format!("invalid server response: {error}")))?;
         if !response.ok {
             return Err(ClientError::new(response.error.unwrap_or_else(|| "server rejected request".to_owned())));
         }
-        if !on_event(&response) {
-            break;
+        if !on_frame(&response) {
+            return Ok(());
         }
     }
-    Ok(())
 }
-
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::awareness::platform::{self, PressureReading};
-    use std::io::Read;
-    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::{AtomicBool, AtomicU64};
 
     struct FakeSource {
         pressure: Mutex<Option<PressureReading>>,
         processes: Mutex<Vec<ProcessSnapshot>>,
+        scans_fail: AtomicBool,
     }
 
     impl FakeSource {
         fn new(pressure: PressureReading, processes: Vec<ProcessSnapshot>) -> Self {
-            Self { pressure: Mutex::new(Some(pressure)), processes: Mutex::new(processes) }
+            Self { pressure: Mutex::new(Some(pressure)), processes: Mutex::new(processes), scans_fail: AtomicBool::new(false) }
         }
 
         fn set_pressure(&self, level: PressureLevel) {
@@ -835,6 +836,9 @@ mod tests {
         }
 
         fn scan_processes(&self) -> Option<ProcessScan> {
+            if self.scans_fail.load(Ordering::SeqCst) {
+                return None;
+            }
             let processes = self.processes.lock().unwrap().clone();
             Some(ProcessScan {
                 mono_ms: platform::monotonic_ms()?,
@@ -905,6 +909,7 @@ mod tests {
                 settings: test_settings(),
                 pressure_interval: Duration::from_millis(15),
                 process_interval: Duration::from_millis(15),
+                heartbeat_interval: Duration::from_millis(50),
                 source: source.clone(),
             };
             let stop: &'static Stop = Box::leak(Box::new(Stop::new().unwrap()));
@@ -1046,7 +1051,8 @@ mod tests {
         assert!(recovery, "follow never received recovery event");
 
         server.stop.request();
-        follower.join().unwrap().unwrap();
+        let ended = follower.join().unwrap().unwrap_err();
+        assert!(ended.to_string().contains("closed"), "a stopped collector looked like a normal end: {ended}");
         let state = server.source.pressure.lock().unwrap().clone().unwrap();
         assert_eq!(state.level, PressureLevel::Normal);
         assert!(wait_until(|| !server.socket.exists(), Duration::from_secs(1)));
@@ -1068,7 +1074,7 @@ mod tests {
 
         let stop_first: &'static Stop = Box::leak(Box::new(Stop::new().unwrap()));
         let first_source = Arc::new(FakeSource::new(pressure(PressureLevel::Critical), processes()));
-        let first_options = ServiceOptions { socket_path: socket.clone(), settings: settings.clone(), pressure_interval: Duration::from_millis(15), process_interval: Duration::from_millis(15), source: first_source };
+        let first_options = ServiceOptions { socket_path: socket.clone(), settings: settings.clone(), pressure_interval: Duration::from_millis(15), process_interval: Duration::from_millis(15), heartbeat_interval: Duration::from_millis(50), source: first_source };
         let first = start_service(first_options, Some("host-test".to_owned()), stop_first).unwrap();
         assert!(wait_until(|| {
             let Ok(response) = call(Some(&socket), &Request::new(Operation::Status)) else { return false };
@@ -1094,7 +1100,7 @@ mod tests {
 
         let stop_second: &'static Stop = Box::leak(Box::new(Stop::new().unwrap()));
         let second_source = Arc::new(FakeSource::new(pressure(PressureLevel::Normal), processes()));
-        let second_options = ServiceOptions { socket_path: socket.clone(), settings, pressure_interval: Duration::from_millis(15), process_interval: Duration::from_millis(15), source: second_source };
+        let second_options = ServiceOptions { socket_path: socket.clone(), settings, pressure_interval: Duration::from_millis(15), process_interval: Duration::from_millis(15), heartbeat_interval: Duration::from_millis(50), source: second_source };
         let second = start_service(second_options, Some("host-test".to_owned()), stop_second).unwrap();
         assert!(wait_until(|| {
             let Ok(response) = call(Some(&socket), &Request::new(Operation::Ps)) else { return false };
@@ -1152,7 +1158,7 @@ mod tests {
 
     #[test]
     fn slow_subscriber_is_dropped_with_dropped_coverage_and_listener_stays_responsive() {
-        let shared = Arc::new(Shared::new(Tracker::new(test_settings(), Some("boot".to_owned()), Some("host".to_owned()))));
+        let shared = Arc::new(Shared::new(Tracker::new(test_settings(), Some("boot".to_owned()), Some("host".to_owned())), HEARTBEAT_INTERVAL));
         let (sender, receiver) = sync_channel::<WarningView>(1);
         {
             let mut state = shared.lock();
@@ -1161,24 +1167,91 @@ mod tests {
         let opening = {
             let mut state = shared.lock();
             let events = state.tracker.observe_pressure(pressure(PressureLevel::Critical));
-            shared.publish(&mut state, &events);
+            state.publish(&events);
             events
         };
         assert_eq!(opening.len(), 1);
         let lost = {
             let mut state = shared.lock();
             let events = state.tracker.note_pressure_failure(3_000);
-            shared.publish(&mut state, &events);
+            state.publish(&events);
             events
         };
         assert_eq!(lost.len(), 1);
         let state = shared.lock();
         assert!(state.subscribers.is_empty());
-        assert_eq!(state.subscriber_dropped, 1);
-        assert_eq!(state.tracker.coverage().subscriber_dropped, 1);
+        assert_eq!(state.tracker.coverage(3_000).subscriber_dropped, 1);
         drop(state);
         let first = receiver.try_recv().unwrap();
         assert_eq!(first.transition, Transition::Opening);
         assert!(matches!(receiver.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
+    }
+
+    #[test]
+    fn follower_heartbeats_report_a_stalled_reader_before_any_warning_exists() {
+        let server = TestServer::start(pressure(PressureLevel::Normal), vec![process(std::process::id(), 1, 100, 0, 1024)]);
+        assert!(wait_until(|| server.call(Request::new(Operation::Status)).is_ok_and(|response| response.status.unwrap().coverage.processes_observed == 1), Duration::from_secs(2)));
+        let mut seen_current = false;
+        let result = follow(Some(&server.socket), None, |frame| {
+            match frame.stale {
+                Some(false) if !seen_current => {
+                    seen_current = true;
+                    server.source.scans_fail.store(true, Ordering::SeqCst);
+                    true
+                }
+                Some(true) => false,
+                _ => true,
+            }
+        });
+        assert!(result.is_ok());
+        assert!(seen_current);
+    }
+
+    #[test]
+    fn a_cursor_from_another_journal_gets_a_gap_and_the_active_snapshot() {
+        let server = TestServer::start(pressure(PressureLevel::Critical), Vec::new());
+        assert!(wait_until(|| server.call(Request::new(Operation::Warnings)).is_ok_and(|response| !response.warnings.unwrap().is_empty()), Duration::from_secs(2)));
+        for foreign in [3, u64::MAX] {
+            let mut first = None;
+            follow(Some(&server.socket), Some(foreign), |frame| {
+                first = Some(frame.clone());
+                false
+            })
+            .unwrap();
+            let first = first.unwrap();
+            assert!(first.gap_from_sequence.is_some());
+            assert_eq!(first.warnings.unwrap().len(), 1);
+            let mut resumed = None;
+            follow(Some(&server.socket), first.cursor, |frame| {
+                resumed = Some(frame.clone());
+                false
+            })
+            .unwrap();
+            assert_eq!(resumed.unwrap().gap_from_sequence, None);
+        }
+    }
+
+    #[test]
+    fn followers_and_trickled_requests_cannot_starve_other_clients() {
+        let server = TestServer::start(pressure(PressureLevel::Normal), Vec::new());
+        let open_follower = || {
+            let mut stream = UnixStream::connect(&server.socket).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            stream.write_all(b"{\"version\":1,\"op\":\"follow\"}\n").unwrap();
+            let mut reader = BufReader::new(stream);
+            let line = read_line_bounded(&mut reader, MAX_RESPONSE_BYTES).unwrap().unwrap();
+            (reader, deser_json::from_str::<Response>(line.trim()).unwrap())
+        };
+        let followers: Vec<_> = (0..MAX_FOLLOWERS).map(|_| open_follower()).collect();
+        assert!(followers.iter().all(|(_, response)| response.ok));
+        assert_eq!(open_follower().1.error.as_deref(), Some(BUSY));
+        assert!(server.call(Request::new(Operation::Status)).is_ok());
+
+        let mut trickle = UnixStream::connect(&server.socket).unwrap();
+        let started = Instant::now();
+        while trickle.write_all(b" ").is_ok() && started.elapsed() < REQUEST_DEADLINE * 3 {
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert!(started.elapsed() < REQUEST_DEADLINE * 2, "a trickling client held its slot for {:?}", started.elapsed());
     }
 }
