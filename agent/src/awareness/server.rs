@@ -1,3 +1,4 @@
+use super::host::HostCache;
 use super::model::*;
 use super::platform::{PlatformSource, Source};
 use super::store::{self, CHECKPOINT_FILE_NAME};
@@ -74,13 +75,14 @@ struct Shared {
     state: Mutex<State>,
     scans: Mutex<ScanProgress>,
     scan_finished: Condvar,
+    host: HostCache,
     active_connections: AtomicUsize,
     heartbeat_interval: Duration,
 }
 
 impl Shared {
     fn new(tracker: Tracker, heartbeat_interval: Duration) -> Self {
-        Self { state: Mutex::new(State::new(tracker)), scans: Mutex::new(ScanProgress::default()), scan_finished: Condvar::new(), active_connections: AtomicUsize::new(0), heartbeat_interval }
+        Self { state: Mutex::new(State::new(tracker)), scans: Mutex::new(ScanProgress::default()), scan_finished: Condvar::new(), host: HostCache::default(), active_connections: AtomicUsize::new(0), heartbeat_interval }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -585,6 +587,12 @@ fn handle_connection(stream: UnixStream, shared: &Shared, stop: &'static Stop, s
 }
 
 fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_uid: u32, peer_pid: Option<u32>) -> Response {
+    if request.op == Operation::Host {
+        return match shared.host.read(source) {
+            Ok(host) => Response { host: Some(host), ..Response::ok() },
+            Err(error) => Response::error(error),
+        };
+    }
     // Authority over a root is decided from a scan taken after the request arrived.
     if matches!(request.op, Operation::Register | Operation::Unregister) {
         if let Err(error) = shared.fresh_scan(source) {
@@ -676,7 +684,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
             let removed = state.tracker.unregister(pid, start);
             if removed { Response::ok() } else { Response::error("registration not found") }
         }
-        Operation::Follow => Response::error("follow must use a streaming connection"),
+        Operation::Follow | Operation::Host => Response::error("operation is not served here"),
     }
 }
 
@@ -879,6 +887,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::awareness::host::HostReading;
     use crate::awareness::platform::{self, PressureReading};
     use std::sync::atomic::{AtomicBool, AtomicU64};
 
@@ -887,11 +896,13 @@ mod tests {
         processes: Mutex<Vec<ProcessSnapshot>>,
         scans_fail: AtomicBool,
         scans_block: AtomicBool,
+        host_reads: AtomicU64,
+        host_blocks: AtomicBool,
     }
 
     impl FakeSource {
         fn new(pressure: PressureReading, processes: Vec<ProcessSnapshot>) -> Self {
-            Self { pressure: Mutex::new(Some(pressure)), processes: Mutex::new(processes), scans_fail: AtomicBool::new(false), scans_block: AtomicBool::new(false) }
+            Self { pressure: Mutex::new(Some(pressure)), processes: Mutex::new(processes), scans_fail: AtomicBool::new(false), scans_block: AtomicBool::new(false), host_reads: AtomicU64::new(0), host_blocks: AtomicBool::new(false) }
         }
 
         fn set_pressure(&self, level: PressureLevel) {
@@ -940,6 +951,14 @@ mod tests {
                 processes,
                 complete: true,
             })
+        }
+
+        fn read_host(&self) -> Option<HostReading> {
+            let reads = self.host_reads.fetch_add(1, Ordering::SeqCst) + 1;
+            while self.host_blocks.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Some(HostReading { mono_ms: platform::monotonic_ms()?, uptime_ms: Some(reads), ..HostReading::default() })
         }
     }
 
@@ -1347,6 +1366,36 @@ mod tests {
         assert_eq!(refusals.iter().filter(|error| error.contains(BUSY)).count(), 40 - MAX_SCAN_WAITERS);
         server.source.scans_block.store(false, Ordering::SeqCst);
         assert_eq!(register(), Ok(()));
+    }
+
+    #[test]
+    fn host_readings_are_shared_and_a_stuck_read_holds_one_connection() {
+        let server = TestServer::start(pressure(PressureLevel::Normal), Vec::new());
+        let read = || server.call(Request::new(Operation::Host)).map(|response| response.host.unwrap()).map_err(|error| error.to_string());
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(server.source.host_reads.load(Ordering::SeqCst), 0, "nothing reads the host until a viewer asks");
+
+        server.source.host_blocks.store(true, Ordering::SeqCst);
+        thread::scope(|scope| {
+            let first = scope.spawn(read);
+            assert!(wait_until(|| server.source.host_reads.load(Ordering::SeqCst) == 1, Duration::from_secs(2)));
+            assert!(read().unwrap_err().contains("still in progress"));
+            server.source.host_blocks.store(false, Ordering::SeqCst);
+            assert_eq!(first.join().unwrap().unwrap().uptime_ms, Some(1));
+        });
+        assert_eq!(read().unwrap().uptime_ms, Some(1), "a second viewer shares the reading");
+
+        thread::sleep(Duration::from_millis(1_100));
+        server.source.host_blocks.store(true, Ordering::SeqCst);
+        thread::scope(|scope| {
+            let refresh = scope.spawn(read);
+            assert!(wait_until(|| server.source.host_reads.load(Ordering::SeqCst) == 2, Duration::from_secs(2)));
+            let old = read().unwrap();
+            assert!(old.uptime_ms == Some(1) && old.age_ms >= 1_000, "{old:?}");
+            assert!(server.call(Request::new(Operation::Status)).is_ok());
+            server.source.host_blocks.store(false, Ordering::SeqCst);
+            assert_eq!(refresh.join().unwrap().unwrap().uptime_ms, Some(2));
+        });
     }
 
     #[test]

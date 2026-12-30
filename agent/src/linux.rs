@@ -1,8 +1,9 @@
 use crate::CollectionScope;
+use crate::awareness::host::{CpuTicks, HostMemory, HostNetwork, HostReading};
 use crate::families::Family;
-use crate::model::{sequence_for, Disk, FileSystem, Load, Mem, Net, Psi, Sample, SwapActivity, SystemInfo, Unavailable};
+use crate::model::{sequence_for, Cpu, Disk, FileSystem, Load, Mem, Net, Psi, Sample, SwapActivity, SystemInfo, Unavailable};
 use crate::parse::{
-    file_systems, fixed3, parse_cpu, parse_diskstats, clean_text, parse_cpuinfo, parse_meminfo, parse_mounts, parse_os_release, parse_psi, parse_vmstat_swap, statfs_facts,
+    file_systems, fixed3, parse_cores, parse_cpu, parse_diskstats, clean_text, parse_cpuinfo, parse_meminfo, parse_mounts, parse_os_release, parse_psi, parse_vmstat_swap, statfs_facts,
 };
 use std::collections::HashSet;
 use std::ffi::CString;
@@ -230,6 +231,40 @@ fn read_mem(buffer: &mut Vec<u8>) -> Option<Mem> {
     let mut mem = parse_meminfo(buffer)?;
     mem.swap_activity = read_swap_activity(buffer);
     Some(mem)
+}
+
+fn cpu_ticks(cpu: &Cpu) -> CpuTicks {
+    CpuTicks { user: cpu.user, system: cpu.system, idle: cpu.idle.saturating_add(cpu.iowait.unwrap_or(0)) }
+}
+
+pub(crate) fn host_reading(mono_ms: u64, wall_ms: u64) -> HostReading {
+    let mut buffer = Vec::new();
+    let read = read_bounded(Path::new("/proc/stat"), &mut buffer, CPU_LIMIT).is_ok();
+    let cpu = read.then(|| parse_cpu(&buffer)).flatten();
+    let cores = read.then(|| parse_cores(&buffer)).flatten();
+    let facts = system_facts();
+    let memory = read_bounded(Path::new("/proc/meminfo"), &mut buffer, MEMINFO_LIMIT).ok().and_then(|()| parse_meminfo(&buffer));
+    HostReading {
+        mono_ms,
+        wall_ms,
+        age_ms: 0,
+        uptime_ms: facts.as_ref().map(|facts| facts.uptime_ms),
+        cpu: cpu.as_ref().map(cpu_ticks),
+        cores: cores.map(|cores| cores.iter().map(cpu_ticks).collect()),
+        performance_cores: None,
+        load_milli: facts.map(|facts| vec![facts.load.one.0, facts.load.five.0, facts.load.fifteen.0]),
+        memory: memory.map(|memory| HostMemory {
+            total_bytes: memory.total,
+            available_bytes: memory.available,
+            app_bytes: None,
+            wired_bytes: None,
+            compressed_bytes: None,
+            swap_total_bytes: memory.swap_total,
+            swap_used_bytes: memory.swap_total.saturating_sub(memory.swap_free),
+        }),
+        networks: read_nets(false, &mut buffer).map(|nets| nets.into_iter().map(|net| HostNetwork { id: net.id, rx_bytes: net.rx_bytes, tx_bytes: net.tx_bytes }).collect()),
+        gpu: None,
+    }
 }
 
 const CPUINFO_LIMIT: usize = 1_048_576;

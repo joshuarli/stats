@@ -1,3 +1,4 @@
+use super::host::HostReading;
 use super::model::{bounded_name, PressureLevel, ProcessScan};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +28,10 @@ mod imp {
 
     pub fn boot_identity() -> Option<String> {
         crate::macos::boot_identity()
+    }
+
+    pub fn read_host() -> Option<HostReading> {
+        Some(crate::macos::host_reading(monotonic_ms()?, wall_ms()?))
     }
 
     pub fn read_pressure() -> Option<PressureReading> {
@@ -235,6 +240,10 @@ mod imp {
         crate::linux::boot_identity()
     }
 
+    pub fn read_host() -> Option<HostReading> {
+        Some(crate::linux::host_reading(monotonic_ms()?, wall_ms()?))
+    }
+
     fn bounded(path: &str, limit: usize) -> Option<Vec<u8>> {
         let file = fs::File::open(path).ok()?;
         let mut bytes = Vec::with_capacity(limit.min(4096));
@@ -393,7 +402,7 @@ mod imp {
     }
 }
 
-pub use imp::{boot_identity, monotonic_ms, read_pressure, scan_processes, wall_ms};
+pub use imp::{boot_identity, monotonic_ms, read_host, read_pressure, scan_processes, wall_ms};
 
 pub trait Source: Send + Sync {
     fn monotonic_ms(&self) -> Option<u64>;
@@ -401,6 +410,7 @@ pub trait Source: Send + Sync {
     fn boot_identity(&self) -> Option<String>;
     fn read_pressure(&self) -> Option<PressureReading>;
     fn scan_processes(&self) -> Option<ProcessScan>;
+    fn read_host(&self) -> Option<HostReading>;
 }
 
 pub struct PlatformSource;
@@ -425,11 +435,25 @@ impl Source for PlatformSource {
     fn scan_processes(&self) -> Option<ProcessScan> {
         scan_processes()
     }
+
+    fn read_host(&self) -> Option<HostReading> {
+        read_host()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_reading_is_consistent_with_itself() {
+        let reading = read_host().unwrap();
+        let (cpu, cores, memory) = (reading.cpu.unwrap(), reading.cores.unwrap(), reading.memory.unwrap());
+        assert!(!cores.is_empty() && cpu.user + cpu.system + cpu.idle > 0);
+        assert!(reading.performance_cores.is_none_or(|fast| (fast as usize) < cores.len()));
+        assert!(memory.available_bytes <= memory.total_bytes && memory.swap_used_bytes <= memory.swap_total_bytes);
+        assert_eq!(reading.load_milli.unwrap().len(), 3);
+    }
 
     #[test]
     fn own_process_reports_kernel_start_time_and_cpu_time_in_nanoseconds() {

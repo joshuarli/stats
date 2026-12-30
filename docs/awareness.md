@@ -38,7 +38,7 @@ under the peer's user, and the peer must be the root or its descendant. At most
 256 roots are registered at once; the next one is refused. A registration and
 its recorded ancestry last as long as any descendant is observed, so a worker
 reparented after its launcher exits keeps its owner. Concurrent requests share
-one scan; at most 4 wait for it, for 3 seconds, and the rest are refused. Process
+one scan; at most 32 wait for it, for 3 seconds, and the rest are refused. Process
 groups, executables and shared checkouts are not attribution evidence.
 
 ## Rules and transitions
@@ -112,8 +112,8 @@ stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] \
 stats unregister --pid PID [--start N] [--socket PATH]
 ```
 
-Operations are `status`, `ps`, `warnings`, `explain`, `register`, `unregister`
-and `follow` (server streaming). Status includes pressure level, age, stale flag,
+Operations are `status`, `ps`, `warnings`, `explain`, `register`, `unregister`,
+`host` and `follow` (server streaming). Status includes pressure level, age, stale flag,
 coverage counters (listed/observed/denied/attributed, scan time, ages, dropped
 journal/subscriber, skipped ticks) and active/recent warnings. `ps` returns at
 most 512 observed processes with owner, attribution and age. `explain` resolves a
@@ -128,6 +128,15 @@ episode that began and ended during one long tool call is still delivered. The
 response also carries `stale`, `cursor` and the registration that owns `PID`: its
 own, or its nearest registered ancestor's. It reads collector state only and
 never starts a scan.
+
+`host` gives a local viewer cumulative CPU, network and GPU counters, load and the
+memory breakdown, so the viewer needs no readers of its own. It has no CLI
+command. Nothing is read until a viewer asks, viewers share a reading for one
+second, and a group the host could not read is absent. While a read is running,
+other viewers get the previous reading with its `age_ms`, so a stuck reader holds
+one connection. A collector that predates the operation answers `ok: false`.
+Rates come from the difference between two readings; a counter that went down is
+a gap.
 
 ## Portable behavior examples
 
