@@ -1,0 +1,23 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/stats",
+    "id": "STA-166"
+  },
+  "title": "Confirm the event limits and the count delay",
+  "priority": "P4",
+  "state": "open",
+  "problem": "Each service keeps at most 50,000 raw events and 96 MiB, and counts appear up to about 65 seconds after the work. The values are in cloudflare/src/observe/core/limits.ts and were never confirmed.",
+  "recommendation": "Confirm them. By the recorded estimate they hold seven days for up to four producers that are always on.",
+  "done_when": [
+    "docs/roadmap.md states the confirmed values, and the code matches."
+  ],
+  "scope": [
+    "cloudflare/src/observe/core/limits.ts",
+    "docs/roadmap.md"
+  ],
+  "decision_ids": [
+    "STA-166/limits"
+  ]
+}

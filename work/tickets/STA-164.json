@@ -1,0 +1,22 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/stats",
+    "id": "STA-164"
+  },
+  "title": "Adopt the qualified Cloudflare toolchain group",
+  "priority": "P3",
+  "state": "open",
+  "problem": "The candidate Cloudflare toolchain passed its compatibility run at c1cdb924, but main still uses the older pins. Five upgrade exemptions stay in the fleet catalog until the group is adopted.",
+  "recommendation": "Rerun the compatibility check on current main, then adopt the group in one change.",
+  "done_when": [
+    "The group is on main with a passing compatibility run at that commit, and its upgrade exemptions are gone; or the choice to keep the present pins is documented."
+  ],
+  "scope": [
+    "cloudflare/package.json"
+  ],
+  "decision_ids": [
+    "STA-164/toolchain"
+  ]
+}
