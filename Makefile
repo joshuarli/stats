@@ -67,14 +67,6 @@ agent-build: work-ready
 agent-build-macos: work-ready
 	cd agent && TMPDIR='$(CURDIR)/.work/tmp' cargo build --release
 
-.PHONY: menu-bar-test menu-bar-build
-menu-bar-test: work-ready
-	cd menu-bar && TMPDIR='$(CURDIR)/.work/tmp' cargo test --locked
-	cd menu-bar && TMPDIR='$(CURDIR)/.work/tmp' cargo run --locked -- --fixture fixtures/fixture.json --capture ../.work/tmp/menu-bar.png --view ram
-
-menu-bar-build: work-ready
-	cd menu-bar && TMPDIR='$(CURDIR)/.work/tmp' cargo build --locked --release
-
 add-host-check:
 	@test -n '$(NAME)' || { echo 'usage: make add-host NAME=<label> [SSH=<user@host>|local] [PROFILE=<persistent|economical|ephemeral>]' >&2; exit 2; }
 
@@ -249,16 +241,15 @@ release-artifacts: work-ready node-ready
 	cat dist/SHA256SUMS.agent dist/SHA256SUMS.statsctl > dist/SHA256SUMS 2>/dev/null || true; \
 	ls -lh dist/
 
-MENU_BAR_CHECK := $(if $(filter Darwin,$(shell uname -s)),menu-bar-test,)
 OFFLINE_SANDBOX_CHECK := $(if $(filter Darwin Linux,$(shell uname -s)),integration-local,)
 
 # The dashboard goldens are macOS renders, so Linux CI runs test-ci and a
 # macOS job runs the dashboard suite.
 test-ci: fixtures agent-test cloudflare-test agent-e2e node-e2e smoke-local
 
-test: test-ci dashboard-test $(MENU_BAR_CHECK) $(OFFLINE_SANDBOX_CHECK)
+test: test-ci dashboard-test $(OFFLINE_SANDBOX_CHECK)
 
-check: fixtures agent-test $(MENU_BAR_CHECK) release native-test cloudflare-test agent-e2e node-e2e smoke-local dashboard-test lint $(OFFLINE_SANDBOX_CHECK)
+check: fixtures agent-test release native-test cloudflare-test agent-e2e node-e2e smoke-local dashboard-test lint $(OFFLINE_SANDBOX_CHECK)
 
 .PHONY: bench bench-check bench-list
 bench:
@@ -271,9 +262,9 @@ bench-list:
 .PHONY: clean
 clean:
 	@if test -L ./agent; then printf '%s\n' 'make clean: ./agent must be a local directory' >&2; exit 1; fi
-	@for artifact in ./agent/target ./agent/dist ./menu-bar/target ./dist; do \
+	@for artifact in ./agent/target ./agent/dist ./dist; do \
 	  if test -L "$$artifact" || { test -e "$$artifact" && ! test -d "$$artifact"; }; then \
 	    printf '%s\n' "make clean: $$artifact must be a local build directory" >&2; exit 1; \
 	  fi; \
 	done
-	rm -rf -- ./agent/target ./agent/dist ./menu-bar/target ./dist
+	rm -rf -- ./agent/target ./agent/dist ./dist

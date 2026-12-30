@@ -55,9 +55,10 @@ macOS, or Linux with user and network namespaces enabled.
 
 ## Menu bar checks
 
-`make menu-bar-test` (macOS) covers rates, gaps, stale and disconnected states, warning
-order, click targets and signal identity. `make test` and `make check` include it on a Mac;
-CI does not run it. To look at a view without a collector or screen recording permission:
+On macOS, `cargo test --locked` in `menu-bar/` covers rates, gaps, stale and disconnected
+states, warning order, click targets and signal identity, and launches the program once.
+The macOS CI job runs it; `make check` does not. To look at a view without a collector or
+screen recording permission:
 
 ```sh
 cd menu-bar

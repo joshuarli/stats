@@ -13,7 +13,7 @@ rustc-wrapper = ""
 
 # Links with the lld that ships with Rust, against stubs that only name the system
 # libraries, so a build needs neither Xcode nor the command line tools. The stubs list no
-# symbols: a missing one fails at launch, not at link time; `make menu-bar-test` launches the program.
+# symbols: a missing one fails at launch, not at link time; tests/launch.rs covers that.
 [target.aarch64-apple-darwin]
 linker = "rust-lld"
 rustflags = ["-Clinker-flavor=ld64.lld", "-Clink-args=-undefined dynamic_lookup -platform_version macos 11.0 26.0"]
