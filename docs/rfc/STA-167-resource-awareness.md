@@ -169,11 +169,12 @@ if startup alone exceeds the budget.
 
 ### Reuse the frontend and measure the readers separately
 
-Use the archived Swift sources directly where compatible. Preserve
-`StatusItemViews.swift`, `MetricPopups.swift`, `MetricCharts.swift`,
-`MactopFormat.swift` and the routing in `MactopApp.swift`. Retain source
-attribution and check file provenance. Replace the metrics coordinator with
-a Stats snapshot adapter. Compare fixture screenshots and interactions for CPU,
+Port the views to Rust instead of keeping the archived Swift sources (owner
+decision, 2026-12-30: no dependency on the Swift toolchain). Preserve the layout,
+formatting and interaction of `StatusItemViews.swift`, `MetricPopups.swift`,
+`MetricCharts.swift`, `MactopFormat.swift` and `MactopApp.swift`, including the
+SIGTERM and SIGKILL buttons, which act only on a click. Retain source attribution.
+Replace the metrics coordinator with a Stats snapshot adapter. Compare fixture screenshots and interactions for CPU,
 RAM, GPU, network, history, top processes, pause, wake and compact layouts.
 Add warning history, disk space, owner grouping and individual process details.
 Show stale values with age. Defer private per-process networking.

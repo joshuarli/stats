@@ -36,6 +36,22 @@ The client bounds the request write and response-header read with the request
 timeout; the agent bounds the body read to the remainder of the same deadline.
 Connection setup is bounded separately by the same duration.
 
+## Menu bar crates
+
+`menu-bar/` is a separate crate, so the agent and its Linux builds take none of its
+dependencies. It calls AppKit through `objc2`, `objc2-foundation`, `objc2-app-kit`,
+`block2` and `dispatch2`, the maintained Rust bindings to Apple's frameworks. The
+standard library has no equivalent, and hand-written `objc_msgSend` calls would lose the
+argument types and main-thread checks. Only the AppKit classes in use are enabled. The
+release binary is about 0.9 MB.
+
+The build uses no Swift, Xcode or command line tools. `menu-bar/.cargo/config.toml` links
+with the `rust-lld` in the Rust toolchain against `menu-bar/sdk/`, whose stubs hold only
+the install names of the system libraries. A crate that links another system library
+needs a stub there. Because the stubs list no symbols, a misspelled symbol fails when the
+program starts instead of when it links. A build started outside `menu-bar/` does not read
+that configuration and uses Apple's linker.
+
 ## Node server
 
 The Node adapter uses `node:http`, `node:sqlite`, `node:zlib` and timers, with

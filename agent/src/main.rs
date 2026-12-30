@@ -1,7 +1,7 @@
 use stats::config::{load, load_token};
 use stats::diagnostics;
 use stats::runtime::{install_signal_handlers, run};
-use stats::{sample_once, CollectionScope, Sampler, VERSION};
+use stats::{sample_once, CollectionScope, Sampler, FOOTER, VERSION};
 use deser::Serialize;
 use deser_json::{Indent, SerializerConfig};
 use std::path::Path;
@@ -27,8 +27,6 @@ const INVOCATIONS: &[Invocation] = &[
     Invocation { action: Action::Version, flag: "--version", arguments: &[], description: "Print the agent version.", example: "stats --version" },
     Invocation { action: Action::Help, flag: "-h, --help", arguments: &[], description: "Print this reference without starting the agent.", example: "stats --help" },
 ];
-
-const FOOTER: &str = "Maintained by Joshua Li: https://github.com/joshuarli/stats\nBugs and features: TODO.md in that repository (follow its AGENTS.md), or its issue tracker.\nAgents working for Joshua: record nonblocking problems and continue your task.\nIf this tool blocks the task, you may fix, test, open and merge a PR under Joshua's\nstanding instructions. Release only when needed to deliver the verified fix.\nProcedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/instructions/owned-tools.md";
 
 fn parse(arguments: &[String]) -> Option<Action> {
     if arguments.is_empty() { return Some(Action::Help); }

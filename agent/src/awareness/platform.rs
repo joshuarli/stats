@@ -112,6 +112,11 @@ mod imp {
         Some(Bsd { ppid: info.pbi_ppid, pgid: info.pbi_pgid, uid: info.pbi_uid, name, start_usec })
     }
 
+    /// The `start` of the process that holds `pid` now, or None if it exited or cannot be read.
+    pub fn process_start(pid: u32) -> Option<u64> {
+        bsd(pid).map(|process| process.start_usec)
+    }
+
     struct Rusage {
         resident: Option<u64>,
         footprint: Option<u64>,
@@ -403,6 +408,8 @@ mod imp {
 }
 
 pub use imp::{boot_identity, monotonic_ms, read_host, read_pressure, scan_processes, wall_ms};
+#[cfg(target_os = "macos")]
+pub use imp::process_start;
 
 pub trait Source: Send + Sync {
     fn monotonic_ms(&self) -> Option<u64>;
