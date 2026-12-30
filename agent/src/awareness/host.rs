@@ -11,17 +11,14 @@ pub struct HostReading {
     pub wall_ms: u64,
     pub age_ms: u64,
     #[deser(default, skip_serializing_if = Option::is_none)]
-    pub uptime_ms: Option<u64>,
-    #[deser(default, skip_serializing_if = Option::is_none)]
     pub cpu: Option<CpuTicks>,
     /// One entry per logical core, in the kernel's order.
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub cores: Option<Vec<CpuTicks>>,
-    /// How many of the last entries in `cores` belong to the fastest core type.
+    /// How many of the last entries in `cores` belong to the fastest core type. The kernel lists
+    /// that type last on the M5 Max (macOS 27.3), where this was confirmed.
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub performance_cores: Option<u32>,
-    #[deser(default, skip_serializing_if = Option::is_none)]
-    pub load_milli: Option<Vec<u64>>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub memory: Option<HostMemory>,
     #[deser(default, skip_serializing_if = Option::is_none)]

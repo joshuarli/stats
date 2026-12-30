@@ -898,11 +898,13 @@ mod tests {
         scans_block: AtomicBool,
         host_reads: AtomicU64,
         host_blocks: AtomicBool,
+        /// Zero for the real clock.
+        frozen_ms: AtomicU64,
     }
 
     impl FakeSource {
         fn new(pressure: PressureReading, processes: Vec<ProcessSnapshot>) -> Self {
-            Self { pressure: Mutex::new(Some(pressure)), processes: Mutex::new(processes), scans_fail: AtomicBool::new(false), scans_block: AtomicBool::new(false), host_reads: AtomicU64::new(0), host_blocks: AtomicBool::new(false) }
+            Self { pressure: Mutex::new(Some(pressure)), processes: Mutex::new(processes), scans_fail: AtomicBool::new(false), scans_block: AtomicBool::new(false), host_reads: AtomicU64::new(0), host_blocks: AtomicBool::new(false), frozen_ms: AtomicU64::new(0) }
         }
 
         fn set_pressure(&self, level: PressureLevel) {
@@ -915,7 +917,10 @@ mod tests {
 
     impl Source for FakeSource {
         fn monotonic_ms(&self) -> Option<u64> {
-            platform::monotonic_ms()
+            match self.frozen_ms.load(Ordering::SeqCst) {
+                0 => platform::monotonic_ms(),
+                frozen => Some(frozen),
+            }
         }
 
         fn wall_ms(&self) -> Option<u64> {
@@ -958,7 +963,7 @@ mod tests {
             while self.host_blocks.load(Ordering::SeqCst) {
                 thread::sleep(Duration::from_millis(5));
             }
-            Some(HostReading { mono_ms: platform::monotonic_ms()?, uptime_ms: Some(reads), ..HostReading::default() })
+            Some(HostReading { mono_ms: self.monotonic_ms()?, wall_ms: reads, ..HostReading::default() })
         }
     }
 
@@ -1374,6 +1379,8 @@ mod tests {
         let read = || server.call(Request::new(Operation::Host)).map(|response| response.host.unwrap()).map_err(|error| error.to_string());
         thread::sleep(Duration::from_millis(100));
         assert_eq!(server.source.host_reads.load(Ordering::SeqCst), 0, "nothing reads the host until a viewer asks");
+        let now = platform::monotonic_ms().unwrap();
+        server.source.frozen_ms.store(now, Ordering::SeqCst);
 
         server.source.host_blocks.store(true, Ordering::SeqCst);
         thread::scope(|scope| {
@@ -1381,20 +1388,20 @@ mod tests {
             assert!(wait_until(|| server.source.host_reads.load(Ordering::SeqCst) == 1, Duration::from_secs(2)));
             assert!(read().unwrap_err().contains("still in progress"));
             server.source.host_blocks.store(false, Ordering::SeqCst);
-            assert_eq!(first.join().unwrap().unwrap().uptime_ms, Some(1));
+            assert_eq!(first.join().unwrap().unwrap().wall_ms, 1);
         });
-        assert_eq!(read().unwrap().uptime_ms, Some(1), "a second viewer shares the reading");
+        assert_eq!(read().unwrap().wall_ms, 1, "a second viewer shares the reading");
 
-        thread::sleep(Duration::from_millis(1_100));
+        server.source.frozen_ms.store(now + 1_000, Ordering::SeqCst);
         server.source.host_blocks.store(true, Ordering::SeqCst);
         thread::scope(|scope| {
             let refresh = scope.spawn(read);
             assert!(wait_until(|| server.source.host_reads.load(Ordering::SeqCst) == 2, Duration::from_secs(2)));
             let old = read().unwrap();
-            assert!(old.uptime_ms == Some(1) && old.age_ms >= 1_000, "{old:?}");
+            assert_eq!((old.wall_ms, old.age_ms), (1, 1_000));
             assert!(server.call(Request::new(Operation::Status)).is_ok());
             server.source.host_blocks.store(false, Ordering::SeqCst);
-            assert_eq!(refresh.join().unwrap().unwrap().uptime_ms, Some(2));
+            assert_eq!(refresh.join().unwrap().unwrap().wall_ms, 2);
         });
     }
 

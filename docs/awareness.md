@@ -129,8 +129,8 @@ response also carries `stale`, `cursor` and the registration that owns `PID`: it
 own, or its nearest registered ancestor's. It reads collector state only and
 never starts a scan.
 
-`host` gives a local viewer cumulative CPU, network and GPU counters, load and the
-memory breakdown, so the viewer needs no readers of its own. It has no CLI
+`host` gives a local viewer cumulative CPU, network and GPU counters and the memory
+breakdown, so the viewer needs no readers of its own. It has no CLI
 command. Nothing is read until a viewer asks, viewers share a reading for one
 second, and a group the host could not read is absent. While a read is running,
 other viewers get the previous reading with its `age_ms`, so a stuck reader holds

@@ -242,17 +242,14 @@ pub(crate) fn host_reading(mono_ms: u64, wall_ms: u64) -> HostReading {
     let read = read_bounded(Path::new("/proc/stat"), &mut buffer, CPU_LIMIT).is_ok();
     let cpu = read.then(|| parse_cpu(&buffer)).flatten();
     let cores = read.then(|| parse_cores(&buffer)).flatten();
-    let facts = system_facts();
     let memory = read_bounded(Path::new("/proc/meminfo"), &mut buffer, MEMINFO_LIMIT).ok().and_then(|()| parse_meminfo(&buffer));
     HostReading {
         mono_ms,
         wall_ms,
         age_ms: 0,
-        uptime_ms: facts.as_ref().map(|facts| facts.uptime_ms),
         cpu: cpu.as_ref().map(cpu_ticks),
         cores: cores.map(|cores| cores.iter().map(cpu_ticks).collect()),
         performance_cores: None,
-        load_milli: facts.map(|facts| vec![facts.load.one.0, facts.load.five.0, facts.load.fifteen.0]),
         memory: memory.map(|memory| HostMemory {
             total_bytes: memory.total,
             available_bytes: memory.available,

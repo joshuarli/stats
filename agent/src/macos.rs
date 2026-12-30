@@ -419,7 +419,6 @@ pub(crate) fn host_reading(mono_ms: u64, wall_ms: u64) -> HostReading {
         mono_ms,
         wall_ms,
         age_ms: 0,
-        uptime_ms: read_uptime_ms(wall_ms),
         cpu: ticks.as_deref().and_then(cpu_from_ticks).map(|cpu| CpuTicks { user: cpu.user, system: cpu.system, idle: cpu.idle }),
         cores: ticks.map(|cores| {
             cores
@@ -432,7 +431,6 @@ pub(crate) fn host_reading(mono_ms: u64, wall_ms: u64) -> HostReading {
                 .collect()
         }),
         performance_cores: performance_cores(),
-        load_milli: read_load().map(|load| vec![load.one.0, load.five.0, load.fifteen.0]),
         memory: host_memory(),
         networks: read_nets(false).map(|nets| nets.into_iter().map(|net| HostNetwork { id: net.id, rx_bytes: net.rx_bytes, tx_bytes: net.tx_bytes }).collect()),
         gpu: ioreport::read_gpu().gpu.map(|gpu| GpuTicks { active: gpu.active, total: gpu.total }),

@@ -452,7 +452,6 @@ mod tests {
         assert!(!cores.is_empty() && cpu.user + cpu.system + cpu.idle > 0);
         assert!(reading.performance_cores.is_none_or(|fast| (fast as usize) < cores.len()));
         assert!(memory.available_bytes <= memory.total_bytes && memory.swap_used_bytes <= memory.swap_total_bytes);
-        assert_eq!(reading.load_milli.unwrap().len(), 3);
     }
 
     #[test]
