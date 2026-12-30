@@ -169,7 +169,7 @@ impl Tracker {
     pub fn checkpoint(&self) -> Checkpoint {
         let mut ancestry = HashMap::new();
         for key in self.processes.keys().copied().chain(self.active.keys().filter_map(WarningKey::process)) {
-            let Some(root) = self.attribute(key).2 else { continue };
+            let Some(root) = self.owning_registration(key).map(|registration| registration.root) else { continue };
             let mut current = key;
             while current != root {
                 let Some(parent) = self.links.get(&current).copied() else { break };
@@ -423,9 +423,10 @@ impl Tracker {
 
     /// The caller must have verified `root` against the kernel; a retained but exited process is refused.
     pub fn register(&mut self, root: ProcessKey, owner: Option<Owner>, mono_ms: u64, wall_ms: u64) -> Result<Registration, &'static str> {
-        if self.processes.get(&root).is_none_or(|track| track.missing_since.is_some()) {
+        let Some(track) = self.processes.get(&root).filter(|track| track.missing_since.is_none()) else {
             return Err("pid is not currently observed");
-        }
+        };
+        let uid = Some(track.snapshot.uid);
         let owner = owner.map(Owner::sanitize);
         if owner.as_ref().is_some_and(Owner::is_empty) {
             return Err("owner labels are empty");
@@ -433,7 +434,7 @@ impl Tracker {
         if self.registrations.len() >= MAX_REGISTRATIONS && !self.registrations.contains_key(&root) {
             return Err("registration capacity is exhausted");
         }
-        let registration = Registration { root, owner, registered_mono_ms: mono_ms, registered_wall_ms: wall_ms };
+        let registration = Registration { root, uid, owner, registered_mono_ms: mono_ms, registered_wall_ms: wall_ms };
         self.registrations.insert(root, registration.clone());
         self.revision = self.revision.saturating_add(1);
         Ok(registration)
@@ -554,7 +555,7 @@ impl Tracker {
                 })
             });
             if let Some(parent_key) = parent_key {
-                if self.links.insert(key, parent_key).is_none() && self.attribute(parent_key).2.is_some() {
+                if self.links.insert(key, parent_key).is_none() && self.owning_registration(parent_key).is_some() {
                     self.links_revision = self.links_revision.saturating_add(1);
                 }
             }
@@ -565,7 +566,7 @@ impl Tracker {
         self.check_missing_process_warnings(now, &mut emitted);
         self.end_departed_growth(now, &mut emitted);
         self.prune_processes(now);
-        self.coverage.processes_attributed = self.processes.iter().filter(|(key, track)| track.missing_since.is_none() && self.attribute(**key).2.is_some()).count() as u32;
+        self.coverage.processes_attributed = self.processes.iter().filter(|(key, track)| track.missing_since.is_none() && self.owning_registration(**key).is_some()).count() as u32;
         emitted
     }
 
@@ -576,13 +577,13 @@ impl Tracker {
         emitted
     }
 
-    fn attribute(&self, key: ProcessKey) -> (Option<Owner>, Attribution, Option<ProcessKey>) {
-        match self.lineage(key).find_map(|ancestor| self.registrations.get(&ancestor)) {
+    fn attribute(&self, key: ProcessKey) -> (Attribution, Option<u32>, Option<Owner>) {
+        match self.owning_registration(key) {
             Some(registration) => {
                 let attribution = if registration.root == key { Attribution::RegisteredRoot } else { Attribution::VerifiedDescendant };
-                (registration.owner.clone(), attribution, Some(registration.root))
+                (attribution, registration.uid, registration.owner.clone())
             }
-            None => (None, Attribution::Unknown, None),
+            None => (Attribution::Unknown, None, None),
         }
     }
 
@@ -694,13 +695,15 @@ impl Tracker {
     }
 
     fn subject_for(&self, key: ProcessKey) -> ProcessSubject {
-        let (owner, attribution, _) = self.attribute(key);
+        let (attribution, owner_uid, owner) = self.attribute(key);
         let snapshot = self.processes.get(&key).map(|track| &track.snapshot);
         ProcessSubject {
             key,
             name: snapshot.map(|snapshot| snapshot.name.clone()).unwrap_or_else(|| "process".to_owned()),
             ppid: snapshot.map(|snapshot| snapshot.ppid),
-            owner: owner.clone(),
+            uid: snapshot.map(|snapshot| snapshot.uid),
+            owner_uid,
+            owner,
             attribution,
         }
     }
@@ -932,7 +935,7 @@ impl Tracker {
 
     fn process_view(&self, track: &ProcessTrack, now_mono: u64) -> ProcessView {
         let key = track.snapshot.key();
-        let (owner, attribution, _) = self.attribute(key);
+        let (attribution, owner_uid, owner) = self.attribute(key);
         let age = now_mono.saturating_sub(track.last_seen_mono);
         ProcessView {
             key,
@@ -945,6 +948,7 @@ impl Tracker {
             peak_bytes: track.snapshot.peak_bytes,
             cpu_time_ns: track.snapshot.cpu_time_ns,
             cpu_percent: track.cpu_percent,
+            owner_uid,
             owner,
             attribution,
             attribution_confidence: match attribution {
@@ -997,13 +1001,13 @@ impl Tracker {
         self.coverage.subscriber_dropped = self.coverage.subscriber_dropped.saturating_add(count);
     }
 
-    pub fn registration_root(&self, pid: u32, start: Option<u64>) -> Option<ProcessKey> {
+    pub fn registration(&self, pid: u32, start: Option<u64>) -> Option<&Registration> {
         self.registrations
-            .keys()
-            .copied()
-            .find(|key| key.pid == pid && start.is_none_or(|start| start == key.start))
+            .values()
+            .find(|registration| registration.root.pid == pid && start.is_none_or(|start| start == registration.root.start))
     }
 
+    #[cfg(test)]
     pub fn live_key(&self, pid: u32) -> Option<ProcessKey> {
         self.live(pid).map(|track| track.snapshot.key())
     }
@@ -1016,8 +1020,8 @@ impl Tracker {
     }
 
     /// The nearest registered root that is the process or its ancestor.
-    pub fn owning_registration(&self, key: ProcessKey) -> Option<Registration> {
-        self.lineage(key).find_map(|ancestor| self.registrations.get(&ancestor)).cloned()
+    pub fn owning_registration(&self, key: ProcessKey) -> Option<&Registration> {
+        self.lineage(key).find_map(|ancestor| self.registrations.get(&ancestor))
     }
 
     pub fn is_rooted_at(&self, pid: u32, root: ProcessKey) -> bool {
@@ -1233,18 +1237,18 @@ mod tests {
         let grandchild = process(102, 101, 30, 1_000);
         assert!(tracker.observe_processes(&scan(0, vec![root, child.clone(), grandchild.clone()])).is_empty());
         tracker.register(ProcessKey { pid: 100, start: 10 }, Some(owner("run-1")), 0, 0).unwrap();
-        assert_eq!(tracker.attribute(ProcessKey { pid: 102, start: 30 }).1, Attribution::VerifiedDescendant);
-        assert_eq!(tracker.attribute(ProcessKey { pid: 102, start: 30 }).2, Some(ProcessKey { pid: 100, start: 10 }));
+        assert_eq!(tracker.attribute(ProcessKey { pid: 102, start: 30 }).0, Attribution::VerifiedDescendant);
+        assert_eq!(tracker.owning_registration(ProcessKey { pid: 102, start: 30 }).unwrap().root, ProcessKey { pid: 100, start: 10 });
 
         let mut reparented = grandchild.clone();
         reparented.ppid = 1;
         assert!(tracker.observe_processes(&scan(1_000, vec![child, reparented.clone()])).is_empty());
-        let (owner_value, attribution, _) = tracker.attribute(ProcessKey { pid: 102, start: 30 });
+        let (attribution, _, owner_value) = tracker.attribute(ProcessKey { pid: 102, start: 30 });
         assert_eq!(attribution, Attribution::VerifiedDescendant);
         assert_eq!(owner_value.unwrap().run_id.as_deref(), Some("run-1"));
 
         tracker.register(ProcessKey { pid: 101, start: 20 }, Some(owner("run-2")), 1_000, 0).unwrap();
-        let (owner_value, attribution, _) = tracker.attribute(ProcessKey { pid: 102, start: 30 });
+        let (attribution, _, owner_value) = tracker.attribute(ProcessKey { pid: 102, start: 30 });
         assert_eq!(attribution, Attribution::VerifiedDescendant);
         assert_eq!(owner_value.unwrap().run_id.as_deref(), Some("run-2"));
 
@@ -1695,6 +1699,21 @@ mod tests {
         assert!(tracker.register(root.key(), Some(owner("run-1")), 1_000, 0).is_err());
         assert!(!tracker.is_rooted_at(101, root.key()));
         assert!(!tracker.is_rooted_at(100, root.key()));
+    }
+
+    #[test]
+    fn a_privileged_worker_still_concerns_the_session_user_after_the_root_is_forgotten() {
+        let mut tracker = Tracker::new(RuleSettings::test(), Some("boot".to_owned()), None);
+        let root = process(100, 1, 10, 500);
+        let session_user = root.uid;
+        let worker = |ppid: u32, memory: u64| ProcessSnapshot { uid: 0, ..process(101, ppid, 20, memory) };
+        tracker.observe_processes(&scan(0, vec![root.clone(), worker(100, 1_000)]));
+        tracker.register(root.key(), Some(owner("run-1")), 0, 0).unwrap();
+        let mut restored = Tracker::new(RuleSettings::test(), Some("boot".to_owned()), None);
+        restored.restore_checkpoint(tracker.checkpoint());
+        let events: Vec<WarningView> = (1..=5).flat_map(|tick| restored.observe_processes(&scan(tick * 1_000, vec![worker(1, tick * 1_000_000)]))).collect();
+        let subject = events.iter().find_map(|event| event.subject.clone()).unwrap();
+        assert_eq!((subject.uid, subject.owner_uid), (Some(0), Some(session_user)));
     }
 
     #[test]

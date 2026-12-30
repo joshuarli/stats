@@ -18,6 +18,7 @@ function startupArgs(help: string) {
       command="$2"
       id() { printf '42\\n'; }
       mount() { printf 'tracefs\\n'; }
+      checkpath() { printf 'checkpath %s\\n' "$*"; }
       start_pre
       printf 'user=%s\\n' "\${command_user:-}"
       printf '%s\\n' "$command_args"
@@ -29,12 +30,14 @@ function startupArgs(help: string) {
   }
 }
 
+const socketDirectory = "checkpath -d -m 0755 -o stats:stats /run/stats\n";
+
 test("BusyBox setpriv starts stats as an unprivileged OpenRC user", () => {
   assert.equal(startupArgs("--nnp --inh-caps --ambient-caps"),
-    "user=stats:stats\n--nnp /usr/local/bin/stats --config /etc/stats/agent.json\n");
+    `${socketDirectory}user=stats:stats\n--nnp /usr/local/bin/stats --config /etc/stats/agent.json\n`);
 });
 
 test("util-linux setpriv retains the optional tracefs capabilities", () => {
   assert.equal(startupArgs("--bounding-set --nnp --reuid --regid"),
-    "tracefs\nuser=\n--bounding-set=-all,+bpf,+perfmon --inh-caps=+bpf,+perfmon --ambient-caps=+bpf,+perfmon --reuid=stats --regid=stats --clear-groups /usr/local/bin/stats --config /etc/stats/agent.json\n");
+    `${socketDirectory}tracefs\nuser=\n--bounding-set=-all,+bpf,+perfmon --inh-caps=+bpf,+perfmon --ambient-caps=+bpf,+perfmon --reuid=stats --regid=stats --clear-groups /usr/local/bin/stats --config /etc/stats/agent.json\n`);
 });

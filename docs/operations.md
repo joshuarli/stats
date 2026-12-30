@@ -366,7 +366,8 @@ access-control coverage as an optimization.
 
 The agent starts its local awareness server with the collector when the runtime
 socket directory is available (`$XDG_RUNTIME_DIR/stats` or
-`$HOME/.local/state/stats`). It survives upload failures and continues until
+`$HOME/.local/state/stats`), or on the shared socket that the Linux service units
+name. It survives upload failures and continues until
 the agent stops; the runtime joins the service threads before exiting. Usage,
 bounds and rollback are in [awareness.md](awareness.md).
 
