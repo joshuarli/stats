@@ -2,7 +2,12 @@ use super::model::*;
 use super::server::{self, ClientError};
 use deser_json::{Indent, SerializerConfig};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const PS_ROWS: usize = 64;
+const FOLLOW_RETRY: Duration = Duration::from_secs(2);
 
 const PRETTY: SerializerConfig = SerializerConfig::builder().pretty(Indent::Spaces(2)).build();
 
@@ -17,17 +22,17 @@ pub struct Subcommand {
 pub const SUBCOMMANDS: &[Subcommand] = &[
     Subcommand { name: "status", usage: "stats status [--json] [--socket PATH]", description: "Show pressure, freshness, coverage and active warnings.", example: "stats status --json", run: command_status },
     Subcommand { name: "ps", usage: "stats ps [--json] [--group-by agent|repo] [--socket PATH]", description: "List observed processes with ownership and attribution.", example: "stats ps --group-by agent", run: command_ps },
-    Subcommand { name: "warnings", usage: "stats warnings [--json] [--active|--all] [--follow] [--after N] [--socket PATH]", description: "Print warnings; --follow streams until interrupted (Ctrl-C exits 130).", example: "stats warnings --follow --after 0", run: command_warnings },
+    Subcommand { name: "warnings", usage: "stats warnings [--json] [--active|--all] [--follow] [--after N] [--pid PID] [--socket PATH]", description: "Print warnings; --pid keeps host warnings and those about PID or its descendants, and excludes --follow; --follow streams until interrupted (Ctrl-C exits 130).", example: "stats warnings --follow", run: command_warnings },
     Subcommand { name: "explain", usage: "stats explain --pid PID [--json] [--socket PATH]", description: "Explain one process identity, evidence and owner.", example: "stats explain --pid 1234", run: command_explain },
     Subcommand { name: "register", usage: "stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] [--parent ID] [--lane NAME] [--coordinator ID] [--socket PATH]", description: "Register a process root and its bounded owner labels.", example: "stats register --pid 1234 --run run-42 --agent worker", run: command_register },
     Subcommand { name: "unregister", usage: "stats unregister --pid PID [--start N] [--socket PATH]", description: "Remove a registered process root.", example: "stats unregister --pid 1234", run: command_unregister },
 ];
 
+/// Every subcommand honors these, so its help states them.
+pub const ENVIRONMENT: &str = "Without --socket the client uses $XDG_RUNTIME_DIR/stats/awareness-v1.sock, or $HOME/.local/state/stats/awareness-v1.sock when XDG_RUNTIME_DIR is unset.";
+
 fn usage_error(message: &str) -> i32 {
-    eprintln!("usage: stats: {message}");
-    for subcommand in SUBCOMMANDS {
-        eprintln!("       {}", subcommand.usage);
-    }
+    eprintln!("stats: {message}; run the command with --help for its usage");
     2
 }
 
@@ -63,15 +68,19 @@ fn parse_options(arguments: &[String], flags: &[&str], values: &[&str]) -> Resul
             index += 1;
             continue;
         }
-        if values.contains(&argument.as_str()) {
-            let Some(value) = arguments.get(index + 1) else {
-                return Err(format!("{argument} needs a value"));
+        let (name, inline) = match argument.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (argument.as_str(), None),
+        };
+        if values.contains(&name) {
+            let separate = arguments.get(index + 1).map(String::as_str).filter(|value| !value.starts_with("--"));
+            let Some(value) = inline.or(separate) else {
+                return Err(format!("{name} needs a value"));
             };
-            if value.starts_with("--") || values_map.contains_key(argument) {
-                return Err(format!("{argument} needs one value"));
+            if values_map.insert(name.to_owned(), value.to_owned()).is_some() {
+                return Err(format!("duplicate option {name}"));
             }
-            values_map.insert(argument.clone(), value.clone());
-            index += 2;
+            index += if inline.is_some() { 1 } else { 2 };
             continue;
         }
         return Err(format!("unexpected argument {argument}"));
@@ -86,6 +95,10 @@ fn socket_path(values: &BTreeMap<String, String>) -> Option<PathBuf> {
 pub fn run(arguments: &[String]) -> Option<i32> {
     let name = arguments.first()?.as_str();
     let subcommand = SUBCOMMANDS.iter().find(|subcommand| subcommand.name == name)?;
+    if arguments[1..].iter().any(|argument| argument == "-h" || argument == "--help") {
+        println!("Usage: {}\n\n{}\n{ENVIRONMENT}\n\nExample:\n  {}", subcommand.usage, subcommand.description, subcommand.example);
+        return Some(0);
+    }
     Some((subcommand.run)(&arguments[1..]))
 }
 
@@ -109,10 +122,11 @@ fn command_status(rest: &[String]) -> i32 {
         return print_json(&status);
     }
     println!(
-        "pressure={} age_ms={} stale={} processes={}/{} attributed={} warnings={}",
+        "pressure={} pressure_age_ms={} process_age_ms={} stale={} processes={}/{} attributed={} warnings={}",
         status.pressure.level.as_str(),
         status.pressure.age_ms,
-        status.pressure.stale,
+        status.coverage.process_age_ms,
+        status.stale,
         status.coverage.processes_observed,
         status.coverage.processes_listed,
         status.coverage.processes_attributed,
@@ -124,17 +138,24 @@ fn command_status(rest: &[String]) -> i32 {
     0
 }
 
+#[derive(Clone, Copy)]
+enum GroupBy {
+    Agent,
+    Repo,
+}
+
 fn command_ps(rest: &[String]) -> i32 {
     let (flags, values) = match parse_simple(rest, &["--json"], &["--socket", "--group-by"]) {
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
     let json = flags.iter().any(|flag| flag == "--json");
-    if let Some(group_by) = values.get("--group-by") {
-        if !matches!(group_by.as_str(), "agent" | "repo") {
-            return usage_error("--group-by accepts agent or repo");
-        }
-    }
+    let group_by = match values.get("--group-by").map(String::as_str) {
+        Some("agent") => Some(GroupBy::Agent),
+        Some("repo") => Some(GroupBy::Repo),
+        Some(_) => return usage_error("--group-by accepts agent or repo"),
+        None => None,
+    };
     let request = Request::new(Operation::Ps);
     let response = match server::call(socket_path(&values).as_deref(), &request) {
         Ok(response) => response,
@@ -144,16 +165,15 @@ fn command_ps(rest: &[String]) -> i32 {
     if json {
         return print_json(&processes);
     }
-    if let Some(group_by) = values.get("--group-by") {
+    if let Some(group_by) = group_by {
         let mut groups: BTreeMap<String, (u64, u32)> = BTreeMap::new();
         for process in &processes {
             let name = process
                 .owner
                 .as_ref()
-                .and_then(|owner| match group_by.as_str() {
-                    "agent" => owner.agent.clone().or_else(|| owner.run_id.clone()),
-                    "repo" => owner.repo.clone().or_else(|| owner.worktree.clone()),
-                    _ => None,
+                .and_then(|owner| match group_by {
+                    GroupBy::Agent => owner.agent.clone().or_else(|| owner.run_id.clone()),
+                    GroupBy::Repo => owner.repo.clone().or_else(|| owner.worktree.clone()),
                 })
                 .unwrap_or_else(|| "unowned".to_owned());
             let memory = process.footprint_bytes.or(process.resident_bytes).unwrap_or(0);
@@ -170,7 +190,7 @@ fn command_ps(rest: &[String]) -> i32 {
         return 0;
     }
     println!("pid\tstart\tname\tmemory_mib\tcpu%\tattribution\towner\tstale");
-    for process in processes.iter().take(64) {
+    for process in processes.iter().take(PS_ROWS) {
         let memory = process.footprint_bytes.or(process.resident_bytes).unwrap_or(0) as f64 / 1_048_576.0;
         let owner = process
             .owner
@@ -188,6 +208,9 @@ fn command_ps(rest: &[String]) -> i32 {
             owner,
             process.stale
         );
+    }
+    if processes.len() > PS_ROWS {
+        eprintln!("stats: showing the largest {PS_ROWS} of {} processes; use --json for more", processes.len());
     }
     0
 }
@@ -222,14 +245,14 @@ fn format_warning(warning: &WarningView) -> String {
         .unwrap_or_else(|| "host".to_owned());
     let evidence = format!(
         "metric={} observed={} baseline={} rate_bytes_per_min={} threshold={} unit={} sample_age_ms={} trend={}",
-        warning.evidence.metric,
+        warning.evidence.metric.as_str(),
         warning.evidence.observed.map(|value| value.to_string()).unwrap_or_else(|| "-".to_owned()),
         warning.evidence.baseline.map(|value| value.to_string()).unwrap_or_else(|| "-".to_owned()),
         warning.evidence.rate_bytes_per_min.map(|value| value.to_string()).unwrap_or_else(|| "-".to_owned()),
         warning.evidence.threshold,
-        warning.evidence.unit,
+        warning.evidence.unit.as_str(),
         warning.evidence.sample_age_ms,
-        warning.evidence.trend
+        warning.evidence.trend.as_str()
     );
     let inspect = warning.subject.as_ref().map(|subject| format!(" inspect=\"stats explain --pid {}\"", subject.key.pid)).unwrap_or_default();
     format!(
@@ -251,8 +274,93 @@ fn format_warning(warning: &WarningView) -> String {
     )
 }
 
+struct Follower {
+    json: bool,
+    cursor: Option<u64>,
+    stale: bool,
+}
+
+impl Follower {
+    fn warning(&self, out: &mut impl Write, warning: &WarningView) -> std::io::Result<()> {
+        if self.json {
+            writeln!(out, "{}", deser_json::to_string(warning).map_err(std::io::Error::other)?)
+        } else {
+            writeln!(out, "{}", format_warning(warning))
+        }
+    }
+
+    fn freshness(&mut self, out: &mut impl Write, stale: bool, reason: &str) -> std::io::Result<()> {
+        if stale == self.stale {
+            return Ok(());
+        }
+        self.stale = stale;
+        if self.json {
+            let reason = deser_json::to_string(&reason).map_err(std::io::Error::other)?;
+            writeln!(out, "{{\"type\":\"freshness\",\"stale\":{stale},\"reason\":{reason}}}")
+        } else {
+            writeln!(out, "freshness stale={stale} reason=\"{reason}\"")
+        }
+    }
+
+    fn frame(&mut self, out: &mut impl Write, response: &Response) -> std::io::Result<()> {
+        if let Some(gap) = response.gap_from_sequence {
+            if self.json {
+                writeln!(out, "{{\"type\":\"gap\",\"fromSequence\":{gap}}}")?;
+            } else {
+                writeln!(out, "gap from_sequence={gap} next=active-snapshot")?;
+            }
+        }
+        for warning in response.warnings.iter().flatten().chain(&response.event) {
+            self.warning(out, warning)?;
+        }
+        self.cursor = response.event.as_ref().map(|event| event.sequence).or(response.cursor).or(self.cursor);
+        if let Some(stale) = response.stale {
+            self.freshness(out, stale, if stale { "collector samples are old" } else { "collector samples are current" })?;
+        }
+        out.flush()
+    }
+}
+
+/// A reader that went away is otherwise noticed only by the next write, which may never come.
+fn output_closed() -> bool {
+    let mut output = libc::pollfd { fd: libc::STDOUT_FILENO, events: libc::POLLOUT, revents: 0 };
+    // macOS reports a closed reader only when an event is requested, and POLLNVAL for /dev/null.
+    // SAFETY: poll(2) reads and writes the one pollfd it is given.
+    let ready = unsafe { libc::poll(&mut output, 1, 0) };
+    ready > 0 && output.revents & (libc::POLLHUP | libc::POLLERR) != 0
+}
+
+/// Reconnects from the last cursor for as long as the output is open. A lost collector prints one
+/// stale line; only a failure to connect the first time ends the command.
+fn follow_warnings(path: Option<&Path>, after: Option<u64>, json: bool) -> i32 {
+    let mut follower = Follower { json, cursor: after, stale: false };
+    let mut connected = false;
+    loop {
+        let mut output = Ok(());
+        let result = server::follow(path, follower.cursor, |response| {
+            connected = true;
+            output = follower.frame(&mut std::io::stdout().lock(), response);
+            output.is_ok() && !output_closed()
+        });
+        if output_closed() {
+            return 0;
+        }
+        if let Err(error) = result {
+            if !connected {
+                return client_error(error);
+            }
+            output = follower.freshness(&mut std::io::stdout().lock(), true, &error.to_string());
+        }
+        match output {
+            Ok(()) => std::thread::sleep(FOLLOW_RETRY),
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => return 0,
+            Err(error) => return client_error(error.into()),
+        }
+    }
+}
+
 fn command_warnings(rest: &[String]) -> i32 {
-    let (flags, values) = match parse_simple(rest, &["--json", "--active", "--all", "--follow"], &["--socket", "--after"]) {
+    let (flags, values) = match parse_simple(rest, &["--json", "--active", "--all", "--follow"], &["--socket", "--after", "--pid"]) {
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
@@ -268,58 +376,30 @@ fn command_warnings(rest: &[String]) -> i32 {
         },
         None => None,
     };
+    let pid = match values.get("--pid").map(|text| text.parse::<u32>()) {
+        Some(Ok(_)) if follow => return usage_error("--pid cannot be combined with --follow"),
+        Some(Ok(value)) => Some(value),
+        Some(Err(_)) => return usage_error("--pid needs a process id"),
+        None => None,
+    };
     let path = socket_path(&values);
     if follow {
-        let print = |response: &Response| -> bool {
-            if let Some(gap) = response.gap_from_sequence {
-                if json {
-                    println!("{{\"type\":\"gap\",\"fromSequence\":{gap}}}");
-                } else {
-                    eprintln!("stats: warning cursor expired; gap from sequence {gap}; current active snapshot follows");
-                }
-            }
-            if let Some(warnings) = &response.warnings {
-                for warning in warnings {
-                    if json {
-                        match deser_json::to_string(warning) {
-                            Ok(text) => println!("{text}"),
-                            Err(error) => {
-                                eprintln!("stats: could not encode warning: {error}");
-                                return false;
-                            }
-                        }
-                    } else {
-                        println!("{}", format_warning(warning));
-                    }
-                }
-            }
-            if let Some(event) = &response.event {
-                if json {
-                    match deser_json::to_string(event) {
-                        Ok(text) => println!("{text}"),
-                        Err(error) => {
-                            eprintln!("stats: could not encode warning: {error}");
-                            return false;
-                        }
-                    }
-                } else {
-                    println!("{}", format_warning(event));
-                }
-            }
-            true
-        };
-        return match server::follow(path.as_deref(), after, print) {
-            Ok(()) => 0,
-            Err(error) => client_error(error),
-        };
+        return follow_warnings(path.as_deref(), after, json);
     }
     let mut request = Request::new(Operation::Warnings);
     request.active = Some(!flags.iter().any(|flag| flag == "--all"));
     request.after = after;
+    request.pid = pid;
     let response = match server::call(path.as_deref(), &request) {
         Ok(response) => response,
         Err(error) => return client_error(error),
     };
+    if let Some(gap) = response.gap_from_sequence {
+        eprintln!("stats: cursor is outside the journal (oldest retained sequence {gap}); printing the active snapshot");
+    }
+    if response.stale == Some(true) {
+        eprintln!("stats: collector samples are old; this list may be out of date");
+    }
     let warnings = response.warnings.unwrap_or_default();
     if json {
         return print_json(&warnings);

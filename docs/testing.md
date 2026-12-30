@@ -59,9 +59,8 @@ macOS, or Linux with user and network namespaces enabled.
 Unix-socket tests: pressure critical/recovery/gap, growth windows and recovery,
 PID reuse, reparenting/nested attribution and nearest-root charging, permission
 loss coverage, cursor replay/gap, bounded malformed requests and slow
-subscriber drop, same-boot restart reconciliation, and reserved-path delivery
-without disk or process scans. The portable contract and the Mac R0 record are
-in [awareness.md](awareness.md).
+subscriber drop, and same-boot restart reconciliation. The portable contract and
+the Mac R0 record are in [awareness.md](awareness.md).
 
 For a live local check, point an agent config at a closed loopback endpoint,
 run it with `XDG_RUNTIME_DIR` set to scratch under `.work/tmp`, and use `stats

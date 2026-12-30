@@ -54,6 +54,7 @@ fn print_help() {
     for subcommand in stats::awareness::cli::SUBCOMMANDS {
         println!("  {}\n      {}", subcommand.usage, subcommand.description);
     }
+    println!("  {}", stats::awareness::cli::ENVIRONMENT);
     println!("\nExamples:");
     for invocation in INVOCATIONS {
         println!("  {}", invocation.example);

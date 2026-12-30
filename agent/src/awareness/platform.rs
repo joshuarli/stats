@@ -64,6 +64,7 @@ mod imp {
         for _ in 0..4 {
             let bytes = libc::c_int::try_from(capacity.checked_mul(std::mem::size_of::<libc::pid_t>())?).ok()?;
             let mut pids = vec![0 as libc::pid_t; capacity];
+            // SAFETY: the buffer holds `bytes` writable bytes and outlives the call.
             let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
             if count <= 0 {
                 return None;
@@ -86,8 +87,10 @@ mod imp {
     }
 
     fn bsd(pid: u32) -> Option<Bsd> {
+        // SAFETY: proc_bsdinfo is a C struct of integers, for which zero bytes are valid.
         let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        // SAFETY: the kernel writes at most `size` bytes, the size of `info`.
         let got = unsafe { libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTBSDINFO, 0, (&mut info as *mut libc::proc_bsdinfo).cast(), size) };
         if got != size {
             return None;
@@ -112,8 +115,23 @@ mod imp {
         disk_write: Option<u64>,
     }
 
+    /// libproc reports task CPU time in Mach ticks, which are nanoseconds only on Intel.
+    #[expect(deprecated, reason = "libc points to the mach2 crate; one call does not justify a dependency")]
+    fn ticks_to_ns(ticks: u64) -> Option<u64> {
+        static TIMEBASE: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
+        let (numer, denom) = (*TIMEBASE.get_or_init(|| {
+            let mut info = libc::mach_timebase_info { numer: 0, denom: 0 };
+            // SAFETY: mach_timebase_info fills the provided struct and retains no pointer.
+            let status = unsafe { libc::mach_timebase_info(&mut info) };
+            (status == 0 && info.denom != 0).then_some((info.numer, info.denom))
+        }))?;
+        u64::try_from(u128::from(ticks) * u128::from(numer) / u128::from(denom)).ok()
+    }
+
     fn rusage(pid: u32) -> Option<Rusage> {
+        // SAFETY: rusage_info_v2 is a C struct of integers, for which zero bytes are valid.
         let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+        // SAFETY: RUSAGE_INFO_V2 makes the kernel write one rusage_info_v2, the type of `info`.
         let result = unsafe { libc::proc_pid_rusage(pid as libc::c_int, libc::RUSAGE_INFO_V2, (&mut info as *mut libc::rusage_info_v2).cast()) };
         if result != 0 || info.ri_proc_start_abstime == 0 {
             return None;
@@ -121,17 +139,19 @@ mod imp {
         Some(Rusage {
             resident: Some(info.ri_resident_size),
             footprint: Some(info.ri_phys_footprint),
-            cpu_time_ns: Some(info.ri_user_time.saturating_add(info.ri_system_time)),
+            cpu_time_ns: ticks_to_ns(info.ri_user_time.saturating_add(info.ri_system_time)),
             disk_read: Some(info.ri_diskio_bytesread),
             disk_write: Some(info.ri_diskio_byteswritten),
         })
     }
 
-    fn taskinfo(pid: u32) -> Option<(u64, u64)> {
+    fn taskinfo(pid: u32) -> Option<(u64, Option<u64>)> {
+        // SAFETY: proc_taskinfo is a C struct of integers, for which zero bytes are valid.
         let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+        // SAFETY: the kernel writes at most `size` bytes, the size of `info`.
         let got = unsafe { libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTASKINFO, 0, (&mut info as *mut libc::proc_taskinfo).cast(), size) };
-        (got == size).then(|| (info.pti_resident_size, info.pti_total_user.saturating_add(info.pti_total_system)))
+        (got == size).then(|| (info.pti_resident_size, ticks_to_ns(info.pti_total_user.saturating_add(info.pti_total_system))))
     }
 
     pub fn scan_processes() -> Option<ProcessScan> {
@@ -157,11 +177,10 @@ mod imp {
                 denied += 1;
                 continue;
             }
-            let start = before.start_usec.saturating_mul(1000);
             let (resident_bytes, footprint_bytes, cpu_time_ns, disk_read_bytes, disk_write_bytes) = match rusage {
                 Some(info) => (info.resident, info.footprint, info.cpu_time_ns, info.disk_read, info.disk_write),
                 None => match task {
-                    Some((resident, cpu)) => (Some(resident), None, Some(cpu), None, None),
+                    Some((resident, cpu)) => (Some(resident), None, cpu, None, None),
                     None => {
                         denied += 1;
                         (None, None, None, None, None)
@@ -173,7 +192,7 @@ mod imp {
                 ppid: after.ppid,
                 pgid: after.pgid,
                 uid: after.uid,
-                start,
+                start: before.start_usec,
                 name: after.name,
                 footprint_bytes,
                 resident_bytes,
@@ -198,8 +217,11 @@ mod imp {
     use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
     pub fn monotonic_ms() -> Option<u64> {
+        // SAFETY: timespec is a C struct of integers, for which zero bytes are valid.
         let mut value: libc::timespec = unsafe { std::mem::zeroed() };
-        if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut value) } != 0 || value.tv_sec < 0 {
+        // SAFETY: clock_gettime fills the provided struct and retains no pointer.
+        let status = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut value) };
+        if status != 0 || value.tv_sec < 0 {
             return None;
         }
         Some((value.tv_sec as u64).checked_mul(1000)?.checked_add(value.tv_nsec as u64 / 1_000_000)?)
@@ -214,7 +236,7 @@ mod imp {
     }
 
     fn bounded(path: &str, limit: usize) -> Option<Vec<u8>> {
-        let mut file = fs::File::open(path).ok()?;
+        let file = fs::File::open(path).ok()?;
         let mut bytes = Vec::with_capacity(limit.min(4096));
         file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
         (bytes.len() <= limit).then_some(bytes)
@@ -261,7 +283,7 @@ mod imp {
             Some(full) if full >= 2.0 => PressureLevel::Warn,
             Some(_) => PressureLevel::Normal,
             None => match (some, available) {
-                (Some(some), _) if some >= 25.0 => PressureLevel::Warn,
+                (Some(some), _) if some >= 25.0 => PressureLevel::Critical,
                 (Some(_), _) => PressureLevel::Normal,
                 (None, _) => PressureLevel::Unknown,
             },
@@ -290,8 +312,10 @@ mod imp {
         let stime: u64 = fields.get(12)?.parse().ok()?;
         let starttime: u64 = fields.get(19)?.parse().ok()?;
         let rss_pages: u64 = fields.get(21)?.parse().ok()?;
+        // SAFETY: sysconf takes no pointers.
         let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
         let ticks = if ticks > 0 { ticks as u64 } else { 100 };
+        // SAFETY: sysconf takes no pointers.
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
         let page = if page > 0 { page as u64 } else { 4096 };
         let cpu_ns = utime.saturating_add(stime).saturating_mul(1_000_000_000 / ticks);
@@ -344,6 +368,11 @@ mod imp {
                 denied += 1;
                 continue;
             };
+            let unchanged = bounded(&format!("/proc/{pid}/stat"), 4096).and_then(|after| parse_stat(&after)).is_some_and(|after| after.3 == starttime);
+            if !unchanged {
+                denied += 1;
+                continue;
+            }
             processes.push(ProcessSnapshot {
                 pid,
                 ppid,
@@ -395,5 +424,34 @@ impl Source for PlatformSource {
 
     fn scan_processes(&self) -> Option<ProcessScan> {
         scan_processes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_process_reports_kernel_start_time_and_cpu_time_in_nanoseconds() {
+        let read = || scan_processes().unwrap().processes.into_iter().find(|process| process.pid == std::process::id()).unwrap();
+        let cpu = |clock| {
+            let mut value = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            // SAFETY: clock_gettime fills the provided timespec.
+            assert_eq!(unsafe { libc::clock_gettime(clock, &mut value) }, 0);
+            value.tv_sec as u64 * 1_000_000_000 + value.tv_nsec as u64
+        };
+        let until = cpu(libc::CLOCK_PROCESS_CPUTIME_ID) + 200_000_000;
+        while cpu(libc::CLOCK_PROCESS_CPUTIME_ID) < until {
+            std::hint::black_box(0);
+        }
+        let before = cpu(libc::CLOCK_PROCESS_CPUTIME_ID);
+        let process = read();
+        let after = cpu(libc::CLOCK_PROCESS_CPUTIME_ID);
+        let reported = process.cpu_time_ns.unwrap();
+        let slack = 30_000_000;
+        assert!(reported + slack >= before && reported <= after + slack, "reported {reported}, expected {before}..{after}");
+        assert_eq!(read().start, process.start);
+        #[cfg(target_os = "macos")]
+        assert!(process.start / 1_000 <= wall_ms().unwrap() && process.start / 1_000 > wall_ms().unwrap() - 86_400_000);
     }
 }

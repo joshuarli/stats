@@ -52,6 +52,8 @@ impl RuleKind {
 pub enum WarningStatus {
     Active,
     Recovered,
+    /// The subject left observation while the episode was open; nothing shows that it recovered.
+    Ended,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,7 +63,7 @@ pub enum Transition {
     Escalation,
     Recovery,
     Lost,
-    Snapshot,
+    Ended,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +73,67 @@ pub enum Confidence {
     Host,
     Partial,
     Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[deser(rename_all = "snake_case")]
+pub enum Metric {
+    MemoryPressure,
+    MemoryGrowth,
+}
+
+impl Metric {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MemoryPressure => "memory_pressure",
+            Self::MemoryGrowth => "memory_growth",
+        }
+    }
+}
+
+/// The unit of `Evidence::threshold`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[deser(rename_all = "snake_case")]
+pub enum Unit {
+    KernelLevel,
+    BytesPerMinute,
+}
+
+impl Unit {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::KernelLevel => "kernel_level",
+            Self::BytesPerMinute => "bytes_per_minute",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[deser(rename_all = "snake_case")]
+pub enum Trend {
+    Critical,
+    Rising,
+    Stable,
+    Recovered,
+    Unobserved,
+}
+
+impl Trend {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Critical => "critical",
+            Self::Rising => "rising",
+            Self::Stable => "stable",
+            Self::Recovered => "recovered",
+            Self::Unobserved => "unobserved",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemorySource {
+    Footprint,
+    Resident,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -138,9 +201,8 @@ pub fn bounded_label(value: Option<String>) -> Option<String> {
     let cleaned: String = value
         .chars()
         .filter(|character| !character.is_control())
-        .take(MAX_LABEL_BYTES)
         .collect();
-    let cleaned = cleaned.trim();
+    let cleaned = cleaned[..cleaned.floor_char_boundary(MAX_LABEL_BYTES)].trim();
     (!cleaned.is_empty()).then(|| cleaned.to_owned())
 }
 
@@ -176,7 +238,6 @@ pub struct Registration {
 pub enum Attribution {
     RegisteredRoot,
     VerifiedDescendant,
-    InferredNotAllowed,
     Unknown,
 }
 
@@ -205,6 +266,13 @@ pub struct ProcessSnapshot {
 impl ProcessSnapshot {
     pub fn key(&self) -> ProcessKey {
         ProcessKey { pid: self.pid, start: self.start }
+    }
+
+    pub fn memory(&self) -> Option<(u64, MemorySource)> {
+        match self.footprint_bytes {
+            Some(value) => Some((value, MemorySource::Footprint)),
+            None => self.resident_bytes.map(|value| (value, MemorySource::Resident)),
+        }
     }
 }
 
@@ -256,7 +324,7 @@ pub struct CoverageView {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
-    pub metric: String,
+    pub metric: Metric,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub observed: Option<u64>,
     #[deser(default, skip_serializing_if = Option::is_none)]
@@ -264,9 +332,9 @@ pub struct Evidence {
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub rate_bytes_per_min: Option<u64>,
     pub threshold: u64,
-    pub unit: String,
+    pub unit: Unit,
     pub sample_age_ms: u64,
-    pub trend: String,
+    pub trend: Trend,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -339,9 +407,24 @@ pub struct StatusSnapshot {
     pub mono_ms: u64,
     pub wall_ms: u64,
     pub pressure: PressureView,
+    /// True when either required reader has produced no usable sample within the stale limit.
+    pub stale: bool,
     pub coverage: CoverageView,
     pub active_warnings: Vec<WarningView>,
     pub recent_events: Vec<WarningView>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AncestryLink {
+    pub child: ProcessKey,
+    pub parent: ProcessKey,
+}
+
+/// A journaled event and the live or registered processes whose tree it concerned at that time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalEntry {
+    pub warning: WarningView,
+    pub recipients: Vec<ProcessKey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,8 +436,9 @@ pub struct Checkpoint {
     pub next_sequence: u64,
     pub episode_counter: u64,
     pub active: Vec<WarningView>,
-    pub journal: Vec<WarningView>,
+    pub journal: Vec<JournalEntry>,
     pub registrations: Vec<Registration>,
+    pub links: Vec<AncestryLink>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -410,15 +494,21 @@ pub struct Response {
     pub gap_from_sequence: Option<u64>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub coverage: Option<CoverageView>,
+    /// The newest journal sequence; a client resumes after it.
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub cursor: Option<u64>,
+    /// Set on follow frames and warnings: whether the collector lacks a current pressure or process sample.
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub stale: Option<bool>,
 }
 
 impl Response {
     pub fn ok() -> Self {
-        Self { version: PROTOCOL_VERSION, ok: true, error: None, status: None, processes: None, warnings: None, event: None, registration: None, gap_from_sequence: None, coverage: None }
+        Self { version: PROTOCOL_VERSION, ok: true, error: None, status: None, processes: None, warnings: None, event: None, registration: None, gap_from_sequence: None, coverage: None, cursor: None, stale: None }
     }
 
     pub fn error(message: impl Into<String>) -> Self {
-        Self { version: PROTOCOL_VERSION, ok: false, error: Some(message.into()), status: None, processes: None, warnings: None, event: None, registration: None, gap_from_sequence: None, coverage: None }
+        Self { ok: false, error: Some(message.into()), ..Self::ok() }
     }
 }
 
@@ -436,6 +526,7 @@ impl WarningStatus {
         match self {
             Self::Active => "active",
             Self::Recovered => "recovered",
+            Self::Ended => "ended",
         }
     }
 }
@@ -447,7 +538,7 @@ impl Transition {
             Self::Escalation => "escalation",
             Self::Recovery => "recovery",
             Self::Lost => "lost",
-            Self::Snapshot => "snapshot",
+            Self::Ended => "ended",
         }
     }
 }
