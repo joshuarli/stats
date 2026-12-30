@@ -53,6 +53,17 @@ macOS, or Linux with user and network namespaces enabled.
 | Dashboard behavior and assets | `cloudflare/test/ui/` |
 | Performance | `make ingest-bench`, `make dashboard-bench`, [benchmarks](../bench/README.md) |
 
+## Menu bar checks
+
+`make menu-bar-test` (macOS) covers rates, gaps, stale and disconnected states, warning
+order, click targets and signal identity. `make test` and `make check` include it on a Mac;
+CI does not run it. To look at a view without a collector or screen recording permission:
+
+```sh
+cd menu-bar
+cargo run -- --fixture fixtures/fixture.json --capture ../.work/tmp/ram.png --view ram
+```
+
 ## Resource awareness checks
 
 `make agent-test` includes the deterministic awareness tracker, checkpoint and

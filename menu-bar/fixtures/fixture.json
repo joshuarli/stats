@@ -1,0 +1,408 @@
+{
+  "status": {
+    "version": 1,
+    "boot_id": "fixture-boot",
+    "host_id": "fixture-host",
+    "mono_ms": 42000,
+    "wall_ms": 1798650000000,
+    "pressure": {
+      "level": "warn",
+      "total_bytes": 51539607552,
+      "available_bytes": 12884901888,
+      "swap_in_bytes": 1048576,
+      "swap_out_bytes": 2097152,
+      "observed_mono_ms": 40500,
+      "observed_wall_ms": 1798649999000,
+      "age_ms": 1500,
+      "stale": false
+    },
+    "coverage": {
+      "processes_listed": 658,
+      "processes_observed": 385,
+      "processes_denied": 273,
+      "processes_attributed": 312,
+      "registrations": 4,
+      "process_scan_ms": 95,
+      "process_age_ms": 1600,
+      "pressure_age_ms": 1500,
+      "process_scans": 10,
+      "process_failures": 0,
+      "pressure_reads": 11,
+      "pressure_failures": 0,
+      "journal_dropped": 0,
+      "subscriber_dropped": 0,
+      "skipped_ticks": 0
+    },
+    "active_warnings": [
+      {
+        "id": "growth-42",
+        "rule": "process_memory_growth",
+        "severity": "warning",
+        "status": "active",
+        "transition": "opening",
+        "sequence": 12,
+        "opened_mono_ms": 39000,
+        "opened_wall_ms": 1798649997000,
+        "updated_mono_ms": 40500,
+        "updated_wall_ms": 1798649999000,
+        "duration_ms": 60000,
+        "confidence": "verified",
+        "stale": false,
+        "stale_for_ms": 0,
+        "subject": {
+          "key": {
+            "pid": 4242,
+            "start": 1700000000000
+          },
+          "name": "linker",
+          "ppid": 4200,
+          "owner": {
+            "run_id": "run-42",
+            "agent": "codex",
+            "repo": "stats",
+            "worktree": "/src/stats-demo",
+            "branch": "feat/demo",
+            "lane": "demo-lane",
+            "coordinator": "coordinator-7"
+          },
+          "attribution": "verified_descendant"
+        },
+        "owner": {
+          "run_id": "run-42",
+          "agent": "codex",
+          "repo": "stats",
+          "worktree": "/src/stats-demo",
+          "branch": "feat/demo",
+          "lane": "demo-lane",
+          "coordinator": "coordinator-7"
+        },
+        "evidence": {
+          "metric": "memory_growth",
+          "observed": 1610612736,
+          "baseline": 805306368,
+          "rate_bytes_per_min": 805306368,
+          "threshold": 536870912,
+          "unit": "bytes_per_minute",
+          "sample_age_ms": 1600,
+          "trend": "rising"
+        }
+      }
+    ],
+    "recent_events": [
+      {
+        "id": "growth-7",
+        "rule": "process_memory_growth",
+        "severity": "warning",
+        "status": "ended",
+        "transition": "ended",
+        "sequence": 9,
+        "opened_mono_ms": 39000,
+        "opened_wall_ms": 1798649997000,
+        "updated_mono_ms": 40500,
+        "updated_wall_ms": 1798649999000,
+        "duration_ms": 60000,
+        "confidence": "verified",
+        "stale": false,
+        "stale_for_ms": 0,
+        "subject": {
+          "key": {
+            "pid": 3131,
+            "start": 1699999000000
+          },
+          "name": "node",
+          "ppid": 4200,
+          "owner": {
+            "agent": "claude",
+            "repo": "usr"
+          },
+          "attribution": "verified_descendant"
+        },
+        "owner": {
+          "agent": "claude",
+          "repo": "usr"
+        },
+        "evidence": {
+          "metric": "memory_growth",
+          "observed": 1610612736,
+          "baseline": 805306368,
+          "rate_bytes_per_min": 805306368,
+          "threshold": 536870912,
+          "unit": "bytes_per_minute",
+          "sample_age_ms": 1600,
+          "trend": "rising"
+        }
+      },
+      {
+        "id": "growth-42",
+        "rule": "process_memory_growth",
+        "severity": "warning",
+        "status": "active",
+        "transition": "opening",
+        "sequence": 12,
+        "opened_mono_ms": 39000,
+        "opened_wall_ms": 1798649997000,
+        "updated_mono_ms": 40500,
+        "updated_wall_ms": 1798649999000,
+        "duration_ms": 60000,
+        "confidence": "verified",
+        "stale": false,
+        "stale_for_ms": 0,
+        "subject": {
+          "key": {
+            "pid": 4242,
+            "start": 1700000000000
+          },
+          "name": "linker",
+          "ppid": 4200,
+          "owner": {
+            "run_id": "run-42",
+            "agent": "codex",
+            "repo": "stats",
+            "worktree": "/src/stats-demo",
+            "branch": "feat/demo",
+            "lane": "demo-lane",
+            "coordinator": "coordinator-7"
+          },
+          "attribution": "verified_descendant"
+        },
+        "owner": {
+          "run_id": "run-42",
+          "agent": "codex",
+          "repo": "stats",
+          "worktree": "/src/stats-demo",
+          "branch": "feat/demo",
+          "lane": "demo-lane",
+          "coordinator": "coordinator-7"
+        },
+        "evidence": {
+          "metric": "memory_growth",
+          "observed": 1610612736,
+          "baseline": 805306368,
+          "rate_bytes_per_min": 805306368,
+          "threshold": 536870912,
+          "unit": "bytes_per_minute",
+          "sample_age_ms": 1600,
+          "trend": "rising"
+        }
+      }
+    ],
+    "stale": false
+  },
+  "processes": [
+    {
+      "key": {
+        "pid": 4242,
+        "start": 1700000000000
+      },
+      "ppid": 4200,
+      "pgid": 4200,
+      "uid": 501,
+      "name": "linker",
+      "footprint_bytes": 1610612736,
+      "resident_bytes": 1509949440,
+      "peak_bytes": 1717986918,
+      "cpu_time_ns": 42000000000,
+      "cpu_percent": 135,
+      "owner": {
+        "run_id": "run-42",
+        "agent": "codex",
+        "repo": "stats",
+        "worktree": "/src/stats-demo",
+        "branch": "feat/demo",
+        "lane": "demo-lane",
+        "coordinator": "coordinator-7"
+      },
+      "attribution": "verified_descendant",
+      "attribution_confidence": "verified",
+      "growth_bytes_per_min": 805306368,
+      "observed_age_ms": 1600,
+      "stale": false
+    },
+    {
+      "key": {
+        "pid": 4250,
+        "start": 1700000000100
+      },
+      "ppid": 4242,
+      "pgid": 4200,
+      "uid": 501,
+      "name": "rustc",
+      "footprint_bytes": 805306368,
+      "resident_bytes": 734003200,
+      "cpu_percent": 380,
+      "owner": {
+        "run_id": "run-42",
+        "agent": "codex",
+        "repo": "stats",
+        "worktree": "/src/stats-demo",
+        "branch": "feat/demo",
+        "lane": "demo-lane",
+        "coordinator": "coordinator-7"
+      },
+      "attribution": "verified_descendant",
+      "attribution_confidence": "verified",
+      "observed_age_ms": 1600,
+      "stale": false
+    },
+    {
+      "key": {
+        "pid": 900,
+        "start": 1700000000200
+      },
+      "ppid": 1,
+      "pgid": 900,
+      "uid": 501,
+      "name": "unowned-helper",
+      "resident_bytes": 104857600,
+      "attribution": "unknown",
+      "observed_age_ms": 1500,
+      "stale": false
+    }
+  ],
+  "hosts": [
+    {
+      "mono_ms": 42000,
+      "age_ms": 0,
+      "cpu": {
+        "user": 2000,
+        "system": 1000,
+        "idle": 180000
+      },
+      "cores": [
+        {
+          "user": 1000,
+          "system": 500,
+          "idle": 90000
+        },
+        {
+          "user": 1000,
+          "system": 500,
+          "idle": 90000
+        }
+      ],
+      "performance_cores": 1,
+      "memory": {
+        "total_bytes": 51539607552,
+        "available_bytes": 15032385536,
+        "app_bytes": 23622320128,
+        "wired_bytes": 4294967296,
+        "compressed_bytes": 8589934592,
+        "swap_total_bytes": 4294967296,
+        "swap_used_bytes": 1610612736
+      },
+      "networks": [
+        {
+          "id": "en0",
+          "rx_bytes": 5000000000,
+          "tx_bytes": 900000000
+        },
+        {
+          "id": "utun4",
+          "rx_bytes": 1000000,
+          "tx_bytes": 500000
+        }
+      ],
+      "gpu": {
+        "active": 7000,
+        "total": 100000
+      },
+      "wall_ms": 1798650042000
+    },
+    {
+      "mono_ms": 44000,
+      "age_ms": 0,
+      "cpu": {
+        "user": 2141,
+        "system": 1060,
+        "idle": 180199
+      },
+      "cores": [
+        {
+          "user": 1054,
+          "system": 523,
+          "idle": 90123
+        },
+        {
+          "user": 1087,
+          "system": 537,
+          "idle": 90076
+        }
+      ],
+      "performance_cores": 1,
+      "memory": {
+        "total_bytes": 51539607552,
+        "available_bytes": 14925022538,
+        "app_bytes": 23729683126,
+        "wired_bytes": 4294967296,
+        "compressed_bytes": 8589934592,
+        "swap_total_bytes": 4294967296,
+        "swap_used_bytes": 1610612736
+      },
+      "networks": [
+        {
+          "id": "en0",
+          "rx_bytes": 5004794677,
+          "tx_bytes": 901790832
+        },
+        {
+          "id": "utun4",
+          "rx_bytes": 1002000,
+          "tx_bytes": 501000
+        }
+      ],
+      "gpu": {
+        "active": 7642,
+        "total": 102000
+      },
+      "wall_ms": 1798650044000
+    },
+    {
+      "mono_ms": 46000,
+      "age_ms": 0,
+      "cpu": {
+        "user": 2287,
+        "system": 1123,
+        "idle": 180390
+      },
+      "cores": [
+        {
+          "user": 1112,
+          "system": 548,
+          "idle": 90240
+        },
+        {
+          "user": 1175,
+          "system": 575,
+          "idle": 90150
+        }
+      ],
+      "performance_cores": 1,
+      "memory": {
+        "total_bytes": 51539607552,
+        "available_bytes": 14817726639,
+        "app_bytes": 23836979025,
+        "wired_bytes": 4294967296,
+        "compressed_bytes": 8589934592,
+        "swap_total_bytes": 4294967296,
+        "swap_used_bytes": 1610612736
+      },
+      "networks": [
+        {
+          "id": "en0",
+          "rx_bytes": 5010352351,
+          "tx_bytes": 903554346
+        },
+        {
+          "id": "utun4",
+          "rx_bytes": 1004000,
+          "tx_bytes": 502000
+        }
+      ],
+      "gpu": {
+        "active": 8325,
+        "total": 104000
+      },
+      "wall_ms": 1798650046000
+    }
+  ]
+}

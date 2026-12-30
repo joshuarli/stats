@@ -244,6 +244,26 @@ managed run roots with `stats register`/`stats unregister`. See
 API, contention and rollout contract. These local subcommands do not change the
 host telemetry wire format or sampling interval.
 
+### Menu bar
+
+On an Apple silicon Mac, `stats-menu-bar` shows network, CPU, memory and GPU use in
+the menu bar, and resource warnings and process owners in the RAM popup. It reads
+the agent's socket, so the agent must run on the same Mac. Building it needs only the
+Rust toolchain. To install it and start it at login:
+
+```sh
+(cd menu-bar && cargo build --locked --release)
+install -m 0755 menu-bar/target/release/stats-menu-bar ~/.local/bin/
+sed "s|HOME_DIR|$HOME|g" menu-bar/contrib/xyz.17166969.stats-menu-bar.plist \
+  > ~/Library/LaunchAgents/xyz.17166969.stats-menu-bar.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/xyz.17166969.stats-menu-bar.plist
+```
+
+Select a process to see its owner and to send it SIGTERM or SIGKILL. The buttons act
+at once, without a confirmation. The quit button in a popup stops the viewer until the
+next login; the agent keeps running and warning. Remove it with
+`launchctl bootout "gui/$(id -u)/xyz.17166969.stats-menu-bar"`.
+
 ## Dashboard
 
 Open `https://stats.17166969.xyz` from a tailnet device (no login), or use the Node

@@ -1,0 +1,18 @@
+[source.crates-io]
+replace-with = "stuff"
+
+[source.stuff]
+registry = "sparse+https://crates.17166969.xyz/current/crates-io/"
+
+[registries.mycrates]
+index = "sparse+https://crates.17166969.xyz/current/registry/"
+
+# Links with the lld that ships with Rust, against stubs that only name the system
+# libraries, so a build needs neither Xcode nor the command line tools. The stubs list no
+# symbols: a missing one fails at launch, not at link time, and the tests launch the binary.
+[target.aarch64-apple-darwin]
+linker = "rust-lld"
+rustflags = ["-Clinker-flavor=ld64.lld", "-Clink-args=-undefined dynamic_lookup -platform_version macos 11.0 26.0"]
+
+[env]
+SDKROOT = { value = "sdk", relative = true, force = true }
