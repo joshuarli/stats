@@ -21,13 +21,13 @@ const MAX_REQUEST_BYTES: usize = 16_384;
 const MAX_RESPONSE_BYTES: usize = 1_048_576;
 const MAX_PS_PROCESSES: usize = 512;
 const SUBSCRIBER_CAPACITY: usize = 32;
-const MAX_CONNECTIONS: usize = 32;
+const MAX_CONNECTIONS: usize = 64;
 const MAX_FOLLOWERS: usize = 24;
 const REQUEST_DEADLINE: Duration = Duration::from_secs(2);
 const RESPONSE_DEADLINE: Duration = Duration::from_secs(5);
 /// Stays below the client's response timeout, so a stuck reader is reported rather than timed out.
 const FRESH_SCAN_DEADLINE: Duration = Duration::from_secs(3);
-const MAX_SCAN_WAITERS: usize = 4;
+const MAX_SCAN_WAITERS: usize = 32;
 const BUSY: &str = "awareness server is busy; retry";
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 /// A follower treats a longer silence as a stopped collector; it spans several missed heartbeats.
@@ -605,7 +605,7 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, peer_
             let mut response = Response::ok();
             response.cursor = Some(state.tracker.cursor());
             response.stale = Some(state.tracker.evidence_stale(now_mono));
-            response.registration = recipient.and_then(|key| state.tracker.registration(key));
+            response.registration = recipient.and_then(|key| state.tracker.owning_registration(key));
             if let Some(after) = request.after {
                 replay(&state.tracker, after, recipient, now_mono, &mut response);
             } else if request.active.unwrap_or(true) {

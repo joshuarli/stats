@@ -310,9 +310,9 @@ impl Follower {
 /// A reader that went away is otherwise noticed only by the next write, which may never come.
 fn output_closed() -> bool {
     let mut output = libc::pollfd { fd: libc::STDOUT_FILENO, events: libc::POLLOUT, revents: 0 };
-    // macOS reports a closed reader only when an event is requested.
+    // macOS reports a closed reader only when an event is requested, and POLLNVAL for /dev/null.
     // SAFETY: poll(2) reads and writes the one pollfd it is given.
-    unsafe { libc::poll(&mut output, 1, 0) > 0 && output.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 }
+    unsafe { libc::poll(&mut output, 1, 0) > 0 && output.revents & (libc::POLLHUP | libc::POLLERR) != 0 }
 }
 
 /// Reconnects from the last cursor for as long as the output is open. A lost collector prints one

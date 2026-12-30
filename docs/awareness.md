@@ -69,9 +69,11 @@ the new scan without duplicating `opening`.
 Transitions (`opening`, `escalation`, `recovery`, `lost`, `ended`) are
 stored in a bounded journal (256 transitions) with sequence numbers. Each
 collector start continues in an unused sequence range, no lower than the wall
-time in milliseconds, so the cursor of an event lost in a crash or an earlier
-boot is never mistaken for a current one. `--after N` replays events after `N`; a cursor the journal cannot continue from receives `gap_from_sequence` and
-the current active snapshot. A subscriber that cannot keep up gets that same
+time in microseconds, so the cursor of an event lost in a crash or an earlier
+boot is not mistaken for a current one. The one exception needs the wall clock to
+be set back and the collector to crash before its first checkpoint. `--after N`
+replays events after `N`; a cursor the journal cannot continue from receives
+`gap_from_sequence` and the current active snapshot. A subscriber that cannot keep up gets that same
 gap and snapshot, is disconnected, and is counted in
 `coverage.subscriber_dropped`. Unrelated responsive subscribers continue
 receiving events.
@@ -93,8 +95,8 @@ created mode `0700`, the socket `0600`, and non-socket/symlink paths are
 refused. On macOS peer credentials use `getpeereid` plus `LOCAL_PEERPID`; on
 Linux `SO_PEERCRED`. Requests from another UID are rejected. Requests are
 newline-delimited JSON bounded to 16 KiB and must arrive within 2 seconds in
-total; responses are bounded to 1 MiB. At most 32 connections are served at
-once, of which 24 may follow; a refused connection receives an explicit
+total; responses are bounded to 1 MiB. At most 64 connections are served at
+once, of which 24 may follow and 32 may wait for a process scan; a refused connection receives an explicit
 `awareness server is busy` error.
 
 Every request has `{ "version": 1, "op": ... }`. CLI options:
@@ -123,8 +125,9 @@ host-wide warnings plus those whose subject is `PID` or its verified descendant,
 so a launcher sees its workers' warnings and an unrelated session does not. With
 `--after N` it replays the events that concerned `PID` when they happened, so an
 episode that began and ended during one long tool call is still delivered. The
-response also carries `stale`, `cursor` and the registration of `PID` when it is
-a registered root. It reads collector state only and never starts a scan.
+response also carries `stale`, `cursor` and the registration that owns `PID`: its
+own, or its nearest registered ancestor's. It reads collector state only and
+never starts a scan.
 
 ## Portable behavior examples
 

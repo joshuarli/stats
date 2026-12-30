@@ -51,6 +51,8 @@ impl RuleSettings {
 pub const MAX_REGISTRATIONS: usize = 256;
 /// Exceeds any number of events a journal can lose between checkpoints.
 const SEQUENCE_RESTART_MARGIN: u64 = 1_000_000;
+/// Far more than a collector can publish, so starts at different times never share a sequence.
+const SEQUENCES_PER_MS: u64 = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum WarningKey {
@@ -161,9 +163,9 @@ impl Tracker {
 
     /// Continues in an unused sequence range, so the cursor of an event that was never
     /// checkpointed reads as a gap instead of matching a later event.
-    pub fn begin_journal_at(&mut self, sequence: u64) {
+    pub fn begin_journal_at(&mut self, wall_ms: u64) {
         let before = self.cursor();
-        self.next_sequence = sequence.max(self.next_sequence.saturating_add(SEQUENCE_RESTART_MARGIN));
+        self.next_sequence = wall_ms.saturating_mul(SEQUENCES_PER_MS).max(self.next_sequence.saturating_add(SEQUENCE_RESTART_MARGIN));
         self.resumed = Some((before, self.cursor()));
     }
 
@@ -278,7 +280,7 @@ impl Tracker {
             self.coverage.journal_dropped = self.coverage.journal_dropped.saturating_add(1);
         }
         let recipients = match &warning.subject {
-            Some(subject) => self.lineage(subject.key).filter(|key| self.registrations.contains_key(key) || self.processes.get(key).is_some_and(|track| track.missing_since.is_none())).collect(),
+            Some(subject) => self.lineage(subject.key).filter(|key| self.registrations.contains_key(key) || self.processes.contains_key(key)).collect(),
             None => Vec::new(),
         };
         self.journal.push_back(JournalEntry { warning: warning.clone(), recipients });
@@ -586,11 +588,11 @@ impl Tracker {
     }
 
     fn attribute(&self, key: ProcessKey) -> (Option<Owner>, Attribution, Option<ProcessKey>) {
-        if let Some(registration) = self.registrations.get(&key) {
-            return (registration.owner.clone(), Attribution::RegisteredRoot, Some(key));
-        }
         match self.lineage(key).find_map(|ancestor| self.registrations.get(&ancestor)) {
-            Some(registration) => (registration.owner.clone(), Attribution::VerifiedDescendant, Some(registration.root)),
+            Some(registration) => {
+                let attribution = if registration.root == key { Attribution::RegisteredRoot } else { Attribution::VerifiedDescendant };
+                (registration.owner.clone(), attribution, Some(registration.root))
+            }
             None => (None, Attribution::Unknown, None),
         }
     }
@@ -821,6 +823,9 @@ impl Tracker {
     fn prune_processes(&mut self, now: u64) {
         let retention = self.settings.process_retention_ms;
         self.processes.retain(|_, track| track.missing_since.is_none_or(|since| now.saturating_sub(since) <= retention));
+        if self.scanning_since.is_none_or(|since| now.saturating_sub(since) <= retention) {
+            return;
+        }
         self.collapse_departed_ancestors();
         let mut pending: Vec<ProcessKey> = self.processes.keys().copied().chain(self.active_growth()).collect();
         let mut reachable: HashSet<ProcessKey> = HashSet::with_capacity(pending.len());
@@ -1021,8 +1026,9 @@ impl Tracker {
         warnings
     }
 
-    pub fn registration(&self, root: ProcessKey) -> Option<Registration> {
-        self.registrations.get(&root).cloned()
+    /// The nearest registered root that is the process or its ancestor.
+    pub fn owning_registration(&self, key: ProcessKey) -> Option<Registration> {
+        self.lineage(key).find_map(|ancestor| self.registrations.get(&ancestor)).cloned()
     }
 
     pub fn is_rooted_at(&self, pid: u32, root: ProcessKey) -> bool {
@@ -1360,7 +1366,7 @@ mod tests {
 
         let mut next_boot = Tracker::new(RuleSettings::test(), None, None);
         next_boot.begin_journal_at(1_700_000_000_000);
-        assert_eq!(next_boot.events_after(lost[0].sequence, None), Err(1_700_000_000_000));
+        assert_eq!(next_boot.events_after(lost[0].sequence, None), Err(1_700_000_000_000_000));
         assert_eq!(next_boot.events_after(next_boot.cursor(), None), Ok(Vec::new()));
     }
 
@@ -1380,6 +1386,63 @@ mod tests {
         assert_ne!(opening.id, unsaved.id);
         assert_eq!(restarted.events_after(unsaved.sequence, None), Err(opening.sequence));
         assert_eq!(restarted.events_after(saved_cursor, None), Ok(vec![opening]));
+    }
+
+    #[test]
+    fn two_starts_from_one_checkpoint_never_share_a_sequence() {
+        let start = 1_700_000_000_000;
+        let mut first = Tracker::new(RuleSettings::test(), None, None);
+        first.begin_journal_at(start);
+        let saved = first.checkpoint();
+        let mut openings = [60_000, 120_000].map(|elapsed| {
+            let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+            tracker.restore_checkpoint(saved.clone());
+            tracker.begin_journal_at(start + elapsed);
+            let opening = tracker.observe_pressure(pressure(elapsed, PressureLevel::Critical)).remove(0);
+            (tracker, opening)
+        });
+        let unsaved = openings[0].1.sequence;
+        let (last, opening) = &mut openings[1];
+        assert_eq!(last.events_after(unsaved, None), Err(opening.sequence));
+    }
+
+    #[test]
+    fn a_root_missed_by_the_first_scan_after_a_restart_stays_registered() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let root = process(100, 1, 10, 500);
+        tracker.observe_processes(&scan(0, vec![root.clone()]));
+        tracker.register(root.key(), Some(owner("run-1")), 0, 0).unwrap();
+        let mut restarted = Tracker::new(RuleSettings::test(), None, None);
+        restarted.restore_checkpoint(tracker.checkpoint());
+        restarted.observe_processes(&scan(1_000, Vec::new()));
+        restarted.observe_processes(&scan(2_000, vec![root.clone()]));
+        assert_eq!(restarted.explain(100, 2_000).unwrap().attribution, Attribution::RegisteredRoot);
+    }
+
+    #[test]
+    fn a_launcher_missed_by_the_opening_scan_still_replays_the_event() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let launcher = process(100, 1, 10, 500);
+        let start = tracker.cursor();
+        for tick in 0..=3 {
+            let mut listed = vec![process(101, 100, 20, 1_000 + tick * 100)];
+            if tick < 3 {
+                listed.push(launcher.clone());
+            }
+            tracker.observe_processes(&scan(tick * 1_000, listed));
+        }
+        tracker.observe_processes(&scan(4_000, vec![launcher, process(101, 100, 20, 1_300)]));
+        assert_eq!(tracker.events_after(start, tracker.live_key(100)).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_unregistered_harness_learns_which_registration_owns_it() {
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let root = process(100, 1, 10, 500);
+        tracker.observe_processes(&scan(0, vec![root.clone(), process(101, 100, 20, 500), process(200, 1, 10, 500)]));
+        tracker.register(root.key(), Some(owner("run-1")), 0, 0).unwrap();
+        let owning = |pid| tracker.owning_registration(tracker.live_key(pid).unwrap()).map(|registration| registration.root);
+        assert_eq!([100, 101, 200].map(owning), [Some(root.key()), Some(root.key()), None]);
     }
 
     #[test]
