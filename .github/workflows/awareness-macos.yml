@@ -53,14 +53,14 @@ jobs:
         working-directory: agent
         run: cargo build --release --locked --bin stats --example awareness_contention
 
-      - uses: laputa-systems/buildlib/kache-save@v0.17.0
-        with:
-          key: ${{ steps.repomod-kache.outputs.key }}
-          cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
-
       - name: Contention check
         working-directory: agent
         env:
           PROFILE: ${{ matrix.profile }}
           CYCLES: ${{ inputs.cycles }}
         run: target/release/examples/awareness_contention here "$PROFILE" "$CYCLES" target/release/stats
+
+      - uses: laputa-systems/buildlib/kache-save@v0.17.0
+        with:
+          key: ${{ steps.repomod-kache.outputs.key }}
+          cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
