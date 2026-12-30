@@ -1,4 +1,5 @@
 use crate::CollectionScope;
+use crate::awareness::host::{CpuTicks, GpuTicks, HostMemory, HostNetwork, HostReading};
 use crate::families::Family;
 use crate::model::{sequence_for, Cpu, CpuInfo, FileSystem, Load, Mem, MemoryPressure, Net, Power, Sample, SwapActivity, SystemInfo, Thousandths, Unavailable, FILESYSTEM_TYPES};
 use crate::parse::{clean_text, file_systems, statfs_facts};
@@ -91,7 +92,7 @@ fn cpu_from_ticks(per_cpu: &[[u32; 4]]) -> Option<Cpu> {
     Some(Cpu { user, system, idle, iowait: None, steal: None, total })
 }
 
-fn read_cpu() -> Option<Cpu> {
+fn read_core_ticks() -> Option<Vec<[u32; 4]>> {
     let mut count: libc::natural_t = 0;
     let mut info: libc::processor_info_array_t = std::ptr::null_mut();
     let mut info_count: libc::mach_msg_type_number_t = 0;
@@ -109,10 +110,11 @@ fn read_cpu() -> Option<Cpu> {
     };
     let bytes = words * std::mem::size_of::<libc::integer_t>();
     unsafe { libc::vm_deallocate(mach_task_self_, info as libc::vm_address_t, bytes as libc::vm_size_t) };
-    if per_cpu.is_empty() {
-        return None;
-    }
-    cpu_from_ticks(&per_cpu)
+    (!per_cpu.is_empty()).then_some(per_cpu)
+}
+
+fn read_cpu() -> Option<Cpu> {
+    cpu_from_ticks(&read_core_ticks()?)
 }
 
 #[repr(C)]
@@ -158,9 +160,11 @@ fn memory_pressure(level: i32) -> Option<MemoryPressure> {
     }
 }
 
-pub(crate) fn read_mem() -> Option<Mem> {
-    let total: u64 = sysctl_value("hw.memsize")?;
-    let page_size = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|size| *size > 0)?;
+fn page_size() -> Option<u64> {
+    u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|size| *size > 0)
+}
+
+fn read_vm() -> Option<(libc::vm_statistics64, PageCounts)> {
     let mut stats: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
     let mut count = libc::HOST_VM_INFO64_COUNT;
     let status = unsafe { libc::host_statistics64(host_port(), libc::HOST_VM_INFO64, (&mut stats as *mut libc::vm_statistics64).cast(), &mut count) };
@@ -173,6 +177,13 @@ pub(crate) fn read_mem() -> Option<Mem> {
         wired: u64::from(stats.wire_count),
         compressed: u64::from(stats.compressor_page_count),
     };
+    Some((stats, pages))
+}
+
+pub(crate) fn read_mem() -> Option<Mem> {
+    let total: u64 = sysctl_value("hw.memsize")?;
+    let page_size = page_size()?;
+    let (stats, pages) = read_vm()?;
     let swap: libc::xsw_usage = sysctl_value("vm.swapusage")?;
     Some(Mem {
         total,
@@ -381,6 +392,50 @@ pub fn system_info() -> Option<SystemInfo> {
 
 #[derive(Debug, Default)]
 pub struct Sampler;
+
+fn host_memory() -> Option<HostMemory> {
+    let total: u64 = sysctl_value("hw.memsize")?;
+    let page_size = page_size()?;
+    let (_, pages) = read_vm()?;
+    let swap: libc::xsw_usage = sysctl_value("vm.swapusage")?;
+    Some(HostMemory {
+        total_bytes: total,
+        available_bytes: available_bytes(total, &pages, page_size),
+        app_bytes: pages.internal.saturating_sub(pages.purgeable).checked_mul(page_size),
+        wired_bytes: pages.wired.checked_mul(page_size),
+        compressed_bytes: pages.compressed.checked_mul(page_size),
+        swap_total_bytes: swap.xsu_total,
+        swap_used_bytes: swap.xsu_used,
+    })
+}
+
+fn performance_cores() -> Option<u32> {
+    (bounded_u32("hw.nperflevels", 16)? > 1).then(|| bounded_u32("hw.perflevel0.logicalcpu", 4096)).flatten()
+}
+
+pub(crate) fn host_reading(mono_ms: u64, wall_ms: u64) -> HostReading {
+    let ticks = read_core_ticks();
+    HostReading {
+        mono_ms,
+        wall_ms,
+        age_ms: 0,
+        cpu: ticks.as_deref().and_then(cpu_from_ticks).map(|cpu| CpuTicks { user: cpu.user, system: cpu.system, idle: cpu.idle }),
+        cores: ticks.map(|cores| {
+            cores
+                .iter()
+                .map(|core| CpuTicks {
+                    user: u64::from(core[libc::CPU_STATE_USER as usize]) + u64::from(core[libc::CPU_STATE_NICE as usize]),
+                    system: u64::from(core[libc::CPU_STATE_SYSTEM as usize]),
+                    idle: u64::from(core[libc::CPU_STATE_IDLE as usize]),
+                })
+                .collect()
+        }),
+        performance_cores: performance_cores(),
+        memory: host_memory(),
+        networks: read_nets(false).map(|nets| nets.into_iter().map(|net| HostNetwork { id: net.id, rx_bytes: net.rx_bytes, tx_bytes: net.tx_bytes }).collect()),
+        gpu: ioreport::read_gpu().gpu.map(|gpu| GpuTicks { active: gpu.active, total: gpu.total }),
+    }
+}
 
 impl Sampler {
     pub fn sample(&mut self, scope: CollectionScope) -> Option<Sample> {

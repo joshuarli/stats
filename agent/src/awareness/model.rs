@@ -1,3 +1,4 @@
+use super::host::HostReading;
 use deser::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -451,6 +452,7 @@ pub enum Operation {
     Register,
     Unregister,
     Follow,
+    Host,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -500,11 +502,13 @@ pub struct Response {
     /// Set on follow frames and warnings: whether the collector lacks a current pressure or process sample.
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub stale: Option<bool>,
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub host: Option<HostReading>,
 }
 
 impl Response {
     pub fn ok() -> Self {
-        Self { version: PROTOCOL_VERSION, ok: true, error: None, status: None, processes: None, warnings: None, event: None, registration: None, gap_from_sequence: None, coverage: None, cursor: None, stale: None }
+        Self { version: PROTOCOL_VERSION, ok: true, error: None, status: None, processes: None, warnings: None, event: None, registration: None, gap_from_sequence: None, coverage: None, cursor: None, stale: None, host: None }
     }
 
     pub fn error(message: impl Into<String>) -> Self {
