@@ -46,9 +46,12 @@ groups, executables and shared checkouts are not attribution evidence.
 Active rules:
 
 - `host_pressure_critical`: macOS `kern.memorystatus_vm_pressure_level` critical;
-  Linux PSI memory `full avg10 >= 10` or, when `full` is absent, `some avg10 >=
-  25`. Linux thresholds are calibration candidates, not release-qualified. The
-  Linux reader reports `unknown` when only unavailable pressure data remains.
+  Linux PSI memory `full avg10 >= 10`, or `some avg10 >= 20` while `MemAvailable`
+  is below a tenth of `MemTotal`. The second condition is needed because `full`
+  excludes time in which any task runs, so CPU-bound processes hide a stall from
+  it. The Linux reader reports `unknown` when PSI is unavailable.
+  `bench/awareness-contention.sh` checks both thresholds in a disposable VM; they
+  are not yet qualified on production hosts.
 - `process_memory_growth`: three consecutive 60-second windows above 512 MiB per
   minute, measured from the process memory source (macOS physical footprint,
   otherwise resident memory). Recovery requires two sustained low windows below
