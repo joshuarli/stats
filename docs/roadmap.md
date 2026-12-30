@@ -121,7 +121,7 @@ Found on the way:
 
 What remains:
 
-1. Removing the backup, 4.1 GB, once the owner approves:
+1. Removing the backup, 4.1 GB — decision:STA-165/pre-co6:
 
    ```sh
    sh deploy/native/guest-ssh.sh 'rm -r /var/lib/stats-node/pre-co6'
@@ -323,7 +323,7 @@ Histogram `log4/1` covers integer milliseconds: exact below 8, then four equal b
 | 1C | Frame decoder, storage, comparison and `observe application` output; shared golden fixture committed first | `cloudflare/src/observe/ingest/`, `cloudflare/src/observe/core/{store,service}.ts`, `cloudflare/src/observe/{http/api,client/decode}.ts`, `cloudflare/src/observe/cloudflare/store-object.ts`, `cloudflare/src/deployments/service-compare.ts`, `cloudflare/src/{node,cloudflare}/installation.ts`, `cloudflare/src/node/observations.ts`, `cloudflare/src/cli/commands/observe.ts`, `fixtures/observe-ingest/` | `make fixtures && node cloudflare/scripts/run-tests.mjs --file test/observe/ingest.test.ts --file test/node/service-comparison.test.ts --file test/cli/verify-service.test.ts`, including one known population replayed through both paths | After 1A (shares `store.ts`) |
 | 1D | Counters, sampling and frames in both producers, version 0.3.0; then enable them for Stats' polls | `packages/producer/`, `packages/stats-producer/`, `cloudflare/test/producer/producer.test.ts`, then `cloudflare/src/node/application.ts` | `cd cloudflare && node --experimental-strip-types --test test/producer/producer.test.ts && cd .. && cargo test --locked -p stats-producer` | Starts at 1C's fixture commit; enabling waits for 1B and the deployed 1C |
 
-**Owner decisions.** Whether 50,000 rows and 96 MiB are the right cap values (`EXTERNAL_EVENT_CAP`, unconfirmed), because a busy service then keeps less than seven days of raw events. And the visibility budget: frame counts appear up to about 65 s after the work, while events keep their 5 s target.
+**Owner decisions** — decision:STA-166/limits. Whether 50,000 rows and 96 MiB are the right cap values (`EXTERNAL_EVENT_CAP`, unconfirmed), because a busy service then keeps less than seven days of raw events. And the visibility budget: frame counts appear up to about 65 s after the work, while events keep their 5 s target.
 
 #### SIG-1A results (2026-12-19)
 
