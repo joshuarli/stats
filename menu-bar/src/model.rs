@@ -243,7 +243,10 @@ fn warning_line(warning: &WarningView) -> WarningLine {
     } else if warning.stale {
         facts.push(format!("not observed for {}", format::age(warning.stale_for_ms)));
     }
-    if active && warning.rule == RuleKind::ProcessMemoryGrowth {
+    if warning.rule == RuleKind::ActiveAfterCompletion {
+        facts.push("CPU active after run ended".to_owned());
+    }
+    if active && matches!(warning.rule, RuleKind::ProcessMemoryGrowth | RuleKind::ActiveAfterCompletion) {
         facts.extend(warning.evidence.observed.map(|observed| format!("using {}", format::bytes(observed))));
     }
     facts.extend(labels(warning.owner.as_ref(), false).into_iter().map(str::to_owned));
@@ -288,6 +291,17 @@ mod tests {
         let lines = model(&fixture()).warnings();
         let shown: Vec<_> = lines.iter().map(|line| (line.title.as_str(), line.value.as_str(), line.detail.as_str(), line.severity)).collect();
         assert_eq!(shown, [("linker (4242)", "+768 MB/min", "using 1.5 GB · codex · stats · demo-lane", Some(Severity::Warning)), ("node (3131)", "", "ended · claude · usr", None)]);
+    }
+
+    #[test]
+    fn a_completed_run_warning_names_the_condition_without_a_growth_rate() {
+        let mut warning = fixture().status.active_warnings.remove(0);
+        warning.rule = RuleKind::ActiveAfterCompletion;
+        warning.evidence.rate_bytes_per_min = None;
+        let line = warning_line(&warning);
+        assert_eq!(line.title, "linker (4242)");
+        assert_eq!(line.detail, "CPU active after run ended · using 1.5 GB · codex · stats · demo-lane");
+        assert!(line.value.is_empty());
     }
 
     #[test]
