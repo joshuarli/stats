@@ -433,7 +433,86 @@ matched SHA256SUMS. Isolated `sh sync tools usr-hook` installs at
 A synthetic completed-run replay through the published Darwin hook printed
 one advisory, then stayed quiet on repeat.
 
+### Candidate macOS repeat
+
+The [ten-cycle pressure job](https://github.com/joshuarli/stats/actions/runs/53047111941/job/164260313678)
+on December 31, 2026 detected 30 of 30 regular episodes across memory,
+CPU plus memory, and combined contention. The largest regular delay was
+1.81 s. Including suspension and restart, there were 32 distinct openings
+for 32 induced episodes. Two status requests failed alongside 1,301
+successful polls, one failure each under CPU plus memory and combined
+load. The slowest successful poll took 4,325 ms. A subscriber receiving a
+warning does not guarantee that a separate status query returns promptly.
+
+On resume, pressure was 11 ms old and the process scan was 27,026 ms old.
+The reply was stale. The harness now checks both sample times against the
+resume time when a reply claims freshness, since the socket can answer
+after both readers have refreshed. It compares the original warning
+receipt with the independent sampler's timestamp after the existing hold.
+The allowed 500 ms reference skew and 5 s delivery bound are unchanged.
+
+The [growth job](https://github.com/joshuarli/stats/actions/runs/53052009474/job/164276443144)
+reported both growing children and their owners while still running, at
+182.71 s idle and 185.91 s with CPU load. Both owner queries succeeded.
+
+The [viewer check](https://github.com/joshuarli/stats/actions/runs/53052009474/job/164276442971)
+at `f0230da7` kept all 21 workers alive and observed pressure in all 74
+loaded samples. The slowest of 20 clicks with a responsive collector took
+1,866 ms. The slowest of 54 with a delayed collector took 1,887 ms.
+Warnings reached the popup within 2,499 ms. Recovery took 1,211 ms.
+No old reply appeared live, no request overlapped and no warning regressed.
+The check includes locating the RAM control, pressing it and reading the
+popup. Each press has only the remainder of the 2,000 ms budget.
+
+Earlier trials saw intermittent accessibility failures, including a
+[missing popup](https://github.com/joshuarli/stats/actions/runs/53047111941/job/164260313674)
+and [delayed clicks and warnings](https://github.com/joshuarli/stats/actions/runs/53050449082/job/164271258441).
+The viewer now creates buttons after AppKit launch, uses a solid backdrop,
+refreshes immediately on opening and exposes the summary on the panel
+and canvas. The passing run establishes a canary baseline. Check for
+recurrence in real sessions, including under launchd.
+
 ## Soak, rollout and rollback
+
+On December 31 both hosts fast-forwarded usr to [27ac10a4](https://github.com/joshuarli/usr/pull/529).
+The installed hooks matched the extracted Darwin and x86-64 Linux binaries
+of the [pinned release](https://github.com/joshuarli/usr/releases/tag/usr-hook-release-61c1be4bcb40904540bfca6269dbdb2f46bfb95a).
+The previous binaries are in `~/.local/share/stats-agent/previous/20261231/`.
+
+On `sentry` the collector from `35ad2829` and viewer from `f0230da7`
+match the respective production sources at merge `4f77dbf3`. Their
+installed SHA-256 digests are
+`13922a9eefdff43680663f5e7f88184c63d5b98e058f63bab94a6e234524b015`
+and `8e611ad0ab83d1dd6e09b0044d358b058a455f443d9f5ce8b0a7dcd18fcb45d1`.
+The first fresh recorder sample for collector checksum `1962520840`
+was 2026-12-31 23:23:16 UTC. Both hosts reported new receiver timestamps
+after the collector restart. Both accepted running and completed reports
+for one process identity and then unregistered it.
+
+The first viewer restart with `kickstart` hit a launch constraint despite
+a valid on-disk signature. Reloading the LaunchAgent succeeded. The previous
+collector stayed up as its scan count advanced from 6,934 to 6,946.
+The viewer then stayed up through collector replacement. With a second
+viewer suspended and then terminated, the new collector advanced from
+28 scans to 32 and then 34, with fresh status throughout. A real login
+transition is still unverified.
+
+For upgrades and rollback on this Mac, verify the staged binary with
+`codesign --verify --strict`. Use `launchctl bootout` on the affected GUI
+service and wait until `launchctl print` no longer finds it before
+bootstrapping the existing plist. Bootstrapping while the previous process
+is still exiting can return error 5. Replace each binary by rename in
+`~/.local/bin`, retaining the saved copies. Confirm the PID, executable
+digest and fresh `stats status --json` after loading.
+
+Threadripper's [inventory](https://github.com/joshuarli/iac/pull/99)
+selects `35ad2829fcf7`, rollback `ce6255eb02c1`. The running executable
+matched the qualified static binary above. Running and completed reports
+for the same process identity succeeded, followed by unregister. The
+recorder captured checksum `1769085601` at 21:39:49 UTC. Host telemetry
+is reporting, but pressure remains unknown. No Linux soak time counts yet.
+Run the deployment command on Threadripper itself. IaC selects local
+transport there, so running it elsewhere targets the wrong machine.
 
 On 2026-12-31 from 01:50 through 20:52:07 UTC, the macOS recorder captured
 38 samples of build checksum `2821336342`. None was null or stale. The
