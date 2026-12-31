@@ -306,8 +306,7 @@ zero PID-reuse errors and zero automatic terminations. The results are below.
 
 ## Qualification results (2026-12-31)
 
-**Not qualified yet:** neither seven-day soak is complete, and hook p95 has not been
-measured on a quiet host.
+**Not qualified yet:** neither seven-day soak is complete.
 
 | Check | Where | Result |
 | --- | --- | --- |
@@ -318,6 +317,9 @@ measured on a quiet host.
 | Live warning to a working agent, uploads failing | Claude Code and Codex on macOS, Claude Code on the Threadripper | Each session was told of its own growing process while the command ran |
 | Shared socket, read by another user in a container | Threadripper | That user saw host pressure and its own processes only |
 | Collector CPU, 711 processes | Threadripper | 0.32% of a core, down from 0.8% before each process was read once per scan |
+| Collector CPU, 617 processes | macOS, quiet host | 0.31% of a core, and 0.35% for the whole agent; the collector used 0.48% before each scan was halved. Resident size 12 MiB |
+| The same during a release and a debug build | macOS | 0.02 s of CPU for the whole agent in 6 s, 375 processes, no warning |
+| Healthy hook, beside three others as Claude Code runs them | macOS, quiet host, 480 runs each | Median 2.1 ms more; p95 35.6 ms with it and 37.2 ms without |
 
 The first macOS run failed: one warning took 28.4 s and another 5.6 s. The
 LaunchAgent ran the agent in the background scheduling band. It is now an
