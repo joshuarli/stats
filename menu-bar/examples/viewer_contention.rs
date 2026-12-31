@@ -121,6 +121,7 @@ struct Accessibility {
     copy: Copy,
     perform: Perform,
     viewer: Element,
+    pid: libc::pid_t,
 }
 
 impl Accessibility {
@@ -145,9 +146,10 @@ impl Accessibility {
         };
         // SAFETY: it takes no arguments.
         assert!(unsafe { trusted() } != 0, "this program may not control other programs");
+        let pid = viewer.id() as libc::pid_t;
         // SAFETY: it takes any PID and returns one reference, which this takes.
-        let viewer = unsafe { Retained::from_raw(create(viewer.id() as libc::pid_t)) };
-        Self { copy, perform, viewer: viewer.expect("an accessibility element") }
+        let viewer = unsafe { Retained::from_raw(create(pid)) };
+        Self { copy, perform, viewer: viewer.expect("an accessibility element"), pid }
     }
 
     fn attribute(&self, element: &AnyObject, name: &str) -> Option<Element> {
@@ -202,10 +204,62 @@ impl Accessibility {
     fn reopen(&self) -> (Instant, Duration, String) {
         self.click();
         wait(|| self.popup().is_none().then_some(())).expect("the popup did not close");
+        let before = self.usage();
         let clicked = Instant::now();
         self.click();
-        let popup = wait(|| self.popup()).expect("the popup did not open");
-        (clicked, clicked.elapsed(), popup)
+        let pressed = clicked.elapsed();
+        let mut reads = Vec::new();
+        let popup = wait(|| {
+            let started = Instant::now();
+            let popup = self.popup();
+            reads.push(started.elapsed().as_millis());
+            popup
+        });
+        let took = clicked.elapsed();
+        if took > CLICK_LIMIT / 4 {
+            let after = self.usage();
+            let late = LATE.lock().unwrap().iter().filter(|(woke, _)| *woke >= clicked).map(|(_, late)| late.as_millis()).max().unwrap_or(0);
+            println!(
+                "     slow click, {} ms: press {} ms, reads {reads:?} ms, this program woke up to {late} ms late, viewer used {} ms CPU, {} page-ins and {} faults",
+                took.as_millis(),
+                pressed.as_millis(),
+                (after.0 - before.0) / 1_000_000,
+                after.1 - before.1,
+                after.2 - before.2
+            );
+        }
+        (clicked, took, popup.expect("the popup did not open"))
+    }
+
+    /// The viewer's CPU time in nanoseconds, page-ins and page faults.
+    // libc points to another crate for these three names, which work as they are.
+    #[allow(deprecated)]
+    fn usage(&self) -> (u64, i32, i32) {
+        // SAFETY: the structure holds only integers, and the kernel writes at most its size.
+        let (usage, timebase) = unsafe {
+            let mut usage: libc::proc_taskinfo = std::mem::zeroed();
+            let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
+            assert_eq!(libc::proc_pidinfo(self.pid, libc::PROC_PIDTASKINFO, 0, (&raw mut usage).cast(), size), size);
+            let mut timebase = libc::mach_timebase_info { numer: 0, denom: 0 };
+            libc::mach_timebase_info(&raw mut timebase);
+            (usage, timebase)
+        };
+        let nanoseconds = (usage.pti_total_user + usage.pti_total_system) * u64::from(timebase.numer) / u64::from(timebase.denom);
+        (nanoseconds, usage.pti_pageins, usage.pti_faults)
+    }
+}
+
+/// When a thread of this program that sleeps 20 ms at a time woke more than 20 ms late, and by how much.
+static LATE: Mutex<Vec<(Instant, Duration)>> = Mutex::new(Vec::new());
+
+fn watch_own_delay() {
+    loop {
+        let asleep = Instant::now();
+        sleep(Duration::from_millis(20));
+        let late = asleep.elapsed().saturating_sub(Duration::from_millis(20));
+        if late > Duration::from_millis(20) {
+            LATE.lock().unwrap().push((Instant::now(), late));
+        }
     }
 }
 
@@ -391,6 +445,7 @@ fn main() -> ExitCode {
         unsafe { libc::signal(signal, stop as extern "C" fn(libc::c_int) as libc::sighandler_t) };
     }
 
+    thread::spawn(watch_own_delay);
     let socket = std::env::temp_dir().join("viewer.sock");
     let _ = std::fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket).unwrap();
