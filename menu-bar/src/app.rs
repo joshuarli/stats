@@ -232,7 +232,7 @@ impl Canvas {
     }
 
     fn paint(&self) {
-        if self.ivars().interactive && !dark() {
+        if self.ivars().interactive {
             ns_color(Hue::Background.into()).setFill();
             NSBezierPath::fillRect(self.bounds());
         }
@@ -420,8 +420,7 @@ impl App {
         self.panel.setFrame_display(NSRect::new(NSPoint::new(x, y), size), false);
         self.open = Some(kind);
         self.canvas.show(scene);
-        // The tracking area is active without keyboard focus. Keep the foreground app key.
-        self.panel.orderFrontRegardless();
+        self.panel.makeKeyAndOrderFront(None);
         self.pending = self.in_flight;
         self.refresh();
     }
@@ -456,10 +455,7 @@ fn make_panel(mtm: MainThreadMarker, canvas: &Canvas) -> Retained<NSPanel> {
     panel.setBackgroundColor(Some(&NSColor::clearColor()));
     panel.setHasShadow(true);
 
-    let backdrop = NSVisualEffectView::new(mtm);
-    backdrop.setMaterial(NSVisualEffectMaterial::Titlebar);
-    backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    backdrop.setState(NSVisualEffectState::Active);
+    let backdrop = NSView::new(mtm);
     backdrop.setWantsLayer(true);
     // SAFETY: a layer-backed view has a CALayer, which has these properties.
     unsafe {
