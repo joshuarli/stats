@@ -79,19 +79,25 @@ mod imp {
         bounded_name(&String::from_utf8_lossy(&raw))
     }
 
-    fn list_pids() -> Option<Vec<u32>> {
+    // From <sys/proc_info.h>.
+    const PROC_ALL_PIDS: u32 = 1;
+    const PROC_UID_ONLY: u32 = 4;
+
+    /// The PIDs of `user`, by effective user, or every PID.
+    fn list_pids(user: Option<u32>) -> Option<Vec<u32>> {
+        let (kind, argument) = user.map_or((PROC_ALL_PIDS, 0), |user| (PROC_UID_ONLY, user));
         let mut capacity = 1024usize;
         for _ in 0..4 {
-            let bytes = libc::c_int::try_from(capacity.checked_mul(std::mem::size_of::<libc::pid_t>())?).ok()?;
             let mut pids = vec![0 as libc::pid_t; capacity];
+            let bytes = libc::c_int::try_from(std::mem::size_of_val(pids.as_slice())).ok()?;
             // SAFETY: the buffer holds `bytes` writable bytes and outlives the call.
-            let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
-            if count <= 0 {
+            let written = unsafe { libc::proc_listpids(kind, argument, pids.as_mut_ptr().cast(), bytes) };
+            if written <= 0 {
                 return None;
             }
-            let count = count as usize;
+            let count = written as usize / std::mem::size_of::<libc::pid_t>();
             if count < capacity {
-                return Some(pids[..count].into_iter().filter(|pid| **pid > 0).map(|pid| *pid as u32).collect());
+                return Some(pids[..count].iter().filter(|pid| **pid > 0).map(|pid| *pid as u32).collect());
             }
             capacity = capacity.saturating_mul(2);
         }
@@ -133,6 +139,8 @@ mod imp {
     }
 
     struct Rusage {
+        /// When the process started, on the `mach_absolute_time` clock.
+        started_ticks: u64,
         resident: Option<u64>,
         footprint: Option<u64>,
         cpu_time_ns: Option<u64>,
@@ -153,6 +161,12 @@ mod imp {
         u64::try_from(u128::from(ticks) * u128::from(numer) / u128::from(denom)).ok()
     }
 
+    #[expect(deprecated, reason = "libc points to the mach2 crate; one call does not justify a dependency")]
+    fn ticks() -> u64 {
+        // SAFETY: mach_absolute_time takes no arguments and has no preconditions.
+        unsafe { libc::mach_absolute_time() }
+    }
+
     fn rusage(pid: u32) -> Option<Rusage> {
         // SAFETY: rusage_info_v2 is a C struct of integers, for which zero bytes are valid.
         let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
@@ -162,6 +176,7 @@ mod imp {
             return None;
         }
         Some(Rusage {
+            started_ticks: info.ri_proc_start_abstime,
             resident: Some(info.ri_resident_size),
             footprint: Some(info.ri_phys_footprint),
             cpu_time_ns: ticks_to_ns(info.ri_user_time.saturating_add(info.ri_system_time)),
@@ -183,22 +198,24 @@ mod imp {
         let started = std::time::Instant::now();
         let mono_ms = monotonic_ms()?;
         let wall_ms = wall_ms()?;
-        let pids = list_pids()?;
-        let listed = pids.len() as u32;
-        let mut denied = 0u32;
+        let scan_ticks = ticks();
+        let listed = list_pids(None)?.len() as u32;
+        // SAFETY: geteuid takes no arguments and cannot fail.
+        let user = unsafe { libc::geteuid() };
+        // The kernel lets only root read another user's process.
+        let pids = list_pids((user != 0).then_some(user))?;
+        let mut denied = listed.saturating_sub(pids.len() as u32);
         let mut processes = Vec::with_capacity(pids.len());
         for pid in pids {
-            let Some(before) = bsd(pid) else {
+            let Some(process) = bsd(pid) else {
                 denied += 1;
                 continue;
             };
             let rusage = rusage(pid);
             let task = if rusage.is_none() { taskinfo(pid) } else { None };
-            let Some(after) = bsd(pid) else {
-                denied += 1;
-                continue;
-            };
-            if before.start_usec != after.start_usec || before.ppid != after.ppid || before.uid != after.uid {
+            // A process that started before this scan held the PID through both reads.
+            let same = rusage.as_ref().is_some_and(|info| info.started_ticks < scan_ticks) || process_start(pid) == Some(process.start_usec);
+            if !same {
                 denied += 1;
                 continue;
             }
@@ -214,11 +231,11 @@ mod imp {
             };
             processes.push(ProcessSnapshot {
                 pid,
-                ppid: after.ppid,
-                pgid: after.pgid,
-                uid: after.uid,
-                start: before.start_usec,
-                name: after.name,
+                ppid: process.ppid,
+                pgid: process.pgid,
+                uid: process.uid,
+                start: process.start_usec,
+                name: process.name,
                 footprint_bytes,
                 resident_bytes,
                 peak_bytes: None,

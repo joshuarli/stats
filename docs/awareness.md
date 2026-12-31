@@ -17,8 +17,9 @@ rollback.
 A process identity is `{ pid, start }`, where `start` is the kernel start value
 in the reader's native precision: microseconds since the epoch on macOS
 (`pbi_start_tvsec`/`pbi_start_tvusec`) and clock ticks since boot on Linux
-(`/proc/PID/stat` field 22). PIDs are never identity on their own. On macOS every
-scan validates the start value around the counter read. On Linux it reads every
+(`/proc/PID/stat` field 22). PIDs are never identity on their own. On macOS a
+process that started before the scan did held its PID through every read; for a newer
+one the scan checks the start value again after reading the counters. On Linux it reads every
 field through one open `/proc/PID`, which cannot reach a later process with the same
 PID. A changed PID or failed read is reported as denied/missing coverage, never as a
 new process with zero usage. A process belongs to its effective user on both systems.
