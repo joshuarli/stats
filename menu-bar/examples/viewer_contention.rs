@@ -7,10 +7,11 @@
 use std::ffi::{CStr, OsStr, c_void};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitCode};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering::SeqCst};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
@@ -24,8 +25,8 @@ use stats::awareness::model::{Operation, ProcessView, Request, Response, StatusS
 const CYCLES: usize = 20;
 const CLICK_LIMIT: Duration = Duration::from_secs(2);
 const UPDATE_LIMIT: Duration = Duration::from_secs(5);
-/// Below the viewer's five-second timeout, so that a round of three requests takes 12 seconds.
-const SLOW_REPLY_MS: u64 = 4_000;
+/// Below the viewer's five-second timeout, while a round of three requests outlasts its ten-second age limit.
+const SLOW_REPLY_MS: u64 = 3_500;
 const HOLD_BYTES: u64 = 512 << 20;
 
 #[derive(Deserialize)]
@@ -57,7 +58,7 @@ impl Collector {
             if self.stopped.load(SeqCst) {
                 return;
             }
-            let response = self.answer(&stream, &fixture);
+            let Some(response) = self.answer(&stream, &fixture) else { continue };
             sleep(Duration::from_millis(self.delay_ms.load(SeqCst)));
             listener.set_nonblocking(true).unwrap();
             waiting = listener.accept().ok().map(|(stream, _)| stream);
@@ -69,9 +70,12 @@ impl Collector {
         }
     }
 
-    fn answer(&self, stream: &UnixStream, fixture: &Fixture) -> Response {
+    /// None for a client that ended before it asked.
+    fn answer(&self, stream: &UnixStream, fixture: &Fixture) -> Option<Response> {
         let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line).unwrap();
+        if BufReader::new(stream).read_line(&mut line).ok()? == 0 {
+            return None;
+        }
         let request: Request = deser_json::from_str(line.trim()).unwrap();
         let mut response = Response::ok();
         match request.op {
@@ -87,16 +91,16 @@ impl Collector {
             Operation::Host => response.host = fixture.hosts.first().cloned(),
             other => panic!("the viewer asked for {other:?}"),
         }
-        response
+        Some(response)
     }
 
     fn publish(&self) -> u64 {
         self.event.fetch_add(1, SeqCst) + 1
     }
 
-    /// How long ago the newest status that carried `event` was read.
-    fn age(&self, event: u64) -> Duration {
-        self.sent.lock().unwrap().iter().rev().find(|(sent, _)| *sent == event).expect("an event that was sent").1.elapsed()
+    /// How old the newest status that carried `event` was at `time`.
+    fn age(&self, event: u64, time: Instant) -> Duration {
+        self.sent.lock().unwrap().iter().rev().find(|(sent, _)| *sent == event).map(|(_, read)| time.saturating_duration_since(*read)).expect("an event that was sent")
     }
 
     fn stop(&self, socket: &Path) {
@@ -194,14 +198,14 @@ impl Accessibility {
         None
     }
 
-    /// Closes the popup and opens it again. The time is from the second click to readable text.
-    fn reopen(&self) -> Duration {
+    /// Closes the popup and opens it again. Returns when it was clicked open, how long the text took and the text.
+    fn reopen(&self) -> (Instant, Duration, String) {
         self.click();
         wait(|| self.popup().is_none().then_some(())).expect("the popup did not close");
         let clicked = Instant::now();
         self.click();
-        wait(|| self.popup()).expect("the popup did not open");
-        clicked.elapsed()
+        let popup = wait(|| self.popup()).expect("the popup did not open");
+        (clicked, clicked.elapsed(), popup)
     }
 }
 
@@ -216,8 +220,8 @@ fn wait<T>(mut check: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
-fn shown_event(popup: &str) -> u64 {
-    popup.split_once("event").and_then(|(_, rest)| rest.split(' ').next()).unwrap().parse().unwrap()
+fn shown_event(popup: &str) -> Option<u64> {
+    popup.split_once("event")?.1.split(' ').next()?.parse().ok()
 }
 
 /// The sample age in seconds and whether the popup calls it live.
@@ -244,9 +248,9 @@ fn check(phase: &str, collector: &Collector, screen: &Accessibility, load: &mut 
     let (mut clicks, mut updates) = (Vec::new(), Vec::new());
     for _ in 0..CYCLES {
         let (event, published) = (collector.publish(), Instant::now());
-        let shown = wait(|| screen.popup().filter(|popup| shown_event(popup) == event));
+        let shown = wait(|| screen.popup().filter(|popup| shown_event(popup) == Some(event)));
         updates.push(if shown.is_some() { published.elapsed() } else { Duration::MAX });
-        clicks.push(screen.reopen());
+        clicks.push(screen.reopen().1);
         load.sample();
     }
     let mut passed = report(&format!("{phase}: click to popup"), clicks, CLICK_LIMIT);
@@ -257,27 +261,31 @@ fn check(phase: &str, collector: &Collector, screen: &Accessibility, load: &mut 
     // Long enough for the popup to show the reply of a slow round.
     while slow.elapsed() < Duration::from_millis(7 * SLOW_REPLY_MS) {
         collector.publish();
-        clicks.push(screen.reopen());
-        let popup = screen.popup().unwrap();
-        let event = shown_event(&popup);
-        let (shown, live) = shown_age(&popup).unwrap_or_else(|| panic!("no age in {popup:?}"));
-        ages.push((collector.age(event).as_secs_f64(), shown, live));
+        let (clicked, took, popup) = screen.reopen();
+        clicks.push(took);
+        let (Some(event), Some((shown, live))) = (shown_event(&popup), shown_age(&popup)) else {
+            passed = expect(false, &format!("the popup lost its warning or its age: {popup:?}"));
+            break;
+        };
+        ages.push((collector.age(event, clicked).as_secs_f64(), took.as_secs_f64(), shown as f64, live));
         events.push(event);
         load.sample();
         sleep(Duration::from_millis(250));
     }
-    println!("     {phase}: real age, shown age and whether live: {ages:.1?}");
+    println!("     {phase}: age at the click, click time, age shown and whether live: {ages:.1?}");
     passed &= report(&format!("{phase}: click to popup, collector slow"), clicks, CLICK_LIMIT);
     passed &= expect(ages.iter().any(|(real, ..)| *real > 11.0), "a sample grew too old while the collector was slow");
-    passed &= expect(ages.iter().all(|(real, _, live)| !live || *real <= 11.0), "none older than 10 s was called live");
-    passed &= expect(ages.iter().all(|(real, shown, _)| *real - *shown as f64 <= 2.0), "the age shown was the real one");
+    passed &= expect(ages.iter().all(|(real, .., live)| !live || *real <= 10.5), "none older than 10 s was called live");
+    // The age shown is rounded down, and the last fast rounds may have sent the same event twice.
+    passed &= expect(ages.iter().all(|(real, took, shown, _)| *shown >= real - 1.5 && *shown <= real + took + 3.0), "the age shown was the real one");
 
     collector.delay_ms.store(0, SeqCst);
     let (event, published) = (collector.publish(), Instant::now());
     let recovered = wait(|| {
         let popup = screen.popup()?;
-        events.push(shown_event(&popup));
-        (shown_event(&popup) == event && shown_age(&popup)?.1).then_some(())
+        let shown = shown_event(&popup)?;
+        events.push(shown);
+        (shown == event && shown_age(&popup)?.1).then_some(())
     });
     println!("     {phase}: recovered {} ms after the collector", published.elapsed().as_millis());
     // The round in flight may still wait for one slow reply.
@@ -306,7 +314,7 @@ struct Load {
 impl Load {
     fn start(program: &OsStr) -> Self {
         let count = sysctl(c"hw.memsize") * 3 / 2 / HOLD_BYTES;
-        let workers = (0..count).map(|index| Command::new(program).args(["worker", "hold", &index.to_string()]).spawn().unwrap()).collect();
+        let workers = (0..count).map(|index| spawn(Command::new(program).args(["worker", "hold", &index.to_string()]))).collect();
         wait(|| (pressure() > 1).then_some(())).expect("the host is not under memory pressure");
         println!("     {count} workers on {} CPUs", sysctl(c"hw.ncpu"));
         Self { workers: Children(workers), levels: Vec::new() }
@@ -330,6 +338,30 @@ fn pressure() -> u64 {
     sysctl(c"kern.memorystatus_vm_pressure_level")
 }
 
+/// The process group of every child, or 0 before the first.
+static GROUP: AtomicI32 = AtomicI32::new(0);
+
+fn spawn(command: &mut Command) -> Child {
+    let child = command.process_group(GROUP.load(SeqCst)).spawn().unwrap();
+    let _ = GROUP.compare_exchange(0, child.id() as libc::pid_t, SeqCst, SeqCst);
+    child
+}
+
+/// Ends the children where `Drop` cannot: on a signal, and on a panic, which aborts a release build.
+fn kill_group() {
+    let group = GROUP.load(SeqCst);
+    if group != 0 {
+        // SAFETY: kill takes no pointer and may be called from a signal handler.
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+    }
+}
+
+extern "C" fn stop(signal: libc::c_int) {
+    kill_group();
+    // SAFETY: _exit may be called from a signal handler.
+    unsafe { libc::_exit(128 + signal) }
+}
+
 /// Children that end with this program.
 #[derive(Default)]
 struct Children(Vec<Child>);
@@ -349,15 +381,15 @@ fn main() -> ExitCode {
         eprintln!("usage: viewer_contention VIEWER AWARENESS_CONTENTION");
         return ExitCode::from(2);
     };
-    // A release build aborts on a panic without dropping the children.
-    // SAFETY: setpgid and kill take no pointer. The children join this process's own group.
-    assert_eq!(unsafe { libc::setpgid(0, 0) }, 0);
     let print = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
         print(panic);
-        // SAFETY: as above.
-        unsafe { libc::kill(0, libc::SIGKILL) };
+        kill_group();
     }));
+    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: the handler makes only calls that are allowed in one.
+        unsafe { libc::signal(signal, stop as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+    }
 
     let socket = std::env::temp_dir().join("viewer.sock");
     let _ = std::fs::remove_file(&socket);
@@ -366,16 +398,16 @@ fn main() -> ExitCode {
     let passed = thread::scope(|scope| {
         scope.spawn(|| collector.serve(&listener));
         let passed = {
-            let viewer = Children(vec![Command::new(viewer).arg("--socket").arg(&socket).spawn().unwrap()]);
+            let viewer = Children(vec![spawn(Command::new(viewer).arg("--socket").arg(&socket))]);
             let screen = Accessibility::open(&viewer.0[0]);
             if wait(|| screen.memory_item()).is_none() {
                 screen.describe(&screen.viewer, 0);
                 panic!("the viewer has no RAM item");
             }
             screen.click();
-            if wait(|| screen.popup()).is_none() {
+            if wait(|| screen.popup().filter(|popup| shown_event(popup).is_some())).is_none() {
                 screen.describe(&screen.viewer, 0);
-                panic!("the RAM item opened no popup");
+                panic!("the RAM item opened no popup with a warning");
             }
             check("idle", &collector, &screen, &mut Load::default()) & check("contention", &collector, &screen, &mut Load::start(load))
         };
