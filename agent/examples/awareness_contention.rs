@@ -740,11 +740,11 @@ mod check {
             self.figures.restart();
             let load = platform::exhaust_memory();
             let opened = self.supervisor.critical(start).map(|(at, _)| at);
-            let latency = self.expect_in_time(opened);
             signal(&self.agent, libc::SIGSTOP);
             let stopped = now();
             let answered = status().is_some();
             sleep(Duration::from_secs(20));
+            let latency = self.expect_in_time(opened);
             let resume_ms = stats::awareness::platform::monotonic_ms().expect("collector clock");
             signal(&self.agent, libc::SIGCONT);
             let resumed = now();
@@ -775,8 +775,9 @@ mod check {
             self.figures.restart();
             let load = platform::exhaust_memory();
             let opened = self.supervisor.critical(start);
-            let latency = self.expect_in_time(opened.as_ref().map(|(at, _)| *at));
             sleep(Duration::from_secs(3));
+            // A warning can arrive just before the independent sampler records the crossing.
+            let latency = self.expect_in_time(opened.as_ref().map(|(at, _)| *at));
             self.agent.kill().unwrap();
             self.agent.wait().unwrap();
             let killed = now();
