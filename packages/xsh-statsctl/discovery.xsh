@@ -3,7 +3,7 @@ use projects
 use hosts
 
 ## Read-only commands supported by the authenticated proxy.
-export enum Query { Projects, Hosts(Str?) }
+export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?) }
 
 ## A validated loopback request.
 export type Request = {origin: Str, query: Query, machine: Bool}
@@ -12,6 +12,37 @@ pure command_name(query: Query) -> Str {
   match query {
     Projects => "projects"
     Hosts(_) => "hosts"
+    Retired(_, _, _) => "hosts"
+  }
+}
+
+pure encode_query(value: Str) -> Str {
+  var encoded = ""
+  for char in value {
+    if char in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*-._" {
+      encoded = encoded + char
+    } else if char == " " {
+      encoded = encoded + "+"
+    } else {
+      let hex = bytes.from_text(char).hex().upper()
+      for i in range(hex.byte_len() / 2) { encoded = encoded + "%" + hex[i * 2..i * 2 + 2] }
+    }
+  }
+  encoded
+}
+
+## Construct the resource path and encode retired-host query parameters.
+export pure resource(query: Query) -> Str {
+  match query {
+    Projects => "/api/v1/projects"
+    Hosts(_) => "/api/v1/hosts"
+    Retired(name, limit, before) => {
+      var params: List[Str] = []
+      if let value = name { params = params.push("name=" + encode_query(value)) }
+      if let value = limit { params = params.push(f"limit={value}") }
+      if let value = before { params = params.push("before=" + encode_query(value)) }
+      "/api/v1/hosts/retired?" + params.join("&")
+    }
   }
 }
 
@@ -30,11 +61,18 @@ proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, E
   Ok(status)
 }
 
+## Report a command option error in the statsctl output format.
+export proc usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
+  if machine { print (json.encode(envelope(origin, "hosts").set("error", {code: "usage", message: message}))?) }
+  eprint f"statsctl: {message}"
+  Ok(2)
+}
+
 ## Read one discovery resource, preserving the statsctl exit and output conventions.
 export proc read(cli: Request) -> Result[Int, Error] {
   let origin = cli.origin
   let command = command_name(cli.query)
-  let path = "/api/v1/" + command
+  let path = resource(cli.query)
   let url = origin + path
   let request = {url: url, method: "GET", headers: [{name: "Accept", value: "application/json"}],
     timeout: 15s, redirects: 0, redirect_limit: "return", max_body_bytes: 1048576, truncate_body: true}
@@ -72,7 +110,8 @@ export proc read(cli: Request) -> Result[Int, Error] {
   guard let data = json.decode(body) else { return reject(cli, "malformed_json", f"{path} did not return valid JSON", 4) }
   let result_data = match cli.query {
     Projects => projects.render(data, cli.machine)
-    Hosts(name) => hosts.render(data, cli.machine, name)
+    Hosts(name) => hosts.render(data, cli.machine, name, false)
+    Retired(_, _, _) => hosts.render(data, cli.machine, null, true)
   }
   guard let payload = result_data else {
     return reject(cli, "contract", f"{path} did not match the telemetry contract", 4)

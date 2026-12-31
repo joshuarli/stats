@@ -34,6 +34,9 @@ if args.len() > 0 and args[0] in ["projects", "hosts"] {
   var name: Str? = null
   var machine = false
   var origin = ""
+  var retired = false
+  var limit: Str? = null
+  var before: Str? = null
   var i = 1
   while i < args.len() {
     if args[i] == "--json" and !machine {
@@ -41,11 +44,19 @@ if args.len() > 0 and args[0] in ["projects", "hosts"] {
     } else if args[0] == "hosts" and args[i] == "--name" and name == null and i + 1 < args.len() {
       i = i + 1
       name = args[i]
+    } else if args[0] == "hosts" and args[i] == "--retired" and !retired {
+      retired = true
+    } else if args[0] == "hosts" and args[i] == "--limit" and limit == null and i + 1 < args.len() {
+      i = i + 1
+      limit = args[i]
+    } else if args[0] == "hosts" and args[i] == "--before" and before == null and i + 1 < args.len() {
+      i = i + 1
+      before = args[i]
     } else if args[i] == "--origin" and origin == "" and i + 1 < args.len() {
       i = i + 1
       origin = args[i]
     } else {
-      eprint "usage: statsctl (projects | hosts [--name NAME]) --origin http://localhost:PORT [--json]"
+      eprint "usage: statsctl (projects | hosts [--name NAME] [--retired [--limit N] [--before CURSOR]]) --origin http://localhost:PORT [--json]"
       exit 2
     }
     i = i + 1
@@ -54,11 +65,21 @@ if args.len() > 0 and args[0] in ["projects", "hosts"] {
     eprint "expected an authenticated loopback proxy with an explicit port"
     exit 2
   }
-  let query: discovery.Query = if args[0] == "projects" { .Projects } else { .Hosts(name) }
+  if !retired and (limit != null or before != null) {
+    exit (discovery.usage(origin, machine, "--limit and --before need --retired")?)
+  }
+  var limit_value: Int? = null
+  if let value = limit {
+    if !rx"^[0-9]{1,3}$".matches(value) or (value.parse_int() ?? 0) < 1 or (value.parse_int() ?? 0) > 500 {
+      exit (discovery.usage(origin, machine, "--limit must be from 1 to 500")?)
+    }
+    limit_value = value.parse_int()?
+  }
+  let query: discovery.Query = if args[0] == "projects" { .Projects } else if retired { .Retired(name, limit_value, before) } else { .Hosts(name) }
   exit (discovery.read(discovery.Request(origin: origin, query: query, machine: machine))?)
 }
 if args.len() != 2 {
-  eprint "usage: statsctl (projects | hosts [--name NAME]) --origin http://localhost:PORT [--json] | PORT HOST_ID"
+  eprint "usage: statsctl (projects | hosts [--name NAME] [--retired [--limit N] [--before CURSOR]]) --origin http://localhost:PORT [--json] | PORT HOST_ID"
   exit 2
 }
 latest(args[0].parse_int()?, args[1])?
