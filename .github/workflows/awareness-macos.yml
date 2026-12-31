@@ -95,6 +95,9 @@ jobs:
 
       - name: Build the viewer
         working-directory: menu-bar
+        env:
+          # kache adds linker options in clang's spelling, which this crate's lld rejects.
+          RUSTC_WRAPPER: ""
         run: cargo build --release --locked --bin stats-menu-bar --example viewer_contention
 
       - name: Viewer check
