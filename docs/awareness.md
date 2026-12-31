@@ -25,8 +25,9 @@ PID. A changed PID or failed read is reported as denied/missing coverage, never 
 new process with zero usage. A process belongs to its effective user on both systems.
 Peak memory is reported on Linux only, for processes of at least 256 MiB. A process is
 named by its executable; on macOS one named after a version, as in
-`claude/versions/2.1.0`, gets its program's name instead. A Linux service may not read
-another user's executable path, so there the version stays.
+`claude/versions/2.1.0`, gets its program's name instead. The version stays
+when the executable has been deleted, as an update may do, and on Linux, where the
+service may not read another user's executable path.
 
 A warning has a stable episode `id`, rule, severity, sequence, monotonic and wall
 times, `subject` (when process-scoped), bounded owner labels, and `evidence`.

@@ -518,6 +518,16 @@ mod tests {
         assert_eq!(imp::versioned_program("/Users/a/claude/2.1.0", "2.1.0"), None);
         assert_eq!(imp::versioned_program("/versions/2.1.0", "2.1.0"), None);
         assert_eq!(imp::versioned_program("", "2.1.0"), None, "the process exited");
+
+        let versions = std::env::temp_dir().join(format!("demo-{}/versions", std::process::id()));
+        std::fs::create_dir_all(&versions).unwrap();
+        std::fs::copy("/bin/sleep", versions.join("2.1.0")).unwrap();
+        let mut child = std::process::Command::new(versions.join("2.1.0")).arg("60").spawn().unwrap();
+        let name = scan_processes().unwrap().processes.into_iter().find(|process| process.pid == child.id()).map(|process| process.name);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        std::fs::remove_dir_all(versions.parent().unwrap()).unwrap();
+        assert_eq!(name, Some(format!("demo-{}", std::process::id())));
     }
 
     #[test]
