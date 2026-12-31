@@ -273,7 +273,7 @@ define_class!(
     impl Delegate {
         #[unsafe(method(tick:))]
         fn tick(&self, _timer: &NSTimer) {
-            with_app(App::refresh);
+            with_app(App::tick);
         }
 
         #[unsafe(method(systemDidWake:))]
@@ -324,7 +324,15 @@ fn with_app(change: impl FnOnce(&mut App)) {
 }
 
 impl App {
-    /// Keeps one request in flight; a tick that finds one is dropped.
+    fn tick(&mut self) {
+        if self.in_flight {
+            self.model.expire(now_ms());
+            self.render();
+        }
+        self.refresh();
+    }
+
+    /// Keeps one request in flight; a call that finds one asks nothing.
     fn refresh(&mut self) {
         if !self.model.paused && !self.in_flight {
             self.in_flight = self.requests.send(matches!(self.open, Some(Kind::Cpu | Kind::Ram))).is_ok();
