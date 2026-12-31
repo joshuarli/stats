@@ -386,13 +386,13 @@ await test("statsctl verify passes a faster release only when every expected pro
   }
 });
 
-async function runXsh(script: string, args: string[], interrupt = false) {
+async function runXsh(script: string, args: string[], stopAfterMs?: number) {
   const child = spawn(process.env["STATS_XSH"]!, [resolve(ROOT, "../packages", script), "--", ...args],
-    { stdio: ["ignore", "pipe", "pipe"], timeout: 30000 });
+    { stdio: ["ignore", "pipe", "pipe"], timeout: 45000 });
   let output = "";
   child.stdout.on("data", chunk => { output += String(chunk); });
   child.stderr.on("data", chunk => { output += String(chunk); });
-  const timer = interrupt ? setTimeout(() => child.kill("SIGINT"), 1000) : undefined;
+  const timer = stopAfterMs === undefined ? undefined : setTimeout(() => child.kill("SIGTERM"), stopAfterMs);
   try {
     return await new Promise<{ code: number | null; signal: NodeJS.Signals | null; output: string }>((done, reject) => {
       child.once("error", reject);
@@ -403,33 +403,33 @@ async function runXsh(script: string, args: string[], interrupt = false) {
   }
 }
 
-await test("XSH Linux CPU agent produces readable host history", { skip: !process.env["STATS_XSH"] || process.platform !== "linux" }, async () => {
-  const dir = mkdtempSync(join(SCRATCH, "xsh-cpu-"));
+await test("XSH Linux agent produces readable host history", { skip: !process.env["STATS_XSH"] || process.platform !== "linux" }, async () => {
+  const dir = mkdtempSync(join(SCRATCH, "xsh-agent-"));
   try {
     const server = await start(dir);
     try {
       const headers = { "Tailscale-User-Login": LOGIN };
       const created = await fetch(server.origin + "/api/v1/admin/hosts", {
-        method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ name: "xsh-cpu" })
+        method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ name: "xsh-agent" })
       });
       assert.equal(created.status, 201);
       const { hostId, token } = await created.json() as { hostId: string; token: string };
       const file = join(dir, "token");
       writeFileSync(file, token, { mode: 0o600 });
       const port = new URL(server.origin).port;
+      const config = join(dir, "agent.json");
+      writeFileSync(config, JSON.stringify({ endpoint: "http://127.0.0.1:" + port, hostId, tokenFile: "token", uploadIntervalMs: 10000 }), { mode: 0o600 });
       chmodSync(file, 0o640);
-      const denied = await runXsh("xsh-wire/agent.xsh", [port, hostId, file]);
+      const denied = await runXsh("xsh-wire/agent.xsh", ["start", config]);
       assert.ok(!denied.output.includes(token));
       assert.notEqual(denied.code, 0);
-      assert.match(denied.output, /expected private token file/u);
+      assert.match(denied.output, /must be owner-only/u);
       chmodSync(file, 0o600);
-      const stopped = await runXsh("xsh-wire/agent.xsh", [port, hostId, file], true);
-      assert.equal(stopped.signal, "SIGINT");
-      assert.match(stopped.output, /^interrupted/u);
-      const { code, output } = await runXsh("xsh-wire/agent.xsh", [port, hostId, file]);
+      // The first sample goes out at 10 s; the one taken at 15 s only with the final flush.
+      const { code, output } = await runXsh("xsh-wire/agent.xsh", ["start", config], 17000);
       assert.ok(!output.includes(token) && !server.output().includes(token));
       assert.equal(code, 0, output);
-      assert.equal(output.trim(), hostId + ": accepted 2 CPU samples");
+      assert.equal(output.trim(), "telemetry stopped: sampled=2 sample_failures=0 accepted=2 duplicates=0 rejected_by_server=0 dropped_local=0 upload_failures=0");
       const now = Date.now();
       const history = await fetch(server.origin + "/api/v1/hosts/" + hostId + "/history?kind=summary&from=" + (now - 60000) + "&to=" + now, { headers });
       assert.equal(history.status, 200);

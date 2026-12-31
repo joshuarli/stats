@@ -1,44 +1,57 @@
-# XSH wire pilot
+# XSH Linux agent
 
-`ack.xsh` encodes STA2 acknowledgments and decodes them against the sent sequence multiset. Sequence IDs use canonical decimal strings so the full unsigned 64-bit range is exact; rejection codes are an enum. The encoder checks representable fields, while the decoder enforces the success acknowledgment's counts, membership, canonical varints, size and complete consumption. This is a standalone pilot: no production caller uses it.
-
-`cpu_batch.xsh` encodes STB2 batches containing CPU counters and optional CPU count, with no system record, unavailable groups or other metrics. Its types express that boundary; callers decoding JSON must use `require_exact(cpu_batch.Batch)` to reject unsupported fields. It accepts 1–16 samples, emits all of them or fails, and writes absolute or frame-local delta counters with exact u64 arithmetic. It does not decode STB2. The minimal, out-of-order and partial-acceptance shared fixtures match Rust's golden bytes in both delta and absolute modes; tests also compare TypeScript encoder bytes for a counter increase, reset, optional-counter shape change and u64 maximum. Those vectors are generated with `cloudflare/src/ingest/encode.ts` from `fixtures/v2/sources/minimal.json`, adding a second sample with the field changes named in `tests/cpu_batch_test.xsh`. The TypeScript corpus test is `node --experimental-strip-types --test test/ingest/conformance.test.ts` from `cloudflare/`; the Rust corpus test is `cargo test --manifest-path agent/Cargo.toml --test conformance the_encoder_reproduces_every_golden_frame_from_its_semantic_source` from the root.
-
-Run `cd packages/xsh-wire && xsht test`. The test reads the shared `fixtures/v2/acks.json` and golden frames, checking exact encoder bytes and decoder values or rejection reasons. The same corpus is checked by `node --experimental-strip-types --test test/ingest/acks.test.ts` from `cloudflare/` and `cargo test --manifest-path agent/Cargo.toml --test conformance acknowledgments_written_by_the_server_encoder_decode_to_their_stated_values` from the repository root.
-
-## Linux CPU agent
-
-Use a dedicated local host registration. The agent reads the aggregate row of
-`/proc/stat` twice, 15 seconds apart. It folds nice ticks into user and IRQ
-ticks into system, and counts guest time only once. Counters above signed
-Int capacity fail before encoding. The boot ID comes from procfs and the
-sequence is boot milliseconds divided by 1000, rounded down. The Linux boot
-clock includes suspend, unlike the Rust agent's monotonic clock. Never share
-one registration between them.
-
-From the repository root, run the agent against a local receiver and the
-independent reader through a local proxy that authenticates its user.
+This package is the Stats Linux agent written in XSH: the same samples, wire
+format and upload rules as the Rust agent in `agent/`. It is a pilot. The Rust
+agent is what runs in production, and no host is registered to this one.
 
 ```sh
-xsh packages/xsh-wire/agent.xsh -- "$INGEST_PORT" "$HOST_ID" "$TOKEN_FILE"
-xsh packages/xsh-statsctl/statsctl.xsh -- "$PROXY_PORT" "$HOST_ID"
+xsh packages/xsh-wire/agent.xsh -- once
+xsh packages/xsh-wire/agent.xsh -- start /etc/stats/agent.json
 ```
 
-The token file must belong to the caller and exclude group and other access.
-The agent sends one batch, follows no redirects and requires two new samples
-in the acknowledgment. It has no queue or retries. The reader uses the latest
-sample API and prints cumulative ticks.
-Both commands send themselves SIGINT or SIGTERM again after XSH cancels the
-current wait, so they end by that signal. Ctrl-C stops the command (shell status 130).
-Any batch already accepted remains on the server.
+`once` prints one sample as JSON without network access. `start` reads the Rust
+agent's configuration file, runs in the foreground and stops on SIGTERM or
+SIGINT after it sends what is queued. The configuration and token files must
+belong to the caller and exclude group and other access. Never give two agents
+the same host registration: their sequence numbers would collide.
 
-With the Node test dependencies and dashboard assets prepared, use XSH
-`cf94a1530b21e8212a748cffb072584b7f25e37a` or later on Linux for the integration test.
-It creates a temporary installation and host, verifies the first history
-point has no rate and the next has CPU percentages, then checks the reader
-through the test identity proxy.
+| File | Contents |
+| --- | --- |
+| `agent.xsh` | The loop, the HTTP exchange and the commands |
+| `collector.xsh` | Reads procfs, sysfs and cgroups into a sample |
+| `parse.xsh` | Parsers for that text, without effects |
+| `batch.xsh` | STB2 encoder |
+| `ack.xsh` | STA2 acknowledgment decoder and encoder |
+| `delivery.xsh` | Queue bound, retry delays and the meaning of each failure, without effects |
+| `config.xsh` | Configuration and token files |
+
+## Differences from the Rust agent
+
+- **No local awareness service.** `stats status`, `stats ps` and the other local
+  commands talk to the Rust agent.
+- **No block latency histogram**, which the Rust agent reads through eBPF when it
+  is built with that feature. The `block` family is accepted and stays empty.
+- **Counters stop at 2^63 - 1.** XSH's Int is signed. A counter above it makes its
+  group, or that disk or interface, unavailable.
+- **The clock includes suspend.** Sequence numbers and `monoMs` come from the boot
+  clock, where Rust uses the monotonic clock.
+- **One loop does the work of Rust's two threads**, so a slow upload can delay a
+  sample by up to `requestTimeoutMs`.
+- **JSON from `once` uses numbers** where Rust prints decimal strings, with load in
+  thousandths and pressure in hundredths.
+
+## Checks
+
+`cd packages/xsh-wire && xsht test` covers the parsers, configuration, upload
+rules and both codecs. The batch encoder must reproduce the shared golden frames
+in `fixtures/v2/frames` byte for byte, in delta and absolute form. Four sources
+hold counters above 2^63 - 1, and the test names them.
+
+The integration test starts a temporary installation, runs the agent until it has
+sent one batch from its timer and one from its final flush, and reads the history
+back. It needs Linux, the Node test dependencies and the built dashboard assets:
 
 ```sh
 mkdir -p .work/tmp
-STATS_XSH="$(command -v xsh)" node --experimental-strip-types --test --test-name-pattern='XSH Linux CPU' cloudflare/test/node-e2e/server.test.ts
+STATS_XSH="$(command -v xsh)" node --experimental-strip-types --test --test-name-pattern='XSH Linux agent' cloudflare/test/node-e2e/server.test.ts
 ```
