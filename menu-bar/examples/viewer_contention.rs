@@ -115,11 +115,13 @@ type Trusted = unsafe extern "C" fn() -> u8;
 type Create = unsafe extern "C" fn(libc::pid_t) -> *mut AnyObject;
 type Copy = unsafe extern "C" fn(*const AnyObject, *const NSString, *mut *mut AnyObject) -> i32;
 type Perform = unsafe extern "C" fn(*const AnyObject, *const NSString) -> i32;
+type SetTimeout = unsafe extern "C" fn(*const AnyObject, f32) -> i32;
 
 /// The accessibility calls that System Events uses, loaded by name because the link stubs omit them.
 struct Accessibility {
     copy: Copy,
     perform: Perform,
+    set_timeout: SetTimeout,
     viewer: Element,
     pid: libc::pid_t,
 }
@@ -136,12 +138,13 @@ impl Accessibility {
             symbol
         };
         // SAFETY: the types repeat HIServices/AXUIElement.h, where a CFString is an NSString.
-        let (trusted, create, copy, perform) = unsafe {
+        let (trusted, create, copy, perform, set_timeout) = unsafe {
             (
                 std::mem::transmute::<*mut c_void, Trusted>(symbol(c"AXIsProcessTrusted")),
                 std::mem::transmute::<*mut c_void, Create>(symbol(c"AXUIElementCreateApplication")),
                 std::mem::transmute::<*mut c_void, Copy>(symbol(c"AXUIElementCopyAttributeValue")),
                 std::mem::transmute::<*mut c_void, Perform>(symbol(c"AXUIElementPerformAction")),
+                std::mem::transmute::<*mut c_void, SetTimeout>(symbol(c"AXUIElementSetMessagingTimeout")),
             )
         };
         // SAFETY: it takes no arguments.
@@ -149,7 +152,7 @@ impl Accessibility {
         let pid = viewer.id() as libc::pid_t;
         // SAFETY: it takes any PID and returns one reference, which this takes.
         let viewer = unsafe { Retained::from_raw(create(pid)) };
-        Self { copy, perform, viewer: viewer.expect("an accessibility element"), pid }
+        Self { copy, perform, set_timeout, viewer: viewer.expect("an accessibility element"), pid }
     }
 
     fn attribute(&self, element: &AnyObject, name: &str) -> Option<Element> {
@@ -181,10 +184,19 @@ impl Accessibility {
     }
 
     fn click(&self) {
+        let start = Instant::now();
         let item = self.memory_item().expect("the RAM item");
+        let discovery = start.elapsed();
+        let remaining = CLICK_LIMIT.checked_sub(discovery).expect("finding RAM exceeded the click budget");
+        assert!(!remaining.is_zero());
+        // SAFETY: this changes the timeout only on the retained AX element used for this press.
+        let configured = unsafe { (self.set_timeout)(&*item, remaining.as_secs_f32()) };
+        assert_eq!(configured, 0, "AXUIElementSetMessagingTimeout");
         // SAFETY: both objects are alive during the call.
         let result = unsafe { (self.perform)(&*item, &*NSString::from_str("AXPress")) };
-        assert_eq!(result, 0, "AXPress");
+        let elapsed = start.elapsed();
+        assert_eq!(result, 0, "AXPress after {elapsed:?}, including {discovery:?} finding RAM");
+        assert!(elapsed <= CLICK_LIMIT, "AXPress took {elapsed:?}, including {discovery:?} finding RAM");
     }
 
     /// What the open popup says.
