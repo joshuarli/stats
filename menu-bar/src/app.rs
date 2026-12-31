@@ -396,8 +396,9 @@ impl App {
     }
 
     fn close(&mut self) {
-        self.panel.orderOut(None);
-        self.open = None;
+        if self.open.take().is_some() {
+            self.panel.orderOut(None);
+        }
         self.cursor = None;
         self.model.selected = None;
         self.model.signal_result = None;
@@ -419,7 +420,8 @@ impl App {
         self.panel.setFrame_display(NSRect::new(NSPoint::new(x, y), size), false);
         self.open = Some(kind);
         self.canvas.show(scene);
-        self.panel.makeKeyAndOrderFront(None);
+        // The tracking area is active without keyboard focus. Keep the foreground app key.
+        self.panel.orderFrontRegardless();
         self.pending = self.in_flight;
         self.refresh();
     }
@@ -448,6 +450,7 @@ fn make_panel(mtm: MainThreadMarker, canvas: &Canvas) -> Retained<NSPanel> {
     // SAFETY: the panel is held by a Retained, so AppKit must not release it on close.
     unsafe { panel.setReleasedWhenClosed(false) };
     panel.setFloatingPanel(true);
+    panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
     panel.setLevel(NSStatusWindowLevel);
     panel.setOpaque(false);
     panel.setBackgroundColor(Some(&NSColor::clearColor()));
