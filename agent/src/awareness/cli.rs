@@ -24,7 +24,7 @@ pub const SUBCOMMANDS: &[Subcommand] = &[
     Subcommand { name: "ps", usage: "stats ps [--json] [--group-by agent|repo] [--socket PATH]", description: "List observed processes with ownership and attribution.", example: "stats ps --group-by agent", run: command_ps },
     Subcommand { name: "warnings", usage: "stats warnings [--json] [--active|--all] [--follow] [--after N] [--pid PID] [--socket PATH]", description: "Print warnings; --pid keeps host warnings and those about PID or its descendants, and excludes --follow; --follow streams until interrupted (Ctrl-C exits 130).", example: "stats warnings --follow", run: command_warnings },
     Subcommand { name: "explain", usage: "stats explain --pid PID [--json] [--socket PATH]", description: "Explain one process identity, evidence and owner.", example: "stats explain --pid 1234", run: command_explain },
-    Subcommand { name: "register", usage: "stats register --pid PID [--start N] [--run ID] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] [--parent ID] [--lane NAME] [--coordinator ID] [--socket PATH]", description: "Register a process root and its bounded owner labels.", example: "stats register --pid 1234 --run run-42 --agent worker", run: command_register },
+    Subcommand { name: "register", usage: "stats register --pid PID [--start N] [--run ID] [--state running|completed|timed-out] [--timeout-seconds N] [--output-bytes N] [--agent NAME] [--repo NAME] [--worktree PATH] [--branch NAME] [--campaign NAME] [--session ID] [--parent ID] [--lane NAME] [--coordinator ID] [--socket PATH]", description: "Register a process root and its bounded owner labels.", example: "stats register --pid 1234 --run run-42 --agent worker", run: command_register },
     Subcommand { name: "unregister", usage: "stats unregister --pid PID [--start N] [--socket PATH]", description: "Remove a registered process root.", example: "stats unregister --pid 1234", run: command_unregister },
 ];
 
@@ -475,7 +475,7 @@ fn command_register(rest: &[String]) -> i32 {
     let (flags, values) = match parse_simple(
         rest,
         &["--json"],
-        &["--socket", "--pid", "--start", "--run", "--agent", "--repo", "--worktree", "--branch", "--campaign", "--session", "--parent", "--lane", "--coordinator"],
+        &["--socket", "--pid", "--start", "--run", "--agent", "--repo", "--worktree", "--branch", "--campaign", "--session", "--parent", "--lane", "--coordinator", "--state", "--timeout-seconds", "--output-bytes"],
     ) {
         Ok(parsed) => parsed,
         Err(status) => return status,
@@ -503,6 +503,21 @@ fn command_register(rest: &[String]) -> i32 {
     };
     let owner = if owner.is_empty() { None } else { Some(owner) };
     let mut request = Request::new(Operation::Register);
+    if let Some(state) = values.get("--state") {
+        let state = match state.as_str() {
+            "running" => WorkloadState::Running,
+            "completed" => WorkloadState::Completed,
+            "timed-out" => WorkloadState::TimedOut,
+            _ => return usage_error("invalid workload state"),
+        };
+        let number = |name: &str| values.get(name).map(|value| value.parse::<u64>()).transpose();
+        let (Ok(timeout_seconds), Ok(output_bytes)) = (number("--timeout-seconds"), number("--output-bytes")) else {
+            return usage_error("timeout and output must be unsigned integers");
+        };
+        request.workload = Some(Workload { state, timeout_seconds, output_bytes });
+    } else if values.contains_key("--timeout-seconds") || values.contains_key("--output-bytes") {
+        return usage_error("workload evidence requires --state");
+    }
     request.registration = Some(RegistrationInput { pid, start, owner });
     let response = match server::call(socket_path(&values).as_deref(), &request) {
         Ok(response) => response,

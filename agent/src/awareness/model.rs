@@ -37,6 +37,7 @@ pub enum Severity {
 pub enum RuleKind {
     HostPressureCritical,
     ProcessMemoryGrowth,
+    ActiveAfterCompletion,
 }
 
 impl RuleKind {
@@ -44,6 +45,7 @@ impl RuleKind {
         match self {
             Self::HostPressureCritical => "host_pressure_critical",
             Self::ProcessMemoryGrowth => "process_memory_growth",
+            Self::ActiveAfterCompletion => "active_after_completion",
         }
     }
 }
@@ -81,6 +83,7 @@ pub enum Confidence {
 pub enum Metric {
     MemoryPressure,
     MemoryGrowth,
+    ProcessMemory,
 }
 
 impl Metric {
@@ -88,6 +91,7 @@ impl Metric {
         match self {
             Self::MemoryPressure => "memory_pressure",
             Self::MemoryGrowth => "memory_growth",
+            Self::ProcessMemory => "process_memory",
         }
     }
 }
@@ -98,6 +102,7 @@ impl Metric {
 pub enum Unit {
     KernelLevel,
     BytesPerMinute,
+    Bytes,
 }
 
 impl Unit {
@@ -105,6 +110,7 @@ impl Unit {
         match self {
             Self::KernelLevel => "kernel_level",
             Self::BytesPerMinute => "bytes_per_minute",
+            Self::Bytes => "bytes",
         }
     }
 }
@@ -226,7 +232,29 @@ pub struct RegistrationInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[deser(rename_all = "snake_case")]
+pub enum WorkloadState {
+    Running,
+    Completed,
+    TimedOut,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[deser(deny_unknown_fields)]
+pub struct Workload {
+    pub state: WorkloadState,
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub timeout_seconds: Option<u64>,
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub output_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Registration {
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub workload: Option<Workload>,
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub progress_mono_ms: Option<u64>,
     pub root: ProcessKey,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub uid: Option<u32>,
@@ -391,6 +419,7 @@ pub enum SignalKind {
     SustainedCpu,
     /// A process runs on after its registered root exited.
     OutlivedRun,
+    DeadlineExceeded,
     /// The host swaps at least 512 MiB per minute under memory pressure. `observed` is the rate in bytes.
     SwapChurn,
 }
@@ -402,6 +431,7 @@ impl SignalKind {
             Self::CrowdedRun => "crowded_run",
             Self::SustainedCpu => "sustained_cpu",
             Self::OutlivedRun => "outlived_run",
+            Self::DeadlineExceeded => "deadline_exceeded",
             Self::SwapChurn => "swap_churn",
         }
     }
@@ -518,11 +548,13 @@ pub struct Request {
     pub after: Option<u64>,
     #[deser(default, skip_serializing_if = Option::is_none)]
     pub registration: Option<RegistrationInput>,
+    #[deser(default, skip_serializing_if = Option::is_none)]
+    pub workload: Option<Workload>,
 }
 
 impl Request {
     pub fn new(op: Operation) -> Self {
-        Self { version: PROTOCOL_VERSION, op, pid: None, active: None, after: None, registration: None }
+        Self { version: PROTOCOL_VERSION, op, pid: None, active: None, after: None, registration: None, workload: None }
     }
 }
 

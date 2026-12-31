@@ -41,7 +41,7 @@ impl SignalKind {
         match self {
             Self::SustainedCpu => 5 * MINUTE_MS,
             Self::HeavyRun | Self::CrowdedRun | Self::OutlivedRun => MINUTE_MS,
-            Self::SwapChurn => 0,
+            Self::SwapChurn | Self::DeadlineExceeded => 0,
         }
     }
 }
@@ -166,6 +166,43 @@ mod tests {
 
     fn quiet(minutes: u64, trace: impl Fn(u64) -> Vec<ProcessSnapshot>) -> Vec<(u32, SignalKind)> {
         replay(minutes, PressureLevel::Normal, 0, trace)
+    }
+
+    #[test]
+    fn completion_needs_an_exited_root_and_a_minute_of_both_readings() {
+        use crate::awareness::model::{Owner, RuleKind, Workload, WorkloadState};
+        let owner: Owner = deser_json::from_str(r#"{"run_id":"build"}"#).unwrap();
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let scan = |now, live, memory, cpu| {
+            let mut processes = vec![process(200, if live { 100 } else { 1 }, memory, cpu)];
+            if live { processes.push(root()); }
+            ProcessScan { mono_ms: now, wall_ms: now, listed: processes.len() as u32, denied: 0, elapsed_ms: 0, processes, complete: true }
+        };
+        tracker.observe_processes(&scan(1000, true, GIB, 1000));
+        let mut work = Workload { state: WorkloadState::Running, timeout_seconds: Some(5), output_bytes: Some(0) };
+        tracker.report_workload(ROOT, Some(owner.clone()), work.clone(), 1000, 1000).unwrap();
+        for now in (3000..=65000).step_by(2000) {
+            tracker.observe_processes(&scan(now, true, GIB, now));
+        }
+        assert!(tracker.active_warnings(65000).is_empty());
+        work.output_bytes = Some(10);
+        tracker.report_workload(ROOT, Some(owner.clone()), work.clone(), 65000, 65000).unwrap();
+        let view = tracker.explain(ROOT.pid, 65000).unwrap();
+        assert!(view.signals.iter().any(|s| s.kind == DeadlineExceeded && s.observed == Some(0)));
+        work.state = WorkloadState::Completed;
+        tracker.report_workload(ROOT, Some(owner.clone()), work.clone(), 65000, 65000).unwrap();
+        assert!(tracker.report_workload(ROOT, Some(owner), work, 66000, 66000).is_err());
+        for now in (67000..=191000).step_by(2000) {
+            let memory = if now <= 129000 { GIB - 1 } else { GIB };
+            tracker.observe_processes(&scan(now, false, memory, now));
+            if now < 191000 { assert!(tracker.active_warnings(now).is_empty()); }
+        }
+        let warnings = tracker.warnings_for(ROOT, 191000);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].rule, RuleKind::ActiveAfterCompletion);
+        assert_eq!(warnings[0].subject.as_ref().unwrap().key.pid, 200);
+        tracker.observe_processes(&scan(193000, false, GIB, 191000));
+        assert!(tracker.active_warnings(193000).is_empty());
     }
 
     fn root() -> ProcessSnapshot {

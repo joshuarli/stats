@@ -53,7 +53,13 @@ groups, executables and shared checkouts are not attribution evidence.
 
 ## Rules and transitions
 
-Active rules:
+Active rules include the following conditions.
+
+- `active_after_completion` opens when a verified descendant of an explicitly
+  completed run continues after its root exits, holding at least 1 GiB and
+  using at least 90% of one CPU together for a continuous minute. Losing
+  either reading ends the observation without claiming recovery. The alert
+  asks for investigation. Stats never terminates the process.
 
 - `host_pressure_critical`: macOS `kern.memorystatus_vm_pressure_level` critical;
   Linux PSI memory `full avg10 >= 10`, or `some avg10 >= 20` while `MemAvailable`
@@ -119,9 +125,26 @@ registered root. On Linux that counts shared pages once per process. When the
 root has exited, only `outlived_run` is shown. An interval ends at the last sample
 and restarts after a gap in the scans. Linux reports no level between normal and
 critical, where the pressure warning already says more than `swap_churn` would.
-On a shared socket, a process in another user's run shows only `sustained_cpu`. Two proposed rules are left out: a spin and a
-blocked process both need a progress signal or a deadline that no launcher
-declares.
+On a shared socket, a process in another user's run shows only `sustained_cpu`.
+
+### Workload reports
+
+Use `stats register --pid PID --run ID --state running --timeout-seconds 1200 --output-bytes 0`
+from the launcher. Repeat with the same owner labels and timeout as the output
+count advances. Finish with `--state completed` or `--state timed-out`. Both
+timeout and output count are optional. The local socket accepts an optional
+`workload` object on registration with `state` (`running`, `completed`, `timed_out`),
+`timeout_seconds` and `output_bytes`. The collector anchors the deadline to
+the first running registration. A changed deadline, decreasing count or
+update after completion is rejected. A timeout alone cannot trigger the
+completed-run warning.
+
+After the deadline, the root's `deadline_exceeded` signal shows milliseconds
+overdue in `held_ms` and milliseconds since the last reported output change
+in `observed` when available. Silence can be normal during a compile. Neither
+this signal nor CPU utilization proves a spin. The thresholds for the new
+warning await production qualification. Upgrade local readers before enabling
+workload reporting. The host ingest format is unchanged.
 
 ## Local API
 
