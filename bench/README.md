@@ -1,5 +1,21 @@
 # Performance measurement
 
+## Offline native soak analysis
+
+Run `xsh bench/analyze-native-soak.xsh -- CAPTURE.jsonl --output REPORT.json`
+on a completed `native-soak.py` capture. The input digest covers the exact
+bytes. Output creation is exclusive. A successful analysis can still report
+`blocked` or `fail`. Check the state and causes before interpreting the
+six-hour warmup, RSS comparison, hourly actor and queue medians, or retained
+counter deltas. A measured plateau with missing coverage stays blocked.
+
+Run `cd bench && xsht test` to exercise the analyzer without a live deployment.
+At migration, the full report and summary matched the Python version from
+`131fdde5` on ten variants of its 1,441-record sample series, including an
+incomplete run, RSS growth, increasing queues and actors, coverage gaps,
+counter regression, restart, unavailable group, sequence gap and missing
+coverage declaration. Compare parsed JSON because formatting differs.
+
 ## Native observation overhead
 
 `observation-overhead.mjs` owns ten isolated agent-browser sessions. Each full
