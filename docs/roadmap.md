@@ -11,7 +11,7 @@ This is the single plan for this repository: all current and future work, and th
   4. **Remote lane (STA-174):** after 3, qualify a lane from `sentry` to the Threadripper.
   5. **Threadripper reboot:** the owner cannot do it now. `psi=1` is already in `/etc/default/grub` but not in the running kernel, so pressure there reads `unknown` and the status is stale until the reboot. Do not reboot it without the owner. Afterwards check `/proc/pressure/memory` and `stats status`.
   6. **Linux soak:** start it after 3 and 5.
-  7. **STA-172** still asks for a reader comparison under contention, although no mactop reader was adopted; the owner may accept that reasoning instead. It blocks STA-176.
+  7. **STA-172 closed.** The owner accepted the [reader comparison](awareness.md#reader-comparison-with-mactop-2026-12-30-mac177). All Stats readers stay. STA-176 still requires the production contention matrix.
   8. **STA-175:** measure how often the signals are wrong in real sessions, then roll out to `stats-recovery-vm`, `stuff-primary` and `m1-max`.
   9. **Judge both soaks (STA-176)** after seven full days each, from `~/.local/state/stats-soak/samples.jsonl` on each host. Then remove the recorders: the LaunchAgent `xyz.17166969.stats-soak` on `sentry` and the `stats-soak` line in the user crontab on the Threadripper.
 
