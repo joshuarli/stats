@@ -409,7 +409,7 @@ mod imp {
     }
 
     #[test]
-    fn an_open_process_directory_never_reads_a_later_process() {
+    fn an_open_process_directory_cannot_be_read_after_its_process_is_gone() {
         let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
         let mut buffer = [0u8; 8192];
         let directory = open(format!("/proc/{}", child.id()), OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty()).unwrap();
