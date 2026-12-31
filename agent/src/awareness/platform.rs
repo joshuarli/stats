@@ -237,8 +237,10 @@ mod imp {
 mod imp {
     use super::*;
     use crate::awareness::model::ProcessSnapshot;
+    use rustix::fs::{fstat, open, openat, Mode, OFlags};
     use std::fs;
     use std::io::Read;
+    use std::os::fd::OwnedFd;
     use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
     pub fn monotonic_ms() -> Option<u64> {
@@ -319,19 +321,19 @@ mod imp {
         })
     }
 
-    fn parse_stat(bytes: &[u8]) -> Option<(String, u32, u32, u64, u64, u64, u64)> {
+    fn parse_stat(bytes: &[u8]) -> Option<(String, u32, u32, u64, u64, u64)> {
         let text = std::str::from_utf8(bytes).ok()?;
         let open = text.find('(')?;
         let close = text.rfind(')')?;
         let name = bounded_name(&text[open + 1..close]);
         let rest = text.get(close + 2..)?;
-        let fields: Vec<&str> = rest.split_whitespace().collect();
-        let ppid = fields.get(1)?.parse().ok()?;
-        let pgid = fields.get(2)?.parse().ok()?;
-        let utime: u64 = fields.get(11)?.parse().ok()?;
-        let stime: u64 = fields.get(12)?.parse().ok()?;
-        let starttime: u64 = fields.get(19)?.parse().ok()?;
-        let rss_pages: u64 = fields.get(21)?.parse().ok()?;
+        let mut fields = rest.split_whitespace().skip(1);
+        let ppid = fields.next()?.parse().ok()?;
+        let pgid = fields.next()?.parse().ok()?;
+        let utime: u64 = fields.nth(8)?.parse().ok()?;
+        let stime: u64 = fields.next()?.parse().ok()?;
+        let starttime: u64 = fields.nth(6)?.parse().ok()?;
+        let rss_pages: u64 = fields.nth(1)?.parse().ok()?;
         // SAFETY: sysconf takes no pointers.
         let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
         let ticks = if ticks > 0 { ticks as u64 } else { 100 };
@@ -339,21 +341,46 @@ mod imp {
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
         let page = if page > 0 { page as u64 } else { 4096 };
         let cpu_ns = utime.saturating_add(stime).saturating_mul(1_000_000_000 / ticks);
-        Some((name, ppid, pgid, starttime, rss_pages.saturating_mul(page), cpu_ns, 0))
+        Some((name, ppid, pgid, starttime, rss_pages.saturating_mul(page), cpu_ns))
     }
 
-    fn status_uid_peak(bytes: &[u8]) -> (Option<u32>, Option<u64>) {
-        let text = std::str::from_utf8(bytes).ok().unwrap_or("");
-        let mut uid = None;
-        let mut peak = None;
-        for line in text.lines() {
-            if let Some(rest) = line.strip_prefix("Uid:") {
-                uid = rest.split_whitespace().next().and_then(|value| value.parse().ok());
-            } else if let Some(rest) = line.strip_prefix("VmHWM:") {
-                peak = rest.split_whitespace().next().and_then(|value| value.parse::<u64>().ok()).map(|kb| kb.saturating_mul(1024));
-            }
-        }
-        (uid, peak)
+    /// The peak needs a second file for each process, so only processes this large report one.
+    const PEAK_FLOOR_BYTES: u64 = 256 * 1024 * 1024;
+
+    fn status_peak(bytes: &[u8]) -> Option<u64> {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let line = text.lines().find_map(|line| line.strip_prefix("VmHWM:"))?;
+        line.split_whitespace().next()?.parse::<u64>().ok().map(|kb| kb.saturating_mul(1024))
+    }
+
+    /// procfs returns a whole record in one read when the buffer has room for it.
+    fn read_record<'a>(directory: &OwnedFd, name: &str, buffer: &'a mut [u8]) -> Option<&'a [u8]> {
+        let mut file = fs::File::from(openat(directory, name, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()).ok()?);
+        let count = file.read(buffer).ok()?;
+        (count > 0 && count < buffer.len()).then(|| &buffer[..count])
+    }
+
+    /// An open `/proc/PID` stays bound to the process it was opened for: once that process is gone,
+    /// lookups through it fail even if the PID has been reused. Every field therefore describes one process.
+    fn read_process(pid: u32, buffer: &mut [u8]) -> Option<ProcessSnapshot> {
+        let directory = open(format!("/proc/{pid}"), OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty()).ok()?;
+        let uid = fstat(&directory).ok()?.st_uid;
+        let (name, ppid, pgid, start, resident, cpu_ns) = parse_stat(read_record(&directory, "stat", buffer)?)?;
+        let peak_bytes = if resident >= PEAK_FLOOR_BYTES { read_record(&directory, "status", buffer).and_then(status_peak) } else { None };
+        Some(ProcessSnapshot {
+            pid,
+            ppid,
+            pgid,
+            uid,
+            start,
+            name,
+            footprint_bytes: None,
+            resident_bytes: Some(resident),
+            peak_bytes,
+            cpu_time_ns: Some(cpu_ns),
+            disk_read_bytes: None,
+            disk_write_bytes: None,
+        })
     }
 
     pub fn scan_processes() -> Option<ProcessScan> {
@@ -370,46 +397,28 @@ mod imp {
         let listed = pids.len() as u32;
         let mut denied = 0u32;
         let mut processes = Vec::with_capacity(pids.len());
+        let mut buffer = [0u8; 8192];
         for pid in pids {
-            let Some(stat) = bounded(&format!("/proc/{pid}/stat"), 4096) else {
-                denied += 1;
-                continue;
-            };
-            let Some((name, ppid, pgid, starttime, resident, cpu_ns, _)) = parse_stat(&stat) else {
-                denied += 1;
-                continue;
-            };
-            let status = bounded(&format!("/proc/{pid}/status"), 8192);
-            let (uid, peak) = match status.as_deref() {
-                Some(bytes) => status_uid_peak(bytes),
-                None => (None, None),
-            };
-            let Some(uid) = uid else {
-                denied += 1;
-                continue;
-            };
-            let unchanged = bounded(&format!("/proc/{pid}/stat"), 4096).and_then(|after| parse_stat(&after)).is_some_and(|after| after.3 == starttime);
-            if !unchanged {
-                denied += 1;
-                continue;
+            match read_process(pid, &mut buffer) {
+                Some(process) => processes.push(process),
+                None => denied += 1,
             }
-            processes.push(ProcessSnapshot {
-                pid,
-                ppid,
-                pgid,
-                uid,
-                start: starttime,
-                name,
-                footprint_bytes: None,
-                resident_bytes: Some(resident),
-                peak_bytes: peak,
-                cpu_time_ns: Some(cpu_ns),
-                disk_read_bytes: None,
-                disk_write_bytes: None,
-            });
         }
         let elapsed_ms = started.elapsed().as_millis() as u64;
         Some(ProcessScan { mono_ms, wall_ms, listed, denied, elapsed_ms, processes, complete: denied == 0 })
+    }
+
+    #[test]
+    fn an_open_process_directory_never_reads_a_later_process() {
+        let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let mut buffer = [0u8; 8192];
+        let directory = open(format!("/proc/{}", child.id()), OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty()).unwrap();
+        assert!(read_record(&directory, "stat", &mut buffer).and_then(parse_stat).is_some());
+        let live = read_process(child.id(), &mut buffer).unwrap();
+        assert_eq!((live.ppid, live.uid), (std::process::id(), rustix::process::geteuid().as_raw()));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(read_record(&directory, "stat", &mut buffer).is_none() && read_process(live.pid, &mut buffer).is_none());
     }
 }
 
