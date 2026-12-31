@@ -763,8 +763,11 @@ the source evidence.
 Agent harnesses and the menu bar use the same local agent socket described in
 [awareness.md](awareness.md). They do not add fields to the ingest contract.
 Launchers should register the live run root with `stats register --start` after
-spawn or before exec and unregister at closure, carrying only bounded run/agent/
-repo/worktree/branch/campaign/lane/coordinator labels. Never pass argv,
+spawn or before exec. Use bounded run/agent/repo/worktree/branch/campaign/lane/
+coordinator labels. For workload reporting, register the same identity with
+`--state running`, an optional `--timeout-seconds` and `--output-bytes`.
+Report `completed` or `timed-out` before exit. Keep that registration for
+surviving children. Use unregister to withdraw attribution. Never pass argv,
 environment or token data. Registration is accepted only for a PID owned by the
 peer UID and either equal to the peer PID or verified as its ancestor in a fresh
 scan; unregister uses the same authority. Unregistered processes remain
@@ -776,4 +779,36 @@ affected sessions; coalesce recovery/gap events by episode and sequence, keep
 delivery off tool results and model context for healthy states, and never wake
 idle sessions. A stale or lost observation is not recovery. The harness
 integration must be tested against a running tool with upload disabled; see
-`docs/awareness.md` for the Mac milestone and soak gates.
+[awareness](awareness.md) for the Mac milestone and soak gates.
+
+### Linux lane qualification, 2026-12-31
+
+Stats `b8ea1cdf`, usr transport `ce5654e0` pinned at `5f5a937b`, and a
+Mac supervisor using `runner.check_resources` passed the following checks.
+
+1. On Threadripper, register the SSH shell and inspect it with
+   `stats explain --pid $$`. The same UID saw fresh, verified attribution
+   even while host pressure was unknown and stale. A shell reporting PID 1
+   inside a new user and PID namespace could neither claim nor inspect the
+   host init process. This checks denial, not namespace translation.
+2. Boot a disposable Alpine guest with two CPUs, 4 GiB, `psi=1`, no cgroup
+   entries and an unreachable upload endpoint. Run the collector as UID 1003
+   with a shared socket. As UID 1001 register a shell, start the contention
+   example's growth worker and query the shell's warnings. Its verified child
+   read 134,901,760 resident bytes against 32,975 pages of 4096 bytes from
+   `/proc/PID/statm` 175 ms apart. UID 1002 could neither inspect, claim nor
+   unregister it and received no private alert.
+3. Disconnect the SSH transport before the growth opening and reconnect while
+   the child is live. The supervisor returned 5 once with the guest name,
+   PID 532 and growth of 669 MiB/min. The next poll returned 0. Replaying the
+   same JSON under a second host label delivered once for that label.
+4. In that guest, leave a bounded 1,100 MiB child touching pages for 125 s
+   then sleeping 20 s. Report completion at 10 s with 42 output bytes and
+   exit the root. The reparented child retained verified ownership. At
+   monotonic 311,354 ms the combined alert opened with stable RSS of
+   1,153,769,472 bytes. The `94c49c47` formatter returned 5 then 0 on repeat.
+   The alert ended at 363,354 ms when CPU dropped while RSS stayed high.
+   Stats took no action against the child.
+
+The SSH exercise used isolated hook installs. Production hook adoption,
+Threadripper PSI and the seven-day soaks are separate rollout checks.
