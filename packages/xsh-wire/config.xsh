@@ -1,6 +1,7 @@
 ##! The agent's configuration and token files, read with the Rust agent's rules.
 use parse
 use collector
+use services
 
 const HOST = rx"\Ah_[0-9a-f]{32}\z"
 const TOKEN = rx"\Anft_[A-Za-z0-9_-]{43}\z"
@@ -36,15 +37,15 @@ pure bounded(name: Str, value: Int?, fallback: Int, low: Int, high: Int) -> Resu
   Ok(chosen)
 }
 
-pure service_cgroups(units: List[Service]) -> Result[List[collector.ServiceCgroup], Error] {
+pure service_cgroups(units: List[Service]) -> Result[List[services.ServiceCgroup], Error] {
   fail "services lists at most 16 services" if units.len() > 16
-  var services: List[collector.ServiceCgroup] = []
+  var services: List[services.ServiceCgroup] = []
   for entry in units {
     fail f"service name {entry.name} must be 1-32 lowercase letters, digits, or hyphens, starting with a letter" if !SERVICE.matches(entry.name)
     fail f"service {entry.name} is listed twice" if services |> any { |known| known.name == entry.name }
     let cgroup = parse.unit_cgroup(entry.unit)
     fail f"service {entry.name} unit {entry.unit} must be a systemd .service unit, a container .scope, or an openrc.<name> cgroup" if cgroup == null
-    services += [collector.ServiceCgroup(name: entry.name, cgroup:)]
+    services += [services.ServiceCgroup(name: entry.name, cgroup:)]
   }
   Ok(services)
 }

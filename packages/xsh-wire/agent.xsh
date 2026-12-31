@@ -4,6 +4,7 @@ use batch
 use collector
 use config
 use delivery
+use power
 
 const VERSION = "xsh-0.1.0"
 const CREDENTIAL_RETRY_S = 60
@@ -13,7 +14,7 @@ const FINAL_TIMEOUT_MS = 2000
 
 type Report = {sampled: Int, sample_failures: Int, accepted: Int, duplicates: Int, rejected: Int, undeliverable: Int, upload_failures: Int}
 type State = {
-  queue: delivery.Queue, waits: delivery.Backoff, log: delivery.FailureLog, power: collector.PowerState, token: Str,
+  queue: delivery.Queue, waits: delivery.Backoff, log: delivery.FailureLog, power: power.State, token: Str,
   token_rejected: Bool, system_due_ms: Int, report: Report,
 }
 type Host = {settings: config.Config, boot: Str, system: batch.SystemInfo?}
@@ -114,7 +115,7 @@ proc serve(host: Host, token: Str) [fs, env, net, process, time, io, error] -> R
   let settings = host.settings
   var state = State(
     queue: delivery.Queue(samples: [], limit: settings.queue, dropped: 0), waits: delivery.fresh(process.current_pid()?), log: delivery.QUIET,
-    power: collector.NO_POWER, token:, token_rejected: false, system_due_ms: 0,
+    power: power.NONE, token:, token_rejected: false, system_due_ms: 0,
     report: Report(sampled: 0, sample_failures: 0, accepted: 0, duplicates: 0, rejected: 0, undeliverable: 0, upload_failures: 0),
   )
   var sample_at = 0

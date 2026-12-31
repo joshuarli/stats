@@ -18,8 +18,11 @@ the same host registration: their sequence numbers would collide.
 | File | Contents |
 | --- | --- |
 | `agent.xsh` | The loop, the HTTP exchange and the commands |
-| `collector.xsh` | Reads procfs, sysfs and cgroups into a sample |
-| `parse.xsh` | Parsers for that text, without effects |
+| `collector.xsh` | Reads one sample |
+| `power.xsh` | Processor energy and battery discharge |
+| `services.xsh` | CPU, memory and disk use of configured services |
+| `files.xsh` | Bounded reads of small kernel files |
+| `parse.xsh` | Parsers for procfs, sysfs and cgroup text, without effects |
 | `batch.xsh` | STB2 encoder |
 | `ack.xsh` | STA2 acknowledgment decoder and encoder |
 | `delivery.xsh` | Queue bound, retry delays and the meaning of each failure, without effects |
@@ -42,8 +45,8 @@ the same host registration: their sequence numbers would collide.
 
 ## Checks
 
-`cd packages/xsh-wire && xsht test` covers the parsers, configuration, upload
-rules and both codecs. The batch encoder must reproduce the shared golden frames
+`cd packages/xsh-wire && xsht test` covers the parsers, power and service
+readings on constructed trees, configuration, upload rules and both codecs. The batch encoder must reproduce the shared golden frames
 in `fixtures/v2/frames` byte for byte, in delta and absolute form. Four sources
 hold counters above 2^63 - 1, and the test names them.
 

@@ -1,5 +1,5 @@
-use collector
 use config
+use services
 
 const HOST = "h_0123456789abcdef0123456789abcdef"
 
@@ -18,7 +18,7 @@ test choices_are_read {
   let settings = config.decode(text(rest: """, "sampleIntervalMs": 20000, "maxQueueSamples": 4, "includeVirtualFilesystems": true,
     "families": ["cpu", "services"], "services": [{"name": "web", "unit": "nginx.service"}]"""), p"/")?
   assert settings.sample_ms == 20000 and settings.queue == 4 and settings.scope.virtual_filesystems and !settings.scope.virtual_interfaces
-  assert settings.scope.services == [collector.ServiceCgroup(name: "web", cgroup: "system.slice/nginx.service")]
+  assert settings.scope.services == [services.ServiceCgroup(name: "web", cgroup: "system.slice/nginx.service")]
 }
 
 test refuses_what_the_rust_agent_refuses {
