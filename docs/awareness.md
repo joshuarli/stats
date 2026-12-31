@@ -302,8 +302,31 @@ schedulable profiles, p95 eligibility-to-receipt below 5 seconds (max delay and
 sample age recorded), healthy idle collector CPU below 0.5% of a core, added
 memory below 16 MiB at 1,000 processes, bounded disk state at most 32 MiB,
 incremental healthy hook p95 below 5 ms, zero healthy model calls/tokens,
-zero PID-reuse errors and zero automatic terminations. Results are recorded only
-after collection; none are claimed here beyond the deterministic unit tests.
+zero PID-reuse errors and zero automatic terminations. The results are below.
+
+## Qualification results (2026-12-31)
+
+**Not qualified yet:** neither seven-day soak is complete, and hook p95 has not been
+measured on a quiet host.
+
+| Check | Where | Result |
+| --- | --- | --- |
+| Pressure, idle and with CPU load, process churn, a full journal and a slow subscriber | Linux VM, 2 CPUs and 1 GB | 30 of 30 episodes reported, slowest 1.9 s |
+| The same | [macOS runner](https://github.com/joshuarli/stats/actions/runs/52871480888) | 60 of 60 reported, slowest 1.9 s |
+| Memory growth, idle and with CPU load | both | Warned with the right owner while the child ran |
+| Agent frozen, then killed | both | Readers saw stale evidence. The open episode survived the restart, after 5.2 s without evidence on Linux and 8.0 s on macOS |
+| Live warning to a working agent, uploads failing | Claude Code and Codex on macOS, Claude Code on the Threadripper | Each session was told of its own growing process while the command ran |
+| Shared socket, read by another user in a container | Threadripper | That user saw host pressure and its own processes only |
+| Collector CPU, 711 processes | Threadripper | 0.32% of a core, down from 0.8% before each process was read once per scan |
+
+The first macOS run failed: one warning took 28.4 s and another 5.6 s. The
+LaunchAgent ran the agent in the background scheduling band. It is now an
+interactive job, and an installed Mac needs the new LaunchAgent as well as the new
+binary.
+
+Host pressure on Linux needs PSI. Alpine's kernel builds it in but leaves it off
+until `psi=1` is on the kernel command line. Without it the level is `unknown`,
+status is always `stale` and only growth warnings work.
 
 ## Soak, rollout and rollback
 
@@ -312,6 +335,18 @@ autonomous sessions, recording sample gaps, coverage, restarts, stale periods,
 warnings, delivery tails and false alerts/misses. The Mac and Linux canaries
 must also pass the contention matrix with production settings. A soak is not
 complete until those days have elapsed; starting a canary is not a substitute.
+
+A scheduled job on each canary appends one JSON line every five minutes to
+`~/.local/state/stats-soak/samples.jsonl`: the build's checksum, the agent's PID, CPU
+seconds and resident size, and the parts of `stats status --json` that show level,
+coverage, counters and recent episodes. It is `~/.local/share/stats-soak/record`, run
+by the LaunchAgent `xyz.17166969.stats-soak` on macOS and by the user's crontab on
+Linux. To judge a soak, read the seven days after its start and look for gaps
+between lines, a changed PID or build, `"status":null`, `stale` lines, and counters
+that rose: `pressure_failures`, `process_failures`, `journal_dropped` and
+`subscriber_dropped`. A sleeping Mac leaves a gap that is not a failure. Check each
+warning in `recent` against the session it named. Remove the job and its files when
+the soak has been judged.
 Disable consumers (hooks, viewer) before incompatible collector changes and
 keep ordinary host telemetry running. Roll back collector and hooks
 independently; automatic process termination and admission changes are out of
