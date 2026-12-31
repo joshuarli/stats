@@ -4,6 +4,8 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
+- **[Fleet language displacement](#campaign-xsh-displacement), 2026-12-31.** Port the TypeScript CLI before reconsidering the Rust collector. Begin with X1 project discovery. X0 and X2 can proceed independently.
+
 - **Agent resource awareness and the Stats menu bar (P1, in progress, 2026-12-31).** [STA-167](../work/tickets/STA-167.json) to STA-176, under the [design](rfc/STA-167-resource-awareness.md). **Done:** the collector, the menu bar viewer and the diagnostic signals are merged; the collector runs on the Mac `sentry` and the Threadripper (`ce6255eb02c1`, rollback `909bed439742`). Claude Code and Codex sessions get warnings on `sentry`. The contention matrix passes on macOS and Linux ([results](awareness.md#qualification-results-2026-12-31)). **Soaks (STA-176):** the macOS soak runs on `sentry` from 2026-12-31 01:50 UTC, build `32660495` (checksum 2821336342), and can be judged after 2027-01-07 01:50 UTC. The Linux soak has not started; its recorder already runs. Installing a new agent on `sentry` restarts its soak; update the start time, build and checksum here when you do. **Handoff, 2026-12-31 03:10 UTC, stopped at the owner's request.** Open pull requests: #189 (branch `fix/viewer-hung-collector`, not ready) and [usr #515](https://github.com/joshuarli/usr/pull/515). Merged but not installed: #190, which shows Claude Code by name instead of its version.
   1. **Viewer under contention (STA-173, #189).** The fix that stops a hung collector's data from being shown as live works: under load no sample older than 10 s was called live, and warnings reached the popup within 4.2 s. The click limit of 2 s, set before the first run, fails: 2,145 ms in [run 52888954597](https://github.com/joshuarli/stats/actions/runs/52888954597) and 2,172 ms in [run 52890273200](https://github.com/joshuarli/stats/actions/runs/52890273200), which then aborted because the accessibility click returned -25204 (cannot complete). In the slow clicks the viewer accepted the click within 100 ms and used 20 to 50 ms of CPU with almost no page-ins, but its next answer took about 1 s, so it waits for a CPU or for another process; which one is not established. One lead: on `sentry` the installed viewer's main thread, started by launchd, has priority 31, while a copy started from a shell has 46, and the check starts it directly. So the installed viewer may be slower than the check shows. Find the cause, do not raise the limit, and run the check only on a disposable runner: `gh workflow run awareness-macos.yml --ref fix/viewer-hung-collector -f cycles=1`. The commits after `bf3149ac` have had no independent review.
   2. **Install on `sentry`** the agent and viewer from master once #189 is merged, keep the previous binaries in `~/.local/share/stats-agent/previous/`, and restart the macOS soak. Then record the viewer results in [awareness](awareness.md).
@@ -34,6 +36,42 @@ This is the single plan for this repository: all current and future work, and th
 - On 2026-11-24 the Lisa-to-Threadripper DNS regression was repaired durably in `~/usr` (`ts.net.` forwarded to MagicDNS plus the tailnet search domain), and Stats was re-verified end to end: health 200, dashboard 200, `statsctl check ingest` all seven steps pass.
 - On 2026-11-24 Stuff's write primary was handed to the Threadripper guest under the [Stuff cutover runbook](https://github.com/laputa-systems/stuff/blob/main/docs/roadmap.md#campaign-stuff-primary-on-threadripper): Lisa's coordinators frozen, buckets copied, exports imported byte-identically, route switched to `127.0.0.1:18491` and guest coordinators thawed. An OCI canary publish passed, the exposed guest store key was rotated, and Lisa's `oo-app.stuff` and `oo-replica-sync` were removed from the default runlevel. R2 replication now runs from the guest store and the native canary reached R2; verify freshness before changing that path. On November 29 Lisa moved the shared edge, Store and replica sync to standalone units.
 - Parked performance drafts `feat/perf-overview`, `fix/perf-producer-drain`, `test/perf-live-reads`, `test/perf-native-recovery`, `test/preview-production`, and `test/native-dashboard-bench` are unreviewed retained drafts; consult them only if the corresponding work needs missing material. Their individual parking causes are not recorded here.
+
+## Campaign XSH displacement
+
+Track delivery in the typed tickets below. The production receiver remains
+`cloudflare/src/node`. Keep the TypeScript implementation as the comparison
+target until the replacement passes each caller's contract.
+
+| Work | Evidence before switching callers |
+| --- | --- |
+| [X0 · Replace standalone tooling with XSH](../work/tickets/STA-177.json) | Offline fixture parity including failure and interruption |
+| [X1 · Deliver statsctl in XSH](../work/tickets/STA-178.json) | Read and mutation registry, target checks, snapshots, output and exit parity |
+| [X2 · Move observation and deployment to XSH](../work/tickets/STA-179.json) | Observer replay and guest provisioning with rollback |
+| [X3 · Port portable ingest and SQLite to XSH](../work/tickets/STA-180.json) | Cross-language corpus and database round trips in both directions |
+| [X4 · Qualify the XSH HTTP receiver](../work/tickets/STA-181.json) | Private traffic replay, resource bounds and authorized single-writer canary |
+| [X5 · Remove Node from production](../work/tickets/STA-182.json) | Clean guest starts and serves the dashboard with no Node runtime |
+| [X6 · Replace legacy test and build infrastructure](../work/tickets/STA-183.json) | Repeatable offline tests and browser builds from a clean checkout |
+| [X7 · Qualify collector alternatives after the server migration](../work/tickets/STA-184.json) | Equal-feature measurement including awareness on each platform |
+| [X8 · Simplify dashboard delivery independently](../work/tickets/STA-185.json) | Authenticated browser behavior, WebP goldens and accessibility |
+
+**Receiver boundary.** Reuse STB2/STA2 and the current schema. Run read-only
+comparisons against the same snapshot. Replay writes against independent
+copies, including malformed frames, duplicate and conflicting deliveries,
+interrupted commits and retries. Compare stored rows and query results after
+reopening each database with the other implementation. Keep credentials out
+of traces. Exercise the authenticated HTTP API through the dashboard and CLI.
+Keep Cloudflare and OpenOrange compatibility tests until their consumers are
+accounted for. Node removal from the production service precedes retirement
+of build tools and browser dependencies.
+
+**Runtime gaps.** Record reproducible failures against the pinned XSH
+revision before changing a contract. For example, `bench/rusage.py` needs
+child CPU, peak RSS and block I/O counters. XSH documents no spawned-child
+rusage in its Python porting cases. Retain that wrapper until an equivalent
+measurement exists. Keep the Rust menu bar, OS bindings and performance
+sensitive readers. Evaluate HTML, CSS, SVG and minimal browser JavaScript
+separately, preserving useful charting code.
 
 ## Charter
 
