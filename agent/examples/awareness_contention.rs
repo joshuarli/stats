@@ -243,7 +243,7 @@ fn write_initramfs(path: &Path, guest: &[u8], agent: &[u8], certificates: &[u8],
 
 mod check {
     use super::{FAILED, MARK, PASSED, Profile, parse_run};
-    use stats::awareness::model::{CoverageView, Operation, Owner, RegistrationInput, Request, Response, RuleKind, Transition, WarningView};
+    use stats::awareness::model::{Operation, Owner, RegistrationInput, Request, Response, RuleKind, StatusSnapshot, Transition, WarningView};
     use stats::awareness::server::{ClientError, call, follow};
     use std::collections::HashSet;
     use std::fs::{self, File, OpenOptions};
@@ -565,7 +565,7 @@ mod check {
                 while !stopped.load(Ordering::SeqCst) {
                     let begin = now();
                     match status() {
-                        Some((_, coverage)) => rows.push([((now() - begin) * 1000.0) as u64, coverage.pressure_age_ms, coverage.process_age_ms]),
+                        Some(reply) => rows.push([((now() - begin) * 1000.0) as u64, reply.coverage.pressure_age_ms, reply.coverage.process_age_ms]),
                         None => failures += 1,
                     }
                     sleep(Duration::from_secs(1));
@@ -591,10 +591,22 @@ mod check {
         call(Some(&scratch(SOCKET)), request)
     }
 
-    /// Whether the collector calls its evidence stale, and its coverage.
-    fn status() -> Option<(bool, CoverageView)> {
-        let status = ask(&Request::new(Operation::Status)).ok()?.status?;
-        Some((status.stale, status.coverage))
+    fn status() -> Option<StatusSnapshot> {
+        ask(&Request::new(Operation::Status)).ok()?.status
+    }
+
+    fn refreshed(resume_ms: u64, reply_ms: u64, pressure_ms: u64, process_age_ms: u64) -> bool {
+        pressure_ms >= resume_ms && pressure_ms <= reply_ms
+            && reply_ms.checked_sub(resume_ms).is_some_and(|elapsed| process_age_ms <= elapsed)
+    }
+
+    #[test]
+    fn a_fresh_reply_needs_both_sources_after_resume() {
+        assert!(refreshed(20_000, 22_010, 22_000, 2_010));
+        assert!(!refreshed(20_000, 22_010, 19_999, 0));
+        assert!(!refreshed(20_000, 22_010, 22_000, 2_011));
+        assert!(!refreshed(20_000, 22_010, 22_011, 0));
+        assert!(!refreshed(20_000, 22_010, 22_000, u64::MAX));
     }
 
     /// Accepts uploads and never answers.
@@ -733,6 +745,7 @@ mod check {
             let stopped = now();
             let answered = status().is_some();
             sleep(Duration::from_secs(20));
+            let resume_ms = stats::awareness::platform::monotonic_ms().expect("collector clock");
             signal(&self.agent, libc::SIGCONT);
             let resumed = now();
             let mut first = None;
@@ -743,10 +756,17 @@ mod check {
             sleep(Duration::from_secs(6));
             drop(load);
             let frames = self.supervisor.received.lock().unwrap().frames.iter().filter(|at| (stopped + 1.0..resumed).contains(at)).count();
-            let stale = first.as_ref().map(|(stale, _)| *stale);
+            let stale = first.as_ref().map(|reply| reply.stale);
             let recovered = self.supervisor.recovery(start);
             report!("suspension latency_s={} answered_while_stopped={answered} frames_while_stopped={frames} first_status_after_s={after:.2} stale={stale:?} transitions={}", seconds(latency), self.supervisor.transitions(start, stopped));
-            self.expect(stale == Some(true), "a resumed agent presented old samples as fresh");
+            self.expect(!answered, "the stopped collector answered a status request");
+            if let Some(reply) = first {
+                report!("resume_ms={resume_ms} reply_ms={} pressure_ms={} process_age_ms={}", reply.mono_ms, reply.pressure.observed_mono_ms, reply.coverage.process_age_ms);
+                // Both readers can finish before the first successful socket request.
+                self.expect(reply.stale || refreshed(resume_ms, reply.mono_ms, reply.pressure.observed_mono_ms, reply.coverage.process_age_ms), "a resumed agent presented old samples as fresh");
+            } else {
+                self.expect(false, "no status after resume");
+            }
             self.expect(recovered.is_some(), "no recovery after a suspension");
         }
 
