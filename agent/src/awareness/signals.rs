@@ -201,8 +201,14 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].rule, RuleKind::ActiveAfterCompletion);
         assert_eq!(warnings[0].subject.as_ref().unwrap().key.pid, 200);
-        tracker.observe_processes(&scan(193000, false, GIB, 191000));
-        assert!(tracker.active_warnings(193000).is_empty());
+        assert!(tracker.observe_processes(&scan(193000, false, GIB, 193000)).is_empty());
+        let mut restarted = Tracker::new(RuleSettings::test(), None, None);
+        restarted.restore_checkpoint(tracker.checkpoint());
+        restarted.observe_processes(&scan(195000, false, GIB, 195000));
+        restarted.observe_processes(&scan(197000, false, GIB, 197000));
+        assert_eq!(restarted.warnings_for(ROOT, 197000)[0].id, warnings[0].id);
+        restarted.observe_processes(&scan(199000, false, GIB, 197000));
+        assert!(restarted.active_warnings(199000).is_empty());
     }
 
     fn root() -> ProcessSnapshot {

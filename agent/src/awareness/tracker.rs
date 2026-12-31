@@ -617,11 +617,11 @@ impl Tracker {
         }
 
         self.evaluate_growth(&seen, now, &mut emitted);
-        self.check_missing_process_warnings(now, &mut emitted);
         self.end_departed_growth(now, &mut emitted);
         self.prune_processes(now);
         let members = self.members();
         self.evaluate_completed(&members, now, &mut emitted);
+        self.check_missing_process_warnings(now, &mut emitted);
         self.coverage.processes_attributed = members.iter().filter(|member| member.root.is_some()).count() as u32;
         self.signals.observe_processes(now, self.pressure.as_ref().map(|pressure| pressure.total_bytes), &members);
         emitted
@@ -629,6 +629,8 @@ impl Tracker {
 
     fn evaluate_completed(&mut self, members: &[Member], now: u64, emitted: &mut Vec<WarningView>) {
         const MIN_BYTES: u64 = 1 << 30;
+        let mut ended: HashSet<_> = self.active.keys().copied()
+            .filter(|key| matches!(key, WarningKey::AfterCompletion(_))).collect();
         for member in members {
             let Some(track) = self.processes.get_mut(&member.key) else { continue };
             let Some(root) = member.root.filter(|root| *root != member.key) else {
@@ -637,13 +639,24 @@ impl Tracker {
             };
             let completed = self.registrations.get(&root).and_then(|r| r.workload.as_ref())
                 .is_some_and(|w| w.state == WorkloadState::Completed);
-            if !completed || !member.root_exited || member.cpu_percent < Some(90) || member.memory < Some(MIN_BYTES) {
+            let key = WarningKey::AfterCompletion(member.key);
+            if !completed || !member.root_exited || member.memory < Some(MIN_BYTES) {
+                track.active_after = None;
+                continue;
+            }
+            // A cumulative CPU counter needs two samples after a collector restart.
+            if member.cpu_percent.is_none() && self.active.get(&key).is_some_and(|warning|
+                now.saturating_sub(warning.updated_mono_ms) <= self.settings.process_retention_ms) {
+                ended.remove(&key);
+                continue;
+            }
+            if member.cpu_percent < Some(90) {
                 track.active_after = None;
                 continue;
             }
             let since = track.active_after.filter(|(prior, _)| *prior == root).map_or(now, |(_, since)| since);
             track.active_after = Some((root, since));
-            let key = WarningKey::AfterCompletion(member.key);
+            ended.remove(&key);
             if let Some(active) = self.active.get_mut(&key) {
                 active.updated_mono_ms = now;
                 active.updated_wall_ms = self.last_wall_ms;
@@ -667,9 +680,6 @@ impl Tracker {
                 }, emitted);
             }
         }
-        let ended: Vec<_> = self.active.iter().filter_map(|(key, warning)| {
-            (matches!(key, WarningKey::AfterCompletion(_)) && warning.updated_mono_ms < now).then_some(*key)
-        }).collect();
         for key in ended {
             if let Some(mut warning) = self.active.remove(&key) {
                 warning.status = WarningStatus::Ended;
