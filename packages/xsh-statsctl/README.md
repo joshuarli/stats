@@ -1,0 +1,31 @@
+# XSH statsctl
+
+This is the read-only development CLI. Use an authenticated HTTP proxy on
+loopback. The proxy owns credentials. Pass only its origin to this program.
+The production CLI remains the reference for all commands.
+
+```sh
+xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787
+xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787 --json
+xsh packages/xsh-statsctl/statsctl.xsh -- 8787 h_0123456789abcdef0123456789abcdef
+```
+
+The last invocation reads the latest CPU counters for the specified host.
+Project discovery reads `/api/v1/projects` with a 1 MiB response cap, a
+15-second timeout per attempt, no redirects and at most two retries for
+network failures and 502, 503 or 504. It prints a table or one `statsctl/1`
+document. Exit codes are 0 for success, 2 for usage, 3 for authentication
+and 4 for transport or invalid data.
+
+Run the differential check with the repository's pinned Node and pnpm
+and an XSH runtime on PATH.
+
+```sh
+make node-ready
+STATS_XSH="$(command -v xsh)" node --experimental-strip-types --test --test-name-pattern='XSH projects' cloudflare/test/node-e2e/server.test.ts
+```
+
+This covers the supported project IDs (lowercase ASCII, digits and hyphens).
+The XSH client does not yet implement production origin selection, credential
+files, all error diagnostics, JSON usage errors or the other command families.
+See [the migration gates](../../docs/roadmap.md#campaign-xsh-displacement).

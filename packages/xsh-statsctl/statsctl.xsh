@@ -1,4 +1,6 @@
-##! Read the latest CPU counters through a local authenticated Stats proxy.
+##! Read project and CPU data through a local authenticated Stats proxy.
+use projects
+
 type Counters = {user: Str, system: Str, idle: Str, total: Str}
 type Sample = {atMs: Str, seq: Str, cpu: Counters}
 type Latest = {sample: Sample}
@@ -7,12 +9,12 @@ on SIGINT [process, io, error] { interrupted("INT")? }
 on SIGTERM [process, io, error] { interrupted("TERM")? }
 
 proc interrupted(signal: Str) [process, io, error] {
-  eprint "interrupted; accepted samples remain on the server"
+  eprint "interrupted"
   process.set_signal_action(signal, "default")
   process.kill(process.current_pid()?, signal)?
 }
 
-cli main(port: Int, host: Str) [net, error, io] {
+proc latest(port: Int, host: Str) [net, error, io] {
   guard port > 0 and port <= 65535 and rx"^h_[0-9a-f]{32}$".matches(host) else { fail "expected port and host ID" }
   guard let reply = net.request({
     url: f"http://localhost:{port}/api/v1/hosts/{host}/latest", method: "GET",
@@ -27,3 +29,31 @@ cli main(port: Int, host: Str) [net, error, io] {
   }
   print f"{host} at_ms={atMs} seq={seq} CPU ticks user={cpu.user} system={cpu.system} idle={cpu.idle} total={cpu.total}"
 }
+
+if args.len() > 0 and args[0] == "projects" {
+  var machine = false
+  var origin = ""
+  var i = 1
+  while i < args.len() {
+    if args[i] == "--json" and !machine {
+      machine = true
+    } else if args[i] == "--origin" and origin == "" and i + 1 < args.len() {
+      i = i + 1
+      origin = args[i]
+    } else {
+      eprint "usage: statsctl projects --origin http://localhost:PORT [--json]"
+      exit 2
+    }
+    i = i + 1
+  }
+  if !rx"^http://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$".matches(origin) or (origin.split(":")[2].parse_int() ?? 0) > 65535 {
+    eprint "expected an authenticated loopback proxy with an explicit port"
+    exit 2
+  }
+  exit (projects.read(origin, machine)?)
+}
+if args.len() != 2 {
+  eprint "usage: statsctl projects --origin http://localhost:PORT [--json] | PORT HOST_ID"
+  exit 2
+}
+latest(args[0].parse_int()?, args[1])?
