@@ -76,21 +76,6 @@ pure encoded(v: U64) -> List[Int] {
   }
 }
 
-## Encodes a canonical decimal u64.
-export pure encode_unsigned(value: Str) -> Result[List[Int], Error] {
-  Ok(encoded(parse_decimal(value)?))
-}
-
-## Encodes a nonnegative counter difference, or returns null after a reset.
-export pure encode_difference(value: Str, base: Str) -> Result[List[Int]?, Error] {
-  let n = parse_decimal(value)?
-  let previous = parse_decimal(base)?
-  return Ok(null) if n.hi < previous.hi or (n.hi == previous.hi and n.lo < previous.lo)
-  let borrow = if n.lo < previous.lo { 1 } else { 0 }
-  let diff = U64(hi: n.hi - previous.hi - borrow, lo: n.lo - previous.lo + borrow * 4294967296)
-  Ok(encoded(diff))
-}
-
 ## Encodes a valid acknowledgment as STA2 bytes.
 export pure encode(ack: Ack) -> Result[Bytes, Error] {
   fail "invalid counts" if ack.accepted < 0 or ack.duplicates < 0 or ack.rejected.len() > 16
