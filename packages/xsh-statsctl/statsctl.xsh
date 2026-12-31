@@ -1,5 +1,5 @@
 ##! Read project and CPU data through a local authenticated Stats proxy.
-use projects
+use discovery
 
 type Counters = {user: Str, system: Str, idle: Str, total: Str}
 type Sample = {atMs: Str, seq: Str, cpu: Counters}
@@ -30,18 +30,22 @@ proc latest(port: Int, host: Str) [net, error, io] {
   print f"{host} at_ms={atMs} seq={seq} CPU ticks user={cpu.user} system={cpu.system} idle={cpu.idle} total={cpu.total}"
 }
 
-if args.len() > 0 and args[0] == "projects" {
+if args.len() > 0 and args[0] in ["projects", "hosts"] {
+  var name: Str? = null
   var machine = false
   var origin = ""
   var i = 1
   while i < args.len() {
     if args[i] == "--json" and !machine {
       machine = true
+    } else if args[0] == "hosts" and args[i] == "--name" and name == null and i + 1 < args.len() {
+      i = i + 1
+      name = args[i]
     } else if args[i] == "--origin" and origin == "" and i + 1 < args.len() {
       i = i + 1
       origin = args[i]
     } else {
-      eprint "usage: statsctl projects --origin http://localhost:PORT [--json]"
+      eprint "usage: statsctl (projects | hosts [--name NAME]) --origin http://localhost:PORT [--json]"
       exit 2
     }
     i = i + 1
@@ -50,10 +54,11 @@ if args.len() > 0 and args[0] == "projects" {
     eprint "expected an authenticated loopback proxy with an explicit port"
     exit 2
   }
-  exit (projects.read(origin, machine)?)
+  let query: discovery.Query = if args[0] == "projects" { .Projects } else { .Hosts(name) }
+  exit (discovery.read(discovery.Request(origin: origin, query: query, machine: machine))?)
 }
 if args.len() != 2 {
-  eprint "usage: statsctl projects --origin http://localhost:PORT [--json] | PORT HOST_ID"
+  eprint "usage: statsctl (projects | hosts [--name NAME]) --origin http://localhost:PORT [--json] | PORT HOST_ID"
   exit 2
 }
 latest(args[0].parse_int()?, args[1])?

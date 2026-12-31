@@ -444,6 +444,31 @@ await test("XSH projects matches statsctl through a loopback proxy", { skip: !pr
     assert.ok(proxy.seen.every(call => call.method === "GET" && call.url === "/api/v1/projects"));
     assert.equal((await runXsh(script, [...args, "--origin", proxy.origin])).code, 2);
     assert.equal((await runXsh(script, ["projects", "--origin", "http://example.org:80"])).code, 2);
+
+    const live = { hostId: "h_" + "a".repeat(32), name: "shared", createdAtMs: 0, lastReceivedAtMs: 12, revoked: false, online: true };
+    body = { retiredHosts: 2, hosts: [
+      live,
+      { ...live, hostId: "h_" + "b".repeat(32), online: false, freshness: { state: "offline" },
+        collection: { profile: "batch", sampleIntervalMs: 2000, uploadIntervalMs: 5000 } },
+      { ...live, hostId: "h_" + "c".repeat(32), name: "new", online: false, lastReceivedAtMs: null },
+      { ...live, hostId: "h_" + "d".repeat(32), name: "gone", revoked: true }
+    ] };
+    const hosts = ["hosts", "--origin", proxy.origin];
+    for (const filter of [[], ["--name", "shared"], ["--name", "missing"]]) {
+      for (const mode of [[], ["--json"]]) {
+        const options = [...hosts, ...filter, ...mode];
+        const reference = await runCli(options);
+        const actual = await runXsh(script, options);
+        assert.equal(reference.code, 0, reference.stderr);
+        assert.equal(actual.code, 0, actual.output);
+        if (mode.length) assert.deepEqual(normalized(actual.output), normalized(reference.stdout));
+        else assert.equal(actual.output, reference.stdout);
+      }
+    }
+    for (const invalid of [{ hostId: "host" }, { freshness: { state: "gone" } }, { collection: {} }, { lastReceivedAtMs: -1 }]) {
+      body = { hosts: [{ ...live, ...invalid }] };
+      assert.equal((await runXsh(script, [...hosts, "--name", "missing"])).code, 4);
+    }
   } finally {
     await proxy.close();
   }
