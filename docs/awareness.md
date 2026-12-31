@@ -53,7 +53,13 @@ groups, executables and shared checkouts are not attribution evidence.
 
 ## Rules and transitions
 
-Active rules:
+Active rules include the following conditions.
+
+- `active_after_completion` opens when a verified descendant of an explicitly
+  completed run continues after its root exits, holding at least 1 GiB and
+  using at least 90% of one CPU together for a continuous minute. Losing
+  either reading ends the observation without claiming recovery. The alert
+  asks for investigation. Stats never terminates the process.
 
 - `host_pressure_critical`: macOS `kern.memorystatus_vm_pressure_level` critical;
   Linux PSI memory `full avg10 >= 10`, or `some avg10 >= 20` while `MemAvailable`
@@ -119,9 +125,67 @@ registered root. On Linux that counts shared pages once per process. When the
 root has exited, only `outlived_run` is shown. An interval ends at the last sample
 and restarts after a gap in the scans. Linux reports no level between normal and
 critical, where the pressure warning already says more than `swap_churn` would.
-On a shared socket, a process in another user's run shows only `sustained_cpu`. Two proposed rules are left out: a spin and a
-blocked process both need a progress signal or a deadline that no launcher
-declares.
+On a shared socket, a process in another user's run shows only `sustained_cpu`.
+
+### Workload reports
+
+Use `stats register --pid PID --run ID --state running --timeout-seconds 1200 --output-bytes 0`
+from the launcher. Repeat with the same owner labels and timeout as the output
+count advances. Finish with `--state completed` or `--state timed-out`. Both
+timeout and output count are optional. The local socket accepts an optional
+`workload` object on registration with `state` (`running`, `completed`, `timed_out`),
+`timeout_seconds` and `output_bytes`. The collector anchors the deadline to
+the first running registration. A changed deadline, decreasing count or
+update after completion is rejected. A timeout alone cannot trigger the
+completed-run warning.
+
+After the deadline, the root's `deadline_exceeded` signal shows milliseconds
+overdue in `held_ms` and milliseconds since the last reported output change
+in `observed` when available. Silence can be normal during a compile. Neither
+this signal nor CPU utilization proves a spin. The thresholds for the new
+warning await production qualification. Upgrade local readers before enabling
+workload reporting. The host ingest format is unchanged.
+
+At usr `5299960c`, unbounded local Codex and agy runs report increases in
+event bytes every ten seconds. Timed local runs keep their runtime timeout
+and send the initial and final counts. Remote Codex and agy send the
+requested deadline as a hint. Their tmux script does not enforce it. Tmux
+turns report start and completion in order. Claude can keep a pane open
+after reporting completion, so the exited-root condition can delay the
+combined alert. None of these reports contains command text or event data.
+
+### Labeled workload replay
+
+On December 31, 2026, all 13 tests in `awareness::signals` passed on macOS
+and Linux (Threadripper). Reproduce with `cd agent && cargo test --locked --lib awareness::signals`.
+The table counts labeled synthetic traces per platform. A positive means the
+named signal or warning was expected. Each diagnostic trace also checks for
+unexpected automatic warnings at every scan.
+
+| Expected result | Positive | Negative | False positives | Misses |
+| --- | ---: | ---: | ---: | ---: |
+| Aggregate memory signal | 1 | 2 | 0 | 0 |
+| Process count signal | 1 | 2 | 0 | 0 |
+| Sustained CPU signal in the CPU replay | 1 | 3 | 0 | 0 |
+| Surviving descendant signal | 1 | 3 | 0 | 0 |
+| Swap churn signal | 1 | 3 | 0 | 0 |
+| Deadline signal | 3 | 2 | 0 | 0 |
+| Growth warning | 1 | 2 | 0 | 0 |
+| Active descendant warning | 1 | 4 | 0 | 0 |
+
+The deadline cases include a blocked command, a silent spin and a build
+with advancing output. All three exceeded the declared budget. Only the
+build had recent progress. A command exactly at its deadline and one with
+no deadline showed no deadline signal. There is no classifier for blockage
+or spins. Swap input is synthetic on Linux.
+
+At production thresholds, growth of 512 MiB/min for three minutes opened
+one warning. A byte less per minute or a two-minute burst stayed quiet.
+The surviving worker at 1 GiB and 90% of one core warned after a minute.
+Reducing either reading, reporting a timeout or leaving the run in progress
+suppressed it. These tests call the tracker with simulated samples and
+exercise no process control or admission policy. Field error rates still
+require the two production soaks.
 
 ## Local API
 
@@ -332,9 +396,131 @@ binary.
 
 Host pressure on Linux needs PSI. Alpine's kernel builds it in but leaves it off
 until `psi=1` is on the kernel command line. Without it the level is `unknown`,
-status is always `stale` and only growth warnings work.
+status is always `stale`. Process attribution and growth detection still
+work. The candidate's completed-run check also uses process data.
+
+### Candidate Linux repeat
+
+Stats `b8ea1cdf` passed the Linux agent suite and static x86-64 build.
+The shipped-format binary had SHA-256
+`c53732c90eec7a7a2bce67fcb1529d916bf42fae7d8590f7792a9a3192ef4329`.
+Run `make agent-build AGENT_ARCH=x86_64` and, from `agent`, run
+`cargo run --release --example awareness_contention -- pressure 5` twice
+and `cargo run --release --example awareness_contention -- growth 1` once.
+Use the default VM mode. Never run these loads directly on a shared host.
+
+The two completed pressure runs used separate 2-vCPU, 1 GiB KVM guests
+with PSI enabled. An interrupted run was excluded. Of 30 critical episodes
+all 30 arrived, with nearest-rank p95 0.85 s. The maxima by profile were
+0.91 s for memory alone, 0.74 s with CPU load and 0.65 s with churn, a full
+journal and a slow subscriber. All 1,430 status polls succeeded. Maximum
+poll latency was 20 ms, pressure age 1,991 ms and process age 2,001 ms.
+Neither 90-second healthy CPU interval triggered an alert.
+
+Both runs also froze and restarted the agent. With those two extra episodes
+per guest, each reported 17 distinct IDs and 17 openings. The first status
+after resuming was stale in both runs. The observer counted one frame during
+the first suspension and zero during the second. Both restarts preserved the
+open ID across a 5.20 s observation gap. The slowest opening across these
+additional scenarios was 1.95 s. In the 4 GiB growth run, alerts named the
+live child and owner after 180.81 s without CPU load and 183.97 s with it.
+Both owner queries succeeded.
+
+See [the shared socket and SSH checks](integration.md#linux-lane-qualification-2026-12-31)
+for a separate 4 GiB guest. All three [usr hook release archives](https://github.com/joshuarli/usr/releases/tag/usr-hook-release-61c1be4bcb40904540bfca6269dbdb2f46bfb95a)
+matched SHA256SUMS. Isolated `sh sync tools usr-hook` installs at
+`11e06a2e` matched the extracted Darwin ARM64 and Linux x86-64 binaries.
+A synthetic completed-run replay through the published Darwin hook printed
+one advisory, then stayed quiet on repeat.
+
+### Candidate macOS repeat
+
+The [ten-cycle pressure job](https://github.com/joshuarli/stats/actions/runs/53047111941/job/164260313678)
+on December 31, 2026 detected 30 of 30 regular episodes across memory,
+CPU plus memory, and combined contention. The largest regular delay was
+1.81 s. Including suspension and restart, there were 32 distinct openings
+for 32 induced episodes. Two status requests failed alongside 1,301
+successful polls, one failure each under CPU plus memory and combined
+load. The slowest successful poll took 4,325 ms. A subscriber receiving a
+warning does not guarantee that a separate status query returns promptly.
+
+On resume, pressure was 11 ms old and the process scan was 27,026 ms old.
+The reply was stale. The harness now checks both sample times against the
+resume time when a reply claims freshness, since the socket can answer
+after both readers have refreshed. It compares the original warning
+receipt with the independent sampler's timestamp after the existing hold.
+The allowed 500 ms reference skew and 5 s delivery bound are unchanged.
+
+The [growth job](https://github.com/joshuarli/stats/actions/runs/53052009474/job/164276443144)
+reported both growing children and their owners while still running, at
+182.71 s idle and 185.91 s with CPU load. Both owner queries succeeded.
+
+The [viewer check](https://github.com/joshuarli/stats/actions/runs/53052009474/job/164276442971)
+at `f0230da7` kept all 21 workers alive and observed pressure in all 74
+loaded samples. The slowest of 20 clicks with a responsive collector took
+1,866 ms. The slowest of 54 with a delayed collector took 1,887 ms.
+Warnings reached the popup within 2,499 ms. Recovery took 1,211 ms.
+No old reply appeared live, no request overlapped and no warning regressed.
+The check includes locating the RAM control, pressing it and reading the
+popup. Each press has only the remainder of the 2,000 ms budget.
+
+Earlier trials saw intermittent accessibility failures, including a
+[missing popup](https://github.com/joshuarli/stats/actions/runs/53047111941/job/164260313674)
+and [delayed clicks and warnings](https://github.com/joshuarli/stats/actions/runs/53050449082/job/164271258441).
+The viewer now creates buttons after AppKit launch, uses a solid backdrop,
+refreshes immediately on opening and exposes the summary on the panel
+and canvas. The passing run establishes a canary baseline. Check for
+recurrence in real sessions, including under launchd.
 
 ## Soak, rollout and rollback
+
+On December 31 both hosts fast-forwarded usr to [27ac10a4](https://github.com/joshuarli/usr/pull/529).
+The installed hooks matched the extracted Darwin and x86-64 Linux binaries
+of the [pinned release](https://github.com/joshuarli/usr/releases/tag/usr-hook-release-61c1be4bcb40904540bfca6269dbdb2f46bfb95a).
+The previous binaries are in `~/.local/share/stats-agent/previous/20261231/`.
+
+On `sentry` the collector from `35ad2829` and viewer from `f0230da7`
+match the respective production sources at merge `4f77dbf3`. Their
+installed SHA-256 digests are
+`13922a9eefdff43680663f5e7f88184c63d5b98e058f63bab94a6e234524b015`
+and `8e611ad0ab83d1dd6e09b0044d358b058a455f443d9f5ce8b0a7dcd18fcb45d1`.
+The first fresh recorder sample for collector checksum `1962520840`
+was 2026-12-31 23:23:16 UTC. Both hosts reported new receiver timestamps
+after the collector restart. Both accepted running and completed reports
+for one process identity and then unregistered it.
+
+The first viewer restart with `kickstart` hit a launch constraint despite
+a valid on-disk signature. Reloading the LaunchAgent succeeded. The previous
+collector stayed up as its scan count advanced from 6,934 to 6,946.
+The viewer then stayed up through collector replacement. With a second
+viewer suspended and then terminated, the new collector advanced from
+28 scans to 32 and then 34, with fresh status throughout. A real login
+transition is still unverified.
+
+For upgrades and rollback on this Mac, verify the staged binary with
+`codesign --verify --strict`. Use `launchctl bootout` on the affected GUI
+service and wait until `launchctl print` no longer finds it before
+bootstrapping the existing plist. Bootstrapping while the previous process
+is still exiting can return error 5. Replace each binary by rename in
+`~/.local/bin`, retaining the saved copies. Confirm the PID, executable
+digest and fresh `stats status --json` after loading.
+
+Threadripper's [inventory](https://github.com/joshuarli/iac/pull/99)
+selects `35ad2829fcf7`, rollback `ce6255eb02c1`. The running executable
+matched the qualified static binary above. Running and completed reports
+for the same process identity succeeded, followed by unregister. The
+recorder captured checksum `1769085601` at 21:39:49 UTC. Host telemetry
+is reporting, but pressure remains unknown. No Linux soak time counts yet.
+Run the deployment command on Threadripper itself. IaC selects local
+transport there, so running it elsewhere targets the wrong machine.
+
+On 2026-12-31 from 01:50 through 20:52:07 UTC, the macOS recorder captured
+38 samples of build checksum `2821336342`. None was null or stale. The
+pressure and process failure counters and both drop counters were zero.
+The last observation of PID 25383 was at 03:31:47 UTC. The next observation
+was PID 982 at 19:32:01 UTC with a different boot ID. The missing 16 hours
+cannot establish continuous service. The ten distinct growth episodes in
+recent history still need session review. History can predate the sample.
 
 The release gate requires seven consecutive days per platform with real
 autonomous sessions, recording sample gaps, coverage, restarts, stale periods,

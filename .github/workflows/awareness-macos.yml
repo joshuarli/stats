@@ -64,3 +64,47 @@ jobs:
         with:
           key: ${{ steps.repomod-kache.outputs.key }}
           cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
+
+  viewer:
+    name: menu bar viewer
+    runs-on: xcode-27
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: laputa-systems/buildlib/setup@v0.17.0
+        with:
+          tools: jaq rg kache
+          lock: .github/tools.lock.json
+
+      - name: Prepare scratch directory
+        run: mkdir -p .work/tmp
+
+      - id: repomod-kache
+        uses: laputa-systems/buildlib/kache-restore@v0.17.0
+        with:
+          target: native
+
+      - name: Build the load
+        working-directory: agent
+        run: cargo build --release --locked --example awareness_contention
+
+      - name: Build the viewer
+        working-directory: menu-bar
+        env:
+          # kache adds linker options in clang's spelling, which this crate's lld rejects.
+          RUSTC_WRAPPER: ""
+        run: cargo build --release --locked --bin stats-menu-bar --example viewer_contention
+
+      - name: Viewer check
+        working-directory: menu-bar
+        run: target/release/examples/viewer_contention target/release/stats-menu-bar ../agent/target/release/examples/awareness_contention
+
+      - uses: laputa-systems/buildlib/kache-save@v0.17.0
+        with:
+          key: ${{ steps.repomod-kache.outputs.key }}
+          cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}

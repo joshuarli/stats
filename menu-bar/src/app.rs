@@ -4,7 +4,6 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::sync::mpsc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -17,11 +16,7 @@ use objc2_foundation::{NSDictionary, NSNotification, NSObject, NSObjectProtocol,
 use crate::host::SAMPLE_MS;
 use crate::model::Model;
 use crate::scene::{self, Action, Align, Color, Face, Frame, Hue, Scene, Shape};
-use crate::{Fixture, Kind, Poll, signal};
-
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as u64)
-}
+use crate::{Fixture, Kind, Poll, now_ms, signal};
 
 fn rect(frame: Frame) -> NSRect {
     NSRect::new(NSPoint::new(frame.x, frame.y), NSSize::new(frame.width, frame.height))
@@ -237,7 +232,7 @@ impl Canvas {
     }
 
     fn paint(&self) {
-        if self.ivars().interactive && !dark() {
+        if self.ivars().interactive {
             ns_color(Hue::Background.into()).setFill();
             NSBezierPath::fillRect(self.bounds());
         }
@@ -252,7 +247,11 @@ impl Canvas {
     fn show(&self, scene: Scene) {
         if *self.ivars().scene.borrow() != scene {
             if self.ivars().interactive {
-                self.setAccessibilityLabel(Some(&NSString::from_str(&scene.spoken())));
+                let summary = NSString::from_str(&scene.spoken());
+                self.setAccessibilityLabel(Some(&summary));
+                if let Some(window) = self.window() {
+                    window.setAccessibilityLabel(Some(&summary));
+                }
             }
             self.ivars().scene.replace(scene);
             self.setNeedsDisplay(true);
@@ -268,12 +267,21 @@ define_class!(
 
     unsafe impl NSObjectProtocol for Delegate {}
 
-    unsafe impl NSApplicationDelegate for Delegate {}
+    unsafe impl NSApplicationDelegate for Delegate {
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, _notification: &NSNotification) {
+            with_app(|app| {
+                app.items = status_items(self);
+                app.render();
+                app.refresh();
+            });
+        }
+    }
 
     impl Delegate {
         #[unsafe(method(tick:))]
         fn tick(&self, _timer: &NSTimer) {
-            with_app(App::refresh);
+            with_app(App::tick);
         }
 
         #[unsafe(method(systemDidWake:))]
@@ -324,7 +332,14 @@ fn with_app(change: impl FnOnce(&mut App)) {
 }
 
 impl App {
-    /// Keeps one request in flight; a tick that finds one is dropped.
+    fn tick(&mut self) {
+        if self.in_flight {
+            self.render();
+        }
+        self.refresh();
+    }
+
+    /// Keeps one request in flight; a call that finds one asks nothing.
     fn refresh(&mut self) {
         if !self.model.paused && !self.in_flight {
             self.in_flight = self.requests.send(matches!(self.open, Some(Kind::Cpu | Kind::Ram))).is_ok();
@@ -342,12 +357,14 @@ impl App {
         }
     }
 
-    fn render(&self) {
+    fn render(&mut self) {
+        let now = now_ms();
+        self.model.expire(now);
         for (kind, _, canvas) in &self.items {
             canvas.show(scene::item(*kind, &self.model, canvas.frame().size.height));
         }
         if let Some(kind) = self.open {
-            self.canvas.show(scene::popup(kind, &self.model, self.cursor, now_ms()));
+            self.canvas.show(scene::popup(kind, &self.model, self.cursor, now));
         }
     }
 
@@ -392,8 +409,9 @@ impl App {
     }
 
     fn close(&mut self) {
-        self.panel.orderOut(None);
-        self.open = None;
+        if self.open.take().is_some() {
+            self.panel.orderOut(None);
+        }
         self.cursor = None;
         self.model.selected = None;
         self.model.signal_result = None;
@@ -403,14 +421,20 @@ impl App {
         let was_open = self.open == Some(kind);
         self.close();
         let Some(window) = button.window().filter(|_| !was_open) else { return };
-        let Some(screen) = window.screen().map(|screen| screen.visibleFrame()) else { return };
-        let scene = scene::popup(kind, &self.model, None, now_ms());
+        let Some(screen) = window.screen().or_else(|| NSScreen::mainScreen(window.mtm())) else { return };
+        let screen = screen.visibleFrame();
+        let now = now_ms();
+        self.model.expire(now);
+        let scene = scene::popup(kind, &self.model, None, now);
         let size = NSSize::new(scene.width, scene.height);
         let anchor = window.convertRectToScreen(button.frame());
         let x = anchor.origin.x.min(screen.origin.x + screen.size.width - size.width);
         // A popup taller than the screen loses its end, not the buttons at its top.
         let y = (anchor.origin.y - size.height - 2.0).max(screen.origin.y).min(screen.origin.y + screen.size.height - size.height);
-        self.panel.setFrame_display(NSRect::new(NSPoint::new(x, y), size), false);
+        let frame = NSRect::new(NSPoint::new(x, y), size);
+        if self.panel.frame() != frame {
+            self.panel.setFrame_display(frame, false);
+        }
         self.open = Some(kind);
         self.canvas.show(scene);
         self.panel.makeKeyAndOrderFront(None);
@@ -442,15 +466,13 @@ fn make_panel(mtm: MainThreadMarker, canvas: &Canvas) -> Retained<NSPanel> {
     // SAFETY: the panel is held by a Retained, so AppKit must not release it on close.
     unsafe { panel.setReleasedWhenClosed(false) };
     panel.setFloatingPanel(true);
+    panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
     panel.setLevel(NSStatusWindowLevel);
     panel.setOpaque(false);
     panel.setBackgroundColor(Some(&NSColor::clearColor()));
     panel.setHasShadow(true);
 
-    let backdrop = NSVisualEffectView::new(mtm);
-    backdrop.setMaterial(NSVisualEffectMaterial::Titlebar);
-    backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    backdrop.setState(NSVisualEffectState::Active);
+    let backdrop = NSView::new(mtm);
     backdrop.setWantsLayer(true);
     // SAFETY: a layer-backed view has a CALayer, which has these properties.
     unsafe {
@@ -466,13 +488,8 @@ fn make_panel(mtm: MainThreadMarker, canvas: &Canvas) -> Retained<NSPanel> {
     panel.into_super()
 }
 
-/// Shows the menu bar items until the user quits.
-pub fn run(socket: Option<PathBuf>) {
-    let mtm = MainThreadMarker::new().expect("main runs on the main thread");
-    let application = NSApplication::sharedApplication(mtm);
-    application.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-    let delegate = Delegate::new(mtm);
-
+fn status_items(delegate: &Delegate) -> Vec<(Kind, Retained<NSStatusItem>, Retained<Canvas>)> {
+    let mtm = delegate.mtm();
     let bar = NSStatusBar::systemStatusBar();
     let mut items = Vec::new();
     for (index, kind) in Kind::ALL.into_iter().enumerate() {
@@ -482,15 +499,23 @@ pub fn run(socket: Option<PathBuf>) {
         canvas.setFrame(NSRect::new(NSPoint::ZERO, NSSize::new(scene::item_width(kind), bar.thickness())));
         button.addSubview(&canvas);
         button.setTag(index as isize);
-        button.setAccessibilityLabel(Some(&NSString::from_str(&kind.name().to_uppercase())));
         // SAFETY: the delegate implements the selector and lives as long as the application.
         unsafe {
-            button.setTarget(Some(&delegate));
+            button.setTarget(Some(delegate));
             button.setAction(Some(sel!(itemClicked:)));
         }
+        button.setAccessibilityLabel(Some(&NSString::from_str(&kind.name().to_uppercase())));
         items.push((kind, item, canvas));
     }
+    items
+}
 
+/// Shows the menu bar items until the user quits.
+pub fn run(socket: Option<PathBuf>) {
+    let mtm = MainThreadMarker::new().expect("main runs on the main thread");
+    let application = NSApplication::sharedApplication(mtm);
+    application.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let delegate = Delegate::new(mtm);
     let (requests, work) = mpsc::channel();
     std::thread::spawn(move || {
         for with_processes in work {
@@ -501,9 +526,7 @@ pub fn run(socket: Option<PathBuf>) {
 
     let canvas = Canvas::new(mtm, true);
     let panel = make_panel(mtm, &canvas);
-    let mut app = App { model: Model::default(), items, panel, canvas, open: None, cursor: None, requests, in_flight: false, pending: false, discard: false };
-    app.render();
-    app.refresh();
+    let app = App { model: Model::default(), items: Vec::new(), panel, canvas, open: None, cursor: None, requests, in_flight: false, pending: false, discard: false };
     APP.set(Some(app));
 
     let outside = RcBlock::new(|_event: NonNull<NSEvent>| with_app(App::close));
@@ -525,8 +548,9 @@ pub fn capture(fixture: Fixture, kind: Option<Kind>, output: &Path) -> Result<()
     let (now, count) = (now_ms(), fixture.hosts.len() as u64);
     let mut model = Model::default();
     for (index, host) in fixture.hosts.into_iter().enumerate() {
-        let poll = Poll { status: fixture.status.clone(), processes: fixture.processes.clone(), host: Some(host) };
-        model.apply(Ok(poll), now - (count - 1 - index as u64) * SAMPLE_MS);
+        let asked_ms = now - (count - 1 - index as u64) * SAMPLE_MS;
+        let poll = Poll { asked_ms, status: fixture.status.clone(), processes: fixture.processes.clone(), host: Some(host) };
+        model.apply(Ok(poll), asked_ms);
     }
     let scenes = match kind {
         Some(kind) => vec![scene::popup(kind, &model, None, now)],

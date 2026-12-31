@@ -12,6 +12,7 @@ mod signal;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use deser::Deserialize;
 use stats::awareness::host::HostReading;
@@ -65,8 +66,14 @@ impl Kind {
     }
 }
 
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
 /// One round of collector replies.
 pub struct Poll {
+    /// When the round began; the ages in `status` count from then.
+    pub asked_ms: u64,
     pub status: StatusSnapshot,
     pub processes: Vec<ProcessView>,
     pub host: Option<HostReading>,
@@ -74,11 +81,12 @@ pub struct Poll {
 
 impl Poll {
     pub fn fetch(socket: Option<&Path>, with_processes: bool) -> Result<Self, String> {
+        let asked_ms = now_ms();
         let ask = |operation| call(socket, &Request::new(operation)).map_err(|error| error.to_string());
         let status = ask(Operation::Status)?.status.ok_or("the collector sent no status")?;
         let processes = if with_processes { ask(Operation::Ps)?.processes.unwrap_or_default() } else { Vec::new() };
         let host = ask(Operation::Host)?.host;
-        Ok(Self { status, processes, host })
+        Ok(Self { asked_ms, status, processes, host })
     }
 }
 

@@ -588,7 +588,7 @@ mod tests {
     fn model() -> Model {
         let mut fixture = Fixture::read("fixtures/fixture.json".as_ref()).unwrap();
         let mut model = Model::default();
-        model.apply(Ok(Poll { status: fixture.status, processes: fixture.processes, host: fixture.hosts.pop() }), 1_000);
+        model.apply(Ok(Poll { asked_ms: 1_000, status: fixture.status, processes: fixture.processes, host: fixture.hosts.pop() }), 1_000);
         model
     }
 
