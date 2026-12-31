@@ -427,12 +427,17 @@ impl App {
         let x = anchor.origin.x.min(screen.origin.x + screen.size.width - size.width);
         // A popup taller than the screen loses its end, not the buttons at its top.
         let y = (anchor.origin.y - size.height - 2.0).max(screen.origin.y).min(screen.origin.y + screen.size.height - size.height);
-        self.panel.setFrame_display(NSRect::new(NSPoint::new(x, y), size), false);
+        let frame = NSRect::new(NSPoint::new(x, y), size);
+        if self.panel.frame() != frame {
+            self.panel.setFrame_display(frame, false);
+        }
         self.open = Some(kind);
         self.canvas.show(scene);
         self.panel.makeKeyAndOrderFront(None);
         self.pending = self.in_flight;
-        self.refresh();
+        if !self.model.has_recent_processes(now) {
+            self.refresh();
+        }
     }
 }
 

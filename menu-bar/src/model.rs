@@ -92,6 +92,11 @@ impl Model {
         }
     }
 
+    pub fn has_recent_processes(&self, now_ms: u64) -> bool {
+        self.connection == Connection::Live && !self.processes.is_empty()
+            && now_ms.checked_sub(self.asked_ms).is_some_and(|age| age < crate::host::SAMPLE_MS)
+    }
+
     fn sample_age(&self, now_ms: u64) -> u64 {
         let reported = self.status.as_ref().map_or(0, |status| status.pressure.age_ms.max(status.coverage.process_age_ms));
         reported.saturating_add(now_ms.saturating_sub(self.asked_ms))
@@ -302,6 +307,16 @@ mod tests {
         assert_eq!(line.title, "linker (4242)");
         assert_eq!(line.detail, "CPU active after run ended · using 1.5 GB · codex · stats · demo-lane");
         assert!(line.value.is_empty());
+    }
+
+    #[test]
+    fn reopening_within_a_poll_interval_can_reuse_a_live_process_list() {
+        let fixture = fixture();
+        let mut model = model(&fixture);
+        assert!(model.has_recent_processes(0));
+        assert!(!model.has_recent_processes(crate::host::SAMPLE_MS));
+        model.apply(Ok(Poll { asked_ms: 0, status: fixture.status, processes: Vec::new(), host: None }), 0);
+        assert!(!model.has_recent_processes(0));
     }
 
     #[test]
