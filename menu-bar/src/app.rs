@@ -4,7 +4,6 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::sync::mpsc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -17,11 +16,7 @@ use objc2_foundation::{NSDictionary, NSNotification, NSObject, NSObjectProtocol,
 use crate::host::SAMPLE_MS;
 use crate::model::Model;
 use crate::scene::{self, Action, Align, Color, Face, Frame, Hue, Scene, Shape};
-use crate::{Fixture, Kind, Poll, signal};
-
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as u64)
-}
+use crate::{Fixture, Kind, Poll, now_ms, signal};
 
 fn rect(frame: Frame) -> NSRect {
     NSRect::new(NSPoint::new(frame.x, frame.y), NSSize::new(frame.width, frame.height))
@@ -326,7 +321,6 @@ fn with_app(change: impl FnOnce(&mut App)) {
 impl App {
     fn tick(&mut self) {
         if self.in_flight {
-            self.model.expire(now_ms());
             self.render();
         }
         self.refresh();
@@ -350,12 +344,14 @@ impl App {
         }
     }
 
-    fn render(&self) {
+    fn render(&mut self) {
+        let now = now_ms();
+        self.model.expire(now);
         for (kind, _, canvas) in &self.items {
             canvas.show(scene::item(*kind, &self.model, canvas.frame().size.height));
         }
         if let Some(kind) = self.open {
-            self.canvas.show(scene::popup(kind, &self.model, self.cursor, now_ms()));
+            self.canvas.show(scene::popup(kind, &self.model, self.cursor, now));
         }
     }
 
@@ -412,7 +408,9 @@ impl App {
         self.close();
         let Some(window) = button.window().filter(|_| !was_open) else { return };
         let Some(screen) = window.screen().map(|screen| screen.visibleFrame()) else { return };
-        let scene = scene::popup(kind, &self.model, None, now_ms());
+        let now = now_ms();
+        self.model.expire(now);
+        let scene = scene::popup(kind, &self.model, None, now);
         let size = NSSize::new(scene.width, scene.height);
         let anchor = window.convertRectToScreen(button.frame());
         let x = anchor.origin.x.min(screen.origin.x + screen.size.width - size.width);
@@ -533,8 +531,9 @@ pub fn capture(fixture: Fixture, kind: Option<Kind>, output: &Path) -> Result<()
     let (now, count) = (now_ms(), fixture.hosts.len() as u64);
     let mut model = Model::default();
     for (index, host) in fixture.hosts.into_iter().enumerate() {
-        let poll = Poll { status: fixture.status.clone(), processes: fixture.processes.clone(), host: Some(host) };
-        model.apply(Ok(poll), now - (count - 1 - index as u64) * SAMPLE_MS);
+        let asked_ms = now - (count - 1 - index as u64) * SAMPLE_MS;
+        let poll = Poll { asked_ms, status: fixture.status.clone(), processes: fixture.processes.clone(), host: Some(host) };
+        model.apply(Ok(poll), asked_ms);
     }
     let scenes = match kind {
         Some(kind) => vec![scene::popup(kind, &model, None, now)],

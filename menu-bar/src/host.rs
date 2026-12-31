@@ -8,7 +8,8 @@ pub const SAMPLE_MS: u64 = 2_000;
 pub const WINDOW_MS: u64 = 5 * 60 * 1_000;
 pub const CAPACITY: usize = (WINDOW_MS / SAMPLE_MS) as usize;
 const MAX_GAP_MS: u64 = 15_000;
-const MAX_AGE_MS: u64 = 10_000;
+/// A sample this old no longer describes the host. The collector uses the same limit.
+pub const MAX_AGE_MS: u64 = 10_000;
 const SMOOTHING: f64 = 0.3;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,7 +88,7 @@ impl HostMetrics {
     }
 
     pub fn apply(&mut self, reading: Option<HostReading>, wall_ms: u64) {
-        let Some(reading) = reading.filter(|reading| reading.age_ms <= MAX_AGE_MS) else {
+        let Some(reading) = reading.filter(|reading| reading.age_ms < MAX_AGE_MS) else {
             return self.clear();
         };
         if self.previous.as_ref().is_some_and(|previous| previous.mono_ms == reading.mono_ms) {
@@ -105,7 +106,7 @@ impl HostMetrics {
 
     /// Drops the current values and keeps the history, whose charts then show a gap.
     pub fn clear(&mut self) {
-        (self.cpu, self.memory, self.gpu, self.network) = (None, None, None, None);
+        (self.cpu, self.memory, self.gpu, self.network, self.previous) = (None, None, None, None, None);
         self.record(0);
     }
 
@@ -259,7 +260,7 @@ mod tests {
         assert!(metrics(&[&old, &new]).cpu.is_none());
         new.mono_ms = old.mono_ms - 1;
         assert!(metrics(&[&old, &new]).cpu.is_none(), "the collector's clock restarted");
-        old.age_ms = MAX_AGE_MS + 1;
+        old.age_ms = MAX_AGE_MS;
         assert!(metrics(&[&old]).memory.is_none(), "an old reading is not current");
     }
 
@@ -280,6 +281,8 @@ mod tests {
         host.apply(None, 10);
         assert!(host.cpu.is_none() && host.memory.is_none());
         assert_eq!(host.history(Series::System).len(), 1);
+        host.apply(Some(new), 20);
+        assert!(host.memory.is_some(), "the same reading is current again");
     }
 
     #[test]

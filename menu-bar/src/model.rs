@@ -2,7 +2,7 @@
 
 use stats::awareness::model::{Attribution, Owner, PressureLevel, ProcessKey, ProcessView, RuleKind, Severity, StatusSnapshot, WarningStatus, WarningView};
 
-use crate::host::HostMetrics;
+use crate::host::{HostMetrics, MAX_AGE_MS};
 use crate::{Poll, format};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,15 +18,12 @@ pub struct Group {
     pub bytes: u64,
 }
 
-/// The collector's own limit for a usable sample.
-const STALE_MS: u64 = 10_000;
-
 /// Whether the values on screen describe the host now.
 #[derive(Debug, Clone, PartialEq)]
 enum Connection {
     Waiting,
     Live,
-    /// The collector answers, but its own pressure or process samples are old.
+    /// The newest pressure or process samples are old, by the collector's word or by waiting for its next reply.
     Stale,
     Disconnected { reason: String, since_ms: u64 },
 }
@@ -50,14 +47,14 @@ pub struct Model {
     pub signal_result: Option<String>,
     connection: Connection,
     status: Option<StatusSnapshot>,
-    /// When `status` arrived; its ages count from then.
-    received_ms: u64,
+    /// The ages in `status` count from here.
+    asked_ms: u64,
     processes: Vec<ProcessView>,
 }
 
 impl Default for Model {
     fn default() -> Self {
-        Self { host: HostMetrics::default(), paused: false, grouping: Grouping::Agent, owner: None, selected: None, signal_result: None, connection: Connection::Waiting, status: None, received_ms: 0, processes: Vec::new() }
+        Self { host: HostMetrics::default(), paused: false, grouping: Grouping::Agent, owner: None, selected: None, signal_result: None, connection: Connection::Waiting, status: None, asked_ms: 0, processes: Vec::new() }
     }
 }
 
@@ -69,7 +66,7 @@ impl Model {
                 self.connection = if poll.status.stale { Connection::Stale } else { Connection::Live };
                 self.processes = if poll.status.stale { Vec::new() } else { poll.processes };
                 self.status = Some(poll.status);
-                self.received_ms = now_ms;
+                self.asked_ms = poll.asked_ms;
             }
             Err(reason) => {
                 let since_ms = match self.connection {
@@ -86,9 +83,9 @@ impl Model {
         }
     }
 
-    /// Stops showing the last reply as current once it is too old, while the next one is awaited.
+    /// Stops showing the last reply as current once it is too old. Call it before every drawing.
     pub fn expire(&mut self, now_ms: u64) {
-        if self.connection == Connection::Live && self.sample_age(now_ms) > STALE_MS {
+        if self.connection == Connection::Live && self.sample_age(now_ms) >= MAX_AGE_MS {
             self.connection = Connection::Stale;
             self.host.clear();
             self.processes.clear();
@@ -97,7 +94,7 @@ impl Model {
 
     fn sample_age(&self, now_ms: u64) -> u64 {
         let reported = self.status.as_ref().map_or(0, |status| status.pressure.age_ms.max(status.coverage.process_age_ms));
-        reported.saturating_add(now_ms.saturating_sub(self.received_ms))
+        reported.saturating_add(now_ms.saturating_sub(self.asked_ms))
     }
 
     pub fn set_paused(&mut self, paused: bool) {
@@ -263,13 +260,13 @@ mod tests {
         Fixture::read(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/fixture.json").as_ref()).unwrap()
     }
 
-    fn poll(fixture: &Fixture) -> Result<Poll, String> {
-        Ok(Poll { status: fixture.status.clone(), processes: fixture.processes.clone(), host: fixture.hosts.first().cloned() })
+    fn poll(fixture: &Fixture, asked_ms: u64) -> Result<Poll, String> {
+        Ok(Poll { asked_ms, status: fixture.status.clone(), processes: fixture.processes.clone(), host: fixture.hosts.first().cloned() })
     }
 
     fn model(fixture: &Fixture) -> Model {
         let mut model = Model::default();
-        model.apply(poll(fixture), 0);
+        model.apply(poll(fixture, 0), 0);
         model
     }
 
@@ -281,7 +278,7 @@ mod tests {
     fn a_collector_without_host_readings_still_delivers_warnings() {
         let fixture = fixture();
         let mut model = Model::default();
-        model.apply(Ok(Poll { status: fixture.status, processes: Vec::new(), host: None }), 0);
+        model.apply(Ok(Poll { asked_ms: 0, status: fixture.status, processes: Vec::new(), host: None }), 0);
         assert!(model.host.memory.is_none() && !model.blind());
         assert_eq!(model.alert(), Some(Severity::Warning));
     }
@@ -319,7 +316,8 @@ mod tests {
 
     #[test]
     fn a_reply_ages_while_the_next_one_is_awaited() {
-        let mut model = model(&fixture());
+        let fixture = fixture();
+        let mut model = model(&fixture);
         model.expire(8_000);
         assert_eq!(model.connection_text(8_000), "Live, 9 s old");
         assert!(!model.blind());
@@ -327,6 +325,9 @@ mod tests {
         assert_eq!(model.connection_text(9_000), "Stale, last sample 10 s ago");
         assert!(model.blind() && model.host.memory.is_none() && model.groups().is_empty());
         assert_eq!(model.alert(), Some(Severity::Warning), "an open episode stays visible");
+        model.apply(poll(&fixture, 10_000), 22_000);
+        model.expire(22_000);
+        assert_eq!(model.connection_text(22_000), "Stale, last sample 13 s ago", "the round took 12 s");
     }
 
     #[test]
@@ -339,7 +340,7 @@ mod tests {
         assert_eq!((model.connection_text(165_000).as_str(), model.disconnection_reason()), ("Disconnected for 1 min", Some("connection refused")));
         assert!(model.blind() && model.alert().is_none() && model.pressure_index().is_none() && model.host.memory.is_none() && model.groups().is_empty());
         assert_eq!(model.warnings().len(), 2);
-        model.apply(poll(&fixture), 170_000);
+        model.apply(poll(&fixture, 170_000), 170_000);
         assert!(!model.blind() && model.disconnection_reason().is_none());
     }
 
@@ -361,7 +362,7 @@ mod tests {
         model.owner = Some("unowned".to_owned());
         assert_eq!(pids(model.top_by_memory(8)), [900]);
         fixture.processes.pop();
-        model.apply(poll(&fixture), 0);
+        model.apply(poll(&fixture, 0), 0);
         assert_eq!(model.owner, None, "an owner without processes cannot stay selected");
         model.toggle_grouping();
         assert_eq!(model.groups()[0].name, "stats");
