@@ -17,9 +17,12 @@ rollback.
 A process identity is `{ pid, start }`, where `start` is the kernel start value
 in the reader's native precision: microseconds since the epoch on macOS
 (`pbi_start_tvsec`/`pbi_start_tvusec`) and clock ticks since boot on Linux
-(`/proc/PID/stat` field 22). PIDs are never identity on their own. Every scan
-validates the start value around the counter read; a changed PID or failed read is reported as denied/missing coverage, never as a new process with
-zero usage.
+(`/proc/PID/stat` field 22). PIDs are never identity on their own. On macOS every
+scan validates the start value around the counter read. On Linux it reads every
+field through one open `/proc/PID`, which cannot reach a later process with the same
+PID. A changed PID or failed read is reported as denied/missing coverage, never as a
+new process with zero usage. A process belongs to its effective user on both systems.
+Peak memory is reported on Linux only, for processes of at least 256 MiB.
 
 A warning has a stable episode `id`, rule, severity, sequence, monotonic and wall
 times, `subject` (when process-scoped), bounded owner labels, and `evidence`.
