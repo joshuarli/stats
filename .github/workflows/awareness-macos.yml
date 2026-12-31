@@ -84,6 +84,11 @@ jobs:
       - name: Prepare scratch directory
         run: mkdir -p .work/tmp
 
+      - id: repomod-kache
+        uses: laputa-systems/buildlib/kache-restore@v0.17.0
+        with:
+          target: native
+
       - name: Build the load
         working-directory: agent
         run: cargo build --release --locked --example awareness_contention
@@ -95,3 +100,8 @@ jobs:
       - name: Viewer check
         working-directory: menu-bar
         run: target/release/examples/viewer_contention target/release/stats-menu-bar ../agent/target/release/examples/awareness_contention
+
+      - uses: laputa-systems/buildlib/kache-save@v0.17.0
+        with:
+          key: ${{ steps.repomod-kache.outputs.key }}
+          cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
