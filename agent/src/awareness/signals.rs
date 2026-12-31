@@ -144,7 +144,7 @@ mod tests {
 
     /// Replays a trace on a 16 GiB, 2-CPU host and returns what is shown at its end, by PID (0 for the host).
     fn replay(minutes: u64, level: PressureLevel, swapped_per_minute: u64, trace: impl Fn(u64) -> Vec<ProcessSnapshot>) -> Vec<(u32, SignalKind)> {
-        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let mut tracker = Tracker::new(RuleSettings { processors: 2, ..RuleSettings::default() }, None, None);
         let mut now = 0;
         while now <= minutes * MINUTE_MS {
             now += STEP_MS;
@@ -155,6 +155,7 @@ mod tests {
             if now == STEP_MS {
                 tracker.register(ROOT, None, now, now).unwrap();
             }
+            assert!(tracker.active_warnings(now).is_empty(), "diagnostic became a warning at {now}");
         }
         let mut shown: Vec<(u32, SignalKind)> = tracker.status(now, now).signals.iter().map(|signal| (0, signal.kind)).collect();
         for process in tracker.processes(now) {
@@ -213,6 +214,89 @@ mod tests {
 
     fn root() -> ProcessSnapshot {
         process(100, 1, GIB / 4, 0)
+    }
+
+    #[test]
+    fn a_surviving_worker_needs_completion_and_both_resource_thresholds() {
+        use crate::awareness::model::{Owner, RuleKind, Workload, WorkloadState};
+        use WorkloadState::{Completed, Running, TimedOut};
+        for (state, memory, cpu, expected) in [
+            (Completed, GIB, 90, true),
+            (Completed, GIB - 1, 100, false),
+            (Completed, GIB, 89, false),
+            (TimedOut, GIB, 100, false),
+            (Running, GIB, 100, false),
+        ] {
+            let mut tracker = Tracker::new(RuleSettings::default(), None, None);
+            let owner: Owner = deser_json::from_str(r#"{"run_id":"build"}"#).unwrap();
+            for now in (0..=90_000).step_by(STEP_MS as usize) {
+                let live = now <= 10_000;
+                let mut processes = vec![process(200, if live { 100 } else { 1 }, memory, now * cpu / 100)];
+                if live {
+                    processes.push(root());
+                }
+                tracker.observe_processes(&ProcessScan { mono_ms: now, wall_ms: now, listed: processes.len() as u32, denied: 0, elapsed_ms: 0, processes, complete: true });
+                if now == 0 || now == 10_000 {
+                    let work = Workload { state: if now == 0 { Running } else { state.clone() }, timeout_seconds: Some(10), output_bytes: None };
+                    tracker.report_workload(ROOT, Some(owner.clone()), work, now, now).unwrap();
+                }
+                let warnings = tracker.active_warnings(now);
+                if expected && now >= 72_000 {
+                    assert_eq!(warnings.len(), 1);
+                    assert_eq!(warnings[0].rule, RuleKind::ActiveAfterCompletion);
+                } else {
+                    assert!(warnings.is_empty(), "{state:?} {memory} {cpu} at {now}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn growth_requires_three_consecutive_minutes_at_the_production_rate() {
+        use crate::awareness::model::RuleKind;
+        for (rate, minutes, expected) in [(GIB / 2, 3, true), (GIB / 2 - 1, 3, false), (GIB, 2, false)] {
+            let mut tracker = Tracker::new(RuleSettings::default(), None, None);
+            for now in (0..=3 * MINUTE_MS).step_by(STEP_MS as usize) {
+                let bytes = GIB + rate * now.min(minutes * MINUTE_MS) / MINUTE_MS;
+                let processes = vec![process(100, 1, bytes, 0)];
+                tracker.observe_processes(&ProcessScan { mono_ms: now, wall_ms: now, listed: 1, denied: 0, elapsed_ms: 0, processes, complete: true });
+                let warnings = tracker.active_warnings(now);
+                if expected && now == 3 * MINUTE_MS {
+                    assert_eq!(warnings.len(), 1);
+                    assert_eq!(warnings[0].rule, RuleKind::ProcessMemoryGrowth);
+                } else {
+                    assert!(warnings.is_empty(), "rate={rate} minutes={minutes} now={now}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn overdue_work_exposes_progress_age_without_guessing_why_output_stopped() {
+        use crate::awareness::model::{Owner, Workload, WorkloadState};
+        for (name, busy, advances, limit, age) in [
+            ("blocked", false, false, Some(60), Some(20 * MINUTE_MS)),
+            ("silent spin", true, false, Some(60), Some(20 * MINUTE_MS)),
+            ("long build", true, true, Some(60), Some(0)),
+            ("within budget", true, false, Some(1200), None),
+            ("unbounded", false, false, None, None),
+        ] {
+            let owner: Owner = deser_json::from_str(r#"{"run_id":"build"}"#).unwrap();
+            let mut tracker = Tracker::new(RuleSettings::default(), None, None);
+            let end = 20 * MINUTE_MS;
+            for now in (0..=end).step_by(STEP_MS as usize) {
+                let processes = vec![process(100, 1, GIB, if busy { now } else { 0 })];
+                tracker.observe_processes(&ProcessScan { mono_ms: now, wall_ms: now, listed: 1, denied: 0, elapsed_ms: 0, processes, complete: true });
+                if now % 10_000 == 0 {
+                    let work = Workload { state: WorkloadState::Running, timeout_seconds: limit, output_bytes: Some(if advances { now } else { 0 }) };
+                    tracker.report_workload(ROOT, Some(owner.clone()), work, now, now).unwrap();
+                }
+                assert!(tracker.active_warnings(now).is_empty(), "{name} at {now}");
+            }
+            let signals = tracker.explain(ROOT.pid, end).unwrap().signals;
+            assert_eq!(signals.iter().any(|s| s.kind == SustainedCpu), busy, "{name}");
+            assert_eq!(signals.iter().find(|s| s.kind == DeadlineExceeded).map(|s| s.observed), age.map(Some), "{name}");
+        }
     }
 
     #[test]

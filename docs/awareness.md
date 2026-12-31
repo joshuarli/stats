@@ -154,6 +154,39 @@ turns report start and completion in order. Claude can keep a pane open
 after reporting completion, so the exited-root condition can delay the
 combined alert. None of these reports contains command text or event data.
 
+### Labeled workload replay
+
+On December 31, 2026, all 13 tests in `awareness::signals` passed on macOS
+and Linux (Threadripper). Reproduce with `cd agent && cargo test --locked --lib awareness::signals`.
+The table counts labeled synthetic traces per platform. A positive means the
+named signal or warning was expected. Each diagnostic trace also checks for
+unexpected automatic warnings at every scan.
+
+| Expected result | Positive | Negative | False positives | Misses |
+| --- | ---: | ---: | ---: | ---: |
+| Aggregate memory signal | 1 | 2 | 0 | 0 |
+| Process count signal | 1 | 2 | 0 | 0 |
+| Sustained CPU signal in the CPU replay | 1 | 3 | 0 | 0 |
+| Surviving descendant signal | 1 | 3 | 0 | 0 |
+| Swap churn signal | 1 | 3 | 0 | 0 |
+| Deadline signal | 3 | 2 | 0 | 0 |
+| Growth warning | 1 | 2 | 0 | 0 |
+| Active descendant warning | 1 | 4 | 0 | 0 |
+
+The deadline cases include a blocked command, a silent spin and a build
+with advancing output. All three exceeded the declared budget. Only the
+build had recent progress. A command exactly at its deadline and one with
+no deadline showed no deadline signal. There is no classifier for blockage
+or spins. Swap input is synthetic on Linux.
+
+At production thresholds, growth of 512 MiB/min for three minutes opened
+one warning. A byte less per minute or a two-minute burst stayed quiet.
+The surviving worker at 1 GiB and 90% of one core warned after a minute.
+Reducing either reading, reporting a timeout or leaving the run in progress
+suppressed it. These tests call the tracker with simulated samples and
+exercise no process control or admission policy. Field error rates still
+require the two production soaks.
+
 ## Local API
 
 The default socket is `$XDG_RUNTIME_DIR/stats/awareness-v1.sock` (must be an
