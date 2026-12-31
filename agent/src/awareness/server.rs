@@ -122,6 +122,9 @@ impl Viewer {
         if self.sees_user(subject.owner_uid) {
             return true;
         }
+        if warning.rule == RuleKind::ActiveAfterCompletion {
+            return false;
+        }
         subject.owner = None;
         warning.owner = None;
         self.sees_user(subject.uid)
@@ -754,7 +757,11 @@ fn handle_request(shared: &Shared, source: &dyn Source, request: &Request, viewe
             if !peer_pid.is_some_and(|peer| state.tracker.is_rooted_at(peer, view.key)) {
                 return Response::error("peer is not rooted at pid");
             }
-            match state.tracker.register(view.key, input.owner.clone(), now_mono, now_wall) {
+            let result = match request.workload.clone() {
+                Some(workload) => state.tracker.report_workload(view.key, input.owner.clone(), workload, now_mono, now_wall),
+                None => state.tracker.register(view.key, input.owner.clone(), now_mono, now_wall),
+            };
+            match result {
                 Ok(registration) => {
                     let mut response = Response::ok();
                     response.registration = Some(registration);
@@ -1198,7 +1205,11 @@ mod tests {
             start: Some(100),
             owner: Some(Owner { run_id: Some("run-1".to_owned()), agent: Some("worker".to_owned()), repo: Some("stats".to_owned()), worktree: None, branch: None, campaign: None, session: None, parent: None, lane: None, coordinator: None }),
         });
-        let registration = server.call(register).unwrap().registration.unwrap();
+        register.workload = Some(Workload { state: WorkloadState::Running, timeout_seconds: Some(120), output_bytes: Some(0) });
+        let registration = server.call(register.clone()).unwrap().registration.unwrap();
+        assert_eq!(registration.workload, register.workload);
+        register.workload.as_mut().unwrap().timeout_seconds = Some(240);
+        assert!(server.call(register).unwrap_err().to_string().contains("invalid workload transition"));
         assert_eq!(registration.root, ProcessKey { pid, start: 100 });
         assert_eq!(registration.owner.unwrap().run_id.as_deref(), Some("run-1"));
 
