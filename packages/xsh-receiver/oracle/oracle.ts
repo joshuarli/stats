@@ -10,11 +10,16 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const HOST = "h_0123456789abcdef0123456789abcdef";
 const NOW = 1_793_510_460_000;
 const frame = readFileSync(resolve(ROOT, "fixtures/v2/frames/minimal.stb2"));
+const multiFrame = readFileSync(resolve(ROOT, "fixtures/v2/frames/partial-acceptance.stb2"));
 const accepted = Buffer.from([83, 84, 65, 50, 2, 1, 0, 0]);
 const duplicate = Buffer.from([83, 84, 65, 50, 2, 0, 1, 0]);
+const multiAccepted = Buffer.from("53544132020200020101808080808080801001", "hex");
+const multiDuplicate = Buffer.from("53544132020002020101808080808080801001", "hex");
 const scratch = realpathSync(resolve(ROOT, ".work/tmp"));
-const [command, pathArg, tokenPath, ...extra] = process.argv.slice(2);
-if (!command || !pathArg || !tokenPath || extra.length || !["setup", "seed", "replay"].includes(command)) throw new Error("usage: oracle.ts setup|seed|replay DB TOKEN_FILE");
+const [commandArg, pathArg, tokenPath, ...extra] = process.argv.slice(2);
+const commands = ["setup", "seed", "replay", "seed-multi", "replay-multi", "history"] as const;
+const command = commands.find(candidate => candidate === commandArg);
+if (!command || !pathArg || !tokenPath || extra.length) throw new Error("usage: oracle.ts setup|seed|replay|seed-multi|replay-multi|history DB TOKEN_FILE");
 const parent = realpathSync(dirname(resolve(pathArg)));
 if (parent !== scratch && !parent.startsWith(scratch + sep)) throw new Error("database must be under .work/tmp");
 const path = resolve(parent, basename(pathArg));
@@ -37,8 +42,8 @@ function harness(db: DatabaseSync, initialize: boolean) {
 async function provision(db: DatabaseSync) {
   db.prepare("INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)").run(HOST, "synthetic", await tokenHash(token), NOW);
 }
-async function ingest(core: InstallationCore, expected: Buffer) {
-  const response = await core.fetch(new Request("https://installation/ingest", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/vnd.stats.ingest.v2" }, body: frame }));
+async function ingest(core: InstallationCore, body: Buffer, expected: Buffer) {
+  const response = await core.fetch(new Request("https://installation/ingest", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/vnd.stats.ingest.v2" }, body }));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "application/vnd.stats.ingest-ack.v2");
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), expected);
@@ -51,25 +56,36 @@ async function history(core: InstallationCore) {
 function rows(db: DatabaseSync) {
   return ["samples", "rollups", "rollup_pending_hours", "host_system"].map(table => db.prepare(`SELECT * FROM ${table} ORDER BY 1, 2`).all());
 }
+function accounting(db: DatabaseSync) {
+  return ["hosts", "host_history_versions"].map(table => db.prepare(`SELECT * FROM ${table} ORDER BY 1`).all());
+}
 const db = new DatabaseSync(path);
 try {
   if (command !== "setup") assert.equal(db.prepare("SELECT version FROM schema_version").get()?.["version"], 16);
   const core = harness(db, command === "setup");
   if (command === "setup") await provision(db);
-  if (command === "seed") await ingest(core, accepted);
-  if (command === "replay") {
+  if (command === "seed") await ingest(core, frame, accepted);
+  if (command === "seed-multi") await ingest(core, multiFrame, multiAccepted);
+  if (command === "history") process.stdout.write(await history(core));
+  if (command === "replay" || command === "replay-multi") {
+    const batch = command === "replay" ? frame : multiFrame;
+    const firstAck = command === "replay" ? accepted : multiAccepted;
+    const duplicateAck = command === "replay" ? duplicate : multiDuplicate;
     const reference = new DatabaseSync(":memory:");
     try {
       const control = harness(reference, true);
       await provision(reference);
-      await ingest(control, accepted);
+      await ingest(control, batch, firstAck);
       assert.deepEqual(rows(db), rows(reference));
+      assert.deepEqual(accounting(db), accounting(reference));
       const before = await history(core);
       assert.deepEqual(before, await history(control));
-      await ingest(core, duplicate);
+      await ingest(core, batch, duplicateAck);
+      await ingest(control, batch, duplicateAck);
       assert.deepEqual(rows(db), rows(reference));
+      assert.deepEqual(accounting(db), accounting(reference));
       assert.deepEqual(await history(core), before);
     } finally { reference.close(); }
   }
-  console.log(`${command}: ok`);
+  if (command !== "history") console.log(`${command}: ok`);
 } finally { db.close(); }
