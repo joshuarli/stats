@@ -1,9 +1,12 @@
 ##! Bounded HTTP transport for local receiver requests.
 
 ## A single HTTP request with its raw body.
-export type Request = {method: Str, target: Str, authorization: Str?, content_type: Str?, encoding: Str?, body: Bytes}
+export type Request = {method: Str, target: Str, authorization: Str?, content_type: Str?, encoding: Str?, gateway_secret: Str?, tailnet_identity: Str?, body: Bytes}
 ## An HTTP response with its raw body.
 export type Response = {status: Int, media: Str, body: Bytes}
+
+## A request whose declared body exceeds the receiver limit.
+export error TransportError = BodyTooLarge
 
 const MAX_HEAD = 16384
 const MAX_BODY = 65536
@@ -33,6 +36,8 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
   var authorization: Str? = null
   var content_type: Str? = null
   var encoding: Str? = null
+  var gateway_secret: Str? = null
+  var tailnet_identity: Str? = null
   var host = false
   for header in parsed.headers {
     let name = header.name.lower()
@@ -41,8 +46,11 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
     } else if name == "content-length" {
       fail "duplicate content length" when length != null
       fail "invalid content length" when header.value == "" or header.value.delete("0123456789") != ""
-      let n = header.value.parse_int()?
-      fail "request body too large" when n > MAX_BODY
+      var n = 0
+      for i in range(header.value.count_chars()) {
+        n = (n * 10) + (header.value[i..i + 1].parse_int()?)
+        return Err(TransportError.BodyTooLarge("request body too large")) when n > MAX_BODY
+      }
       length = n
     } else if name == "authorization" {
       fail "duplicate authorization" when authorization != null
@@ -53,6 +61,12 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
     } else if name == "content-encoding" {
       fail "duplicate content encoding" when encoding != null
       encoding = header.value
+    } else if name == "stats-gateway-secret" {
+      fail "duplicate gateway secret" when gateway_secret != null
+      gateway_secret = header.value
+    } else if name == "stats-tailnet-identity" {
+      fail "duplicate tailnet identity" when tailnet_identity != null
+      tailnet_identity = header.value
     } else if name == "host" {
       fail "invalid host" when host or header.value == ""
       host = true
@@ -71,7 +85,7 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
     received += chunk.len()
   }
   let body = bytes.concat(chunks)
-  Ok(Request(method: parsed.method, target: parsed.target, authorization: authorization, content_type: content_type, encoding: encoding, body: body))
+  Ok(Request(method: parsed.method, target: parsed.target, authorization: authorization, content_type: content_type, encoding: encoding, gateway_secret: gateway_secret, tailnet_identity: tailnet_identity, body: body))
 }
 
 ## Sends a response with an explicit body length and close header.
