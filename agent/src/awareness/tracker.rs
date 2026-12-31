@@ -1,5 +1,6 @@
 use super::model::*;
 use super::platform::PressureReading;
+use super::signals::{Member, Signals};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 #[derive(Debug, Clone)]
@@ -13,6 +14,7 @@ pub struct RuleSettings {
     pub gap_reset_ms: u64,
     pub process_retention_ms: u64,
     pub journal_capacity: usize,
+    pub processors: u64,
 }
 
 impl Default for RuleSettings {
@@ -27,6 +29,7 @@ impl Default for RuleSettings {
             gap_reset_ms: 15_000,
             process_retention_ms: 120_000,
             journal_capacity: 256,
+            processors: std::thread::available_parallelism().map_or(1, |count| count.get() as u64),
         }
     }
 }
@@ -44,11 +47,14 @@ impl RuleSettings {
             gap_reset_ms: 4_000,
             process_retention_ms: 10_000,
             journal_capacity: 64,
+            processors: 2,
         }
     }
 }
 
 pub const MAX_REGISTRATIONS: usize = 256;
+/// Linux counts CPU time in 10 ms steps, and a registration can scan right after another scan.
+const MIN_CPU_INTERVAL_MS: u64 = 500;
 /// Exceeds any number of events a journal can lose between checkpoints.
 const SEQUENCE_RESTART_MARGIN: u64 = 1_000_000;
 /// Far more than a collector can publish, so starts at different times never share a sequence.
@@ -66,6 +72,8 @@ struct ProcessTrack {
     last_seen_mono: u64,
     missing_since: Option<u64>,
     cpu_percent: Option<u32>,
+    /// The sample that the next CPU percentage is measured from.
+    cpu_base: Option<(u64, u64)>,
     memory_source: Option<MemorySource>,
     window_start_mono: u64,
     window_start_memory: Option<u64>,
@@ -116,12 +124,14 @@ pub struct Tracker {
     scanning_since: Option<u64>,
     revision: u64,
     links_revision: u64,
+    signals: Signals,
     coverage: CoverageView,
 }
 
 impl Tracker {
     pub fn new(settings: RuleSettings, boot_id: Option<String>, host_id: Option<String>) -> Self {
         Self {
+            signals: Signals::new(settings.processors, settings.gap_reset_ms),
             settings,
             boot_id,
             host_id,
@@ -306,6 +316,7 @@ impl Tracker {
         }
         self.last_pressure_read_mono = Some(now);
         let level = reading.level;
+        self.signals.observe_swap(now, level, reading.swap_in_bytes.zip(reading.swap_out_bytes).map(|(swapped_in, swapped_out)| swapped_in.saturating_add(swapped_out)));
         self.pressure = Some(PressureView {
             level,
             total_bytes: reading.total_bytes,
@@ -506,6 +517,7 @@ impl Tracker {
                     last_seen_mono: now,
                     missing_since: None,
                     cpu_percent: None,
+                    cpu_base: None,
                     memory_source: snapshot.memory().map(|(_, source)| source),
                     window_start_mono: now,
                     window_start_memory: None,
@@ -517,17 +529,20 @@ impl Tracker {
             if track.last_seen_mono > 0 && now.saturating_sub(track.last_seen_mono) > self.settings.gap_reset_ms {
                 track.reset_growth(now);
                 track.cpu_percent = None;
+                track.cpu_base = None;
             }
-            let elapsed_ms = now.saturating_sub(track.last_seen_mono);
-            if elapsed_ms > 0 {
-                match (track.snapshot.cpu_time_ns, snapshot.cpu_time_ns) {
-                    (Some(previous), Some(current)) if current >= previous => {
-                        let delta = current - previous;
-                        let percent = (delta as u128 * 100 / (elapsed_ms as u128 * 1_000_000)).min(u128::from(u32::MAX)) as u32;
-                        track.cpu_percent = Some(percent);
+            match (track.cpu_base, snapshot.cpu_time_ns) {
+                (Some((since, previous)), Some(current)) if current >= previous => {
+                    let elapsed_ms = now.saturating_sub(since);
+                    if elapsed_ms >= MIN_CPU_INTERVAL_MS {
+                        let percent = u128::from(current - previous) * 100 / (u128::from(elapsed_ms) * 1_000_000);
+                        track.cpu_percent = Some(percent.min(u128::from(u32::MAX)) as u32);
+                        track.cpu_base = Some((now, current));
                     }
-                    (Some(previous), Some(current)) if current < previous => track.cpu_percent = None,
-                    _ => track.cpu_percent = None,
+                }
+                (_, current) => {
+                    track.cpu_percent = None;
+                    track.cpu_base = current.map(|current| (now, current));
                 }
             }
             if let Some((_, source)) = snapshot.memory() {
@@ -566,8 +581,27 @@ impl Tracker {
         self.check_missing_process_warnings(now, &mut emitted);
         self.end_departed_growth(now, &mut emitted);
         self.prune_processes(now);
-        self.coverage.processes_attributed = self.processes.iter().filter(|(key, track)| track.missing_since.is_none() && self.owning_registration(**key).is_some()).count() as u32;
+        let members = self.members();
+        self.coverage.processes_attributed = members.iter().filter(|member| member.root.is_some()).count() as u32;
+        self.signals.observe_processes(now, self.pressure.as_ref().map(|pressure| pressure.total_bytes), &members);
         emitted
+    }
+
+    fn members(&self) -> Vec<Member> {
+        self.processes
+            .iter()
+            .filter(|(_, track)| track.missing_since.is_none())
+            .map(|(key, track)| {
+                let root = self.owning_registration(*key).map(|registration| registration.root);
+                Member {
+                    key: *key,
+                    cpu_percent: track.cpu_percent,
+                    memory: track.snapshot.memory().map(|(bytes, _)| bytes),
+                    root,
+                    root_exited: root.is_some_and(|root| self.processes.get(&root).is_none_or(|track| track.missing_since.is_some())),
+                }
+            })
+            .collect()
     }
 
     pub fn note_process_failure(&mut self, mono_ms: u64) -> Vec<WarningView> {
@@ -919,6 +953,7 @@ impl Tracker {
             stale: self.evidence_stale(now_mono),
             coverage: self.coverage(now_mono),
             active_warnings: self.active_warnings(now_mono),
+            signals: self.signals.of_host(),
             recent_events,
         }
     }
@@ -956,6 +991,7 @@ impl Tracker {
                 Attribution::Unknown => Some(Confidence::Unknown),
             },
             growth_bytes_per_min: track.last_growth_rate,
+            signals: self.signals.of_process(key),
             observed_age_ms: age,
             stale: age >= self.settings.stale_after_ms,
         }

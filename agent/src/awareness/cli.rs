@@ -122,7 +122,7 @@ fn command_status(rest: &[String]) -> i32 {
         return print_json(&status);
     }
     println!(
-        "pressure={} pressure_age_ms={} process_age_ms={} stale={} processes={}/{} attributed={} warnings={}",
+        "pressure={} pressure_age_ms={} process_age_ms={} stale={} processes={}/{} attributed={} warnings={} signals={}",
         status.pressure.level.as_str(),
         status.pressure.age_ms,
         status.coverage.process_age_ms,
@@ -130,7 +130,8 @@ fn command_status(rest: &[String]) -> i32 {
         status.coverage.processes_observed,
         status.coverage.processes_listed,
         status.coverage.processes_attributed,
-        status.active_warnings.len()
+        status.active_warnings.len(),
+        signal_summary(&status.signals)
     );
     if status.pressure.age_ms == u64::MAX || status.coverage.process_age_ms == u64::MAX {
         println!("coverage=partial missing=pressure-or-processes");
@@ -189,7 +190,7 @@ fn command_ps(rest: &[String]) -> i32 {
         }
         return 0;
     }
-    println!("pid\tstart\tname\tmemory_mib\tcpu%\tattribution\towner\tstale");
+    println!("pid\tstart\tname\tmemory_mib\tcpu%\tattribution\towner\tstale\tsignals");
     for process in processes.iter().take(PS_ROWS) {
         let memory = process.footprint_bytes.or(process.resident_bytes).unwrap_or(0) as f64 / 1_048_576.0;
         let owner = process
@@ -198,7 +199,7 @@ fn command_ps(rest: &[String]) -> i32 {
             .and_then(|owner| owner.agent.clone().or_else(|| owner.run_id.clone()))
             .unwrap_or_else(|| "-".to_owned());
         println!(
-            "{}\t{}\t{}\t{:.1}\t{}\t{:?}\t{}\t{}",
+            "{}\t{}\t{}\t{:.1}\t{}\t{:?}\t{}\t{}\t{}",
             process.key.pid,
             process.key.start,
             process.name,
@@ -206,13 +207,28 @@ fn command_ps(rest: &[String]) -> i32 {
             process.cpu_percent.map(|value| value.to_string()).unwrap_or_else(|| "-".to_owned()),
             process.attribution,
             owner,
-            process.stale
+            process.stale,
+            signal_summary(&process.signals)
         );
     }
     if processes.len() > PS_ROWS {
         eprintln!("stats: showing the largest {PS_ROWS} of {} processes; use --json for more", processes.len());
     }
     0
+}
+
+fn signal_summary(signals: &[Signal]) -> String {
+    if signals.is_empty() {
+        return "-".to_owned();
+    }
+    let parts: Vec<String> = signals
+        .iter()
+        .map(|signal| match signal.observed {
+            Some(observed) => format!("{}={observed}:{}s", signal.kind.as_str(), signal.held_ms / 1_000),
+            None => format!("{}:{}s", signal.kind.as_str(), signal.held_ms / 1_000),
+        })
+        .collect();
+    parts.join(",")
 }
 
 fn owner_summary(owner: &Option<Owner>) -> String {
@@ -431,7 +447,7 @@ fn command_explain(rest: &[String]) -> i32 {
         return print_json(&process);
     }
     println!(
-        "pid={} start={} name={} ppid={} pgid={} uid={} attribution={:?} confidence={:?} owner=[{}] footprint_bytes={} resident_bytes={} peak_bytes={} cpu_percent={} cpu_time_ns={} growth_bytes_per_min={} observed_age_ms={} stale={} inspect=\"stats explain --pid {}\"",
+        "pid={} start={} name={} ppid={} pgid={} uid={} attribution={:?} confidence={:?} owner=[{}] footprint_bytes={} resident_bytes={} peak_bytes={} cpu_percent={} cpu_time_ns={} growth_bytes_per_min={} signals={} observed_age_ms={} stale={} inspect=\"stats explain --pid {}\"",
         process.key.pid,
         process.key.start,
         process.name,
@@ -447,6 +463,7 @@ fn command_explain(rest: &[String]) -> i32 {
         process.cpu_percent.map(|value| value.to_string()).unwrap_or_else(|| "-".to_owned()),
         process.cpu_time_ns.map(|value| value.to_string()).unwrap_or_else(|| "-".to_owned()),
         process.growth_bytes_per_min.map(|value| value.to_string()).unwrap_or_else(|| "-".to_owned()),
+        signal_summary(&process.signals),
         process.observed_age_ms,
         process.stale,
         process.key.pid

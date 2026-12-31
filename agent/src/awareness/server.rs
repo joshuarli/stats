@@ -138,6 +138,7 @@ impl Viewer {
         for process in response.processes.iter_mut().flatten() {
             if !self.sees_user(process.owner_uid) {
                 process.owner = None;
+                process.signals.retain(|signal| signal.kind == SignalKind::SustainedCpu);
             }
         }
         response.registration.take_if(|registration| !self.sees_user(registration.uid));
@@ -1654,6 +1655,24 @@ mod tests {
         assert_eq!(ask_from(BOB, Some(102), about(Operation::Unregister, 100)).error.as_deref(), Some("registration not found"));
         assert!(ask_from(ALICE, Some(100), about(Operation::Unregister, 100)).ok);
         assert_eq!(Viewer::admit(Access::OwnUser, 0), None);
+    }
+
+    #[test]
+    fn another_users_run_signals_are_hidden_from_the_user_of_a_process_in_it() {
+        const ALICE: u32 = 4_000_001;
+        const BOB: u32 = 4_000_002;
+        let mut tracker = Tracker::new(RuleSettings::test(), None, None);
+        let processes = vec![process(100, 1, 1, ALICE, 1), process(101, 100, 2, BOB, 1), process(200, 1, 3, BOB, 1)];
+        tracker.observe_processes(&ProcessScan { mono_ms: 1, wall_ms: 1, listed: 3, denied: 0, elapsed_ms: 0, processes, complete: true });
+        tracker.register(ProcessKey { pid: 100, start: 1 }, None, 1, 1).unwrap();
+        let mut response = Response { processes: Some(tracker.processes(1)), ..Response::ok() };
+        let signal = |kind| Signal { kind, observed: None, held_ms: 0 };
+        for process in response.processes.iter_mut().flatten() {
+            process.signals = vec![signal(SignalKind::SustainedCpu), signal(SignalKind::OutlivedRun)];
+        }
+        Viewer::User(BOB).redact(&mut response);
+        let shown: Vec<_> = response.processes.unwrap().into_iter().filter(|process| process.uid == BOB).map(|process| process.signals).collect();
+        assert_eq!(shown, vec![vec![signal(SignalKind::SustainedCpu)]; 2]);
     }
 
     #[test]

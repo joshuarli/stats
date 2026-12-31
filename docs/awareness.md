@@ -90,6 +90,29 @@ a closed stream or 30 seconds of silence as a lost collector, never as healthy.
 and reconnects from its cursor until its output closes; it exits non-zero only
 when the first connection fails.
 
+## Diagnostic signals
+
+`stats ps`, `stats explain` and `stats status` also show signals. They are never
+sent to an agent and open no episode, because each one describes healthy work as
+well as a fault:
+
+| Signal | Shown on | Condition | Healthy work that looks the same |
+| --- | --- | --- | --- |
+| `heavy_run` | the registered root | its processes hold more than 15% of memory for a minute | a large link step or test pool |
+| `crowded_run` | the registered root | more than four live processes per CPU for a minute | a wide test pool |
+| `sustained_cpu` | the process | at least 90% of a CPU for five minutes | a long compile |
+| `outlived_run` | the process | its registered root exited a minute ago or more | a detached service |
+| `swap_churn` | the host, macOS only | 512 MiB per minute swapped in and out throughout a minute of raised pressure | reopening idle applications |
+
+The memory of a run is the sum over its processes, each charged to its nearest
+registered root. On Linux that counts shared pages once per process. When the
+root has exited, only `outlived_run` is shown. An interval ends at the last sample
+and restarts after a gap in the scans. Linux reports no level between normal and
+critical, where the pressure warning already says more than `swap_churn` would.
+On a shared socket, a process in another user's run shows only `sustained_cpu`. Two proposed rules are left out: a spin and a
+blocked process both need a progress signal or a deadline that no launcher
+declares.
+
 ## Local API
 
 The default socket is `$XDG_RUNTIME_DIR/stats/awareness-v1.sock` (must be an
