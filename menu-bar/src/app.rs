@@ -247,7 +247,11 @@ impl Canvas {
     fn show(&self, scene: Scene) {
         if *self.ivars().scene.borrow() != scene {
             if self.ivars().interactive {
-                self.setAccessibilityLabel(Some(&NSString::from_str(&scene.spoken())));
+                let summary = NSString::from_str(&scene.spoken());
+                self.setAccessibilityLabel(Some(&summary));
+                if let Some(window) = self.window() {
+                    window.setAccessibilityLabel(Some(&summary));
+                }
             }
             self.ivars().scene.replace(scene);
             self.setNeedsDisplay(true);
@@ -435,9 +439,7 @@ impl App {
         self.canvas.show(scene);
         self.panel.makeKeyAndOrderFront(None);
         self.pending = self.in_flight;
-        if !self.model.has_recent_processes(now) {
-            self.refresh();
-        }
+        self.refresh();
     }
 }
 
