@@ -41,7 +41,9 @@ scan after the request arrives and decide from it: the root must be running
 under the peer's user, and the peer must be the root or its descendant. At most
 256 roots are registered at once; the next one is refused. A registration and
 its recorded ancestry last as long as any descendant is observed, so a worker
-reparented after its launcher exits keeps its owner. Concurrent requests share
+reparented after its launcher exits keeps its owner. A process whose launcher
+exits before a scan sees both, as with `sh -c 'worker & echo'`, has no observed
+ancestry: it stays `unknown` and only the host view shows its growth. Concurrent requests share
 one scan; at most 32 wait for it, for 3 seconds, and the rest are refused. Process
 groups, executables and shared checkouts are not attribution evidence.
 
@@ -255,6 +257,26 @@ retention pruning; checkpoint and journal sizes are bounded.
   interleaved warmed trials. Scratch and temporary state belong under the repo
   `.work/tmp`.
 
+## Reader comparison with mactop (2026-12-30, Mac17,7)
+
+**Decision: keep every current Stats reader and adopt none from mactop.** The
+archived app at `bd02244` was built in scratch and measured against the release
+agent on this Mac. The host was busy (load about 6), so the figures are paired
+ratios, not budgets.
+
+| Reader | mactop against Stats | Decision |
+| --- | --- | --- |
+| Process memory | 0.58 to 0.60 of the CPU time over two runs of 80 scans, but it reads usage without confirming identity | Keep: the saving is the start-time check that ownership and PID-reuse safety depend on |
+| Process list from one `KERN_PROC_ALL` call | Median 1.18 and 1.42 times the current scan, spread 0.34 to 1.79. It names 728 processes instead of about 459, but truncates 196 names to 16 characters | Keep: no stable gain |
+| Memory, swap and pressure | 0.024 ms per tick, but swap and pressure are cached for 5 s | Keep: older pressure delays warnings |
+| CPU, network | 1.58 and 0.42 ms per tick; a whole Stats sample takes 1.26 ms (median) | Keep: no gain |
+| GPU | 0.14 ms per tick from `IOAccelerator`, which defines utilization differently from the current `IOReport` reader | Keep: the outputs cannot be compared |
+
+One Stats process scan takes 3.5 to 4.0 ms of CPU time for 728 processes. The
+readers were not compared under contention: with nothing adopted, that result
+could not change the decision. Repeat the comparison under contention before
+replacing a reader.
+
 ## Contention profiles (defined before results)
 
 These profiles use deterministic fault injection first and isolated disposable
@@ -280,8 +302,33 @@ schedulable profiles, p95 eligibility-to-receipt below 5 seconds (max delay and
 sample age recorded), healthy idle collector CPU below 0.5% of a core, added
 memory below 16 MiB at 1,000 processes, bounded disk state at most 32 MiB,
 incremental healthy hook p95 below 5 ms, zero healthy model calls/tokens,
-zero PID-reuse errors and zero automatic terminations. Results are recorded only
-after collection; none are claimed here beyond the deterministic unit tests.
+zero PID-reuse errors and zero automatic terminations. The results are below.
+
+## Qualification results (2026-12-31)
+
+**Not qualified yet:** neither seven-day soak is complete.
+
+| Check | Where | Result |
+| --- | --- | --- |
+| Pressure, idle and with CPU load, process churn, a full journal and a slow subscriber | Linux VM, 2 CPUs and 1 GB | 30 of 30 episodes reported, slowest 1.9 s |
+| The same | [macOS runner](https://github.com/joshuarli/stats/actions/runs/52871480888) | 60 of 60 reported, slowest 1.9 s |
+| Memory growth, idle and with CPU load | both | Warned with the right owner while the child ran |
+| Agent frozen, then killed | both | Readers saw stale evidence. The open episode survived the restart, after 5.2 s without evidence on Linux and 8.0 s on macOS |
+| Live warning to a working agent, uploads failing | Claude Code and Codex on macOS, Claude Code on the Threadripper | Each session was told of its own growing process while the command ran |
+| Shared socket, read by another user in a container | Threadripper | That user saw host pressure and its own processes only |
+| Collector CPU, 711 processes | Threadripper | 0.32% of a core, down from 0.8% before each process was read once per scan |
+| Collector CPU, 617 processes | macOS, quiet host | 0.31% of a core, and 0.35% for the whole agent; the collector used 0.48% before each scan was halved. Resident size 12 MiB |
+| The same during a release and a debug build | macOS | 0.02 s of CPU for the whole agent in 6 s, 375 processes, no warning |
+| Healthy hook, beside three others as Claude Code runs them | macOS, quiet host, 480 runs each | Median 2.1 ms more; p95 35.6 ms with it and 37.2 ms without |
+
+The first macOS run failed: one warning took 28.4 s and another 5.6 s. The
+LaunchAgent ran the agent in the background scheduling band. It is now an
+interactive job, and an installed Mac needs the new LaunchAgent as well as the new
+binary.
+
+Host pressure on Linux needs PSI. Alpine's kernel builds it in but leaves it off
+until `psi=1` is on the kernel command line. Without it the level is `unknown`,
+status is always `stale` and only growth warnings work.
 
 ## Soak, rollout and rollback
 
@@ -290,6 +337,18 @@ autonomous sessions, recording sample gaps, coverage, restarts, stale periods,
 warnings, delivery tails and false alerts/misses. The Mac and Linux canaries
 must also pass the contention matrix with production settings. A soak is not
 complete until those days have elapsed; starting a canary is not a substitute.
+
+A scheduled job on each canary appends one JSON line every five minutes to
+`~/.local/state/stats-soak/samples.jsonl`: the build's checksum, the agent's PID, CPU
+seconds and resident size, and the parts of `stats status --json` that show level,
+coverage, counters and recent episodes. It is `~/.local/share/stats-soak/record`, run
+by the LaunchAgent `xyz.17166969.stats-soak` on macOS and by the user's crontab on
+Linux. To judge a soak, read the seven days after its start and look for gaps
+between lines, a changed PID or build, `"status":null`, `stale` lines, and counters
+that rose: `pressure_failures`, `process_failures`, `journal_dropped` and
+`subscriber_dropped`. A sleeping Mac leaves a gap that is not a failure. Check each
+warning in `recent` against the session it named. Remove the job and its files when
+the soak has been judged.
 Disable consumers (hooks, viewer) before incompatible collector changes and
 keep ordinary host telemetry running. Roll back collector and hooks
 independently; automatic process termination and admission changes are out of
