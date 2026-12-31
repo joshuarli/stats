@@ -232,7 +232,7 @@ impl Canvas {
     }
 
     fn paint(&self) {
-        if self.ivars().interactive && !dark() {
+        if self.ivars().interactive {
             ns_color(Hue::Background.into()).setFill();
             NSBezierPath::fillRect(self.bounds());
         }
@@ -263,7 +263,16 @@ define_class!(
 
     unsafe impl NSObjectProtocol for Delegate {}
 
-    unsafe impl NSApplicationDelegate for Delegate {}
+    unsafe impl NSApplicationDelegate for Delegate {
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, _notification: &NSNotification) {
+            with_app(|app| {
+                app.items = status_items(self);
+                app.render();
+                app.refresh();
+            });
+        }
+    }
 
     impl Delegate {
         #[unsafe(method(tick:))]
@@ -280,8 +289,7 @@ define_class!(
         fn item_clicked(&self, sender: &NSStatusBarButton) {
             let kind = usize::try_from(sender.tag()).ok().and_then(|index| Kind::ALL.get(index)).copied();
             if let Some(kind) = kind {
-                // Finish the status button action before asking the window server to show the panel.
-                DispatchQueue::main().exec_async(move || with_app(|app| app.item_clicked(kind)));
+                with_app(|app| app.item_clicked(kind, sender));
             }
         }
     }
@@ -405,14 +413,12 @@ impl App {
         self.model.signal_result = None;
     }
 
-    fn item_clicked(&mut self, kind: Kind) {
+    fn item_clicked(&mut self, kind: Kind, button: &NSStatusBarButton) {
         let was_open = self.open == Some(kind);
         self.close();
-        if was_open { return; }
-        let Some((_, item, _)) = self.items.iter().find(|(key, _, _)| *key == kind) else { return };
-        let Some(button) = item.button(self.panel.mtm()) else { return };
-        let Some(window) = button.window() else { return };
-        let Some(screen) = window.screen().map(|screen| screen.visibleFrame()) else { return };
+        let Some(window) = button.window().filter(|_| !was_open) else { return };
+        let Some(screen) = window.screen().or_else(|| NSScreen::mainScreen(window.mtm())) else { return };
+        let screen = screen.visibleFrame();
         let now = now_ms();
         self.model.expire(now);
         let scene = scene::popup(kind, &self.model, None, now);
@@ -459,10 +465,7 @@ fn make_panel(mtm: MainThreadMarker, canvas: &Canvas) -> Retained<NSPanel> {
     panel.setBackgroundColor(Some(&NSColor::clearColor()));
     panel.setHasShadow(true);
 
-    let backdrop = NSVisualEffectView::new(mtm);
-    backdrop.setMaterial(NSVisualEffectMaterial::Titlebar);
-    backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    backdrop.setState(NSVisualEffectState::Active);
+    let backdrop = NSView::new(mtm);
     backdrop.setWantsLayer(true);
     // SAFETY: a layer-backed view has a CALayer, which has these properties.
     unsafe {
@@ -478,13 +481,8 @@ fn make_panel(mtm: MainThreadMarker, canvas: &Canvas) -> Retained<NSPanel> {
     panel.into_super()
 }
 
-/// Shows the menu bar items until the user quits.
-pub fn run(socket: Option<PathBuf>) {
-    let mtm = MainThreadMarker::new().expect("main runs on the main thread");
-    let application = NSApplication::sharedApplication(mtm);
-    application.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-    let delegate = Delegate::new(mtm);
-
+fn status_items(delegate: &Delegate) -> Vec<(Kind, Retained<NSStatusItem>, Retained<Canvas>)> {
+    let mtm = delegate.mtm();
     let bar = NSStatusBar::systemStatusBar();
     let mut items = Vec::new();
     for (index, kind) in Kind::ALL.into_iter().enumerate() {
@@ -494,15 +492,23 @@ pub fn run(socket: Option<PathBuf>) {
         canvas.setFrame(NSRect::new(NSPoint::ZERO, NSSize::new(scene::item_width(kind), bar.thickness())));
         button.addSubview(&canvas);
         button.setTag(index as isize);
-        button.setAccessibilityLabel(Some(&NSString::from_str(&kind.name().to_uppercase())));
         // SAFETY: the delegate implements the selector and lives as long as the application.
         unsafe {
-            button.setTarget(Some(&delegate));
+            button.setTarget(Some(delegate));
             button.setAction(Some(sel!(itemClicked:)));
         }
+        button.setAccessibilityLabel(Some(&NSString::from_str(&kind.name().to_uppercase())));
         items.push((kind, item, canvas));
     }
+    items
+}
 
+/// Shows the menu bar items until the user quits.
+pub fn run(socket: Option<PathBuf>) {
+    let mtm = MainThreadMarker::new().expect("main runs on the main thread");
+    let application = NSApplication::sharedApplication(mtm);
+    application.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let delegate = Delegate::new(mtm);
     let (requests, work) = mpsc::channel();
     std::thread::spawn(move || {
         for with_processes in work {
@@ -513,9 +519,7 @@ pub fn run(socket: Option<PathBuf>) {
 
     let canvas = Canvas::new(mtm, true);
     let panel = make_panel(mtm, &canvas);
-    let mut app = App { model: Model::default(), items, panel, canvas, open: None, cursor: None, requests, in_flight: false, pending: false, discard: false };
-    app.render();
-    app.refresh();
+    let app = App { model: Model::default(), items: Vec::new(), panel, canvas, open: None, cursor: None, requests, in_flight: false, pending: false, discard: false };
     APP.set(Some(app));
 
     let outside = RcBlock::new(|_event: NonNull<NSEvent>| with_app(App::close));
