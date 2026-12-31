@@ -41,7 +41,9 @@ scan after the request arrives and decide from it: the root must be running
 under the peer's user, and the peer must be the root or its descendant. At most
 256 roots are registered at once; the next one is refused. A registration and
 its recorded ancestry last as long as any descendant is observed, so a worker
-reparented after its launcher exits keeps its owner. Concurrent requests share
+reparented after its launcher exits keeps its owner. A process whose launcher
+exits before a scan sees both, as with `sh -c 'worker & echo'`, has no observed
+ancestry: it stays `unknown` and only the host view shows its growth. Concurrent requests share
 one scan; at most 32 wait for it, for 3 seconds, and the rest are refused. Process
 groups, executables and shared checkouts are not attribution evidence.
 
@@ -254,6 +256,26 @@ retention pruning; checkpoint and journal sizes are bounded.
   (`~/.agents/instructions/performance.md`), including quiet/busy checks and
   interleaved warmed trials. Scratch and temporary state belong under the repo
   `.work/tmp`.
+
+## Reader comparison with mactop (2026-12-30, Mac17,7)
+
+**Decision: keep every current Stats reader and adopt none from mactop.** The
+archived app at `bd02244` was built in scratch and measured against the release
+agent on this Mac. The host was busy (load about 6), so the figures are paired
+ratios, not budgets.
+
+| Reader | mactop against Stats | Decision |
+| --- | --- | --- |
+| Process memory | 0.58 to 0.60 of the CPU time over two runs of 80 scans, but it reads usage without confirming identity | Keep: the saving is the start-time check that ownership and PID-reuse safety depend on |
+| Process list from one `KERN_PROC_ALL` call | Median 1.18 and 1.42 times the current scan, spread 0.34 to 1.79. It names 728 processes instead of about 459, but truncates 196 names to 16 characters | Keep: no stable gain |
+| Memory, swap and pressure | 0.024 ms per tick, but swap and pressure are cached for 5 s | Keep: older pressure delays warnings |
+| CPU, network | 1.58 and 0.42 ms per tick; a whole Stats sample takes 1.26 ms (median) | Keep: no gain |
+| GPU | 0.14 ms per tick from `IOAccelerator`, which defines utilization differently from the current `IOReport` reader | Keep: the outputs cannot be compared |
+
+One Stats process scan takes 3.5 to 4.0 ms of CPU time for 728 processes. The
+readers were not compared under contention: with nothing adopted, that result
+could not change the decision. Repeat the comparison under contention before
+replacing a reader.
 
 ## Contention profiles (defined before results)
 
