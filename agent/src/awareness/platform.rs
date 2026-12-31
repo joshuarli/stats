@@ -133,6 +133,24 @@ mod imp {
         Some(Bsd { ppid: info.pbi_ppid, pgid: info.pbi_pgid, uid: info.pbi_uid, name, start_usec })
     }
 
+    /// Claude Code and similar installers name each executable after its version, as in
+    /// `claude/versions/2.1.0`. The directory says what the program is.
+    pub fn versioned_program<'a>(path: &'a str, name: &str) -> Option<&'a str> {
+        path.strip_suffix(name)?.strip_suffix("/versions/")?.rsplit('/').next().filter(|program| !program.is_empty())
+    }
+
+    /// Reads the path only for a name made of digits and dots, so that others cost no call.
+    fn program_name(pid: u32, name: String) -> String {
+        if !name.bytes().all(|byte| byte == b'.' || byte.is_ascii_digit()) {
+            return name;
+        }
+        let mut path = [0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: the kernel writes at most the given size, which is that of `path`.
+        let length = unsafe { libc::proc_pidpath(pid as libc::c_int, path.as_mut_ptr().cast(), path.len() as u32) };
+        let path = String::from_utf8_lossy(&path[..usize::try_from(length).unwrap_or(0)]);
+        versioned_program(&path, &name).map(bounded_name).unwrap_or(name)
+    }
+
     /// The `start` of the process that holds `pid` now, or None if it exited or cannot be read.
     pub fn process_start(pid: u32) -> Option<u64> {
         bsd(pid).map(|process| process.start_usec)
@@ -235,7 +253,7 @@ mod imp {
                 pgid: process.pgid,
                 uid: process.uid,
                 start: process.start_usec,
-                name: process.name,
+                name: program_name(pid, process.name),
                 footprint_bytes,
                 resident_bytes,
                 peak_bytes: None,
@@ -491,6 +509,25 @@ mod tests {
         assert!(!cores.is_empty() && cpu.user + cpu.system + cpu.idle > 0);
         assert!(reading.performance_cores.is_none_or(|fast| (fast as usize) < cores.len()));
         assert!(memory.available_bytes <= memory.total_bytes && memory.swap_used_bytes <= memory.swap_total_bytes);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_executable_named_after_its_version_is_called_by_its_program() {
+        assert_eq!(imp::versioned_program("/Users/a/.local/share/claude/versions/2.1.0", "2.1.0"), Some("claude"));
+        assert_eq!(imp::versioned_program("/Users/a/claude/2.1.0", "2.1.0"), None);
+        assert_eq!(imp::versioned_program("/versions/2.1.0", "2.1.0"), None);
+        assert_eq!(imp::versioned_program("", "2.1.0"), None, "the process exited");
+
+        let versions = std::env::temp_dir().join(format!("demo-{}/versions", std::process::id()));
+        std::fs::create_dir_all(&versions).unwrap();
+        std::fs::copy("/bin/sleep", versions.join("2.1.0")).unwrap();
+        let mut child = std::process::Command::new(versions.join("2.1.0")).arg("60").spawn().unwrap();
+        let name = scan_processes().unwrap().processes.into_iter().find(|process| process.pid == child.id()).map(|process| process.name);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        std::fs::remove_dir_all(versions.parent().unwrap()).unwrap();
+        assert_eq!(name, Some(format!("demo-{}", std::process::id())));
     }
 
     #[test]
