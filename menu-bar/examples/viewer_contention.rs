@@ -4,13 +4,13 @@
 //!
 //! usage: viewer_contention VIEWER AWARENESS_CONTENTION
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, OsStr, c_void};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::{Child, Command, ExitCode};
-use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
@@ -35,96 +35,121 @@ struct Fixture {
     hosts: Vec<HostReading>,
 }
 
-/// Answers from the fixture and names the warned process after the newest event.
+/// Answers one request at a time from the fixture, and names the warned process after the newest event.
 #[derive(Default)]
 struct Collector {
     event: AtomicU64,
     delay_ms: AtomicU64,
-    open: AtomicU64,
-    most_open: AtomicU64,
-    status_requests: Mutex<Vec<Instant>>,
+    /// A second request arrived before the first was answered.
+    overlapped: AtomicBool,
+    stopped: AtomicBool,
+    /// The event in each status sent and when the status was read.
+    sent: Mutex<Vec<(u64, Instant)>>,
 }
 
 impl Collector {
-    fn start(socket: &Path) -> Arc<Self> {
-        let listener = UnixListener::bind(socket).unwrap();
+    fn serve(&self, listener: &UnixListener) {
         let fixture: Fixture = deser_json::from_str(include_str!("../fixtures/fixture.json")).unwrap();
-        let (collector, fixture) = (Arc::new(Self::default()), Arc::new(fixture));
-        let shared = Arc::clone(&collector);
-        thread::spawn(move || {
-            for stream in listener.incoming() {
-                let (collector, fixture) = (Arc::clone(&shared), Arc::clone(&fixture));
-                thread::spawn(move || collector.answer(stream.unwrap(), &fixture));
+        let mut waiting = None;
+        loop {
+            listener.set_nonblocking(false).unwrap();
+            let stream = waiting.take().unwrap_or_else(|| listener.accept().unwrap().0);
+            if self.stopped.load(SeqCst) {
+                return;
             }
-        });
-        collector
+            let response = self.answer(&stream, &fixture);
+            sleep(Duration::from_millis(self.delay_ms.load(SeqCst)));
+            listener.set_nonblocking(true).unwrap();
+            waiting = listener.accept().ok().map(|(stream, _)| stream);
+            if let Some(stream) = &waiting {
+                stream.set_nonblocking(false).unwrap();
+                self.overlapped.store(true, SeqCst);
+            }
+            let _ = writeln!(&stream, "{}", deser_json::to_string(&response).unwrap());
+        }
     }
 
-    fn answer(&self, mut stream: UnixStream, fixture: &Fixture) {
-        self.most_open.fetch_max(self.open.fetch_add(1, SeqCst) + 1, SeqCst);
+    fn answer(&self, stream: &UnixStream, fixture: &Fixture) -> Response {
         let mut line = String::new();
-        BufReader::new(&stream).read_line(&mut line).unwrap();
+        BufReader::new(stream).read_line(&mut line).unwrap();
         let request: Request = deser_json::from_str(line.trim()).unwrap();
-        if request.op == Operation::Status {
-            self.status_requests.lock().unwrap().push(Instant::now());
-        }
         let mut response = Response::ok();
         match request.op {
             Operation::Status => {
+                let event = self.event.load(SeqCst);
+                self.sent.lock().unwrap().push((event, Instant::now()));
                 let mut status = fixture.status.clone();
                 (status.pressure.age_ms, status.coverage.process_age_ms) = (0, 0);
-                status.active_warnings[0].subject.as_mut().unwrap().name = format!("event{}", self.event.load(SeqCst));
+                status.active_warnings[0].subject.as_mut().unwrap().name = format!("event{event}");
                 response.status = Some(status);
             }
             Operation::Ps => response.processes = Some(fixture.processes.clone()),
             Operation::Host => response.host = fixture.hosts.first().cloned(),
             other => panic!("the viewer asked for {other:?}"),
         }
-        sleep(Duration::from_millis(self.delay_ms.load(SeqCst)));
-        self.open.fetch_sub(1, SeqCst);
-        let _ = writeln!(stream, "{}", deser_json::to_string(&response).unwrap());
+        response
     }
 
     fn publish(&self) -> u64 {
         self.event.fetch_add(1, SeqCst) + 1
     }
+
+    /// How long ago the newest status that carried `event` was read.
+    fn age(&self, event: u64) -> Duration {
+        self.sent.lock().unwrap().iter().rev().find(|(sent, _)| *sent == event).expect("an event that was sent").1.elapsed()
+    }
+
+    fn stop(&self, socket: &Path) {
+        self.stopped.store(true, SeqCst);
+        UnixStream::connect(socket).unwrap();
+    }
 }
 
 type Element = Retained<AnyObject>;
 
+type Trusted = unsafe extern "C" fn() -> u8;
+type Create = unsafe extern "C" fn(libc::pid_t) -> *mut AnyObject;
+type Copy = unsafe extern "C" fn(*const AnyObject, *const NSString, *mut *mut AnyObject) -> i32;
+type Perform = unsafe extern "C" fn(*const AnyObject, *const NSString) -> i32;
+
 /// The accessibility calls that System Events uses, loaded by name because the link stubs omit them.
 struct Accessibility {
-    copy: extern "C" fn(*const AnyObject, *const NSString, *mut *mut AnyObject) -> i32,
-    perform: extern "C" fn(*const AnyObject, *const NSString) -> i32,
+    copy: Copy,
+    perform: Perform,
     viewer: Element,
-}
-
-fn symbol(name: &CStr) -> *mut c_void {
-    let library: *const c_char = c"/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices".as_ptr();
-    // SAFETY: both names are NUL-terminated.
-    let symbol = unsafe { libc::dlsym(libc::dlopen(library, libc::RTLD_LAZY), name.as_ptr()) };
-    assert!(!symbol.is_null(), "{name:?}");
-    symbol
 }
 
 impl Accessibility {
     fn open(viewer: &Child) -> Self {
-        // SAFETY: the signatures are those in HIServices/AXUIElement.h; a CFString is an NSString.
-        unsafe {
-            let trusted: extern "C" fn() -> u8 = std::mem::transmute(symbol(c"AXIsProcessTrusted"));
-            assert!(trusted() != 0, "this program may not control other programs");
-            let create: extern "C" fn(libc::pid_t) -> *mut AnyObject = std::mem::transmute(symbol(c"AXUIElementCreateApplication"));
-            Self {
-                copy: std::mem::transmute::<*mut c_void, extern "C" fn(*const AnyObject, *const NSString, *mut *mut AnyObject) -> i32>(symbol(c"AXUIElementCopyAttributeValue")),
-                perform: std::mem::transmute::<*mut c_void, extern "C" fn(*const AnyObject, *const NSString) -> i32>(symbol(c"AXUIElementPerformAction")),
-                viewer: Retained::from_raw(create(viewer.id() as libc::pid_t)).unwrap(),
-            }
-        }
+        // SAFETY: the path is NUL-terminated and the library is never closed.
+        let library = unsafe { libc::dlopen(c"/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices".as_ptr(), libc::RTLD_LAZY) };
+        assert!(!library.is_null(), "cannot load ApplicationServices");
+        let symbol = |name: &CStr| {
+            // SAFETY: the library is open and the name is NUL-terminated.
+            let symbol = unsafe { libc::dlsym(library, name.as_ptr()) };
+            assert!(!symbol.is_null(), "{name:?}");
+            symbol
+        };
+        // SAFETY: the types repeat HIServices/AXUIElement.h, where a CFString is an NSString.
+        let (trusted, create, copy, perform) = unsafe {
+            (
+                std::mem::transmute::<*mut c_void, Trusted>(symbol(c"AXIsProcessTrusted")),
+                std::mem::transmute::<*mut c_void, Create>(symbol(c"AXUIElementCreateApplication")),
+                std::mem::transmute::<*mut c_void, Copy>(symbol(c"AXUIElementCopyAttributeValue")),
+                std::mem::transmute::<*mut c_void, Perform>(symbol(c"AXUIElementPerformAction")),
+            )
+        };
+        // SAFETY: it takes no arguments.
+        assert!(unsafe { trusted() } != 0, "this program may not control other programs");
+        // SAFETY: it takes any PID and returns one reference, which this takes.
+        let viewer = unsafe { Retained::from_raw(create(viewer.id() as libc::pid_t)) };
+        Self { copy, perform, viewer: viewer.expect("an accessibility element") }
     }
 
     fn attribute(&self, element: &AnyObject, name: &str) -> Option<Element> {
         let mut value = std::ptr::null_mut();
-        let result = (self.copy)(element, &*NSString::from_str(name), &mut value);
+        // SAFETY: both objects are alive during the call and `value` is writable.
+        let result = unsafe { (self.copy)(element, &*NSString::from_str(name), &mut value) };
         // SAFETY: a successful copy returns one reference, which this takes.
         if result == 0 { unsafe { Retained::from_raw(value) } } else { None }
     }
@@ -151,7 +176,9 @@ impl Accessibility {
 
     fn click(&self) {
         let item = self.memory_item().expect("the RAM item");
-        assert_eq!((self.perform)(&*item, &*NSString::from_str("AXPress")), 0, "AXPress");
+        // SAFETY: both objects are alive during the call.
+        let result = unsafe { (self.perform)(&*item, &*NSString::from_str("AXPress")) };
+        assert_eq!(result, 0, "AXPress");
     }
 
     /// What the open popup says.
@@ -213,47 +240,51 @@ fn expect(held: bool, what: &str) -> bool {
     held
 }
 
-fn check(phase: &str, collector: &Collector, screen: &Accessibility) -> bool {
+fn check(phase: &str, collector: &Collector, screen: &Accessibility, load: &mut Load) -> bool {
     let (mut clicks, mut updates) = (Vec::new(), Vec::new());
     for _ in 0..CYCLES {
         let (event, published) = (collector.publish(), Instant::now());
         let shown = wait(|| screen.popup().filter(|popup| shown_event(popup) == event));
         updates.push(if shown.is_some() { published.elapsed() } else { Duration::MAX });
         clicks.push(screen.reopen());
+        load.sample();
     }
     let mut passed = report(&format!("{phase}: click to popup"), clicks, CLICK_LIMIT);
     passed &= report(&format!("{phase}: warning to popup"), updates, UPDATE_LIMIT);
 
     collector.delay_ms.store(SLOW_REPLY_MS, SeqCst);
-    let asked = collector.status_requests.lock().unwrap().len();
-    wait(|| (collector.status_requests.lock().unwrap().len() > asked).then_some(())).expect("the viewer stopped asking");
     let (slow, mut clicks, mut ages, mut events) = (Instant::now(), Vec::new(), Vec::new(), Vec::new());
-    while slow.elapsed() < Duration::from_millis(3 * SLOW_REPLY_MS - 500) {
+    // Long enough for the popup to show the reply of a slow round.
+    while slow.elapsed() < Duration::from_millis(7 * SLOW_REPLY_MS) {
         collector.publish();
         clicks.push(screen.reopen());
         let popup = screen.popup().unwrap();
-        ages.extend(shown_age(&popup));
-        events.push(shown_event(&popup));
+        let event = shown_event(&popup);
+        let (shown, live) = shown_age(&popup).unwrap_or_else(|| panic!("no age in {popup:?}"));
+        ages.push((collector.age(event).as_secs_f64(), shown, live));
+        events.push(event);
+        load.sample();
         sleep(Duration::from_millis(250));
     }
-    println!("     {phase}: ages shown during one slow round, and whether live: {ages:?}");
+    println!("     {phase}: real age, shown age and whether live: {ages:.1?}");
     passed &= report(&format!("{phase}: click to popup, collector slow"), clicks, CLICK_LIMIT);
-    passed &= expect(ages.iter().any(|(age, _)| *age >= 9), "the sample age kept counting");
-    passed &= expect(ages.iter().all(|(age, live)| !live || *age <= 10), "no sample older than 10 s was called live");
+    passed &= expect(ages.iter().any(|(real, ..)| *real > 11.0), "a sample grew too old while the collector was slow");
+    passed &= expect(ages.iter().all(|(real, _, live)| !live || *real <= 11.0), "none older than 10 s was called live");
+    passed &= expect(ages.iter().all(|(real, shown, _)| *real - *shown as f64 <= 2.0), "the age shown was the real one");
 
     collector.delay_ms.store(0, SeqCst);
     let (event, published) = (collector.publish(), Instant::now());
     let recovered = wait(|| {
-        let shown = shown_event(&screen.popup()?);
-        events.push(shown);
-        (shown == event).then_some(())
+        let popup = screen.popup()?;
+        events.push(shown_event(&popup));
+        (shown_event(&popup) == event && shown_age(&popup)?.1).then_some(())
     });
-    let asked = collector.status_requests.lock().unwrap().iter().filter(|at| **at > published).count();
-    println!("     {phase}: recovered {} ms after the collector, {asked} rounds", published.elapsed().as_millis());
+    println!("     {phase}: recovered {} ms after the collector", published.elapsed().as_millis());
     // The round in flight may still wait for one slow reply.
     passed &= expect(recovered.is_some() && published.elapsed() <= Duration::from_millis(SLOW_REPLY_MS) + UPDATE_LIMIT, "the newest warning came back in time");
     passed &= expect(events.is_sorted(), "no older warning was shown after a newer one");
-    passed & expect(collector.most_open.load(SeqCst) == 1, "one request at a time")
+    passed &= expect(!collector.overlapped.load(SeqCst), "one request at a time");
+    passed & load.held()
 }
 
 fn sysctl(name: &CStr) -> u64 {
@@ -263,6 +294,40 @@ fn sysctl(name: &CStr) -> u64 {
     let result = unsafe { libc::sysctlbyname(name.as_ptr(), (&raw mut value).cast(), &raw mut size, std::ptr::null_mut(), 0) };
     assert_eq!(result, 0, "{name:?}");
     value
+}
+
+/// Workers that together want half as much memory again as the host has.
+#[derive(Default)]
+struct Load {
+    workers: Children,
+    levels: Vec<u64>,
+}
+
+impl Load {
+    fn start(program: &OsStr) -> Self {
+        let count = sysctl(c"hw.memsize") * 3 / 2 / HOLD_BYTES;
+        let workers = (0..count).map(|index| Command::new(program).args(["worker", "hold", &index.to_string()]).spawn().unwrap()).collect();
+        wait(|| (pressure() > 1).then_some(())).expect("the host is not under memory pressure");
+        println!("     {count} workers on {} CPUs", sysctl(c"hw.ncpu"));
+        Self { workers: Children(workers), levels: Vec::new() }
+    }
+
+    fn sample(&mut self) {
+        self.levels.push(pressure());
+    }
+
+    /// Whether every worker still runs and the pressure lasted. True without workers.
+    fn held(&mut self) -> bool {
+        let count = self.workers.0.len();
+        let alive = self.workers.0.iter_mut().filter_map(|worker| worker.try_wait().unwrap().is_none().then_some(())).count();
+        let pressed = self.levels.iter().filter(|level| **level > 1).count();
+        count == 0 || expect(alive == count && pressed * 10 >= self.levels.len() * 9, &format!("the load lasted: {alive} of {count} workers, pressure in {pressed} of {} samples", self.levels.len()))
+    }
+}
+
+/// 1 is normal, 2 a warning and 4 critical.
+fn pressure() -> u64 {
+    sysctl(c"kern.memorystatus_vm_pressure_level")
 }
 
 /// Children that end with this program.
@@ -284,30 +349,38 @@ fn main() -> ExitCode {
         eprintln!("usage: viewer_contention VIEWER AWARENESS_CONTENTION");
         return ExitCode::from(2);
     };
+    // A release build aborts on a panic without dropping the children.
+    // SAFETY: setpgid and kill take no pointer. The children join this process's own group.
+    assert_eq!(unsafe { libc::setpgid(0, 0) }, 0);
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        print(panic);
+        // SAFETY: as above.
+        unsafe { libc::kill(0, libc::SIGKILL) };
+    }));
+
     let socket = std::env::temp_dir().join("viewer.sock");
     let _ = std::fs::remove_file(&socket);
-    let collector = Collector::start(&socket);
-    let mut viewers = Children::default();
-    viewers.0.push(Command::new(viewer).arg("--socket").arg(&socket).spawn().unwrap());
-    let screen = Accessibility::open(&viewers.0[0]);
-    if wait(|| screen.memory_item()).is_none() {
-        screen.describe(&screen.viewer, 0);
-        panic!("the viewer has no RAM item");
-    }
-    screen.click();
-    if wait(|| screen.popup()).is_none() {
-        screen.describe(&screen.viewer, 0);
-        panic!("the RAM item opened no popup");
-    }
-
-    let mut passed = check("idle", &collector, &screen);
-    let mut pool = Children::default();
-    for index in 0..sysctl(c"hw.memsize") * 3 / 2 / HOLD_BYTES {
-        pool.0.push(Command::new(load).args(["worker", "hold", &index.to_string()]).spawn().unwrap());
-    }
-    let level = wait(|| Some(sysctl(c"kern.memorystatus_vm_pressure_level")).filter(|level| *level > 1));
-    passed &= expect(level.is_some(), &format!("the host is under memory pressure: level {level:?}, {} workers on {} CPUs", pool.0.len(), sysctl(c"hw.ncpu")));
-    passed &= check("contention", &collector, &screen);
-    println!("     memory pressure level at the end: {}", sysctl(c"kern.memorystatus_vm_pressure_level"));
+    let listener = UnixListener::bind(&socket).unwrap();
+    let collector = Collector::default();
+    let passed = thread::scope(|scope| {
+        scope.spawn(|| collector.serve(&listener));
+        let passed = {
+            let viewer = Children(vec![Command::new(viewer).arg("--socket").arg(&socket).spawn().unwrap()]);
+            let screen = Accessibility::open(&viewer.0[0]);
+            if wait(|| screen.memory_item()).is_none() {
+                screen.describe(&screen.viewer, 0);
+                panic!("the viewer has no RAM item");
+            }
+            screen.click();
+            if wait(|| screen.popup()).is_none() {
+                screen.describe(&screen.viewer, 0);
+                panic!("the RAM item opened no popup");
+            }
+            check("idle", &collector, &screen, &mut Load::default()) & check("contention", &collector, &screen, &mut Load::start(load))
+        };
+        collector.stop(&socket);
+        passed
+    });
     if passed { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

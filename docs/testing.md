@@ -66,6 +66,13 @@ cd menu-bar
 cargo run -- --fixture fixtures/fixture.json --capture ../.work/tmp/ram.png --view ram
 ```
 
+The `viewer_contention` example clicks and reads the running viewer through the
+accessibility API while a stand-in collector answers it, first on an idle host and then
+with 1.5 times the host's memory in use. It checks that a click opens a popup within 2 s,
+that a new warning appears within 5 s, that a slow collector's samples keep ageing and
+stop being called live after 10 s, and that no older warning replaces a newer one. It
+needs a disposable Mac, so run it with `gh workflow run awareness-macos.yml`.
+
 ## Resource awareness checks
 
 `make agent-test` includes the deterministic awareness tracker, checkpoint and
