@@ -23,7 +23,7 @@ features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSNotific
 [dependencies.objc2-app-kit]
 version = "0.3.2"
 default-features = false
-features = ["std", "block2", "objc2-core-foundation", "NSAccessibilityProtocols", "NSAppearance", "NSApplication", "NSAttributedString", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSColor", "NSControl", "NSEvent", "NSFont", "NSFontDescriptor", "NSGradient", "NSGraphics", "NSImage", "NSImageRep", "NSPanel", "NSParagraphStyle", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSStringDrawing", "NSText", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace"]
+features = ["std", "block2", "objc2-core-foundation", "NSAccessibilityProtocols", "NSAppearance", "NSApplication", "NSAttributedString", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSColor", "NSControl", "NSEvent", "NSFont", "NSFontDescriptor", "NSGradient", "NSGraphics", "NSImage", "NSImageRep", "NSPanel", "NSParagraphStyle", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSStringDrawing", "NSText", "NSTrackingArea", "NSView", "NSVisualEffectView", "NSWindow", "NSWorkspace"]
 
 [profile.release]
 strip = true

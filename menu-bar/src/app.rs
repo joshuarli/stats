@@ -232,7 +232,7 @@ impl Canvas {
     }
 
     fn paint(&self) {
-        if self.ivars().interactive {
+        if self.ivars().interactive && !dark() {
             ns_color(Hue::Background.into()).setFill();
             NSBezierPath::fillRect(self.bounds());
         }
@@ -280,7 +280,8 @@ define_class!(
         fn item_clicked(&self, sender: &NSStatusBarButton) {
             let kind = usize::try_from(sender.tag()).ok().and_then(|index| Kind::ALL.get(index)).copied();
             if let Some(kind) = kind {
-                with_app(|app| app.item_clicked(kind, sender));
+                // Finish the status button action before asking the window server to show the panel.
+                DispatchQueue::main().exec_async(move || with_app(|app| app.item_clicked(kind)));
             }
         }
     }
@@ -404,10 +405,13 @@ impl App {
         self.model.signal_result = None;
     }
 
-    fn item_clicked(&mut self, kind: Kind, button: &NSStatusBarButton) {
+    fn item_clicked(&mut self, kind: Kind) {
         let was_open = self.open == Some(kind);
         self.close();
-        let Some(window) = button.window().filter(|_| !was_open) else { return };
+        if was_open { return; }
+        let Some((_, item, _)) = self.items.iter().find(|(key, _, _)| *key == kind) else { return };
+        let Some(button) = item.button(self.panel.mtm()) else { return };
+        let Some(window) = button.window() else { return };
         let Some(screen) = window.screen().map(|screen| screen.visibleFrame()) else { return };
         let now = now_ms();
         self.model.expire(now);
@@ -455,7 +459,10 @@ fn make_panel(mtm: MainThreadMarker, canvas: &Canvas) -> Retained<NSPanel> {
     panel.setBackgroundColor(Some(&NSColor::clearColor()));
     panel.setHasShadow(true);
 
-    let backdrop = NSView::new(mtm);
+    let backdrop = NSVisualEffectView::new(mtm);
+    backdrop.setMaterial(NSVisualEffectMaterial::Titlebar);
+    backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+    backdrop.setState(NSVisualEffectState::Active);
     backdrop.setWantsLayer(true);
     // SAFETY: a layer-backed view has a CALayer, which has these properties.
     unsafe {
