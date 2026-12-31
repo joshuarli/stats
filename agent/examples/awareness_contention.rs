@@ -1077,11 +1077,9 @@ mod check {
             super::scratch("disk")
         }
 
-        /// Runs the agent as its LaunchAgent does, in the background scheduling band.
+        /// The LaunchAgent is interactive, so launchd limits it no more than this process.
         pub fn agent(binary: &Path) -> Command {
-            let mut command = Command::new("/usr/sbin/taskpolicy");
-            command.arg("-b").arg(binary);
-            command
+            Command::new(binary)
         }
 
         pub fn make_expendable() {}

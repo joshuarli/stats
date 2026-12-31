@@ -216,7 +216,7 @@ EOF
   <key>ThrottleInterval</key>
   <integer>30</integer>
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Interactive</string>
   <key>StandardErrorPath</key>
   <string>$HOME/Library/Logs/stats.log</string>
 </dict>
