@@ -1,7 +1,7 @@
 ##! CPU-only minute rollups within an existing ingest transaction.
 
 type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
-type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?}
+type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?, cpuCount: Int?}
 type Delta = {intervalMs: Int, cpu: Cpu?, disks: Map[Any], nets: Map[Any]}
 type Raw = {payload: Str, delta: Str}
 type Host = {collection: Str?}
@@ -37,8 +37,16 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) -> Result[Unit, Error] {
   }
   var coverage = 0
   var cpu: Cpu? = null
+  var cpu_count_sum = 0
+  var cpu_count_samples = 0
   for row in rows {
-    let _ = json.decode(row.payload)?.require_exact(Sample)?
+    let sample = json.decode(row.payload)?.require_exact(Sample)?
+    if sample.cpuCount != null {
+      fail "invalid cpu count" if sample.cpuCount < 1 or sample.cpuCount > 4096
+      fail "cpu count sum exceeds exact range" if cpu_count_sum > 9007199254740991 - sample.cpuCount
+      cpu_count_sum += sample.cpuCount
+      cpu_count_samples += 1
+    }
     let delta = json.decode(row.delta)?.require_exact(Delta)?
     fail "unsupported device delta" unless delta.disks.is_empty() and delta.nets.is_empty()
     fail "negative interval" if delta.intervalMs < 0
@@ -57,7 +65,9 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) -> Result[Unit, Error] {
   }
   let partial_json = if partial { "true" } else { "false" }
   let count = rows.len()
-  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json},\"gauges\":{{}},\"psi\":{{}},\"disks\":{{}},\"nets\":{{}},\"filesystems\":{{}}}}"""
+  var gauges = "{}"
+  if cpu_count_samples > 0 { gauges = f"""{{\"cpuCount\":{{\"sum\":{cpu_count_sum},\"count\":{cpu_count_samples}}}}}""" }
+  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json},\"gauges\":{gauges},\"psi\":{{}},\"disks\":{{}},\"nets\":{{}},\"filesystems\":{{}}}}"""
   let partial_int = if partial { 1 } else { 0 }
   let _ = db.execute("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload", [host_id, bucket, coverage, partial_int, payload])?
 }

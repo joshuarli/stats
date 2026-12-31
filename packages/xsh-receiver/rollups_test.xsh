@@ -14,8 +14,8 @@ test cpu_minute_matches_node_and_rebuilds_pending {
     let _ = db.execute("CREATE TABLE rollups (host_id TEXT, resolution TEXT, bucket_ms INTEGER, coverage_ms INTEGER, partial INTEGER, payload TEXT, PRIMARY KEY(host_id, resolution, bucket_ms))")?
     let _ = db.execute("CREATE TABLE rollup_pending_hours (host_id TEXT, hour_ms INTEGER, PRIMARY KEY(host_id, hour_ms))")?
     let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
-    let sample1 = """{"seq":"1","atMs":"60001","monoMs":"1","cpu":{"user":"1","system":"2","idle":"3","total":"6"}}"""
-    let sample2 = """{"seq":"2","atMs":"60002","monoMs":"2","cpu":{"user":"2","system":"3","idle":"4","total":"9"}}"""
+    let sample1 = """{"seq":"1","atMs":"60001","monoMs":"1","cpuCount":8,"cpu":{"user":"1","system":"2","idle":"3","total":"6"}}"""
+    let sample2 = """{"seq":"2","atMs":"60002","monoMs":"2","cpuCount":16,"cpu":{"user":"2","system":"3","idle":"4","total":"9"}}"""
     let delta1 = """{"intervalMs":0,"disks":{},"nets":{}}"""
     let delta2 = """{"intervalMs":30000,"cpu":{"user":"18446744073709551615","system":"2","idle":"3","total":"18446744073709551615"},"disks":{},"nets":{}}"""
     let sample3 = """{"seq":"3","atMs":"60003","monoMs":"3","cpu":{"user":"3","system":"4","idle":"5","total":"12"}}"""
