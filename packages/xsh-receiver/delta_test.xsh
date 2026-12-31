@@ -1,0 +1,53 @@
+use delta
+
+type ReferenceCase = {previous: Str, current: Str, previous_mono_ms: Int, current_mono_ms: Int, expected: Str}
+
+test corpus_matches_node_compute_delta {
+  let source = r"""
+import { readdirSync, readFileSync } from 'node:fs';
+import { computeDelta } from './cloudflare/src/delta.ts';
+const cases = [];
+for (const name of readdirSync('fixtures/v2/sources').filter(name => name.endsWith('.json'))) {
+  const data = JSON.parse(readFileSync(`fixtures/v2/sources/${name}`, 'utf8'));
+  const samples = data.samples ?? [];
+  for (let i = 1; i < samples.length; i++) {
+    for (const [a, b] of [[samples[i - 1], samples[i]], [samples[i], samples[i - 1]]]) {
+      const previous = a.cpu === undefined ? {} : { cpu: a.cpu };
+      const current = b.cpu === undefined ? {} : { cpu: b.cpu };
+      const previous_mono_ms = Number(a.monoMs);
+      const current_mono_ms = Number(b.monoMs);
+      cases.push({ previous: JSON.stringify(previous), current: JSON.stringify(current), previous_mono_ms, current_mono_ms, expected: JSON.stringify(computeDelta(previous, current, current_mono_ms - previous_mono_ms)) });
+    }
+  }
+}
+process.stdout.write(JSON.stringify(cases));
+"""
+  let file = module.path()
+  assert file != null
+  let root = file.parent().parent().parent()
+  let output = cd (root) { run.text node --input-type=module -e $source }?
+  let cases = json.decode(output)?.require(List[ReferenceCase])?
+  assert cases.len() > 0
+  for item in cases {
+    assert delta.compute(item.previous, item.current, item.previous_mono_ms, item.current_mono_ms)? == item.expected
+  }
+}
+
+test cpu_delta_preserves_u64_and_optional_fields {
+  let before = """{"cpu":{"user":"9223372036854775808","system":"10","idle":"99","total":"18446744073709551600","iowait":"2"}}"""
+  let after = """{"cpu":{"user":"18446744073709551615","system":"11","idle":"100","total":"18446744073709551615","iowait":"7","steal":"8"}}"""
+  assert delta.compute(before, after, 100, 250)? == """{"intervalMs":150,"cpu":{"user":"9223372036854775807","system":"1","idle":"1","total":"15","iowait":"5"},"disks":{},"nets":{}}"""
+}
+
+test clock_and_counter_regressions_are_gaps {
+  let before = """{"cpu":{"user":"10","system":"20","idle":"30","total":"60","steal":"7"}}"""
+  let after = """{"cpu":{"user":"11","system":"21","idle":"31","total":"63","steal":"6"}}"""
+  assert delta.compute(before, after, 100, 100)? == """{"intervalMs":0,"disks":{},"nets":{}}"""
+  assert delta.compute(before, after, 100, 99)? == """{"intervalMs":0,"disks":{},"nets":{}}"""
+  assert delta.compute(before, after, 100, 101)? == """{"intervalMs":1,"disks":{},"nets":{}}"""
+}
+
+test missing_cpu_is_a_gap {
+  let cpu = """{"cpu":{"user":"1","system":"2","idle":"3","total":"6"}}"""
+  assert delta.compute("{}", cpu, 1, 2)? == """{"intervalMs":1,"disks":{},"nets":{}}"""
+}
