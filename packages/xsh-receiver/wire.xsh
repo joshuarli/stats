@@ -71,21 +71,21 @@ pure encoded(v: U64) -> List[Int] {
 
 ## A validated sample with canonical stored JSON.
 export type Sample = {seq: Str, at_ms: Int, mono_ms: Int, payload: Str}
-## A host boot and its validated samples.
-export type Batch = {host_id: Str, boot_id: Str, samples: List[Sample]}
+## A wire sample with its validated value, absent when semantically invalid.
+export type Entry = {seq: Str, sample: Sample?}
+## A sample rejection and its wire protocol code.
+export type Rejection = {seq: Str, code: Str}
+## A host boot and its samples in wire order.
+export type Batch = {host_id: Str, boot_id: Str, samples: List[Entry]}
 type Cpu = {shape: Int, values: List[U64]}
-type DecodedSample = {sample: Sample, cpu: Cpu, offset: Int}
+type DecodedSample = {entry: Entry, cpu: Cpu?, offset: Int}
+enum RejectionCode { InvalidSample, TooOld, Conflict }
 
 pure add(a: U64, b: U64) -> Result[U64, Error] {
   let low = a.lo + b.lo
   let high = a.hi + b.hi + low / 4294967296
   fail "counter overflow" if high > 4294967295
   Ok(U64(hi: high, lo: low % 4294967296))
-}
-
-pure safe(v: U64) -> Result[Int, Error] {
-  fail "integer exceeds safe range" if v.hi > 2097151
-  Ok(v.hi * 4294967296 + v.lo)
 }
 
 pure hex(data: Bytes, start: Int, end: Int) -> Result[Str, Error] {
@@ -104,36 +104,57 @@ pure sample(data: Bytes, start: Int, previous: Cpu?) -> Result[DecodedSample, Er
   let mono = varint(data, at.offset)?
   let present = varint(data, mono.offset)?
   let unavailable = varint(data, present.offset)?
-  fail "unsupported groups" if present.value.hi != 0 or present.value.lo != 1 or unavailable.value.hi != 0 or unavailable.value.lo != 0
-  fail "truncated cpu" if unavailable.offset >= data.len()
-  let head = bytes.unpack_le(data, 1, offset: unavailable.offset)?
-  fail "invalid cpu flags" if head > 7
-  let shape = head % 4
-  let delta = head >= 4
-  if delta { fail "missing cpu base" if previous == null or previous.shape != shape }
-  let count = 4 + shape % 2 + shape / 2
-  var offset = unavailable.offset + 1
-  var values: List[U64] = []
-  for i in range(count) {
-    let n = varint(data, offset)?
-    offset = n.offset
-    let v = if delta and previous != null { add(previous.values[i], n.value)? } else { n.value }
-    values += [v]
+  fail "unsupported groups" if present.value.hi != 0 or present.value.lo not in [0, 1, 16, 17] or unavailable.value.hi != 0 or unavailable.value.lo != 0
+  let has_cpu = present.value.lo % 2 == 1
+  let has_count = present.value.lo >= 16
+  var offset = unavailable.offset
+  var decoded_cpu: Cpu? = null
+  var cpu: Map[Str] = {}
+  if has_cpu {
+    fail "truncated cpu" if offset >= data.len()
+    let head = bytes.unpack_le(data, 1, offset: offset)?
+    offset += 1
+    fail "invalid cpu flags" if head > 7
+    let shape = head % 4
+    let delta = head >= 4
+    if delta { fail "missing cpu base" if previous == null or previous.shape != shape }
+    let count = 4 + shape % 2 + shape / 2
+    var values: List[U64] = []
+    for i in range(count) {
+      let n = varint(data, offset)?
+      offset = n.offset
+      let v = if delta and previous != null { add(previous.values[i], n.value)? } else { n.value }
+      values += [v]
+    }
+    decoded_cpu = Cpu(shape:, values:)
+    cpu = {user: decimal(values[0]), system: decimal(values[1]), idle: decimal(values[2])}
+    var i = 3
+    if shape % 2 == 1 { cpu["iowait"] = decimal(values[i]); i += 1 }
+    if shape / 2 == 1 { cpu["steal"] = decimal(values[i]); i += 1 }
+    cpu["total"] = decimal(values[i])
+  }
+  var count_value: U64? = null
+  if has_count {
+    let count = varint(data, offset)?
+    offset = count.offset
+    count_value = count.value
   }
   let seq_text = decimal(seq.value)
-  let at_value = safe(at.value)?
-  let mono_value = safe(mono.value)?
-  let _ = safe(seq.value)?
-  var cpu: Map[Str] = {user: decimal(values[0]), system: decimal(values[1]), idle: decimal(values[2])}
-  var i = 3
-  if shape % 2 == 1 { cpu["iowait"] = decimal(values[i]); i += 1 }
-  if shape / 2 == 1 { cpu["steal"] = decimal(values[i]); i += 1 }
-  cpu["total"] = decimal(values[i])
-  let payload = json.encode({seq: seq_text, atMs: decimal(at.value), monoMs: decimal(mono.value), cpu})?
-  Ok(DecodedSample(sample: Sample(seq: seq_text, at_ms: at_value, mono_ms: mono_value, payload:), cpu: Cpu(shape:, values:), offset:))
+  var valid = has_cpu and seq.value.hi <= 2097151 and at.value.hi <= 2097151 and mono.value.hi <= 2097151
+  if count_value != null and (count_value.hi != 0 or count_value.lo < 1 or count_value.lo > 4096) { valid = false }
+  var item: Sample? = null
+  if valid {
+    let at_text = decimal(at.value)
+    let mono_text = decimal(mono.value)
+    let cpu_text = json.encode(cpu)?
+    let count_text = if count_value == null { "" } else { f",\"cpuCount\":{count_value.lo}" }
+    let payload = f"{{\"atMs\":\"{at_text}\",\"cpu\":{cpu_text}{count_text},\"monoMs\":\"{mono_text}\",\"seq\":\"{seq_text}\"}}"
+    item = Sample(seq: seq_text, at_ms: at.value.hi * 4294967296 + at.value.lo, mono_ms: mono.value.hi * 4294967296 + mono.value.lo, payload:)
+  }
+  Ok(DecodedSample(entry: Entry(seq: seq_text, sample: item), cpu: decoded_cpu, offset:))
 }
 
-## Decodes CPU-only frames, rejecting unsupported groups and system records.
+## Decodes CPU and CPU-count frames, rejecting unsupported groups and system records.
 export pure decode(frame: Bytes) -> Result[Batch, Error] {
   fail "frame size" if frame.len() < 39 or frame.len() > 65536
   fail "magic" if frame[..4] != b"STB2"
@@ -144,12 +165,12 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
   let host_id = "h_" + hex(frame, 6, 22)?
   let boot = hex(frame, 22, 38)?
   let boot_id = boot[..8] + "-" + boot[8..12] + "-" + boot[12..16] + "-" + boot[16..20] + "-" + boot[20..]
-  var samples: List[Sample] = []
+  var samples: List[Entry] = []
   var previous: Cpu? = null
   var offset = 39
   for _ in range(count) {
     let item = sample(frame, offset, previous)?
-    samples += [item.sample]
+    samples += [item.entry]
     previous = item.cpu
     offset = item.offset
   }
@@ -157,11 +178,20 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
   Ok(Batch(host_id:, boot_id:, samples:))
 }
 
-## Encodes counts and conflicting sequence numbers as an STA2 acknowledgment.
-export pure ack(accepted: Int, duplicates: Int, conflicts: List[Str]) -> Result[Bytes, Error] {
-  fail "invalid counts" if accepted < 0 or duplicates < 0 or accepted > 16 or duplicates > 16 or conflicts.len() > 16
-  fail "invalid total" if accepted + duplicates + conflicts.len() > 16 or accepted + duplicates == 0
-  var out = [83, 84, 65, 50, 2] + encoded(U64(hi: 0, lo: accepted)) + encoded(U64(hi: 0, lo: duplicates)) + encoded(U64(hi: 0, lo: conflicts.len()))
-  for seq in conflicts { out += encoded(parse_decimal(seq)?) + [3] }
+## Encodes counts and rejected sequences as an STA2 acknowledgment.
+export pure ack(accepted: Int, duplicates: Int, rejected: List[Rejection]) -> Result[Bytes, Error] {
+  fail "invalid counts" if accepted < 0 or duplicates < 0 or accepted > 16 or duplicates > 16 or rejected.len() > 16
+  fail "invalid total" if accepted + duplicates + rejected.len() > 16 or accepted + duplicates == 0
+  var out = [83, 84, 65, 50, 2] + encoded(U64(hi: 0, lo: accepted)) + encoded(U64(hi: 0, lo: duplicates)) + encoded(U64(hi: 0, lo: rejected.len()))
+  for rejection in rejected {
+    let code: RejectionCode = match rejection.code {
+      "invalid_sample" => .InvalidSample
+      "too_old" => .TooOld
+      "conflict" => .Conflict
+      else => { fail "invalid rejection code" }
+    }
+    let value = match code { InvalidSample => 1, TooOld => 2, Conflict => 3 }
+    out += encoded(parse_decimal(rejection.seq)?) + [value]
+  }
   bytes.from_ints(out)
 }
