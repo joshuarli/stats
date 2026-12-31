@@ -64,6 +64,7 @@ const SEQUENCES_PER_MS: u64 = 1_000;
 enum WarningKey {
     HostPressure,
     Growth(ProcessKey),
+    AfterCompletion(ProcessKey),
 }
 
 #[derive(Debug, Clone)]
@@ -80,13 +81,14 @@ struct ProcessTrack {
     consecutive_growth_windows: u32,
     low_growth_windows: u32,
     last_growth_rate: Option<u64>,
+    active_after: Option<(ProcessKey, u64)>,
 }
 
 impl WarningKey {
     fn process(&self) -> Option<ProcessKey> {
         match self {
             Self::HostPressure => None,
-            Self::Growth(key) => Some(*key),
+            Self::Growth(key) | Self::AfterCompletion(key) => Some(*key),
         }
     }
 }
@@ -218,12 +220,16 @@ impl Tracker {
                     }
                     WarningKey::HostPressure
                 }
-                RuleKind::ProcessMemoryGrowth => {
+                RuleKind::ProcessMemoryGrowth | RuleKind::ActiveAfterCompletion => {
                     let Some(subject) = warning.subject.as_ref() else { continue };
                     if subject.key.pid == 0 {
                         continue;
                     }
-                    WarningKey::Growth(subject.key)
+                    if warning.rule == RuleKind::ActiveAfterCompletion {
+                        WarningKey::AfterCompletion(subject.key)
+                    } else {
+                        WarningKey::Growth(subject.key)
+                    }
                 }
             };
             max_sequence = max_sequence.max(warning.sequence);
@@ -445,10 +451,38 @@ impl Tracker {
         if self.registrations.len() >= MAX_REGISTRATIONS && !self.registrations.contains_key(&root) {
             return Err("registration capacity is exhausted");
         }
-        let registration = Registration { root, uid, owner, registered_mono_ms: mono_ms, registered_wall_ms: wall_ms };
+        let registration = Registration { root, uid, owner, registered_mono_ms: mono_ms, registered_wall_ms: wall_ms, workload: None, progress_mono_ms: None };
         self.registrations.insert(root, registration.clone());
         self.revision = self.revision.saturating_add(1);
         Ok(registration)
+    }
+
+    pub fn report_workload(&mut self, root: ProcessKey, owner: Option<Owner>, report: Workload, now: u64, wall: u64) -> Result<Registration, &'static str> {
+        let owner = owner.map(Owner::sanitize);
+        if owner.as_ref().and_then(|o| o.run_id.as_ref()).is_none() || report.timeout_seconds == Some(0) {
+            return Err("workload needs a run id and a positive timeout if supplied");
+        }
+        if self.registrations.get(&root).is_none_or(|r| r.workload.is_none()) {
+            if report.state != WorkloadState::Running {
+                return Err("missing running workload");
+            }
+            self.register(root, owner.clone(), now, wall)?;
+        }
+        let reg = self.registrations.get_mut(&root).ok_or("missing registration")?;
+        if reg.owner != owner {
+            return Err("workload owner changed");
+        }
+        if let Some(previous) = &reg.workload {
+            if previous.state != WorkloadState::Running || report.timeout_seconds != previous.timeout_seconds || report.output_bytes < previous.output_bytes {
+                return Err("invalid workload transition");
+            }
+        }
+        if report.output_bytes != reg.workload.as_ref().and_then(|w| w.output_bytes) {
+            reg.progress_mono_ms = Some(now);
+        }
+        reg.workload = Some(report);
+        self.revision = self.revision.saturating_add(1);
+        Ok(reg.clone())
     }
 
     pub fn unregister(&mut self, pid: u32, start: Option<u64>) -> bool {
@@ -524,10 +558,15 @@ impl Tracker {
                     consecutive_growth_windows: 0,
                     low_growth_windows: 0,
                     last_growth_rate: None,
+                    active_after: None,
                 },
             };
+            if track.missing_since.is_some() {
+                track.active_after = None;
+            }
             if track.last_seen_mono > 0 && now.saturating_sub(track.last_seen_mono) > self.settings.gap_reset_ms {
                 track.reset_growth(now);
+                track.active_after = None;
                 track.cpu_percent = None;
                 track.cpu_base = None;
             }
@@ -578,13 +617,78 @@ impl Tracker {
         }
 
         self.evaluate_growth(&seen, now, &mut emitted);
-        self.check_missing_process_warnings(now, &mut emitted);
         self.end_departed_growth(now, &mut emitted);
         self.prune_processes(now);
         let members = self.members();
+        self.evaluate_completed(&members, now, &mut emitted);
+        self.check_missing_process_warnings(now, &mut emitted);
         self.coverage.processes_attributed = members.iter().filter(|member| member.root.is_some()).count() as u32;
         self.signals.observe_processes(now, self.pressure.as_ref().map(|pressure| pressure.total_bytes), &members);
         emitted
+    }
+
+    fn evaluate_completed(&mut self, members: &[Member], now: u64, emitted: &mut Vec<WarningView>) {
+        const MIN_BYTES: u64 = 1 << 30;
+        let mut ended: HashSet<_> = self.active.keys().copied()
+            .filter(|key| matches!(key, WarningKey::AfterCompletion(_))).collect();
+        for member in members {
+            let Some(track) = self.processes.get_mut(&member.key) else { continue };
+            let Some(root) = member.root.filter(|root| *root != member.key) else {
+                track.active_after = None;
+                continue;
+            };
+            let completed = self.registrations.get(&root).and_then(|r| r.workload.as_ref())
+                .is_some_and(|w| w.state == WorkloadState::Completed);
+            let key = WarningKey::AfterCompletion(member.key);
+            if !completed || !member.root_exited || member.memory < Some(MIN_BYTES) {
+                track.active_after = None;
+                continue;
+            }
+            // A cumulative CPU counter needs two samples after a collector restart.
+            if member.cpu_percent.is_none() && self.active.get(&key).is_some_and(|warning|
+                now.saturating_sub(warning.updated_mono_ms) <= self.settings.process_retention_ms) {
+                ended.remove(&key);
+                continue;
+            }
+            if member.cpu_percent < Some(90) {
+                track.active_after = None;
+                continue;
+            }
+            let since = track.active_after.filter(|(prior, _)| *prior == root).map_or(now, |(_, since)| since);
+            track.active_after = Some((root, since));
+            ended.remove(&key);
+            if let Some(active) = self.active.get_mut(&key) {
+                active.updated_mono_ms = now;
+                active.updated_wall_ms = self.last_wall_ms;
+                active.duration_ms = now.saturating_sub(active.opened_mono_ms);
+                active.evidence.observed = member.memory;
+                if active.transition == Transition::Lost {
+                    active.stale = false;
+                    active.stale_for_ms = 0;
+                    active.evidence.sample_age_ms = 0;
+                    active.evidence.trend = Trend::Stable;
+                    active.transition = Transition::Escalation;
+                    let fresh = active.clone();
+                    let event = self.push_event(fresh);
+                    self.active.insert(key, event.clone());
+                    emitted.push(event);
+                }
+            } else if now.saturating_sub(since) >= 60_000 {
+                self.open_process(member.key, now, RuleKind::ActiveAfterCompletion, key, Evidence {
+                    metric: Metric::ProcessMemory, observed: member.memory, baseline: None, rate_bytes_per_min: None,
+                    threshold: MIN_BYTES, unit: Unit::Bytes, sample_age_ms: 0, trend: Trend::Stable,
+                }, emitted);
+            }
+        }
+        for key in ended {
+            if let Some(mut warning) = self.active.remove(&key) {
+                warning.status = WarningStatus::Ended;
+                warning.transition = Transition::Ended;
+                warning.duration_ms = now.saturating_sub(warning.opened_mono_ms);
+                warning.evidence.sample_age_ms = now.saturating_sub(warning.updated_mono_ms);
+                emitted.push(self.push_event(warning));
+            }
+        }
     }
 
     fn members(&self) -> Vec<Member> {
@@ -743,13 +847,23 @@ impl Tracker {
     }
 
     fn open_growth(&mut self, key: ProcessKey, now: u64, memory: u64, baseline: u64, rate: u64, emitted: &mut Vec<WarningView>) {
+        if let Some(track) = self.processes.get_mut(&key) {
+            track.low_growth_windows = 0;
+        }
+        self.open_process(key, now, RuleKind::ProcessMemoryGrowth, WarningKey::Growth(key), Evidence {
+            metric: Metric::MemoryGrowth, observed: Some(memory), baseline: Some(baseline), rate_bytes_per_min: Some(rate),
+            threshold: self.settings.growth_threshold_bytes_per_min, unit: Unit::BytesPerMinute, sample_age_ms: 0, trend: Trend::Rising,
+        }, emitted);
+    }
+
+    fn open_process(&mut self, key: ProcessKey, now: u64, rule: RuleKind, warning_key: WarningKey, evidence: Evidence, emitted: &mut Vec<WarningView>) {
         let wall = self.last_wall_ms;
         let subject = self.subject_for(key);
-        let id = self.episode_id(RuleKind::ProcessMemoryGrowth, &format!("{}-{}", key.pid, key.start), wall);
+        let id = self.episode_id(rule, &format!("{}-{}", key.pid, key.start), wall);
         let owner = subject.owner.clone();
         let warning = WarningView {
             id,
-            rule: RuleKind::ProcessMemoryGrowth,
+            rule,
             severity: Severity::Warning,
             status: WarningStatus::Active,
             transition: Transition::Opening,
@@ -767,22 +881,10 @@ impl Tracker {
             stale_for_ms: 0,
             subject: Some(subject),
             owner,
-            evidence: Evidence {
-                metric: Metric::MemoryGrowth,
-                observed: Some(memory),
-                baseline: Some(baseline),
-                rate_bytes_per_min: Some(rate),
-                threshold: self.settings.growth_threshold_bytes_per_min,
-                unit: Unit::BytesPerMinute,
-                sample_age_ms: 0,
-                trend: Trend::Rising,
-            },
+            evidence,
         };
-        if let Some(track) = self.processes.get_mut(&key) {
-            track.low_growth_windows = 0;
-        }
         let event = self.push_event(warning);
-        self.active.insert(WarningKey::Growth(key), event.clone());
+        self.active.insert(warning_key, event.clone());
         emitted.push(event);
     }
 
@@ -810,16 +912,20 @@ impl Tracker {
     }
 
     fn check_missing_process_warnings(&mut self, now: u64, emitted: &mut Vec<WarningView>) {
-        for key in self.active_growth() {
-            let age = self.growth_age(key, now);
-            if age >= self.settings.stale_after_ms {
-                emitted.extend(self.mark_lost(WarningKey::Growth(key), age));
-            }
+        let missing: Vec<_> = self.active.iter().filter_map(|(key, warning)| {
+            let age = now.saturating_sub(warning.updated_mono_ms);
+            (key.process().is_some() && age >= self.settings.stale_after_ms).then_some((*key, age))
+        }).collect();
+        for (key, age) in missing {
+            emitted.extend(self.mark_lost(key, age));
         }
     }
 
     fn active_growth(&self) -> Vec<ProcessKey> {
-        self.active.keys().filter_map(WarningKey::process).collect()
+        self.active.keys().filter_map(|k| match k {
+            WarningKey::Growth(key) => Some(*key),
+            _ => None,
+        }).collect()
     }
 
     /// Successful scans that never list the subject again close the episode without claiming recovery.
@@ -900,6 +1006,7 @@ impl Tracker {
         warning.duration_ms = now.saturating_sub(warning.opened_mono_ms);
         let age = match key {
             WarningKey::Growth(process) => self.growth_age(*process, now),
+            WarningKey::AfterCompletion(_) => now.saturating_sub(warning.updated_mono_ms),
             WarningKey::HostPressure => now.saturating_sub(self.last_good_pressure_mono.unwrap_or(warning.updated_mono_ms)),
         };
         warning.stale = age >= self.settings.stale_after_ms;
@@ -991,7 +1098,21 @@ impl Tracker {
                 Attribution::Unknown => Some(Confidence::Unknown),
             },
             growth_bytes_per_min: track.last_growth_rate,
-            signals: self.signals.of_process(key),
+            signals: {
+                let mut signals = self.signals.of_process(key);
+                if let Some(reg) = self.registrations.get(&key) {
+                    if let Some(work) = reg.workload.as_ref().filter(|w| w.state == WorkloadState::Running) {
+                        if let Some(limit) = work.timeout_seconds {
+                            let deadline = reg.registered_mono_ms.saturating_add(limit.saturating_mul(1000));
+                            if track.last_seen_mono > deadline {
+                                signals.push(Signal { kind: SignalKind::DeadlineExceeded, held_ms: track.last_seen_mono - deadline,
+                                    observed: reg.progress_mono_ms.map(|last| track.last_seen_mono.saturating_sub(last)) });
+                            }
+                        }
+                    }
+                }
+                signals
+            },
             observed_age_ms: age,
             stale: age >= self.settings.stale_after_ms,
         }

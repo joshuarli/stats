@@ -75,6 +75,11 @@ needs a disposable Mac, so run it with `gh workflow run awareness-macos.yml`.
 
 ## Resource awareness checks
 
+The [reader comparison](awareness.md#reader-comparison-with-mactop-2026-12-30-mac177)
+retained every Stats reader. The owner closed the comparison on December 31.
+Repeat matched contention tests only if proposing a replacement. Production
+qualification still exercises the retained readers under contention.
+
 `make agent-test` includes the deterministic awareness tracker, checkpoint and
 Unix-socket tests: pressure critical/recovery/gap, growth windows and recovery,
 PID reuse, reparenting/nested attribution and nearest-root charging, permission
