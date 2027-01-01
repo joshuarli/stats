@@ -1,5 +1,1 @@
---- !tapi-tbd
-tbd-version: 4
-targets: [ arm64-macos ]
-install-name: '/usr/lib/libSystem.B.dylib'
-...
+../../usr/lib/libSystem.tbd
