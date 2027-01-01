@@ -49,6 +49,18 @@ test deployment_body_limit_matches_node {
   deployments_pair(" ".repeat(1048577)?, true, expected_status: 4)
 }
 
+test deployment_fields_count_utf16_units_like_node {
+  let fixture = """{"projectId":"stats","worker":"WORKER","enabled":true,"sync":null,"versions":[],"deployments":[{"id":"00000000-0000-4000-8000-000000000001","atMs":1700000000000,"source":"SOURCE","message":"MESSAGE","deferred":false,"versions":[{"id":"00000000-0000-4000-8000-0000000000a0","percentage":100}]}]}"""
+  let worker = "漢".repeat(63)?
+  let source = "😀".repeat(64)?
+  let message = "界".repeat(1000)?
+  let valid = fixture.replace("WORKER", with: worker).replace("SOURCE", with: source).replace("MESSAGE", with: message)
+  deployments_pair(valid, true)
+  for field in [worker, source, message] {
+    deployments_pair(valid.replace(field, with: field + "a"), true, expected_status: 4)
+  }
+}
+
 test invalid_histories_match_node_contract_errors {
   let base = """{"projectId":"stats","worker":"worker","enabled":true,"sync":null,"versions":[],"deployments":DEPLOYMENTS}"""
   let entry = """{"id":"00000000-0000-4000-8000-000000000001","atMs":1700000000000,"source":"api","message":null,"deferred":false,"versions":[{"id":"00000000-0000-4000-8000-0000000000a0","percentage":100}]}"""

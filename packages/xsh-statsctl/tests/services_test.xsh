@@ -52,6 +52,14 @@ test unicode_service_table_matches_node {
   services_pair(body, true)
 }
 
+test service_names_count_utf16_units_like_node {
+  let base = """{"services":[{"name":"NAME","hostIds":[],"healthUrl":null,"unit":null,"createdAtMs":1}]}"""
+  for name in ["界".repeat(32)?, "😀".repeat(16)?, "é".repeat(16)?] {
+    services_pair(base.replace("NAME", with: name), true)
+    services_pair(base.replace("NAME", with: name + "a"), true, expected_status: 4)
+  }
+}
+
 test table_trims_trailing_whitespace_like_node {
   let body = r"""{"services":[{"name":"a","hostIds":[],"healthUrl":"","unit":null,"createdAtMs":1},{"name":"b","hostIds":[],"healthUrl":"url  ","unit":null,"createdAtMs":1},{"name":"c","hostIds":[],"healthUrl":"url\ufeff","unit":null,"createdAtMs":1},{"name":"d","hostIds":[],"healthUrl":"url\u0085","unit":null,"createdAtMs":1}]}"""
   services_pair(body, false)
