@@ -69,6 +69,8 @@ test node_replays_native_ingest_and_native_replays_node_duplicate {
     let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
     let reply = exchange(database, post(frame, TOKEN, "application/vnd.stats.ingest.v2"))?
     assert reply.head.starts_with(b"HTTP/1.1 200 ")
+    assert reply.head.find(b"\r\nContent-Type: application/vnd.stats.ingest-ack.v2\r\n") != null
+    assert reply.head.find(b"Retry-After:") == null
     assert reply.body == b"STA2\x02\x01\x00\x00"
     let _ = oracle("replay", database, token_file)?
   }
@@ -104,6 +106,25 @@ test node_replays_native_multi_and_history_matches_node_bytes {
     assert actual.head.starts_with(b"HTTP/1.1 200 ")
     assert actual.body == expected
     let _ = oracle("replay-multi", database, token_file)?
+  }
+}
+
+test seventh_request_matches_the_host_rate_limit_without_another_charge {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let database = setup(root)?
+    let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
+    let request = post(frame, TOKEN, "application/vnd.stats.ingest.v2")
+    for _ in range(6) {
+      let reply = exchange(database, request)?
+      assert reply.head.starts_with(b"HTTP/1.1 200 ")
+      assert reply.head.find(b"Retry-After:") == null
+    }
+    let before = snapshot(database)?
+    let refused = exchange(database, request)?
+    assert refused.head.starts_with(b"HTTP/1.1 429 ")
+    assert refused.head.find(b"\r\nRetry-After: 60\r\n") != null
+    assert refused.body == bytes.from_text(json.encode({error: {code: "rate_limited", message: "host request rate exceeded"}})?)
+    assert snapshot(database)? == before
   }
 }
 

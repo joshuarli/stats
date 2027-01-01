@@ -28,7 +28,7 @@ test binary_request_and_response {
   assert request.content_type == "application/octet-stream"
   assert request.encoding == "identity"
   assert request.body == body
-  transport.respond(sockets.server, transport.Response(status: 200, media: "application/octet-stream", body: body))
+  transport.respond(sockets.server, transport.Response(status: 200, media: "application/octet-stream", body: body, retry_after_seconds: null))
   let expected = bytes.concat([b"HTTP/1.1 200 Response\r\nContent-Type: application/octet-stream\r\nContent-Length: 4\r\nConnection: close\r\n\r\n", body])
   var reply = b""
   while reply.len() < expected.len() {

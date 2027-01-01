@@ -3,7 +3,7 @@
 ## A single HTTP request with its raw body.
 export type Request = {method: Str, target: Str, authorization: Str?, content_type: Str?, encoding: Str?, gateway_secret: Str?, tailnet_identity: Str?, body: Bytes}
 ## An HTTP response with its raw body.
-export type Response = {status: Int, media: Str, body: Bytes}
+export type Response = {status: Int, media: Str, body: Bytes, retry_after_seconds: Int?}
 
 ## A request whose declared body exceeds the receiver limit.
 export error TransportError = BodyTooLarge
@@ -92,7 +92,11 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
 export proc respond(connection: TcpConnection, response: Response) -> Result[Unit, Error] {
   fail "invalid response status" when response.status < 100 or response.status > 599
   fail "invalid response media" when response.media == "" or response.media.delete("\r\n") != response.media
+  let retry_header = if let delay = response.retry_after_seconds {
+    fail "invalid retry delay" when delay < 0
+    f"Retry-After: {delay}\r\n"
+  } else { "" }
   let length = response.body.len()
-  let head = f"HTTP/1.1 {response.status} Response\r\nContent-Type: {response.media}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+  let head = f"HTTP/1.1 {response.status} Response\r\nContent-Type: {response.media}\r\nContent-Length: {length}\r\n{retry_header}Connection: close\r\n\r\n"
   connection.send(bytes.concat([bytes.from_text(head), response.body]), timeout: 5s)
 }
