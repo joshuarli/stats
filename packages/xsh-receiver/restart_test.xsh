@@ -37,8 +37,8 @@ proc main(...args: List[Str]) {
     assert marker.exists()?, child.stderr
     assert marker.read_text()? == "uncommitted"
     assert node_snapshot(database)? == before
-    let _ = fixture.oracle("seed", database)?
-    let _ = fixture.oracle("replay", database)?
+    let _ = fixture.oracle(.Seed, database)?
+    let _ = fixture.oracle(.Replay, database)?
   }
 }
 
@@ -67,6 +67,6 @@ process.kill(process.pid, 'SIGKILL');
     let outcome = storage.ingest(database, fixture.TOKEN, wire.decode(frame)?, fixture.NOW)?
     assert wire.ack(outcome.accepted, outcome.duplicates, outcome.rejected)? == b"STA2\x02\x01\x00\x00"
     assert storage.history(database, fixture.HOST)?.len() == 1
-    let _ = fixture.oracle("replay", database)?
+    let _ = fixture.oracle(.Replay, database)?
   }
 }

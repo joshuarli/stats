@@ -28,7 +28,7 @@ process.stdout.write(JSON.stringify(systems.map(s => canonicalJson(normalizeSyst
     let database = dir / "stats.sqlite"
     let token_file = dir / "token"
     token_file.write(fixture.TOKEN, mode: 0o600)
-    let _ = fixture.oracle("setup", database)?
+    let _ = fixture.oracle(.Setup, database)?
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let a = system_record.System(agent: "a\"\\é", hostname: "主机", kernel: "k", arch: "x", threads: 1, os: null, model: null, cores: null, sockets: null, max_mhz: null)
       let b = system_record.System(agent: "b", hostname: "host", kernel: "k", arch: "x", threads: 4096, os: "Linux", model: "m\"\\😀", cores: 4096, sockets: 256, max_mhz: 100000)

@@ -25,7 +25,7 @@ test test_v16_aborted_rollup_rolls_back_and_node_accepts_retry {
     let database = dir / "stats.sqlite"
     let token_file = dir / "token"
     token_file.write(fixture.TOKEN, mode: 0o600)
-    let _ = fixture.oracle("setup", database)?
+    let _ = fixture.oracle(.Setup, database)?
     let before = node_snapshot(database)?
     assert before == """{"rows":[[],[],[],[]],"host":{"window_start_ms":0,"window_count":0,"last_received_at_ms":null,"last_rejected_at_ms":null}}"""
     with db = sqlite.open(database, mode: .ReadWrite)? {
@@ -48,7 +48,7 @@ test test_v16_aborted_rollup_rolls_back_and_node_accepts_retry {
     let retried = storage.ingest(database, token, batch, NOW)?
     assert retried.accepted == 1 and retried.duplicates == 0 and retried.rejected.is_empty()
     assert storage.history(database, HOST)?.len() == 1
-    let _ = fixture.oracle("replay", database)?
+    let _ = fixture.oracle(.Replay, database)?
     assert storage.history(database, HOST)?.len() == 1
   }
 }
