@@ -5,7 +5,7 @@ const TOKEN = "nft_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const NOW = 1793510460000
 
 ## Production operations exposed by the control.
-export enum Action { Setup, Encode, Send, History, Latest, System, Delta, FinalizeHours }
+export enum Action { Setup, Encode, Send, History, FleetHistory, Latest, System, Delta, FinalizeHours }
 type Response = {status: Int, body: Str, contentType: Str?}
 ## A known fixture host or a deliberately missing valid host ID.
 export enum HistoryHost { Present, Missing }
@@ -65,7 +65,7 @@ export proc validate(database: Path) -> Result[Unit, Error] {
 export proc call(action: Action, database: Path, input = "", now = NOW) -> Result[Bytes, Error] {
   let path = fixture_path(database, action == .Setup)?
   let token = path.parent() / "token"
-  let operation = match action { Setup => "setup", Encode => "encode", Send => "send", History => "history", Latest => "latest", System => "system", Delta => "delta", FinalizeHours => "finalize-hours" }
+  let operation = match action { Setup => "setup", Encode => "encode", Send => "send", History => "history", FleetHistory => "fleet-history", Latest => "latest", System => "system", Delta => "delta", FinalizeHours => "finalize-hours" }
   let clock = f"{now}"
   let source = r"""
 import { readFileSync } from 'node:fs';
@@ -98,10 +98,11 @@ try {
       const sql = nodeSqlScopes(db).open();
       const count = sql.transaction(() => core.finalizeHours(sql, input === '' ? null : host));
       process.stdout.write(String(count));
-    } else if (operation === 'history') {
+    } else if (operation === 'history' || operation === 'fleet-history') {
       const query = input === '' ? { range: '1h', host } : JSON.parse(input);
       if (!['1h','6h','24h','7d','30d'].includes(query.range) || ![host,'h_ffffffffffffffffffffffffffffffff'].includes(query.host) || Object.keys(query).length !== 2) throw new Error('unsupported history fixture');
-      const response = await core.fetch(new Request(`https://installation/hosts/${query.host}/history?range=${query.range}&kind=summary`));
+      const kinds = operation === 'history' ? 'kind=summary' : 'kinds=summary,disks,nets,filesystems';
+      const response = await core.fetch(new Request(`https://installation/hosts/${query.host}/history?range=${query.range}&${kinds}`));
       const raw = Buffer.from(await response.arrayBuffer());
       process.stdout.write(JSON.stringify({ status: response.status, body: raw.toString('hex'), contentType: response.headers.get('content-type') }));
     } else if (operation === 'send') {
@@ -147,12 +148,21 @@ export proc history(database: Path) -> Result[Bytes, Error] {
   response_bytes(response)?
 }
 
-## Read the full production response for a supported synthetic history query.
-export proc history_response(database: Path, range: history.Range, now = NOW, host: HistoryHost = .Present) -> Result[HistoryResponse, Error] {
+proc read_history(action: Action, database: Path, range: history.Range, now: Int, host: HistoryHost) -> Result[HistoryResponse, Error] {
   let label = if range == .Hour { "1h" } else if range == .SixHours { "6h" } else if range == .Day { "24h" } else if range == .Week { "7d" } else if range == .Month { "30d" } else { fail "unsupported history range" }
   let host_id = match host { Present => "h_0123456789abcdef0123456789abcdef", Missing => "h_ffffffffffffffffffffffffffffffff" }
   let input = json.encode({range: label, host: host_id})?
-  let output = call(.History, database, input, now)?.utf8()?
+  let output = call(action, database, input, now)?.utf8()?
   let response = json.decode(output)?.require(Response)?
   Ok(HistoryResponse(response.status, response_bytes(response)?, response.contentType))
+}
+
+## Read the full production response for a supported synthetic history query.
+export proc history_response(database: Path, range: history.Range, now = NOW, host: HistoryHost = .Present) -> Result[HistoryResponse, Error] {
+  read_history(.History, database, range, now, host)
+}
+
+## Read the dashboard's fleet history bundle from the production handler.
+export proc fleet_response(database: Path, range: history.Range, now = NOW) -> Result[HistoryResponse, Error] {
+  read_history(.FleetHistory, database, range, now, .Present)
 }
