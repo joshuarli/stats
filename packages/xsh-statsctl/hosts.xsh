@@ -14,7 +14,7 @@ const LIMITS = [
 pure valid(value: Int) -> Bool { value >= 0 and value <= 9007199254740991 }
 
 proc profile(row: Map[Any]) -> Result[Profile, Error] {
-  if !("collection" in row) {
+  guard "collection" in row else {
     return Ok({name: "persistent", source: "default", sampleIntervalMs: null, uploadIntervalMs: null})
   }
   let item = row.get("collection")?.require(Collection)?
@@ -23,7 +23,7 @@ proc profile(row: Map[Any]) -> Result[Profile, Error] {
 }
 
 proc freshness(row: Map[Any], item: Live) -> Result[Str, Error] {
-  if item.revoked { return Ok("revoked") }
+  return Ok("revoked") when item.revoked
   if let Ok(evidence) = row.get("freshness") {
     if let Ok(fields) = evidence.require(Map[Any]) {
       if let Ok(value) = fields.get("state") {
@@ -37,9 +37,10 @@ proc freshness(row: Map[Any], item: Live) -> Result[Str, Error] {
 }
 
 ## Validate every host before applying the optional exact name filter.
-export proc render(data: Any, machine: Bool, name: Str?) -> Result[Map[Any], Error] {
+export proc render(data: Any, machine: Bool, name: Str?, retired_page: Bool) -> Result[Map[Any], Error] {
   let listing = data.require(Map[Any])?
-  let count = if let Ok(total) = listing.get("retiredHosts") { total.require(Int?)? ?? 0 } else { 0 }
+  let count = if retired_page { 0 } else if let Ok(total) = listing.get("retiredHosts") { total.require(Int?)? ?? 0 } else { 0 }
+  let next: Str? = if retired_page { listing.get("next")?.require()? } else { null }
   fail "invalid retired count" if !valid(count)
   var states: Map[Int] = {}
   var hosts: List[Map[Any]] = []
@@ -61,20 +62,21 @@ export proc render(data: Any, machine: Bool, name: Str?) -> Result[Map[Any], Err
     } else {
       state = freshness(row, item)?
     }
-    if name != null and item.name != name { continue }
-    hosts = hosts.push(host.set("state", state))
+    continue when ! retired_page and name != null and item.name != name
+    hosts += [host.set("state", state)]
     states = states.set(state, (states.get(state) ?? 0) + 1)
     if !machine {
       let label = if configured.source == "default" { "persistent (default)" } else { configured.name }
-      rows = rows.push([item.hostId, item.name, state, label, display.timestamp(item.lastReceivedAtMs)?, retired])
+      rows += [[item.hostId, item.name, state, label, display.timestamp(item.lastReceivedAtMs)?, retired]]
     }
   }
   if !machine {
-    display.table(rows)?
+    display.table(rows)
     if count > 0 { print f"{count} retired, not listed; see --retired" }
+    if let cursor = next { print f"more: --before {cursor}" }
     for item in LIMITS { print f"cannot be known: {item.question}, because {item.because}" }
   }
-  Ok({source: "host-telemetry", states: states, population: "every registered host that is not retired", hosts: hosts,
-    retiredHosts: count, next: null, cannotKnow: LIMITS,
+  Ok({source: "host-telemetry", states: states, population: if retired_page { "one page of retired hosts" } else { "every registered host that is not retired" }, hosts: hosts,
+    retiredHosts: if retired_page { null } else { count }, next: next, cannotKnow: LIMITS,
     values: {state: "inferred", lastReceivedAtMs: "measured", profile: "registered", release: "unavailable"}})
 }
