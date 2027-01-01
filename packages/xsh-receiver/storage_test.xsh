@@ -31,7 +31,7 @@ test test_storage_commit_reopen_duplicate_conflict_and_auth {
     let duplicate = storage.ingest(path, "token", batch(cpu_sample(1, 100, 10).payload), 1000)?
     assert duplicate.duplicates == 1
     let conflict = storage.ingest(path, "token", batch(cpu_sample(1, 100, 20).payload), 1000)?
-    assert conflict.rejected == [wire.Rejection(seq: "1", code: "conflict")]
+    assert conflict.rejected == [wire.Rejection("1", .Conflict)]
     assert storage.ingest(path, "wrong", batch("{}"), 1000) is Err(storage.StorageError.Unauthorized {..})
     with db = sqlite.open(path)? {
       let _ = db.execute("UPDATE hosts SET revoked_at_ms = 1 WHERE host_id = ?", ["host"])?
@@ -107,7 +107,7 @@ test test_multi_sample_out_of_order_repairs_next_and_preserves_partial_conflicts
     let result = storage.ingest(path, "token", cpu_batch([cpu_sample(3, 300, 30), cpu_sample(1, 100, 10)]), 1000)?
     assert result.accepted == 2
     let next = storage.ingest(path, "token", cpu_batch([cpu_sample(2, 200, 20), cpu_sample(1, 100, 11), cpu_sample(3, 300, 30)]), 1000)?
-    assert next.accepted == 1 and next.duplicates == 1 and next.rejected == [wire.Rejection(seq: "1", code: "conflict")]
+    assert next.accepted == 1 and next.duplicates == 1 and next.rejected == [wire.Rejection("1", .Conflict)]
     let rows = storage.history(path, "host")?
     assert rows.len() == 3
     assert rows[0].elapsed_ms == 0
@@ -121,7 +121,7 @@ test test_duplicate_clock_rejects_one_sample {
     let path = dir / "stats.sqlite"
     setup(path)
     let outcome = storage.ingest(path, "token", cpu_batch([cpu_sample(1, 100, 10), cpu_sample(2, 100, 20)]), 1000)?
-    assert outcome.accepted == 1 and outcome.rejected == [wire.Rejection(seq: "2", code: "invalid_sample")]
+    assert outcome.accepted == 1 and outcome.rejected == [wire.Rejection("2", .InvalidSample)]
     assert storage.history(path, "host")?.len() == 1
   }
 }
@@ -148,7 +148,7 @@ test test_rejected_frames_charge_and_rate_limit {
     let invalid = wire.Batch(host_id: "host", boot_id: "boot", host_system: null, samples: [wire.Entry("9", null)])
     for _ in range(6) {
       let outcome = storage.ingest(path, "token", invalid, 1000)?
-      assert outcome.rejected == [wire.Rejection(seq: "9", code: "invalid_sample")]
+      assert outcome.rejected == [wire.Rejection("9", .InvalidSample)]
     }
     assert storage.ingest(path, "token", invalid, 1000) is Err(storage.StorageError.RateLimited {..})
     with db = sqlite.open(path)? {
@@ -166,7 +166,7 @@ test test_rejections_keep_validation_order_before_conflicts {
     let invalid = wire.Entry("99", null)
     let input = wire.Batch(host_id: "host", boot_id: "boot", host_system: null, samples: [wire.Entry(old.seq, old), invalid])
     let result = storage.ingest(path, "token", input, 200000000)?
-    assert result.rejected == [wire.Rejection(seq: "1", code: "too_old"), wire.Rejection(seq: "99", code: "invalid_sample")]
+    assert result.rejected == [wire.Rejection("1", .TooOld), wire.Rejection("99", .InvalidSample)]
     assert storage.history(path, "host")?.is_empty()
   }
 }
@@ -210,7 +210,7 @@ process.stdout.write(JSON.stringify(cases));
     assert duplicate.duplicates == 1
     let changed = wire.Sample(seq: "2", at_ms: 1000, mono_ms: 200, payload: """{"atMs":"1000","monoMs":"200","seq":"2","uptimeMs":"1"}""")
     let conflict = storage.ingest(path, "token", cpu_batch([changed]), 1000)?
-    assert conflict.rejected == [wire.Rejection(seq: "2", code: "conflict")]
+    assert conflict.rejected == [wire.Rejection("2", .Conflict)]
   }
 }
 
