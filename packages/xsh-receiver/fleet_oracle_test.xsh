@@ -34,6 +34,8 @@ process.stdout.write(JSON.stringify({resolution:h.summary.resolution,rows:h.summ
     for range in ranges {
       let response = node_control.fleet_response(database, range, fixture.NOW)?
       assert response.status == 200 and response.media == "application/vnd.stats.history.v1"
+      let candidate = history.summary(database, fixture.HOST, fixture.NOW, range:, with_devices: true)?
+      assert candidate == response.body
       let path = scratch.host_path()? / "history.stc"
       path.write(response.body)
       let text = run.text node --input-type=module -e $decoder $path

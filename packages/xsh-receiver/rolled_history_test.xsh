@@ -70,6 +70,25 @@ proc seed(database: Path, values: List[Seed], cadence: Int?) {
   }
 }
 
+test dense_dashboard_history_matches_node_after_hour_finalization {
+  with left = fs.tempdir_in(p".work/tmp")? {
+    with right = fs.tempdir_in(p".work/tmp")? {
+      let native = fixture.setup(left)?
+      let control = fixture.setup(right)?
+      let values = seeds()?
+      seed(native, values, null)
+      seed(control, values, null)
+      let ranges: List[history.Range] = [.Day, .Month]
+      for range in ranges {
+        let expected = node_control.fleet_response(control, range, fixture.NOW)?
+        assert expected.status == 200
+        let actual = history.summary(native, fixture.HOST, fixture.NOW, range:, with_devices: true)?
+        if actual != expected.body { test.fail(f"dashboard frame differs for {range}") }
+      }
+    }
+  }
+}
+
 test rolled_history_matches_real_node_through_receiver {
   let values = seeds()?
   for cadence in [false, true] {

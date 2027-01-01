@@ -1,12 +1,15 @@
-##! Binary summary history for supported synthetic samples.
+##! Binary summary and dashboard history for supported synthetic samples.
 use block_metrics
+use disk_history
 use disk_metrics
 use energy_history
 use energy_metrics
+use filesystem_history
 use filesystem_metrics
 use group_mask
 use history_data
 use history_frame
+use net_history
 use net_metrics
 use pressure_history
 use psi_metrics
@@ -61,8 +64,8 @@ pure column(name: Str, is_byte: Bool, values: List[Float?]) -> history_frame.Col
   history_frame.Column(name:, is_byte:, values:)
 }
 
-## Reads a summary frame for supported fields from a migrated disposable database.
-export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .Hour) -> Result[Bytes, Error] {
+## Read the summary and optional dashboard devices from the same database window.
+export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .Hour, with_devices = false) -> Result[Bytes, Error] {
   let span = match range { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
   fail "invalid clock" if now_ms < 0
   let to_ms = now_ms / 15000 * 15000
@@ -328,5 +331,12 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
     }
   }
   let resolution_text = match resolution { Raw => "raw", Minute => "1m", Hourly => "1h" }
-  history_frame.summary(host_id, f"{range}", from_ms, to_ms, resolution_text, interval * stride, columns)
+  let fleet = if with_devices {
+    history_frame.Fleet(
+      disks: disk_history.project(loaded.source, interval)?,
+      nets: net_history.project(loaded.source, interval)?,
+      filesystems: filesystem_history.project(loaded.source, interval)?,
+    )
+  } else { null }
+  history_frame.summary(host_id, f"{range}", from_ms, to_ms, resolution_text, interval * stride, columns, fleet:)
 }

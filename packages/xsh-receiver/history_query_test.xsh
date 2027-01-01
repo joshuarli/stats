@@ -53,13 +53,14 @@ test summary_query_matches_node_for_supported_selection {
       let control = fixture.setup(right)?
       let _ = fixture.oracle(.LinuxIngest, native)?
       let _ = fixture.oracle(.LinuxIngest, control)?
-      for query in ["", "?", "?kind=summary", "?range=1h", "?kind=summary&range=6h", "?range=24h&kind=summary", "?kind=summary&range=7d", "?range=30d", "?%72ange=1%68&k%69nd=summ%61ry", "?range=1h&range=6h&kind=summary&kind=disks", "?&&kind=summary&&range=1h&"] {
+      for query in ["", "?", "?kind=summary", "?range=1h", "?kind=summary&range=6h", "?range=24h&kind=summary", "?kind=summary&range=7d", "?range=30d", "?range=1h&kinds=summary,disks,nets,filesystems", "?kinds=summary%2Cdisks%2Cnets%2Cfilesystems&range=6h", "?range=24h&kinds=summary,disks,nets,filesystems", "?range=7d&kinds=summary,disks,nets,filesystems", "?range=30d&kinds=summary,disks,nets,filesystems", "?%72ange=1%68&k%69nd=summ%61ry", "?range=1h&range=6h&kind=summary&kind=disks", "?&&kind=summary&&range=1h&"] {
         let expected = reference(control, fixture.HOST, query)?
         let actual = exchange(native, history_target(fixture.HOST, query))?
         assert expected.status == 200
         assert actual.head.starts_with(b"HTTP/1.1 200 ")
         assert actual.body.hex() == expected.body
       }
+      assert exchange(native, history_target(fixture.HOST, "?kinds=summary,disks,nets,filesystems"), authenticated: false)?.head.starts_with(b"HTTP/1.1 401 ")
       assert exchange(native, history_target(fixture.HOST, "?kind=summary"), authenticated: false)?.head.starts_with(b"HTTP/1.1 401 ")
     }
   }
@@ -93,7 +94,7 @@ test reference_observations_for_current_unsupported_queries {
       assert reference(database, fixture.HOST, query)?.status == 400
       assert exchange(database, history_target(fixture.HOST, query))?.head.starts_with(b"HTTP/1.1 404 ")
     }
-    for query in ["?range=6h&kind=disks", "?range=6h&kind=summary&extra=1", "?from=1&to=2&kind=summary", "?kinds=summary"] {
+    for query in ["?range=6h&kind=disks", "?range=6h&kind=summary&extra=1", "?from=1&to=2&kind=summary", "?kinds=summary", "?kinds=summary,disks,nets,filesystems&volume=1"] {
       assert reference(database, fixture.HOST, query)?.status == 200
       assert exchange(database, history_target(fixture.HOST, query))?.head.starts_with(b"HTTP/1.1 404 ")
     }

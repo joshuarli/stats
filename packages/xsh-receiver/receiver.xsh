@@ -12,7 +12,7 @@ use wire
 const INGEST = "/ingest/v2/batches"
 const SUMMARY_PATH = rx"\A/api/v1/hosts/(h_[0-9a-f]{32})/history\z"
 const WINDOW_NUMBER = rx"\A[0-9]{1,15}\z"
-type SummaryQuery = {host_id: Str, range: history.Range, invalid_window: Bool, invalid_kind: Bool, invalid_volume: Bool}
+type SummaryQuery = {host_id: Str, range: history.Range, with_devices: Bool, invalid_window: Bool, invalid_kind: Bool, invalid_volume: Bool}
 const HOST_TOKEN = rx"\ABearer nft_[A-Za-z0-9_-]{43}\z"
 type Handled = {response: transport.Response, work: Result[operation.Work, Error]?}
 type HostMatch = {present: Int}
@@ -117,12 +117,13 @@ pure summary_query(request: transport.Request) -> SummaryQuery? {
       if first >= last or last - first > 2592000000 { invalid_window = true } else { return null }
     }
   }
-  if invalid_window { return SummaryQuery(host_id: parts[1], range: .Hour, invalid_window: true, invalid_kind: false, invalid_volume: false) }
+  if invalid_window { return SummaryQuery(host_id: parts[1], range: .Hour, with_devices: false, invalid_window: true, invalid_kind: false, invalid_volume: false) }
   guard let range = (range_value ?? "1h").require(history.Range) else { return null }
   let invalid_kind = kinds != null and kind != null
   let invalid_volume = volume != null and kinds == null and (kind == null or kind == "summary")
-  return null when !invalid_kind and !invalid_volume and (kinds != null or (kind != null and kind != "summary"))
-  {host_id: parts[1], range, invalid_window: false, invalid_kind, invalid_volume}
+  let with_devices = kinds == "summary,disks,nets,filesystems" and volume == null
+  return null when !with_devices and !invalid_kind and !invalid_volume and (kinds != null or (kind != null and kind != "summary"))
+  {host_id: parts[1], range, with_devices, invalid_window: false, invalid_kind, invalid_volume}
 }
 
 proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int) -> Result[Handled, Error] {
@@ -139,7 +140,7 @@ proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int)
   guard !hosts.is_empty() else { return Handled(problem(404, .NotFound, "host not found")?, null) }
   if selected.invalid_kind { return Handled(response: problem(400, .InvalidRequest, "kind and kinds cannot be combined")?, work: null) }
   if selected.invalid_volume { return Handled(response: problem(400, .InvalidRequest, "volume must be 1 and requires kinds")?, work: null) }
-  let frame = history.summary(database, selected.host_id, now_ms, range: selected.range)?
+  let frame = history.summary(database, selected.host_id, now_ms, range: selected.range, with_devices: selected.with_devices)?
   Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.history.v1", body: frame), work: null)
 }
 
