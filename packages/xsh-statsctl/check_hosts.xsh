@@ -121,8 +121,8 @@ export pure retired_page(data: Any) -> Result[List[Int?], Error] {
       let decoded = entry.require(Map[Any])
       guard let row = decoded else { return Err(invalid("invalid host identity")) }
       let identity = try { [row.get("hostId")?.require(Str)?, row.get("name")?.require(Str)?] }
-      guard let fields = identity else { return Err(invalid("invalid host identity")) }
-      if !rx"^h_[0-9a-f]{32}$".matches(fields[0]) { return Err(invalid("invalid host identity")) }
+      guard let host_identity = identity else { return Err(invalid("invalid host identity")) }
+      if !rx"^h_[0-9a-f]{32}$".matches(host_identity[0]) { return Err(invalid("invalid host identity")) }
       let status = try {
         let created = time_number(row.get("createdAtMs")?)?
         let revoked = row.get("revoked")?.require(Bool)?

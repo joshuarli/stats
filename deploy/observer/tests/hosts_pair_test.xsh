@@ -1,9 +1,9 @@
-use deploy.observer.hosts-check as hosts_check
+use hosts-check as hosts_check
 
 const OBSERVER = r"""
 use deploy.observer.hosts-check as hosts_check
 cli main(origin: Str, names: Str) {
-  let runtime = fp"{env.get("HOME")?}/repos/stats/.work/tmp/xsh-6b34db54/xsh"
+  let runtime = process.which("xsh")?
   let observed = hosts_check.check_xsh(runtime, p"packages/xsh-statsctl/statsctl.xsh", origin, names, 5s)?
   print (json.encode(observed.wire)?)
 }

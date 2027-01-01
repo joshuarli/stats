@@ -61,7 +61,7 @@ if let .Run(input) = decision {
   }
   if input.topic is .Services { exit discovery.read(discovery.Request(origin, .Services, machine))? }
   if input.topic is .CheckHosts {
-    let names = [name.trim() for name in (input.host_names ?? "").split(",")]
+    let names = [host.trim() for host in (input.host_names ?? "").split(",")]
     if "" in names or (names |> unique-by . |> count()) != names.len() {
       exit discovery.check_usage(origin, machine, "--hosts must list distinct, nonempty names")?
     }

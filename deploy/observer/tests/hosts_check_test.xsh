@@ -1,4 +1,4 @@
-use deploy.observer.hosts-check as hosts_check
+use hosts-check as hosts_check
 
 const ORACLE = r"""
 import {writeFileSync} from 'node:fs';

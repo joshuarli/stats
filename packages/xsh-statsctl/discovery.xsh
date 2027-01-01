@@ -59,7 +59,7 @@ export pure resource(query: Query) -> Str {
     Hosts(_) => "/api/v1/hosts"
     Window(_, _) => "/api/v1/hosts"
     Deployments(project) => f"/api/v1/projects/{project}/deployments"
-    Compare(project, id, window) => f"/api/v1/projects/{project}/deployments/{id}/comparison?window={compare.window_text(window)}"
+    Compare(project, id, span) => f"/api/v1/projects/{project}/deployments/{id}/comparison?window={compare.window_text(span)}"
     Services => "/api/v1/services"
     ServicesUsage(_) => "/api/v1/services"
     CheckHosts(_, _) => "/api/v1/hosts"
