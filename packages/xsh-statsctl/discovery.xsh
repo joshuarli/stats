@@ -1,8 +1,8 @@
 ##! Bounded, read-only project and host discovery through the local proxy.
+use deployments
 use host_use
 use hosts
 use projects
-use deployments
 use services
 
 ## Supported trailing usage windows.

@@ -2,9 +2,11 @@
 
 This is the read-only development CLI. Use an authenticated HTTP proxy on
 loopback. The proxy owns credentials. Pass only its origin to this program.
-The production CLI remains the reference for all commands.
+The production CLI remains the reference for all commands. Run `--help` or
+`help COMMAND` offline to see the subset available here.
 
 ```sh
+xsh packages/xsh-statsctl/statsctl.xsh -- help services
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- deployments --project stats --origin http://127.0.0.1:8787 --json
@@ -46,4 +48,7 @@ The deployment command accepts project IDs beginning with a lowercase ASCII
 letter and containing up to 32 lowercase ASCII letters, digits or hyphens.
 The XSH client does not yet implement production origin selection, credential
 files, all error diagnostics, JSON usage errors or the other command families.
+An integer outside the signed 64-bit range in a JSON response can cause
+`malformed_json` even in a field that the production client ignores. Keep
+using the production client where those responses are possible.
 See [the migration gates](../../docs/roadmap.md#campaign-xsh-displacement).
