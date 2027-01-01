@@ -1,0 +1,63 @@
+name: Menu bar release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.1)'
+        required: true
+        default: 'v0.1.1'
+  push:
+    tags:
+      - 'menu-bar-v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  build-menu-bar-macos:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install the pinned Rust toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+      - name: Fetch the macOS dependency sources
+        run: cd menu-bar && cargo fetch --locked --target aarch64-apple-darwin
+      - name: Build menu-bar (macOS arm64)
+        run: |
+          cd menu-bar
+          cargo build --release --locked --offline --bin stats-menu-bar
+          mkdir -p dist
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          cp target/release/stats-menu-bar "dist/stats-menu-bar-$version-aarch64-apple-darwin"
+          (cd dist && shasum -a 256 "stats-menu-bar-$version-aarch64-apple-darwin" > SHA256SUMS.menu-bar)
+          ls -lh dist/
+      - name: Determine tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="${GITHUB_REF#refs/tags/}"
+          fi
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          printf 'releasing menu-bar in %s\n' "$tag"
+      - name: Upload menu-bar assets
+        uses: softprops/action-gh-release@v3.1.1
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          files: |
+            menu-bar/dist/stats-menu-bar-*-aarch64-apple-darwin
+            menu-bar/dist/SHA256SUMS.menu-bar
+          generate_release_notes: true
