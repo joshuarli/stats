@@ -1,0 +1,259 @@
+##! Bounded, read-only project and host discovery through the local proxy.
+use host_use
+use hosts
+use projects
+
+## Supported trailing usage windows.
+export enum WindowRange { Hour, SixHours, Day, Week, Month }
+## Read-only commands supported by the authenticated proxy.
+export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange) }
+enum Fetch { Data(Any), Failure(Str, Str, Int) }
+type Recent = {hosts: List[Map[Any]], cut: Bool}
+
+## Parse the supported host history windows.
+export pure parse_window(value: Str) -> WindowRange? {
+  match value { "1h" => .Hour, "6h" => .SixHours, "24h" => .Day, "7d" => .Week, "30d" => .Month, else => null }
+}
+
+## A validated loopback request.
+export type Request = {origin: Str, query: Query, machine: Bool}
+
+pure command_name(query: Query) -> Str {
+  match query {
+    Projects => "projects"
+    Hosts(_) => "hosts"
+    Retired(_, _, _) => "hosts"
+    Window(_, _) => "hosts"
+  }
+}
+
+pure encode_query(value: Str) -> Str {
+  var encoded = ""
+  for char in value {
+    if char in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*-._" {
+      encoded = encoded + char
+    } else if char == " " {
+      encoded = encoded + "+"
+    } else {
+      let hex = bytes.from_text(char).hex().upper()
+      for i in range(hex.byte_len() / 2) { encoded = encoded + "%" + hex[i * 2..i * 2 + 2] }
+    }
+  }
+  encoded
+}
+
+## Construct the resource path and encode retired-host query parameters.
+export pure resource(query: Query) -> Str {
+  match query {
+    Projects => "/api/v1/projects"
+    Hosts(_) => "/api/v1/hosts"
+    Window(_, _) => "/api/v1/hosts"
+    Retired(name, limit, before) => {
+      let params: List[Str] = collect {
+        if let value = name { yield "name=" + encode_query(value) }
+        if let value = limit { yield f"limit={value}" }
+        if let value = before { yield "before=" + encode_query(value) }
+      }
+      "/api/v1/hosts/retired?" + params.join("&")
+    }
+  }
+}
+
+proc envelope(origin: Str, command: Str) -> Map[Any] {
+  {schema: "statsctl/1", command: command, generatedAtMs: time.now(), origin: origin, project: null,
+   windows: [], pricingRevision: null, measurementRevision: null, coverage: null, units: null,
+   priced: [], excluded: [], warnings: [], identities: {deploymentIds: [], versionIds: []}}
+}
+
+proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, Error] {
+  if cli.machine {
+    print (json.encode(envelope(cli.origin, command_name(cli.query)).set("error", {code: code, message: message}))?)
+  } else {
+    eprint $message
+  }
+  Ok(status)
+}
+
+## Report a command option error in the statsctl output format.
+export proc usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
+  if machine { print (json.encode(envelope(origin, "hosts").set("error", {code: "usage", message: message}))?) }
+  eprint f"statsctl: {message}"
+  Ok(2)
+}
+
+pure invalid_field(path: Str, field: Str) -> Str {
+  let suffix = if field in ["disk", "filesystem", "network"] { " usage" } else { "" }
+  f"{path} did not match the telemetry contract: invalid {field}{suffix}"
+}
+
+proc fetch(origin: Str, path: Str, usage_host: Str? = null) -> Result[Fetch, Error] {
+  let url = origin + path
+  let request = {url: url, method: "GET", headers: [{name: "Accept", value: "application/json"}],
+    timeout: 15s, redirects: 0, redirect_limit: "return", max_body_bytes: 1048576, truncate_body: true}
+  var result = net.request(request)
+  for limit in [250, 500] {
+    let retryable = match result {
+      Ok(response) => !response.truncated and response.status in [502, 503, 504]
+      Err(NetError.Timeout) => false
+      Err(_) => true
+    }
+    break unless retryable
+    let delay = bytes.unpack_le(random.bytes(2)?, 2)? * limit / 65536
+    time.sleep(time.millis(delay))
+    result = net.request(request)
+  }
+  if result is Err(NetError.Timeout) { return Ok(.Failure("timeout", "request exceeded 15000 ms", 4)) }
+  guard let reply = result else {
+    return Ok(.Failure("network", "request failed before a response", 4))
+  }
+  if reply.truncated { return Ok(.Failure("body_too_large", "response is larger than 1048576 bytes", 4)) }
+  let status = reply.status
+  if status >= 300 and status < 400 {
+    return Ok(.Failure("redirect", f"{path} answered {status}, a redirect that is not followed; the session is not signed in to {origin}", 3))
+  }
+  if status == 401 or status == 403 { return Ok(.Failure("unauthorized", f"{path} answered {status}", 3)) }
+  if status < 200 or status >= 300 {
+    return Ok(.Failure(if status == 404 { "not_found" } else { f"http_{status}" }, f"{path} answered {status}", 4))
+  }
+  let body = reply.body.utf8() ?? ""
+  let head = body.trim().lower()
+  if head.starts_with("<html") or head.starts_with("<!doctype html") or
+      ! [h for h in reply.headers if h.name.lower() == "content-type" and "text/html" in h.value.lower()].is_empty() {
+    return Ok(.Failure("login_page", f"{path} answered an HTML page instead of data; the session is not signed in to {origin}", 3))
+  }
+  let parsed = json.decode(body)
+  if usage_host != null {
+    if let Err(CodecError.Overflow {offset, ..}) = parsed {
+      if offset != null {
+        let field = host_use.overflow_field(body, offset, usage_host)
+        return Ok(.Failure("contract", invalid_field(path, field), 4)) when field != null
+      }
+    }
+  }
+  guard let data = parsed else { return Ok(.Failure("malformed_json", f"{path} did not return valid JSON", 4)) }
+  Ok(.Data(data))
+}
+
+pure recent_hosts(page: Map[Any], start: Int) -> Result[Recent, Error] {
+  let entries = page.get("hosts")?.require(List[Map[Any]])?
+  let recent: List[Map[Any]] = collect {
+    for entry in entries {
+      let retired = entry.get("retired")?.require(Map[Any])?
+      yield entry when retired.get("atMs")?.require(Int)? > start
+    }
+  }
+  Ok({hosts: recent, cut: page.get("next")?.require(Str?)? != null and recent.len() == entries.len()})
+}
+
+## Read one discovery resource, preserving the statsctl exit and output conventions.
+export proc read(cli: Request) -> Result[Int, Error] {
+  let origin = cli.origin
+  let command = command_name(cli.query)
+  let path = resource(cli.query)
+  let response = fetch(origin, path)?
+  let data = match response {
+    Data(value) => value
+    Failure(code, message, status) => { return reject(cli, code, message, status) }
+  }
+  let result_data = match cli.query {
+    Projects => projects.render(data, cli.machine)
+    Hosts(name) => hosts.render(data, cli.machine, name, false)
+    Retired(_, _, _) => hosts.render(data, cli.machine, null, true)
+    Window(name, _) => hosts.render(data, true, name, false)
+  }
+  guard let payload = result_data else {
+    return reject(cli, "contract", f"{path} did not match the telemetry contract", 4)
+  }
+  return window(cli, payload) when cli.query is Window(_, _)
+  if cli.machine { print (json.encode(envelope(origin, command).set("payload", payload))?) }
+  Ok(0)
+}
+
+proc window(cli: Request, initial: Map[Any]) -> Result[Int, Error] {
+  let details = if let Window(name, span) = cli.query {
+    {name: name, span: span}
+  } else {
+    fail "invalid window request"
+  }
+  let name = details.name
+  let span = match details.span { Hour => "1h", SixHours => "6h", Day => "24h", Week => "7d", Month => "30d" }
+  let duration = match details.span { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
+  let end = time.now()
+  let start = end - duration
+  var all = initial.get("hosts")?.require(List[Map[Any]])?
+  let retired_count = initial.get("retiredHosts")?.require(Int)?
+  var recent_count = 0
+  var cut = false
+  if retired_count > 0 {
+    let path = resource(.Retired(name, null, null))
+    let response = fetch(cli.origin, path)?
+    let data = match response {
+      Data(value) => value
+      Failure(code, message, status) => { return reject(cli, code, message, status) }
+    }
+    guard let retired = hosts.render(data, true, null, true) else { return reject(cli, "contract", f"{path} did not match the telemetry contract", 4) }
+    guard let recent = recent_hosts(retired, start) else { return reject(cli, "contract", f"{path} did not match the telemetry contract", 4) }
+    all += recent.hosts
+    recent_count = recent.hosts.len()
+    cut = recent.cut
+  }
+  var rows: List[Map[Any]] = []
+  var actual_start = start
+  var actual_end = end
+  for host in all {
+    if rows.len() >= 50 { rows += [host.set("use", null)]; continue }
+    let id = host.get("hostId")?.require(Str)?
+    let path = f"/api/v1/hosts/{id}/usage?fromMs={start}&toMs={end}"
+    let response = fetch(cli.origin, path, usage_host: id)?
+    let data = match response {
+      Data(value) => value
+      Failure(code, message, status) => { return reject(cli, code, message, status) }
+    }
+    let decoded = host_use.decode(data, id)
+    if let Err(host_use.UsageError.Identity {described: described}) = decoded {
+      return reject(cli, "contract", f"the usage of host {id} described {described}", 4)
+    }
+    if let Err(host_use.UsageError.InvalidField {field: field}) = decoded {
+      return reject(cli, "contract", invalid_field(path, field), 4)
+    }
+    if decoded is Err(_) { return reject(cli, "contract", f"{path} did not match the telemetry contract: invalid host usage", 4) }
+    let summary = decoded?
+    if rows.is_empty() { actual_start = summary.get("fromMs")?.require(Int)?; actual_end = summary.get("toMs")?.require(Int)? }
+    rows += [host.set("use", summary)]
+  }
+  let warnings: List[Map[Any]] = collect {
+    if all.len() > 50 {
+      yield {code: "use_truncated", message: f"use was read for 50 of {all.len()} hosts; narrow with --name"}
+    }
+
+    if cut {
+      yield {
+        code: "retired_truncated",
+        message: f"more than {recent_count} hosts were retired in this window and only the newest are listed; page the rest with --retired",
+      }
+    }
+  }
+  var states: Map[Int] = {}
+  for host in rows {
+    let state = host.get("state")?.require(Str)?
+    states = states.set(state, (states.get(state) ?? 0) + 1)
+  }
+  let cannot = initial.get("cannotKnow")?.require(List[Any])? + [
+    {question: "how much of this a workload used", because: "these levels belong to the whole machine; beside a workload they are correlated with the machine, never the workload's own use"},
+    {question: "whether the network was the bottleneck", because: "Stats does not know the speed of the link, so only the bytes and the dropped or faulty packets are shown"}]
+  let values = {state: "inferred", lastReceivedAtMs: "measured", profile: "registered", release: "unavailable", use: if warnings.is_empty() { "measured" } else { "truncated" }, constraints: "inferred", perWorkloadUse: "unavailable"}
+  let bounds = {fromMs: actual_start, toMs: actual_end}
+  let payload = initial.set("population", "every registered host that is not retired, and those retired in the window").set("hosts", rows).set("states", states).set("retiredHosts", retired_count - recent_count).set("window", {span: span, fromMs: actual_start, toMs: actual_end}).set("constraintRule", host_use.rule()).set("values", values).set("cannotKnow", cannot)
+  if cli.machine {
+    let units = {"*Pct": "percent of the whole machine", bytesPerSec: "bytes per second, read plus written or received plus sent", faultsPerSec: "dropped or faulty packets per second", "*Ms": "milliseconds", coverage: "share of the time the host was registered"}
+    print (json.encode(envelope(cli.origin, "hosts").set("windows", [bounds]).set("units", units).set("warnings", warnings).set("payload", payload))?)
+  } else {
+    host_use.render(payload)
+    for warning in warnings {
+      let code = warning.get("code")?.require(Str)?
+      let message = warning.get("message")?.require(Str)?
+      eprint f"statsctl: warning {code}: {message}"
+    }
+  }
+  Ok(0)
+}

@@ -14,7 +14,7 @@ import { histogramBucket } from "../../src/observe/ingest/frames.ts";
 import type { IntervalFrame } from "../../src/observe/ingest/model.ts";
 import { agentDeliversABatch } from "../agent-e2e/flow.ts";
 import { identityProxy } from "../cli/node-server.ts";
-import { runCli } from "../cli/support.ts";
+import { collector, fakeOrigin, projectEntry, runCli, sendJson } from "../cli/support.ts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const SCRATCH = resolve(ROOT, "../.work/tmp");
@@ -383,6 +383,94 @@ await test("statsctl verify passes a faster release only when every expected pro
     server.child.kill("SIGTERM");
     await server.exited();
     rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+await test("XSH projects matches statsctl through a loopback proxy", { skip: !process.env["STATS_XSH"] }, async () => {
+  const script = "xsh-statsctl/statsctl.xsh";
+  function normalized(value: string) {
+    const parsed: unknown = JSON.parse(value);
+    assert.ok(parsed && typeof parsed === "object" && "generatedAtMs" in parsed);
+    assert.ok(Number.isSafeInteger(parsed.generatedAtMs));
+    return { ...parsed, generatedAtMs: 0 };
+  }
+  const first = projectEntry("alpha", { collector: { ...collector, lastSuccessAtMs: 123 } });
+  const second = projectEntry("zz-service", { collector: { ...collector, stale: true, lastSuccessAtMs: null } });
+  let body: unknown = [second, first];
+  let status = 200;
+  let transient = 0;
+  const proxy = await fakeOrigin((_, response) => {
+    if (transient > 0) {
+      transient -= 1;
+      sendJson(response, {}, 503);
+    } else sendJson(response, body, status);
+  });
+  try {
+    const args = ["projects", "--origin", proxy.origin];
+    for (const rows of [[second, first], []]) {
+      body = rows;
+      for (const options of [args, [...args, "--json"]]) {
+        const reference = await runCli(options);
+        const actual = await runXsh(script, options);
+        assert.equal(reference.code, 0, reference.stderr);
+        assert.equal(actual.code, 0, actual.output);
+        if (options.includes("--json")) {
+          assert.deepEqual(normalized(actual.output), normalized(reference.stdout));
+        } else assert.equal(actual.output, reference.stdout);
+      }
+    }
+    for (const [code, data, expected] of [
+      [200, [first, first], 4], [200, [projectEntry("x", { workerBilling: "unknown" })], 4],
+      [200, [projectEntry("x", { collector: { ...collector, lastRunAtMs: -1 } })], 4],
+      [200, [projectEntry("x", { name: "😀".repeat(65) })], 4],
+      [200, [projectEntry("x", { collector: { stale: false } })], 4],
+      [200, [projectEntry("x", { buckets: Array.from({ length: 257 }, () => "a") })], 4],
+      [200, "a".repeat(1048576), 4], [401, {}, 3], [302, {}, 3], [404, {}, 4]
+    ] as const) {
+      status = code;
+      body = data;
+      const actual = await runXsh(script, [...args, "--json"]);
+      assert.equal(actual.code, expected, actual.output);
+      const envelope = normalized(actual.output);
+      assert.ok("schema" in envelope && envelope.schema === "statsctl/1");
+      assert.ok("error" in envelope && !("payload" in envelope));
+    }
+    status = 200;
+    body = [first];
+    transient = 2;
+    const before = proxy.seen.length;
+    assert.equal((await runXsh(script, args)).code, 0);
+    assert.equal(proxy.seen.length - before, 3);
+    assert.ok(proxy.seen.every(call => call.method === "GET" && call.url === "/api/v1/projects"));
+    assert.equal((await runXsh(script, [...args, "--origin", proxy.origin])).code, 2);
+    assert.equal((await runXsh(script, ["projects", "--origin", "http://example.org:80"])).code, 2);
+
+    const live = { hostId: "h_" + "a".repeat(32), name: "shared", createdAtMs: 0, lastReceivedAtMs: 12, revoked: false, online: true };
+    body = { retiredHosts: 2, hosts: [
+      live,
+      { ...live, hostId: "h_" + "b".repeat(32), online: false, freshness: { state: "offline" },
+        collection: { profile: "batch", sampleIntervalMs: 2000, uploadIntervalMs: 5000 } },
+      { ...live, hostId: "h_" + "c".repeat(32), name: "new", online: false, lastReceivedAtMs: null },
+      { ...live, hostId: "h_" + "d".repeat(32), name: "gone", revoked: true }
+    ] };
+    const hosts = ["hosts", "--origin", proxy.origin];
+    for (const filter of [[], ["--name", "shared"], ["--name", "missing"]]) {
+      for (const mode of [[], ["--json"]]) {
+        const options = [...hosts, ...filter, ...mode];
+        const reference = await runCli(options);
+        const actual = await runXsh(script, options);
+        assert.equal(reference.code, 0, reference.stderr);
+        assert.equal(actual.code, 0, actual.output);
+        if (mode.length) assert.deepEqual(normalized(actual.output), normalized(reference.stdout));
+        else assert.equal(actual.output, reference.stdout);
+      }
+    }
+    for (const invalid of [{ hostId: "host" }, { freshness: { state: "gone" } }, { collection: {} }, { lastReceivedAtMs: -1 }]) {
+      body = { hosts: [{ ...live, ...invalid }] };
+      assert.equal((await runXsh(script, [...hosts, "--name", "missing"])).code, 4);
+    }
+  } finally {
+    await proxy.close();
   }
 });
 

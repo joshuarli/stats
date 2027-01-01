@@ -14,6 +14,8 @@ This is the single plan for this repository: all current and future work, and th
 
 - **XSH host agent.** The [Linux agent in XSH](../packages/xsh-wire/README.md) collects every metric family the Rust agent sends except block latency (eBPF), encodes the same bytes, and has the same retry, queue and shutdown rules. On 2026-12-31 the two ran side by side on Threadripper for 15 minutes against a private receiver: each took 61 samples, and all 61 were accepted without a failure, duplicate or drop. The XSH agent used 7.1 MB of private memory, flat after the first minute, and 0.3 s of CPU. Its proportional memory was 15.2 to 19.2 MB, depending on how many other processes shared the `xsh` binary, so it is at the edge of the 16 MiB budget rather than clearly inside it. The Rust agent used 1.0 to 2.2 MB private and 7.3 s of CPU, most of it in the local awareness service, which the XSH agent does not have. The Rust agent and the TypeScript CLI remain in production. Before switching a host, the owner must approve registering a second, shadow host with the production receiver; the awareness service also needs an owner outside this agent, and macOS is not covered.
 
+- **[Fleet language displacement](#campaign-xsh-displacement), 2026-12-31.** The [native soak analyzer](../bench/README.md#offline-native-soak-analysis) now runs in XSH. The [development CLI](../packages/xsh-statsctl/README.md) supports project and host discovery through an authenticated loopback proxy. Complete host queries, origin selection and authentication before switching callers. The production CLI and receiver still use TypeScript. Keep the Rust collector in place.
+
 **Owner decision, 2026-12-16: pause P6–P9 and speculative performance research indefinitely.** Preserve all drafts and evidence; ordinary production reliability, compatibility, security and necessary maintenance remain in scope. The candidate qualification is separate. Resume performance work only on explicit owner direction identifying a measured operational bottleneck.
 
 - **Compute observation (owner-requested 2026-12-23, first priority):** [Stats for Boxes, short-lived hosts and XSH workloads](#campaign-compute-observation). Its shared contract is settled there. Boxes moves into the `iac` repository first; the XSH producer and the receiver work do not wait for that.
@@ -31,6 +33,42 @@ This is the single plan for this repository: all current and future work, and th
 - On 2026-11-24 the Lisa-to-Threadripper DNS regression was repaired durably in `~/usr` (`ts.net.` forwarded to MagicDNS plus the tailnet search domain), and Stats was re-verified end to end: health 200, dashboard 200, `statsctl check ingest` all seven steps pass.
 - On 2026-11-24 Stuff's write primary was handed to the Threadripper guest under the [Stuff cutover runbook](https://github.com/laputa-systems/stuff/blob/main/docs/roadmap.md#campaign-stuff-primary-on-threadripper): Lisa's coordinators frozen, buckets copied, exports imported byte-identically, route switched to `127.0.0.1:18491` and guest coordinators thawed. An OCI canary publish passed, the exposed guest store key was rotated, and Lisa's `oo-app.stuff` and `oo-replica-sync` were removed from the default runlevel. R2 replication now runs from the guest store and the native canary reached R2; verify freshness before changing that path. On November 29 Lisa moved the shared edge, Store and replica sync to standalone units.
 - Parked performance drafts `feat/perf-overview`, `fix/perf-producer-drain`, `test/perf-live-reads`, `test/perf-native-recovery`, `test/preview-production`, and `test/native-dashboard-bench` are unreviewed retained drafts; consult them only if the corresponding work needs missing material. Their individual parking causes are not recorded here.
+
+## Campaign XSH displacement
+
+Track delivery in the typed tickets below. The production receiver remains
+`cloudflare/src/node`. Keep the TypeScript implementation as the comparison
+target until the replacement passes each caller's contract.
+
+| Work | Evidence before switching callers |
+| --- | --- |
+| [X0 · Replace standalone tooling with XSH](../work/tickets/STA-177.json) | Offline fixture parity including failure and interruption |
+| [X1 · Deliver statsctl in XSH](../work/tickets/STA-178.json) | Read and mutation registry, target checks, snapshots, output and exit parity |
+| [X2 · Move observation and deployment to XSH](../work/tickets/STA-179.json) | Observer replay and guest provisioning with rollback |
+| [X3 · Port portable ingest and SQLite to XSH](../work/tickets/STA-180.json) | Cross-language corpus and database round trips in both directions |
+| [X4 · Qualify the XSH HTTP receiver](../work/tickets/STA-181.json) | Private traffic replay, resource bounds and authorized single-writer canary |
+| [X5 · Remove Node from production](../work/tickets/STA-182.json) | Clean guest starts and serves the dashboard with no Node runtime |
+| [X6 · Replace legacy test and build infrastructure](../work/tickets/STA-183.json) | Repeatable offline tests and browser builds from a clean checkout |
+| [X7 · Qualify collector alternatives after the server migration](../work/tickets/STA-184.json) | Equal-feature measurement including awareness on each platform |
+| [X8 · Simplify dashboard delivery independently](../work/tickets/STA-185.json) | Authenticated browser behavior, WebP goldens and accessibility |
+
+**Receiver boundary.** Reuse STB2/STA2 and the current schema. Run read-only
+comparisons against the same snapshot. Replay writes against independent
+copies, including malformed frames, duplicate and conflicting deliveries,
+interrupted commits and retries. Compare stored rows and query results after
+reopening each database with the other implementation. Keep credentials out
+of traces. Exercise the authenticated HTTP API through the dashboard and CLI.
+Keep Cloudflare and OpenOrange compatibility tests until their consumers are
+accounted for. Node removal from the production service precedes retirement
+of build tools and browser dependencies.
+
+**Runtime gaps.** Record reproducible failures against the pinned XSH
+revision before changing a contract. For example, `bench/rusage.py` needs
+child CPU, peak RSS and block I/O counters. XSH documents no spawned-child
+rusage in its Python porting cases. Retain that wrapper until an equivalent
+measurement exists. Keep the Rust menu bar, OS bindings and performance
+sensitive readers. Evaluate HTML, CSS, SVG and minimal browser JavaScript
+separately, preserving useful charting code.
 
 ## Charter
 
