@@ -1,10 +1,15 @@
-##! Binary summary history for supported synthetic samples.
+##! Binary summary and dashboard history for supported synthetic samples.
 use block_metrics
+use disk_history
 use disk_metrics
 use energy_history
 use energy_metrics
+use filesystem_history
 use filesystem_metrics
 use group_mask
+use history_data
+use history_frame
+use net_history
 use net_metrics
 use pressure_history
 use psi_metrics
@@ -15,19 +20,17 @@ use service_metrics
 
 type Host = {collection: Str?}
 type Collection = {sampleIntervalMs: Int}
-type Row = {at_ms: Int, delta: Str, payload: Str}
-type Loaded = {host: Host, rows: List[Row], payloads: List[Str]}
+type Loaded = {host: Host, source: history_data.Source}
 enum Resolution { Raw, Minute, Hourly }
 enum Pressure { Normal, Warn, Critical }
 type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?, psi: psi_metrics.Psi?, filesystems: List[filesystem_metrics.Filesystem]?, block: block_metrics.Block?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, services: List[service_metrics.Service]?, unavailable: List[group_mask.Group]?}
 type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?}
-type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 ## History ranges supported by the receiver.
 export enum Range: Str { Hour = "1h", SixHours = "6h", Day = "24h", Week = "7d", Month = "30d" }
 
 pure rolled_resource(group: rolled_summary.PsiGroup?) -> List[Float?] {
   return [null, null, null, null, null, null, null] when group == null
-  [1.0, rounded_optional(group.some10), rounded_optional(group.some60), rounded_optional(group.some300), rounded_optional(group.full10), rounded_optional(group.full60), rounded_optional(group.full300)]
+  [1.0, history_data.rounded(group.some10), history_data.rounded(group.some60), history_data.rounded(group.some300), history_data.rounded(group.full10), history_data.rounded(group.full60), history_data.rounded(group.full300)]
 }
 
 pure rolled_psi(value: rolled_summary.Psi?) -> List[Float?] {
@@ -48,16 +51,6 @@ pure number(value: Str, total: Float) -> Result[Float, Error] {
   Ok((share * 1000.0 + 0.5).floor().float() / 1000.0)
 }
 
-pure rounded(value: Float) -> Float {
-  return value when value >= 4503599627370496.0 or value <= -4503599627370496.0
-  return value when value == value.floor().float()
-  (value * 1000.0 + 0.5).floor().float() / 1000.0
-}
-
-pure rounded_optional(value: Float?) -> Float? {
-  if value == null { null } else { rounded(value) }
-}
-
 pure pressure_level(value: Str) -> Result[Pressure, Error] {
   match value {
     "normal" => Ok(.Normal)
@@ -67,40 +60,14 @@ pure pressure_level(value: Str) -> Result[Pressure, Error] {
   }
 }
 
-pure column(name: Str, is_byte: Bool, values: List[Float?]) -> Column {
-  Column(name:, is_byte:, values:)
+pure column(name: Str, is_byte: Bool, values: List[Float?]) -> history_frame.Column {
+  history_frame.Column(name:, is_byte:, values:)
 }
 
-pure encode_column(item: Column) -> Result[Bytes, Error] {
-  var chunks = []
-  var nullable = false
-  for value in item.values { if value == null { nullable = true } }
-  if nullable {
-    var current = 0
-    var bit = 1
-    let mask: List[Int] = collect {
-      for value in item.values {
-        if value != null { current += bit }
-        bit *= 2
-        if bit == 256 { yield current; current = 0; bit = 1 }
-      }
-      yield current when bit != 1
-    }
-    chunks += [bytes.from_ints(mask)?, bytes.zero((8 - mask.len() % 8) % 8)?]
-  }
-  for value in item.values {
-    let v = value ?? 0.0
-    if item.is_byte { chunks += [bytes.pack_le(v.floor()?, 1)?] } else { chunks += [bytes.pack_float(v, "binary64", "little")?] }
-  }
-  let size = item.values.len() * (if item.is_byte { 1 } else { 8 })
-  chunks += [bytes.zero((8 - size % 8) % 8)?]
-  Ok(bytes.concat(chunks))
-}
-
-## Reads a summary frame for supported fields from a migrated disposable database.
-export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .Hour) -> Result[Bytes, Error] {
+## Read the summary and optional dashboard devices from the same database window.
+export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .Hour, with_devices = false) -> Result[Bytes, Error] {
   let span = match range { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
-  fail "invalid clock" if now_ms < span
+  fail "invalid clock" if now_ms < 0
   let to_ms = now_ms / 15000 * 15000
   let from_ms = to_ms - span
   let resolution: Resolution = if span <= 21600000 { .Raw } else if from_ms >= now_ms - 604800000 { .Minute } else { .Hourly }
@@ -108,13 +75,22 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
     with db = sqlite.open(database, mode: .ReadOnly)? {
       let hosts = sqlite.rows(db, "SELECT collection FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
       fail "host not found" if hosts.len() != 1
-      let rows = sqlite.rows(db, "SELECT at_ms, delta, payload FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms <= ? ORDER BY at_ms ASC, mono_ms ASC", [host_id, from_ms, to_ms])?.require(List[Row])?
-      Loaded(host: hosts[0], rows:, payloads: [])
+      let rows = sqlite.rows(db, "SELECT at_ms, delta, payload FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms <= ? ORDER BY at_ms ASC, mono_ms ASC", [host_id, from_ms, to_ms])?.require(List[history_data.Row])?
+      Loaded(host: hosts[0], source: .Raw(rows))
     }?
   } else {
     let kind: rolled_rows.Resolution = if resolution == .Minute { .Minute } else { .Hour }
-    let window = rolled_rows.load(database, host_id, from_ms, to_ms, kind)?
-    Loaded(host: Host(window.collection), rows: [], payloads: window.payloads)
+    if from_ms < 0 {
+      let bucket_resolution = if resolution == .Minute { "1m" } else { "1h" }
+      with db = sqlite.open(database, mode: .ReadOnly)? {
+        let invalid = sqlite.rows(db, "SELECT bucket_ms FROM rollups WHERE host_id = ? AND resolution = ? AND bucket_ms >= ? AND bucket_ms < 0 LIMIT 1", [host_id, bucket_resolution, from_ms])?
+        fail "invalid negative rollup bucket" unless invalid.is_empty()
+      }
+    }
+    # Valid persisted bucket timestamps are nonnegative even across the epoch.
+    let load_from = if from_ms < 0 { 0 } else { from_ms }
+    let window = rolled_rows.load(database, host_id, load_from, to_ms, kind)?
+    Loaded(host: Host(window.collection), source: .Rolled(window.payloads))
   }
   let unit = match resolution { Raw => 15000, Minute => 60000, Hourly => 3600000 }
   var interval = unit
@@ -126,10 +102,13 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
     has_collection = true
   }
   fail "invalid collection interval" if interval <= 0
-  let roll_points: List[rolled_summary.Point] = collect { for value in loaded.payloads { yield rolled_summary.point(value)? } }
-  let row_count = if resolution == .Raw { loaded.rows.len() } else { roll_points.len() }
-  let needed_stride = (row_count + 899) / 900
-  let stride = if needed_stride < 1 { 1 } else { needed_stride }
+  let samples: List[history_data.Row] = match loaded.source { history_data.Raw(rows) => rows, history_data.Rolled(_) => [] }
+  let roll_points: List[rolled_summary.Point] = match loaded.source {
+    history_data.Raw(_) => []
+    history_data.Rolled(payloads) => collect { for value in payloads { yield rolled_summary.point(value)? } }
+  }
+  let row_count = samples.len() + roll_points.len()
+  let stride = history_data.stride(row_count)
   var ats: List[Float?] = []
   var coverage: List[Float?] = []
   var partial: List[Float?] = []
@@ -156,9 +135,10 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
   var pressure_critical: List[Float?] = []
   var psi_rows = []
   var energy_rows = []
-  for i in range(loaded.rows.len()) {
+  for i in range(samples.len()) {
+    let row = samples[i]
+    fail "invalid negative sample timestamp" when row.at_ms < 0
     guard i % stride == 0 else { continue }
-    let row = loaded.rows[i]
     let raw_delta = json.decode(row.delta)?
     let delta = raw_delta.require(Delta)?
     let delta_fields = raw_delta.require(Record)?
@@ -255,8 +235,8 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
       mem_swap_used += [mem.swapTotal as Float - mem.swapFree as Float]
       if delta.swap != null and delta.intervalMs > 0 {
         let swap = delta.swap
-        mem_swap_in += [rounded(swap.swapIn as Float * 1000.0 / delta.intervalMs.float())]
-        mem_swap_out += [rounded(swap.swapOut as Float * 1000.0 / delta.intervalMs.float())]
+        mem_swap_in += [history_data.round_value(swap.swapIn as Float * 1000.0 / delta.intervalMs.float())]
+        mem_swap_out += [history_data.round_value(swap.swapOut as Float * 1000.0 / delta.intervalMs.float())]
       } else {
         mem_swap_in += [null]; mem_swap_out += [null]
       }
@@ -277,34 +257,34 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
     coverage += [point.coverageMs.float()]
     partial += [if point.partial { 1.0 } else { 0.0 }]
     counts += [if point.cpuCount == null { null } else { point.cpuCount.float() }]
-    uptimes += [rounded_optional(point.uptimeMs)]
+    uptimes += [history_data.rounded(point.uptimeMs)]
     let cpu = point.cpu
     presence += [if cpu == null { null } else { 1.0 }]
-    users += [if cpu == null { null } else { rounded(cpu.user) }]
-    systems += [if cpu == null { null } else { rounded(cpu.system) }]
-    idles += [if cpu == null { null } else { rounded(cpu.idle) }]
-    waits += [if cpu == null { null } else { rounded_optional(cpu.iowait) }]
-    steals += [if cpu == null { null } else { rounded_optional(cpu.steal) }]
+    users += [if cpu == null { null } else { history_data.round_value(cpu.user) }]
+    systems += [if cpu == null { null } else { history_data.round_value(cpu.system) }]
+    idles += [if cpu == null { null } else { history_data.round_value(cpu.idle) }]
+    waits += [if cpu == null { null } else { history_data.rounded(cpu.iowait) }]
+    steals += [if cpu == null { null } else { history_data.rounded(cpu.steal) }]
     let load = point.load
     loads += [if load == null { null } else { 1.0 }]
-    load_one += [if load == null { null } else { rounded(load.one) }]
-    load_five += [if load == null { null } else { rounded_optional(load.five) }]
-    load_fifteen += [if load == null { null } else { rounded_optional(load.fifteen) }]
+    load_one += [if load == null { null } else { history_data.round_value(load.one) }]
+    load_five += [if load == null { null } else { history_data.rounded(load.five) }]
+    load_fifteen += [if load == null { null } else { history_data.rounded(load.fifteen) }]
     let memory = point.mem
     memories += [if memory == null { null } else { 1.0 }]
-    mem_total += [if memory == null { null } else { rounded(memory.total) }]
-    mem_available += [if memory == null { null } else { rounded_optional(memory.available) }]
-    mem_swap_used += [if memory == null { null } else { rounded_optional(memory.swapUsed) }]
-    mem_swap_in += [if memory == null { null } else { rounded_optional(memory.swapInBytesPerSec) }]
-    mem_swap_out += [if memory == null { null } else { rounded_optional(memory.swapOutBytesPerSec) }]
+    mem_total += [if memory == null { null } else { history_data.round_value(memory.total) }]
+    mem_available += [if memory == null { null } else { history_data.rounded(memory.available) }]
+    mem_swap_used += [if memory == null { null } else { history_data.rounded(memory.swapUsed) }]
+    mem_swap_in += [if memory == null { null } else { history_data.rounded(memory.swapInBytesPerSec) }]
+    mem_swap_out += [if memory == null { null } else { history_data.rounded(memory.swapOutBytesPerSec) }]
     let pressure = memory?.pressure
     pressures += [if pressure == null { null } else { 1.0 }]
-    pressure_warn += [if pressure == null { null } else { rounded(pressure.warnPct) }]
-    pressure_critical += [if pressure == null { null } else { rounded_optional(pressure.criticalPct) }]
+    pressure_warn += [if pressure == null { null } else { history_data.round_value(pressure.warnPct) }]
+    pressure_critical += [if pressure == null { null } else { history_data.rounded(pressure.criticalPct) }]
     psi_rows += [rolled_psi(point.psi)]
     energy_rows += [rolled_energy(point.gpu, point.power)]
   }
-  let columns: List[Column] = collect {
+  let columns: List[history_frame.Column] = collect {
     if ! ats.is_empty() {
       yield @[column("atMs", false, ats), column("coverageMs", false, coverage), column("partial", true, partial)]
       for item in [
@@ -343,34 +323,20 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
       }
       let energy_names = energy_history.names()
       for index in range(energy_names.len()) {
-        let values = [rounded_optional(row[index]) for row in energy_rows]
+        let values = [history_data.rounded(row[index]) for row in energy_rows]
         var found = false
         for value in values { if value != null { found = true } }
         yield column(energy_names[index], index in [0, 2], values) when found
       }
     }
   }
-  var descriptors = []
-  var payload = []
-  for item in columns {
-    var nullable = false
-    for value in item.values { if value == null { nullable = true } }
-    let name = json.encode(item.name)?
-    let null_text = if nullable { "true" } else { "false" }
-    let wire_type = if item.is_byte { "u8" } else { "f64" }
-    descriptors += [f"""{{"name":{name},"type":"{wire_type}","nullable":{null_text}}}"""]
-    payload += [encode_column(item)?]
-  }
-  let host_json = json.encode(host_id)?
-  let fields = descriptors.join(",")
-  let count = ats.len()
-  let step = interval * stride
   let resolution_text = match resolution { Raw => "raw", Minute => "1m", Hourly => "1h" }
-  let meta = f"""{{"metadata":{{"format":"stats-history","node":{{"form":"points","metadata":{{"hostId":{host_json},"range":"{range}","kind":"summary","fromMs":{from_ms},"toMs":{to_ms},"resolution":"{resolution_text}","stepMs":{step}}},"series":[{{"metadata":{{}},"table":"0"}}]}}}},"tables":[{{"name":"0","rows":{count},"columns":[{fields}]}}]}}"""
-  let metadata = bytes.from_text(meta)
-  let padding = (8 - (16 + metadata.len()) % 8) % 8
-  let body = bytes.concat(payload)
-  let length = 16 + metadata.len() + padding + body.len()
-  fail "frame too large" if length > 33554432 or metadata.len() > 4194304 or count > 16384
-  bytes.concat([b"STC1", bytes.pack_le(1, 2)?, bytes.zero(2)?, bytes.pack_le(metadata.len(), 4)?, bytes.pack_le(length, 4)?, metadata, bytes.zero(padding)?, body])
+  let fleet = if with_devices {
+    history_frame.Fleet(
+      disks: disk_history.project(loaded.source, interval)?,
+      nets: net_history.project(loaded.source, interval)?,
+      filesystems: filesystem_history.project(loaded.source, interval)?,
+    )
+  } else { null }
+  history_frame.summary(host_id, f"{range}", from_ms, to_ms, resolution_text, interval * stride, columns, fleet:)
 }

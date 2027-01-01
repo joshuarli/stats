@@ -2,6 +2,7 @@
 use frame_error
 use gateway
 use history
+use history_frame
 use meter
 use operation
 use storage
@@ -10,8 +11,16 @@ use transport
 use wire
 
 const INGEST = "/ingest/v2/batches"
-const SUMMARY_TARGET = rx"\A/api/v1/hosts/(h_[0-9a-f]{32})/history\?range=([0-9]+[hd])&kind=summary\z"
-type SummaryQuery = {host_id: Str, range: history.Range}
+const SUMMARY_PATH = rx"\A/api/v1/hosts/(h_[0-9a-f]{32})/history\z"
+const WINDOW_NUMBER = rx"\A[0-9]{1,15}\z"
+enum HistoryQuery { InvalidWindow, Host(Str, Selection) }
+enum Selection { Summary(history.Range), Dashboard(history.Range), Reject(QueryError) }
+enum QueryError: Str {
+  InvalidKind = "range, from and to, or kind is not supported",
+  Combined = "kind and kinds cannot be combined",
+  InvalidKinds = "kinds must be supported history kinds",
+  InvalidVolume = "volume must be 1 and requires kinds",
+}
 const HOST_TOKEN = rx"\ABearer nft_[A-Za-z0-9_-]{43}\z"
 type Handled = {response: transport.Response, work: Result[operation.Work, Error]?}
 type HostMatch = {present: Int}
@@ -70,26 +79,90 @@ proc ingest(request: transport.Request, database: Path, now_ms: Int, tally: Sqli
   Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.ingest-ack.v2", body:), work: Ok(completed))
 }
 
-pure summary_query(request: transport.Request) -> SummaryQuery? {
+pure supported_kind(value: Str) -> Bool {
+  value == "block" or value.require(history_frame.Kind) is Ok(_)
+}
+
+pure history_query(request: transport.Request) -> HistoryQuery? {
   return null when request.method != "GET"
-  let parts = SUMMARY_TARGET.captures(request.target)
+  let target = request.target.split("?")
+  return null when target.len() > 2
+  let parts = SUMMARY_PATH.captures(target[0])
   return null when parts.is_empty()
-  guard let range = parts[2].require(history.Range) else { return null }
-  {host_id: parts[1], range}
+  var range_value = null
+  var kind = null
+  var kinds = null
+  var volume = null
+  var from = null
+  var to = null
+  if target.len() == 2 {
+    for item in target[1].split("&") {
+      continue when item == ""
+      let pair = item.split("=")
+      guard let key = pair[0].percent_decode(plus_as_space: true) else { return null }
+      let raw = pair[1..].join("=")
+      let value = raw.percent_decode(plus_as_space: true) ?? raw
+      if key == "range" {
+        if range_value == null { range_value = value }
+      } else if key == "kind" {
+        if kind == null { kind = value }
+      } else if key == "kinds" {
+        if kinds == null { kinds = value }
+      } else if key == "volume" {
+        if volume == null { volume = value }
+      } else if key == "from" {
+        if from == null { from = value }
+      } else if key == "to" {
+        if to == null { to = value }
+      } else { return null }
+    }
+  }
+  if from != null or to != null {
+    return .InvalidWindow when range_value != null or from == null or to == null
+    return .InvalidWindow when !WINDOW_NUMBER.matches(from) or !WINDOW_NUMBER.matches(to)
+    let first = from as Int
+    let last = to as Int
+    return .InvalidWindow when first >= last or last - first > 2592000000
+    return null
+  }
+  guard let range = (range_value ?? "1h").require(history.Range) else { return .InvalidWindow }
+  let host = parts[1]
+  if kinds != null {
+    return .Host(host, .Reject(.Combined)) when kind != null
+    for name in kinds.split(",") {
+      return .Host(host, .Reject(.InvalidKinds)) unless supported_kind(name)
+    }
+    return .Host(host, .Reject(.InvalidVolume)) when volume != null and volume != "1"
+    return .Host(host, .Dashboard(range)) when kinds == "summary,disks,nets,filesystems" and volume == null
+    return null
+  }
+  return .Host(host, .Reject(.InvalidKind)) when kind != null and !supported_kind(kind)
+  return .Host(host, .Reject(.InvalidVolume)) when volume != null
+  return null when kind != null and kind != "summary"
+  (.Host(host, .Summary(range)))
 }
 
 proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int) -> Result[Handled, Error] {
   guard gateway.authorized(request, secret) else {
     return Handled(response: problem(401, .Unauthorized, "gateway identity is required")?, work: null)
   }
-  guard let selected = summary_query(request) else {
+  guard let selected = history_query(request) else {
     return Handled(response: problem(404, .NotFound, "unsupported receiver route")?, work: null)
   }
+  let selected_host = match selected {
+    InvalidWindow => { return Handled(problem(400, .InvalidRequest, "range, from and to, or kind is not supported")?, null) }
+    Host(host_id, selection) => {host_id, selection}
+  }
+  let host_id = selected_host.host_id
   let hosts = with db = sqlite.open(database, mode: .ReadOnly)? {
-    sqlite.rows(db, "SELECT 1 AS present FROM hosts WHERE host_id = ?", [selected.host_id])?.require(List[HostMatch])?
+    sqlite.rows(db, "SELECT 1 AS present FROM hosts WHERE host_id = ?", [host_id])?.require(List[HostMatch])?
   }?
   guard !hosts.is_empty() else { return Handled(problem(404, .NotFound, "host not found")?, null) }
-  let frame = history.summary(database, selected.host_id, now_ms, range: selected.range)?
+  let frame = match selected_host.selection {
+    Reject(reason) => { return Handled(problem(400, .InvalidRequest, f"{reason}")?, null) }
+    Summary(range) => history.summary(database, host_id, now_ms, range:)?
+    Dashboard(range) => history.summary(database, host_id, now_ms, range:, with_devices: true)?
+  }
   Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.history.v1", body: frame), work: null)
 }
 

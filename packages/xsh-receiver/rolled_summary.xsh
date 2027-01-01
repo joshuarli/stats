@@ -1,5 +1,6 @@
 ##! Convert a persisted minute or hour rollup to a summary history point.
 use gauge_json
+use history_data
 
 type CpuInput = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
 type SwapInput = {swapIn: Str, swapOut: Str, coveredMs: Int}
@@ -31,13 +32,6 @@ pure numeric(value: Any) -> Result[Float, Error] {
   value.require()
 }
 
-pure counter(value: Str) -> Result[Float, Error] {
-  fail "invalid rollup counter" unless rx"\A(0|[1-9][0-9]*)\z".matches(value)
-  let number = value as Float
-  fail "rollup counter out of range" if number > 1e100
-  Ok(number)
-}
-
 pure average(gauges: Map[Any], key: Str) -> Result[Float?, Error] {
   return Ok(null) when key not in gauges
   let item = gauges.get(key)?.require(Record)?
@@ -66,7 +60,7 @@ pure optional_group(groups: Map[Any], name: Str) -> Result[PsiGroup?, Error] {
 
 pure watt(value: Str?, denominator: Float, divisor: Float) -> Result[Float?, Error] {
   guard value != null else { return Ok(null) }
-  let amount = counter(value)?
+  let amount = history_data.counter(value)?
   if denominator <= 0.0 { Ok(null) } else { Ok(amount / denominator / divisor) }
 }
 
@@ -82,12 +76,12 @@ export pure point(payload: Str) -> Result[Point, Error] {
   }
   var cpu = null
   if let value = item.cpu {
-    let total = counter(value.total)?
-    let user = counter(value.user)?
-    let system = counter(value.system)?
-    let idle = counter(value.idle)?
-    let iowait = if value.iowait == null { null } else { counter(value.iowait)? }
-    let steal = if value.steal == null { null } else { counter(value.steal)? }
+    let total = history_data.counter(value.total)?
+    let user = history_data.counter(value.user)?
+    let system = history_data.counter(value.system)?
+    let idle = history_data.counter(value.idle)?
+    let iowait = if value.iowait == null { null } else { history_data.counter(value.iowait)? }
+    let steal = if value.steal == null { null } else { history_data.counter(value.steal)? }
     if total > 0.0 { cpu = Cpu(user: user / total * 100.0, system: system / total * 100.0, idle: idle / total * 100.0, iowait: if iowait == null { null } else { iowait / total * 100.0 }, steal: if steal == null { null } else { steal / total * 100.0 }) }
   }
   let one = average(item.gauges, "load.one")?
@@ -97,8 +91,8 @@ export pure point(payload: Str) -> Result[Point, Error] {
   var swap_out = null
   if let value = item.swap {
     fail "invalid swap coverage" if value.coveredMs < 0
-    let incoming = counter(value.swapIn)?
-    let outgoing = counter(value.swapOut)?
+    let incoming = history_data.counter(value.swapIn)?
+    let outgoing = history_data.counter(value.swapOut)?
     if value.coveredMs > 0 { swap_in = incoming * 1000.0 / value.coveredMs.float(); swap_out = outgoing * 1000.0 / value.coveredMs.float() }
   }
   let warn = average(item.gauges, "mem.pressureWarnPct")?
@@ -108,8 +102,8 @@ export pure point(payload: Str) -> Result[Point, Error] {
   let psi: Psi? = if item.psi.is_empty() { null } else { Psi(cpu: optional_group(item.psi, "cpu")?, memory: optional_group(item.psi, "memory")?, io: optional_group(item.psi, "io")?) }
   var gpu = null
   if let value = item.gpu {
-    let active = counter(value.active)?
-    let gpu_total = counter(value.total)?
+    let active = history_data.counter(value.active)?
+    let gpu_total = history_data.counter(value.total)?
     if gpu_total > 0.0 { gpu = Gpu(active / gpu_total * 100.0) }
   }
   var power = null
@@ -119,8 +113,8 @@ export pure point(payload: Str) -> Result[Point, Error] {
     fail "invalid power coverage" if gpu_covered < 0 or cpu_covered < 0
     let cpu_watts = watt(value.cpuNj, cpu_covered.float(), 1000000.0)?
     let gpu_watts = watt(value.gpuNj, gpu_covered.float(), 1000000.0)?
-    let battery_count = if value.batteryReadings == null { 0.0 } else { counter(value.batteryReadings)? }
-    let system_count = if value.systemReadings == null { 0.0 } else { counter(value.systemReadings)? }
+    let battery_count = if value.batteryReadings == null { 0.0 } else { history_data.counter(value.batteryReadings)? }
+    let system_count = if value.systemReadings == null { 0.0 } else { history_data.counter(value.systemReadings)? }
     let battery_watts = watt(value.batteryMwSum, battery_count, 1000.0)?
     let system_watts = watt(value.systemMwSum, system_count, 1000.0)?
     if cpu_watts != null or gpu_watts != null or battery_watts != null or system_watts != null { power = Power(cpuWatts: cpu_watts, batteryWatts: battery_watts, gpuWatts: gpu_watts, systemWatts: system_watts) }

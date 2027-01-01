@@ -70,6 +70,25 @@ proc seed(database: Path, values: List[Seed], cadence: Int?) {
   }
 }
 
+test dense_dashboard_history_matches_node_after_hour_finalization {
+  with left = fs.tempdir_in(p".work/tmp")? {
+    with right = fs.tempdir_in(p".work/tmp")? {
+      let native = fixture.setup(left)?
+      let control = fixture.setup(right)?
+      let values = seeds()?
+      seed(native, values, null)
+      seed(control, values, null)
+      let ranges: List[history.Range] = [.Day, .Month]
+      for range in ranges {
+        let expected = node_control.fleet_response(control, range, fixture.NOW)?
+        assert expected.status == 200
+        let actual = history.summary(native, fixture.HOST, fixture.NOW, range:, with_devices: true)?
+        if actual != expected.body { test.fail(f"dashboard frame differs for {range}") }
+      }
+    }
+  }
+}
+
 test rolled_history_matches_real_node_through_receiver {
   let values = seeds()?
   for cadence in [false, true] {
@@ -116,7 +135,8 @@ test empty_unknown_malformed_and_hour_failure {
       let expected = node_control.history_response(reference, .Day, fixture.NOW, host: .Missing)?
       let actual = exchange(native, f"/api/v1/hosts/{unknown}/history?range=24h&kind=summary", fixture.NOW)?
       assert expected.status == 404 and actual.head.starts_with(b"HTTP/1.1 404 ") and actual.body == expected.body
-      for target in [f"/api/v1/hosts/{fixture.HOST}/history?range=31d&kind=summary", f"/api/v1/hosts/{fixture.HOST}/history?range=24h&kind=summary&extra=1", f"/api/v1/hosts/{fixture.HOST}/other/history?range=7d&kind=summary"] {
+      assert exchange(native, f"/api/v1/hosts/{fixture.HOST}/history?range=31d&kind=summary", fixture.NOW)?.head.starts_with(b"HTTP/1.1 400 ")
+      for target in [f"/api/v1/hosts/{fixture.HOST}/history?range=24h&kind=summary&extra=1", f"/api/v1/hosts/{fixture.HOST}/other/history?range=7d&kind=summary"] {
         assert exchange(native, target, fixture.NOW)?.head.starts_with(b"HTTP/1.1 404 ")
       }
       let minute = fixture.NOW / 60000 * 60000

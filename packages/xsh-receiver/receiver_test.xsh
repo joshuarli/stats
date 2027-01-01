@@ -1,4 +1,6 @@
 use fixture
+use history
+use node_control
 use receiver
 
 const GATEWAY = "synthetic-gateway"
@@ -28,8 +30,8 @@ pure post(body: Bytes, token: Str, media: Str) -> Bytes {
   bytes.concat([bytes.from_text(header), body])
 }
 
-pure history_request(extra: Str) -> Bytes {
-  bytes.from_text(f"GET /api/v1/hosts/{fixture.HOST}/history?range=1h&kind=summary HTTP/1.1\r\nHost: localhost\r\n{extra}\r\n")
+pure history_request(extra: Str, selection = "kind=summary") -> Bytes {
+  bytes.from_text(f"GET /api/v1/hosts/{fixture.HOST}/history?range=1h&{selection} HTTP/1.1\r\nHost: localhost\r\n{extra}\r\n")
 }
 
 test linux_metrics_match_node_through_replay_rollups_and_history {
@@ -52,9 +54,13 @@ test linux_metrics_match_node_through_replay_rollups_and_history {
       assert replay.body == fixture.oracle(.LinuxReplay, reference)?
       assert fixture.snapshot(native)? == fixture.snapshot(reference)?
       assert fixture.snapshot(native)?.samples == snapshot.samples
-      let history = exchange(native, history_request(f"Stats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n"))?
-      assert history.head.starts_with(b"HTTP/1.1 200 ")
-      assert history.body == fixture.oracle(.History, reference)?
+      let summary = exchange(native, history_request(f"Stats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n"))?
+      assert summary.head.starts_with(b"HTTP/1.1 200 ")
+      assert summary.body == fixture.oracle(.History, reference)?
+      let bundle = exchange(native, history_request(f"Stats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n", "kinds=summary,disks,nets,filesystems"))?
+      let expected = node_control.fleet_response(reference, history.Hour, fixture.NOW)?
+      assert expected.status == 200 and bundle.head.starts_with(b"HTTP/1.1 200 ")
+      assert bundle.body == expected.body
     }
   }
 }

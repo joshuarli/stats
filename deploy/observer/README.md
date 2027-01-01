@@ -10,6 +10,12 @@ requires a successful child exit and a JSON response containing a host
 list. A readable report from a failing child remains available as evidence.
 The replay limits the response to 65,536 UTF-16 code units.
 
+`http-check.xsh` sends a GET to an explicit IPv4 loopback HTTP port on
+the test host. A 2xx response succeeds as soon as its headers arrive. The
+probe closes the stream without reading the body or following a redirect.
+The caller can shorten the 15-second deadline. The production observer
+still handles external URLs.
+
 `runner-health.xsh` takes a monotonic timestamp `now` in milliseconds and a
 `sample`. The sample can be null or an object with `at` and `result`.
 The result requires `ok`. The optional fields include `reason`, `pending`,

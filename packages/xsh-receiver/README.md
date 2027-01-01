@@ -14,12 +14,21 @@ collector and production write authority unchanged.
   acknowledgement. Wide counters retain their exact integer values.
 - `GET /api/v1/hosts/<id>/history?range=1h&kind=summary` checks the
   gateway identity and returns a binary STC1 summary. The same route
-  accepts `1h`, `6h`, `24h`, `7d` and `30d` in the range field. The first
-  two windows read raw samples. Longer windows use minute buckets when
+  defaults to a one-hour summary and accepts `1h`, `6h`, `24h`, `7d` and
+  `30d`. The first value of a repeated parameter wins. Tests compare URL
+  decoding and the 400 responses for invalid ranges, kinds and volume
+  parameters directly against Node. The first two windows read raw samples. Longer windows use minute buckets when
   the rounded start is within seven days of the request clock and hour
   buckets otherwise. The end rounds down to a 15-second boundary. A
-  seven-day window can therefore use either resolution. Other request
-  shapes return 404.
+  seven-day window can therefore use either resolution.
+- The dashboard requests `kinds=summary,disks,nets,filesystems` on that route.
+  All four families use one SQLite window. Each family samples at a common
+  step based on its longest series. Equal timestamp columns share one encoded
+  axis. The receiver matches Node's default en-US ordering for printable ASCII
+  device IDs. It rejects comparisons involving other characters until their
+  ordering is qualified. Other bundles, volume data and explicit start/end
+  windows remain outside this path. The receiver also rejects corrupt stored
+  deltas even where Node can recover a standalone gauge.
 
 The transport accepts a bounded content length or chunked transfer and
 limits the decoded request body to 65,536 bytes. The request deadline spans
@@ -66,7 +75,7 @@ synthetic hosts, loopback sockets and temporary databases. The Node control
 invokes the production installation core and codecs directly. It reads
 XSH writes and vice versa. The tests compare all checked-in STB2 frames,
 acknowledgements, rejection codes, stored rows, rollups, retries and
-summary frames. On Linux a separate writer is stopped while a reader
+summary and dashboard frames. On Linux a separate writer is stopped while a reader
 blocks its commit in rollback journal mode. Both receivers reopen the
 database and retry the interrupted batch.
 

@@ -3,6 +3,9 @@ use check_hosts
 use compare
 use discovery
 use help
+use native_series
+
+enum StatsTarget: Str { Orange = "orange", Node = "node" }
 
 type Counters = {user: Str, system: Str, idle: Str, total: Str}
 type Sample = {atMs: Str, seq: Str, cpu: Counters}
@@ -60,6 +63,20 @@ if let .Run(input) = decision {
     exit discovery.read(discovery.Request(origin, .Compare(selected, requested, span), machine))?
   }
   if input.topic is .Services { exit discovery.read(discovery.Request(origin, .Services, machine))? }
+  if input.topic is .NativeSeries {
+    let raw_target = e"STATSCTL_TARGET" ?? ""
+    guard let target = (if raw_target == "" { "orange" } else { raw_target }).require(StatsTarget) else {
+      exit discovery.native_usage(origin, machine, f"STATSCTL_TARGET must be orange or node, not {raw_target}")?
+    }
+    if target == .Orange { exit discovery.native_wrong_target(origin, machine)? }
+    let family = input.family ?? ""
+    if family == "" { exit discovery.native_usage(origin, machine, "--family is required")? }
+    let selected = native_series.parse_family(family)
+    if selected == null { exit discovery.native_usage(origin, machine, f"unknown family {family}")? }
+    let span = discovery.parse_window(window ?? "1h")
+    if span == null { exit discovery.native_usage(origin, machine, "--window must be one of 1h, 6h, 24h, 7d, 30d")? }
+    exit discovery.read(discovery.Request(origin, .NativeSeries(selected, span, time.now()), machine))?
+  }
   if input.topic is .CheckHosts {
     let names = [host.trim() for host in (input.host_names ?? "").split(",")]
     if "" in names or (names |> unique-by . |> count()) != names.len() {

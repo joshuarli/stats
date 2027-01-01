@@ -4,10 +4,15 @@ use counters
 ## One canonical disk sample.
 export type Disk = {id: Str, name: Str, reads: Str, readSectors: Str, writes: Str, writeSectors: Str, ioMs: Str?, readMs: Str?, writeMs: Str?, weightedIoMs: Str?, inFlight: Str?}
 
+## Linux major and minor numbers in the Stats wire format.
+export pure valid_id(id: Str) -> Bool {
+  guard rx"\A(0|[1-9][0-9]{0,3}):(0|[1-9][0-9]{0,6})\z".matches(id) else { return false }
+  let parts = id.split(":")
+  parts[0] as Int <= 4095 and parts[1] as Int <= 1048575
+}
+
 pure values_valid(disk: Disk) -> Bool {
-  guard rx"\A(0|[1-9][0-9]{0,3}):(0|[1-9][0-9]{0,6})\z".matches(disk.id) else { return false }
-  let parts = disk.id.split(":")
-  return false when parts[0] as Int > 4095 or parts[1] as Int > 1048575
+  return false unless valid_id(disk.id)
   return false unless rx"\A[A-Za-z0-9._-]{1,32}\z".matches(disk.name)
   for value in [disk.reads, disk.readSectors, disk.writes, disk.writeSectors] {
     return false when !counters.valid_decimal(value)
