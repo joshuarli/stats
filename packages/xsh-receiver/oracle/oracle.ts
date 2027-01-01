@@ -3,6 +3,7 @@ import { closeSync, openSync, readFileSync, realpathSync, statSync } from "node:
 import { basename, dirname, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import linuxNormal from "../../../fixtures/v2/sources/linux-normal.json" with { type: "json" };
+import linuxNormalSystem from "../../../fixtures/v2/sources/linux-normal-system.json" with { type: "json" };
 import { encodeFrame } from "../../../cloudflare/src/ingest/encode.ts";
 import { tokenHash } from "../../../cloudflare/src/auth.ts";
 import { InstallationCore } from "../../../cloudflare/src/core/installation/installation.ts";
@@ -15,13 +16,17 @@ const frame = readFileSync(resolve(ROOT, "fixtures/v2/frames/minimal.stb2"));
 const multiFrame = readFileSync(resolve(ROOT, "fixtures/v2/frames/partial-acceptance.stb2"));
 const accepted = Buffer.from([83, 84, 65, 50, 2, 1, 0, 0]);
 const duplicate = Buffer.from([83, 84, 65, 50, 2, 0, 1, 0]);
+const linuxAccepted = Buffer.from("5354413202020000", "hex");
+const linuxDuplicate = Buffer.from("5354413202000200", "hex");
 const multiAccepted = Buffer.from("53544132020200020101808080808080801001", "hex");
 const multiDuplicate = Buffer.from("53544132020002020101808080808080801001", "hex");
 const scratch = realpathSync(resolve(ROOT, ".work/tmp"));
 const [commandArg, pathArg, tokenPath, ...extra] = process.argv.slice(2);
 const commands = ["setup", "seed", "replay", "seed-multi", "replay-multi", "linux-frame", "linux-ingest", "linux-replay", "history"] as const;
 const command = commands.find(candidate => candidate === commandArg);
-if (!command || !pathArg || !tokenPath || extra.length) throw new Error("usage: oracle.ts setup|seed|replay|seed-multi|replay-multi|linux-frame|linux-ingest|linux-replay|history DB TOKEN_FILE");
+const acceptsSystem = command === "linux-frame" || command === "linux-ingest" || command === "linux-replay";
+if (!command || !pathArg || !tokenPath || extra.length > 1 || (extra.length === 1 && extra[0] !== "--system" && extra[0] !== "--changed-system") || (extra.length > 0 && !acceptsSystem)) throw new Error("usage: oracle.ts setup|seed|replay|seed-multi|replay-multi|linux-frame|linux-ingest|linux-replay|history DB TOKEN_FILE [--system|--changed-system]");
+const systemMode = extra[0] === "--system" ? "original" : extra[0] === "--changed-system" ? "changed" : undefined;
 const parent = realpathSync(dirname(resolve(pathArg)));
 if (parent !== scratch && !parent.startsWith(scratch + sep)) throw new Error("database must be under .work/tmp");
 const path = resolve(parent, basename(pathArg));
@@ -52,10 +57,11 @@ async function ingest(core: InstallationCore, body: Buffer, expected: Buffer) {
   assert.deepEqual(actual, expected);
   return actual;
 }
-function linuxFrame() {
+function linuxFrame(system?: "original" | "changed") {
   const samples = linuxNormal.samples.map(({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs }) =>
     ({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs }));
-  return Buffer.from(encodeFrame({ hostId: linuxNormal.hostId, bootId: linuxNormal.bootId, samples }));
+  const systemInfo = system === "changed" ? { ...linuxNormalSystem.system, hostname: "threadripper-replay" } : linuxNormalSystem.system;
+  return Buffer.from(encodeFrame({ hostId: linuxNormal.hostId, bootId: linuxNormal.bootId, ...(system === undefined ? {} : { system: systemInfo }), samples }));
 }
 async function history(core: InstallationCore) {
   const response = await core.fetch(new Request(`https://installation/hosts/${HOST}/history?range=1h&kind=summary`));
@@ -96,9 +102,25 @@ try {
       assert.deepEqual(await history(core), before);
     } finally { reference.close(); }
   }
-  if (command === "linux-frame") process.stdout.write(linuxFrame());
-  else if (command === "linux-ingest" || command === "linux-replay") {
-    const expected = Buffer.from(command === "linux-ingest" ? "5354413202020000" : "5354413202000200", "hex");
-    process.stdout.write(await ingest(core, linuxFrame(), expected));
+  if (command === "linux-frame") process.stdout.write(linuxFrame(systemMode));
+  else if (command === "linux-ingest") {
+    process.stdout.write(await ingest(core, linuxFrame(systemMode), linuxAccepted));
+  } else if (command === "linux-replay" && systemMode !== undefined) {
+    const reference = new DatabaseSync(":memory:");
+    try {
+      const control = harness(reference, true);
+      await provision(reference);
+      await ingest(control, linuxFrame("original"), linuxAccepted);
+      assert.deepEqual((await control.system(HOST))?.system, linuxNormalSystem.system);
+      const changedFrame = linuxFrame("changed");
+      process.stdout.write(await ingest(core, changedFrame, linuxDuplicate));
+      await ingest(control, changedFrame, linuxDuplicate);
+      assert.deepEqual(rows(db), rows(reference));
+      assert.deepEqual(accounting(db), accounting(reference));
+      assert.deepEqual((await core.system(HOST))?.system, { ...linuxNormalSystem.system, hostname: "threadripper-replay" });
+      assert.deepEqual(await history(core), await history(control));
+    } finally { reference.close(); }
+  } else if (command === "linux-replay") {
+    process.stdout.write(await ingest(core, linuxFrame(), linuxDuplicate));
   } else if (command !== "history") console.log(`${command}: ok`);
 } finally { db.close(); }
