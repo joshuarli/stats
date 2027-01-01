@@ -31,8 +31,9 @@ collector and production write authority unchanged.
   boundary coverage. Each family shares a step based on its longest series.
   Equal timestamp columns share one encoded axis.
 - The receiver supports printable ASCII device IDs in Node's default en-US
-  order. Other comparisons and unknown query keys are rejected. The receiver
-  also rejects corrupt stored deltas where Node can recover a standalone gauge.
+  order. Other comparisons are rejected; unknown history query keys are
+  ignored. The receiver also rejects corrupt stored deltas where Node can
+  recover a standalone gauge.
 
 The transport accepts a bounded content length or chunked transfer and
 limits the decoded request body to 65,536 bytes. The request deadline spans
