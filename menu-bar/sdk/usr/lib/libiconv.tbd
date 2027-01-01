@@ -2,4 +2,6 @@
 tbd-version: 4
 targets: [ arm64-macos ]
 install-name: '/usr/lib/libiconv.2.dylib'
+current-version: 7.0
+compatibility-version: 7.0
 ...

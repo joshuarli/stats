@@ -46,11 +46,12 @@ argument types and main-thread checks. Only the AppKit classes in use are enable
 release binary is about 0.9 MB.
 
 The build uses no Swift, Xcode or command line tools. `menu-bar/.cargo/config.toml` links
-with the `rust-lld` in the Rust toolchain against `menu-bar/sdk/`, whose stubs hold only
-the install names of the system libraries. A crate that links another system library
-needs a stub there. Because the stubs list no symbols, a misspelled symbol fails when the
-program starts instead of when it links. A build started outside `menu-bar/` does not read
-that configuration and uses Apple's linker.
+with the `rust-lld` in the Rust toolchain against `menu-bar/sdk/`, whose stubs name the
+system libraries and list the symbols owned programs import. A symbol or library they lack
+fails at link time: add it with Buildlib's
+[`darwin-sdk` command](https://github.com/laputa-systems/buildlib/blob/main/docs/darwin-sdk.md),
+which writes these files, and do not edit them by hand. A build started outside `menu-bar/`
+does not read that configuration and uses Apple's linker.
 
 ## Node server
 
