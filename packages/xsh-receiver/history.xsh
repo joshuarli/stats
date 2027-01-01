@@ -23,7 +23,7 @@ type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpu
 type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?}
 type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 ## History ranges supported by the receiver.
-export enum Range { Hour, SixHours, Day, Week, Month }
+export enum Range: Str { Hour = "1h", SixHours = "6h", Day = "24h", Week = "7d", Month = "30d" }
 
 pure rolled_resource(group: rolled_summary.PsiGroup?) -> List[Float?] {
   return [null, null, null, null, null, null, null] when group == null
@@ -100,7 +100,6 @@ pure encode_column(item: Column) -> Result[Bytes, Error] {
 ## Reads a summary frame for supported fields from a migrated disposable database.
 export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .Hour) -> Result[Bytes, Error] {
   let span = match range { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
-  let label = match range { Hour => "1h", SixHours => "6h", Day => "24h", Week => "7d", Month => "30d" }
   fail "invalid clock" if now_ms < span
   let to_ms = now_ms / 15000 * 15000
   let from_ms = to_ms - span
@@ -367,7 +366,7 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
   let count = ats.len()
   let step = interval * stride
   let resolution_text = match resolution { Raw => "raw", Minute => "1m", Hourly => "1h" }
-  let meta = f"""{{"metadata":{{"format":"stats-history","node":{{"form":"points","metadata":{{"hostId":{host_json},"range":"{label}","kind":"summary","fromMs":{from_ms},"toMs":{to_ms},"resolution":"{resolution_text}","stepMs":{step}}},"series":[{{"metadata":{{}},"table":"0"}}]}}}},"tables":[{{"name":"0","rows":{count},"columns":[{fields}]}}]}}"""
+  let meta = f"""{{"metadata":{{"format":"stats-history","node":{{"form":"points","metadata":{{"hostId":{host_json},"range":"{range}","kind":"summary","fromMs":{from_ms},"toMs":{to_ms},"resolution":"{resolution_text}","stepMs":{step}}},"series":[{{"metadata":{{}},"table":"0"}}]}}}},"tables":[{{"name":"0","rows":{count},"columns":[{fields}]}}]}}"""
   let metadata = bytes.from_text(meta)
   let padding = (8 - (16 + metadata.len()) % 8) % 8
   let body = bytes.concat(payload)
