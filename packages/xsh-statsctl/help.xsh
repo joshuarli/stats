@@ -2,7 +2,7 @@
 use native_series
 
 ## Supported read-only commands.
-export enum Topic { Projects, Hosts, Deployments, Compare, Services, ServicesUsage, CheckHosts, NativeSeries }
+export enum Topic { Projects, Hosts, Deployments, Compare, Services, ServicesUsage, CheckHosts, NativeSeries, ServiceCheck }
 enum Key { Json, Origin, Help, Name, Window, Retired, Limit, Before, Project, Deployment, HostNames, MaxAge, Family }
 enum Kind { Flag, Value(Str), Required(Str, Str) }
 type Option = {key: Key, flag: Str, alias: Str?, kind: Kind, description: Str}
@@ -34,6 +34,7 @@ pure local(value: Topic) -> List[Option] {
       {key: .Window, flag: "--window", alias: null, kind: .Value("SPAN"), description: "trailing window, one of 1h, 6h, 24h; UTC, half-open [from, to) (default 1h)"},
     ]
     ServicesUsage => [{key: .Window, flag: "--window", alias: null, kind: .Value("RANGE"), description: "window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)"}]
+    ServiceCheck => [{key: .Name, flag: "--service", alias: null, kind: .Required("NAME", "stats-node"), description: "service name from `statsctl services` (required)"}]
     NativeSeries => [
       {key: .Family, flag: "--family", alias: null, kind: .Value("FAMILY"), description: "one of " + [f"{family}" for family in native_series.families()].join(", ")},
       {key: .Window, flag: "--window", alias: null, kind: .Value("RANGE"), description: "trailing window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)"},
@@ -66,13 +67,13 @@ pure option_lines(specs: List[Option]) -> Str {
 }
 
 pure topic(value: Str) -> Topic? {
-  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Compare, .Services, .ServicesUsage, .CheckHosts, .NativeSeries]
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Compare, .Services, .ServicesUsage, .CheckHosts, .NativeSeries, .ServiceCheck]
   for selected in topics { return selected when descriptor(selected).name == value }
   null
 }
 
 pure topic_name(value: Topic) -> Str {
-  match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Compare => "compare", Services => "services", ServicesUsage => "services usage", CheckHosts => "check hosts", NativeSeries => "native series" }
+  match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Compare => "compare", Services => "services", ServicesUsage => "services usage", CheckHosts => "check hosts", NativeSeries => "native series", ServiceCheck => "service check" }
 }
 
 pure descriptor(value: Topic) -> CommandSpec { CommandSpec(value, topic_name(value), local(value)) }
@@ -107,6 +108,14 @@ targets: authenticated loopback proxy"""
 Reports the server comparison for one exact deployment: before and after windows, invocations, per-metric deltas, and the verdict with its reasons.
 This is descriptive, not acceptance: it exits 0 whenever the read succeeds, whatever the verdicts say. Use `statsctl verify` for a pre-registered decision.
 --deployment latest resolves once to the newest deployment id in the recorded history and reports the id it used.
+
+access: read-only
+targets: authenticated loopback proxy"""
+    ServiceCheck => r"""check a service's health, latest marker, and whether an incident is happening now
+
+Reads the service, its latest recorded health probe, its deployment history, and the probe's state changes of the last 7 days (time, status, HTTP status, reason).
+Also says whether an incident is happening now. incident.state is incident when an operation's failure share is far above its baseline and has stayed there for at least 3 minutes, with the onset, duration, current share, baseline, threshold and sample sizes; cancelling when cancellations jumped above their baseline without an incident; silent when a producer stopped sending interval frames without a final one and nothing replaced it; insufficient-coverage when fewer producers report than the service expects and none is known to have gone silent, so ok cannot be claimed; unknown when coverage cannot tell; stopped after a clean shutdown; idle when producers send only heartbeats; ok otherwise. A service with expected producer instances configured does not read silent while at least that many lifetimes report. incident.coverage gives the expected, reported and missing producers and the window, whatever the state.
+Exit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending, a producer is silent, producer coverage is insufficient, or the incident state is unknown because an operation is failing at 50% or more with no baseline (unproven), and 0 otherwise. A finite service is one registered as ending by design: it never reads as silent, a missing health URL or marker is not pending, and completeness says that Stats alone cannot judge whether its runs finished. Exit 0 does not mean the incident state is known: read incident.state and the printed coverage note.
 
 access: read-only
 targets: authenticated loopback proxy"""
@@ -165,7 +174,7 @@ usage: statsctl <command> [options]
 An authenticated loopback proxy with an explicit port is required for reads.
 The legacy positional form reads the latest CPU counters for HOST_ID on localhost:PORT."""
   let legacy = "example: statsctl 8787 h_0123456789abcdef0123456789abcdef"
-  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Compare, .Services, .ServicesUsage, .CheckHosts, .NativeSeries]
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Compare, .Services, .ServicesUsage, .CheckHosts, .NativeSeries, .ServiceCheck]
   let sections = [section(value) + constraints(value) + "\n\n" + examples(value) for value in topics]
   let footer = r"""Maintained by Joshua Li: https://github.com/joshuarli/stats
 Bugs and features: https://github.com/joshuarli/stats/issues
@@ -223,6 +232,12 @@ pure limitations(value: Topic) -> Str {
   Global, project-wide metrics only; operation-scoped metrics belong to `verify`.
   The after window may not be complete yet; check readyAtMs and the reasons."""
     Services => "limitations:\n  Deploy tokens are never listed."
+    ServiceCheck => r"""limitations:
+  The health result is the latest probe recorded by the server.
+  A failure before the producer, such as at the edge, never reaches Stats and is not detected.
+  The failure share divides non-cancelled failures by completed events (events minus cancelled); the cancelled share divides cancelled by all events. Rollups carry an exact cancelled count, so they separate cancellations the same way; rollup rows without one count every non-ok event as a failure.
+  Only a producer that sends interval frames can read as silent, after 7 minutes without one; a killed instance that cannot be told from a replacement reads as silent unless the service's expected producer instances are configured and at least that many report.
+  Probe history starts when the server first records a probe after it gained this table, keeps at most 200 changes per service for 7 days, and keeps each service's newest row however old; a changed health URL clears it."""
     ServicesUsage => r"""limitations:
   Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.
   The reason comes from each host's newest sample, so it describes the host as of that sample, not throughout the window; a sample older than the online window gives no reason."""
@@ -362,6 +377,7 @@ export proc dispatch(arguments: List[Str]) -> Result[Decision, Error] {
     return Ok(.Handled(0))
   }
   if arguments.len() >= 2 and arguments[0] == "services" and arguments[1] == "usage" { return parse_command(.ServicesUsage, [arguments[0], @arguments[2..]]) }
+  if arguments.len() >= 2 and arguments[0] == "service" and arguments[1] == "check" { return parse_command(.ServiceCheck, [arguments[0], @arguments[2..]]) }
   if arguments.len() >= 2 and arguments[0] == "check" and arguments[1] == "hosts" { return parse_command(.CheckHosts, [arguments[0], @arguments[2..]]) }
   if arguments.len() >= 2 and arguments[0] == "native" and arguments[1] == "series" { return parse_command(.NativeSeries, [arguments[0], @arguments[2..]]) }
   if let selected = topic(arguments[0]) { return parse_command(selected, arguments) }
