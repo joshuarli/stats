@@ -8,7 +8,8 @@ type Operation = {operation: Str, work: Work, rows: Counts, durationMs: Int?}
 type OracleResult = {status: Int, body: Str, text: Str?, retryAfter: Str?, operations: List[Operation]}
 type Reply = {status: Int, body: Bytes, retry_after: Bool}
 type ErrorDetail = {code: Str, message: Str}
-type ErrorResponse = {error: ErrorDetail}
+type Rejection = {seq: Str, code: Str}
+type ErrorResponse = {error: ErrorDetail, rejected: List[Rejection]?}
 type TableName = {name: Str}
 type TableRows = {name: Str, rows: Str}
 type HostWindow = {window_start_ms: Int, window_count: Int, last_received_at_ms: Int?, last_rejected_at_ms: Int?}
@@ -94,7 +95,7 @@ test accounting_transitions_match_node_across_reopen [fs, process, net, time, er
         if expected.text != null {
           let body = json.decode(actual.body as Str)?.require(ErrorResponse)?
           let reference = json.decode(expected.text)?.require(ErrorResponse)?
-          assert body.error == reference.error
+          assert body == reference
         }
         let after = all_rows(native_db)?
         assert after == all_rows(node_db)?
