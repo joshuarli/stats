@@ -2,6 +2,7 @@
 use frame_error
 use gateway
 use history
+use operation
 use storage
 use system_record
 use transport
@@ -12,73 +13,90 @@ const HOSTS = "/api/v1/hosts/"
 const SUMMARY = "/history?range=1h&kind=summary"
 const HOST_TOKEN = rx"\ABearer nft_[A-Za-z0-9_-]{43}\z"
 const HOST_ID = rx"\Ah_[0-9a-f]{32}\z"
+type Handled = {response: transport.Response, work: Result[operation.Work, Error]?}
+## Classified ingest work or its failure, alongside response delivery.
+export type Observed = {work: Result[operation.Work, Error]?, delivery: Result[Unit, Error]}
 
 pure problem(status: Int, code: Str, message: Str, retry_after_seconds: Int? = null) -> Result[transport.Response, Error] {
   let body = json.encode({error: {code, message}})?
   Ok(transport.Response(status:, retry_after_seconds:, media: "application/json", body: bytes.from_text(body)))
 }
 
-proc ingest(request: transport.Request, database: Path, now_ms: Int) -> Result[transport.Response, Error] {
-  guard request.method == "POST" else { return problem(405, "invalid_request", "POST required") }
-  let header = request.authorization ?? ""
-  if !HOST_TOKEN.matches(header) { return problem(401, "unauthorized", "a host bearer token is required") }
+proc ingest(request: transport.Request, database: Path, now_ms: Int) -> Result[Handled, Error] {
   let media = (request.content_type ?? "").split(";")[0].trim().lower()
+  let encoding = (request.encoding ?? "identity").trim().lower()
+  let input_bytes = if request.method == "POST" and media == "application/vnd.stats.ingest.v2" and encoding == "identity" { request.body.len() } else { 0 }
+  let work: Result[operation.Work, Error] = Ok(operation.empty(input_bytes))
+  guard request.method == "POST" else { return Handled(response: problem(405, "invalid_request", "POST required")?, work:) }
+  let header = request.authorization ?? ""
+  if !HOST_TOKEN.matches(header) { return Handled(response: problem(401, "unauthorized", "a host bearer token is required")?, work:) }
   if media != "application/vnd.stats.ingest.v2" {
-    return problem(415, "invalid_request", "application/vnd.stats.ingest.v2 required")
+    return Handled(response: problem(415, "invalid_request", "application/vnd.stats.ingest.v2 required")?, work:)
   }
-  if (request.encoding ?? "identity").trim().lower() != "identity" {
-    return problem(415, "invalid_request", "content encodings are not accepted")
+  if encoding != "identity" {
+    return Handled(response: problem(415, "invalid_request", "content encodings are not accepted")?, work:)
   }
   let batch = match wire.decode(request.body) {
     Ok(value) => value
-    Err(frame_error.FrameError.UnknownVersion {message, ..}) => { return problem(400, "unknown_version", message) }
-    Err(frame_error.FrameError.InvalidFrame {message, ..}) => { return problem(400, "invalid_frame", message) }
-    Err(frame_error.FrameError.InvalidBatch {message, ..}) => { return problem(400, "invalid_batch", message) }
-    Err(system_record.SystemError.InvalidBatch {..}) => { return problem(400, "invalid_batch", "invalid system data") }
-    Err(_) => { return problem(400, "invalid_frame", "invalid or unsupported STB2 frame") }
+    Err(frame_error.FrameError.UnknownVersion {message, ..}) => { return Handled(response: problem(400, "unknown_version", message)?, work:) }
+    Err(frame_error.FrameError.InvalidFrame {message, ..}) => { return Handled(response: problem(400, "invalid_frame", message)?, work:) }
+    Err(frame_error.FrameError.InvalidBatch {message, ..}) => { return Handled(response: problem(400, "invalid_batch", message)?, work:) }
+    Err(system_record.SystemError.InvalidBatch {..}) => { return Handled(response: problem(400, "invalid_batch", "invalid system data")?, work:) }
+    Err(_) => { return Handled(response: problem(400, "invalid_frame", "invalid or unsupported STB2 frame")?, work:) }
   }
   let result = storage.ingest(database, header[7..], batch, now_ms)
   if result is Err(storage.StorageError.Unauthorized {..}) {
-    return problem(401, "unauthorized", "host credential rejected")
+    return Handled(response: problem(401, "unauthorized", "host credential rejected")?, work:)
   }
   if result is Err(storage.StorageError.RateLimited {..}) {
-    return problem(429, "rate_limited", "host request rate exceeded", retry_after_seconds: 60)
+    return Handled(response: problem(429, "rate_limited", "host request rate exceeded", retry_after_seconds: 60)?, work:)
   }
   let outcome = result?
+  let completed = operation.completed(input_bytes, batch.samples.len(), outcome)?
   if outcome.accepted + outcome.duplicates == 0 {
     let code = outcome.rejected[0].code
     let body = json.encode({error: {code, message: "no samples were accepted"}, rejected: outcome.rejected})?
-    return Ok(transport.Response(status: 400, retry_after_seconds: null, media: "application/json", body: bytes.from_text(body)))
+    return Handled(response: transport.Response(status: 400, retry_after_seconds: null, media: "application/json", body: bytes.from_text(body)), work: Ok(completed))
   }
   let body = wire.ack(outcome.accepted, outcome.duplicates, outcome.rejected)?
-  Ok(transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.ingest-ack.v2", body:))
+  Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.ingest-ack.v2", body:), work: Ok(completed))
 }
 
-proc handle(request: transport.Request, database: Path, secret: Str, now_ms: Int) -> Result[transport.Response, Error] {
+proc handle(request: transport.Request, database: Path, secret: Str, now_ms: Int) -> Result[Handled, Error] {
   return ingest(request, database, now_ms) when request.target == INGEST
   if !gateway.authorized(request, secret) {
-    return problem(401, "unauthorized", "gateway identity is required")
+    return Handled(response: problem(401, "unauthorized", "gateway identity is required")?, work: null)
   }
   if request.method == "GET" and request.target.starts_with(HOSTS) and request.target.ends_with(SUMMARY) {
     let host_id = request.target[HOSTS.byte_len()..request.target.byte_len() - SUMMARY.byte_len()]
     if HOST_ID.matches(host_id) {
       let frame = history.summary(database, host_id, now_ms)?
-      return Ok(transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.history.v1", body: frame))
+      return Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.history.v1", body: frame), work: null)
     }
   }
-  problem(404, "not_found", "unsupported receiver route")
+  Handled(response: problem(404, "not_found", "unsupported receiver route")?, work: null)
 }
 
 ## Handles one synthetic request. The test owns the socket and disposable database.
 export proc serve(connection: TcpConnection, database: Path, gateway_secret: Str, now_ms: Int) -> Result[Unit, Error] {
+  let observed = serve_observed(connection, database, gateway_secret, now_ms)?
+  observed.delivery?
+}
+
+## Handles a request and returns its host.ingest work when classification succeeds.
+export proc serve_observed(connection: TcpConnection, database: Path, gateway_secret: Str, now_ms: Int) -> Result[Observed, Error] {
   let request = transport.read_request(connection)
-  let response = if request is Err(transport.TransportError.BodyTooLarge {..}) {
-    problem(413, "too_large", "batch exceeds the body cap")?
+  let handled = if request is Err(transport.TransportError.BodyTooLarge {..}) {
+    Handled(response: problem(413, "too_large", "batch exceeds the body cap")?, work: null)
   } else if request is Err(_) {
-    problem(400, "invalid_request", "invalid request framing")?
+    Handled(response: problem(400, "invalid_request", "invalid request framing")?, work: null)
   } else {
     let result = handle(request?, database, gateway_secret, now_ms)
-    if result is Err(_) { problem(500, "internal", "receiver failed")? } else { result? }
+    if let Err(error) = result {
+      let work: Result[operation.Work, Error]? = if request?.target == INGEST { Err(error) } else { null }
+      Handled(response: problem(500, "internal", "receiver failed")?, work:)
+    } else { result? }
   }
-  transport.respond(connection, response)
+  let delivery = transport.respond(connection, handled.response)
+  Observed(work: handled.work, delivery:)
 }
