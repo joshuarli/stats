@@ -30,7 +30,7 @@ proc latest(port: Int, host: Str) [net, error, io] {
   print f"{host} at_ms={atMs} seq={seq} CPU ticks user={cpu.user} system={cpu.system} idle={cpu.idle} total={cpu.total}"
 }
 
-if ! args.is_empty() and args[0] in ["projects", "hosts", "deployments"] {
+if ! args.is_empty() and args[0] in ["projects", "hosts", "deployments", "services"] {
   var name: Str? = null
   var project: Str? = null
   var machine = false
@@ -41,7 +41,7 @@ if ! args.is_empty() and args[0] in ["projects", "hosts", "deployments"] {
   var window: Str? = null
   var i = 1
   while i < args.len() {
-    if args[i] == "--json" and (!machine or args[0] == "deployments") {
+    if args[i] == "--json" and (!machine or args[0] in ["deployments", "services"]) {
       machine = true
     } else if args[0] == "deployments" and args[i].starts_with("--project=") {
       project = args[i][10..]
@@ -62,12 +62,18 @@ if ! args.is_empty() and args[0] in ["projects", "hosts", "deployments"] {
     } else if args[0] == "hosts" and args[i] == "--window" and window == null and i + 1 < args.len() {
       i = i + 1
       window = args[i]
-    } else if args[0] == "deployments" and args[i].starts_with("--origin=") {
+    } else if args[0] in ["deployments", "services"] and args[i].starts_with("--origin=") {
       origin = args[i][9..]
-    } else if args[i] == "--origin" and (origin == "" or args[0] == "deployments") and i + 1 < args.len() and (args[0] != "deployments" or !args[i + 1].starts_with("--")) {
+    } else if args[i] == "--origin" and (origin == "" or args[0] in ["deployments", "services"]) and i + 1 < args.len() and (args[0] not in ["deployments", "services"] or !args[i + 1].starts_with("--")) {
       i = i + 1
       origin = args[i]
     } else {
+      if args[0] == "services" {
+        let message = if args[i] == "--origin" {
+          if i + 1 < args.len() { "Option '--origin' argument is ambiguous." } else { "Option '--origin <value>' argument missing" }
+        } else { f"Unknown option '{args[i]}'" }
+        exit discovery.services_usage("--json" in args, message + "\nrun `statsctl help services` for the options of this command")?
+      }
       if args[0] == "deployments" {
         let message = if args[i] in ["--project", "--origin"] {
           if i + 1 < args.len() { f"Option '{args[i]}' argument is ambiguous." } else { f"Option '{args[i]} <value>' argument missing" }
@@ -91,6 +97,7 @@ if ! args.is_empty() and args[0] in ["projects", "hosts", "deployments"] {
     }
     exit discovery.read(discovery.Request(origin, .Deployments(selected), machine))?
   }
+  if args[0] == "services" { exit discovery.read(discovery.Request(origin, .Services, machine))? }
   if !retired and (limit != null or before != null) {
     exit discovery.usage(origin, machine, "--limit and --before need --retired")?
   }

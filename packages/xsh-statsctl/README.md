@@ -8,6 +8,7 @@ The production CLI remains the reference for all commands.
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- deployments --project stats --origin http://127.0.0.1:8787 --json
+xsh packages/xsh-statsctl/statsctl.xsh -- services --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --name buildbox --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --window 24h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --retired --limit 100 --origin http://127.0.0.1:8787 --json
@@ -25,8 +26,9 @@ The window and retired-page options are mutually exclusive.
 Project discovery reads `/api/v1/projects`. `deployments --project ID` reads
 the project's recorded deployment history and reports sync status and comparison
 window cleanliness. Text shows the newest 50 deployments; JSON includes all
-recorded deployments. These reads use a 1 MiB response cap, a
-15-second timeout per attempt, no redirects and at most two retries for
+recorded deployments. `services` lists registered services and their health
+from `/api/v1/services`; it omits service token fields. These reads use a 1 MiB
+response cap, a 15-second timeout per attempt, no redirects and at most two retries for
 network failures and 502, 503 or 504. Each prints a table or one `statsctl/1`
 document. Exit codes are 0 for success, 2 for usage, 3 for authentication
 and 4 for transport or invalid data.
