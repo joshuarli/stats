@@ -1,13 +1,13 @@
 ##! Offline help for the read-only commands available through a loopback proxy.
 
 ## Supported read-only commands.
-export enum Topic { Projects, Hosts, Deployments, Services, ServicesUsage }
-enum Key { Json, Origin, Help, Name, Window, Retired, Limit, Before, Project }
+export enum Topic { Projects, Hosts, Deployments, Services, ServicesUsage, CheckHosts }
+enum Key { Json, Origin, Help, Name, Window, Retired, Limit, Before, Project, HostNames, MaxAge }
 enum Kind { Flag, Value(Str), Required(Str, Str) }
 type Option = {key: Key, flag: Str, alias: Str?, kind: Kind, description: Str}
 type CommandSpec = {topic: Topic, name: Str, options: List[Option]}
 ## Parsed command options, before endpoint-specific validation.
-export type Input = {topic: Topic, name: Str?, project: Str?, origin: Str?, machine: Bool, retired: Bool, limit: Str?, before: Str?, window: Str?}
+export type Input = {topic: Topic, name: Str?, project: Str?, origin: Str?, machine: Bool, retired: Bool, limit: Str?, before: Str?, window: Str?, host_names: Str?, max_age: Str?}
 ## Help is handled immediately; a command or legacy probe is returned to the caller.
 export enum Decision { Handled(Int), Run(Input), Legacy }
 
@@ -28,6 +28,10 @@ pure local(value: Topic) -> List[Option] {
     ]
     Deployments => [{key: .Project, flag: "--project", alias: null, kind: .Required("ID", "stats"), description: "project id from `statsctl projects` (required)"}]
     ServicesUsage => [{key: .Window, flag: "--window", alias: null, kind: .Value("RANGE"), description: "window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)"}]
+    CheckHosts => [
+      {key: .HostNames, flag: "--hosts", alias: null, kind: .Required("NAMES", "threadripper"), description: "comma-separated names of expected online hosts (required)"},
+      {key: .MaxAge, flag: "--max-age", alias: null, kind: .Value("SPAN"), description: "maximum age of the latest host receipt, for every host (default: 2m, or the registered interval of a host with a collection profile)"},
+    ]
     Projects | Services => []
   }
 }
@@ -52,13 +56,13 @@ pure option_lines(specs: List[Option]) -> Str {
 }
 
 pure topic(value: Str) -> Topic? {
-  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services, .ServicesUsage]
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services, .ServicesUsage, .CheckHosts]
   for selected in topics { return selected when descriptor(selected).name == value }
   null
 }
 
 pure topic_name(value: Topic) -> Str {
-  match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Services => "services", ServicesUsage => "services usage" }
+  match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Services => "services", ServicesUsage => "services usage", CheckHosts => "check hosts" }
 }
 
 pure descriptor(value: Topic) -> CommandSpec { CommandSpec(value, topic_name(value), local(value)) }
@@ -102,6 +106,14 @@ A service without cgroup data carries a cgroup state saying why: not listed by t
 
 access: read-only
 targets: authenticated loopback proxy"""
+    CheckHosts => r"""verify that each expected host recently delivered telemetry
+
+Reads the installation's host roster and checks each exact name against the server receipt time.
+A host registered with a collection profile is judged by the server from its own upload interval; any other host by a maximum age of 2m. An explicit --max-age applies to every host.
+Exit 7 if an expected host is missing, ambiguous, revoked, retired, stale, offline, awaiting its first observation, or unknown. A name shared by a retired and a live host means the live one. A snapshot can return 200 and still fail the freshness check.
+
+access: read-only
+targets: authenticated loopback proxy"""
   }
 }
 
@@ -109,7 +121,8 @@ pure section(value: Topic) -> Str {
   let spec = descriptor(value)
   let option_specs = spec.options
   let required: List[Str] = collect { for option in option_specs { if let Required(label, _) = option.kind { yield option.flag + " " + label } } }
-  let suffix = if !required.is_empty() { " " + required.join(" ") } else if !option_specs.is_empty() { " [options]" } else { "" }
+  let optional = [option for option in option_specs if !(option.kind is Required(_, _))]
+  let suffix = if !required.is_empty() { " " + required.join(" ") + (if !optional.is_empty() { " [options]" } else { "" }) } else if !option_specs.is_empty() { " [options]" } else { "" }
   var output = "usage: statsctl " + spec.name + suffix + "\n\n" + section_base(spec.topic)
   if !option_specs.is_empty() { output += "\n\noptions:\n" + option_lines(option_specs) }
   if value is Hosts { output += "\n\noption rules (violations exit 2):\n  choose at most one of --window, --retired" }
@@ -127,7 +140,7 @@ usage: statsctl <command> [options]
 An authenticated loopback proxy with an explicit port is required for reads.
 The legacy positional form reads the latest CPU counters for HOST_ID on localhost:PORT."""
   let legacy = "example: statsctl 8787 h_0123456789abcdef0123456789abcdef"
-  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services, .ServicesUsage]
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services, .ServicesUsage, .CheckHosts]
   let sections = [section(value) + constraints(value) + "\n\n" + examples(value) for value in topics]
   let footer = r"""Maintained by Joshua Li: https://github.com/joshuarli/stats
 Bugs and features: https://github.com/joshuarli/stats/issues
@@ -152,7 +165,8 @@ exit codes:
   0  read succeeded
   2  usage error
   3  authentication: a login page, a redirect, 401, or 403
-  4  transport or contract failure"""
+  4  transport or contract failure
+  7  an expected host is not reporting"""
 }
 
 pure examples(value: Topic) -> Str {
@@ -177,6 +191,7 @@ pure limitations(value: Topic) -> Str {
     ServicesUsage => r"""limitations:
   Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.
   The reason comes from each host's newest sample, so it describes the host as of that sample, not throughout the window; a sample older than the online window gives no reason."""
+    CheckHosts => "limitations:\n  Run after at least one reporting interval to verify recovery. A fresh receipt alone does not verify complete backfill."
   }
 }
 
@@ -234,6 +249,8 @@ proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -
   var limit = null
   var before = null
   var window = null
+  var host_names = null
+  var max_age = null
   var positional = false
   var i = 1
   while i < arguments.len() {
@@ -277,6 +294,8 @@ proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -
       Limit => { limit = value }
       Before => { before = value }
       Project => { project = value }
+      HostNames => { host_names = value }
+      MaxAge => { max_age = value }
     }
     i += 1
   }
@@ -286,7 +305,7 @@ proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -
       return Ok(.Handled(invalid(command, f"missing required option {option.flag}", machine_requested, help_only: false)?))
     }
   }
-  Ok(.Run(Input(topic: selected, name:, project:, origin:, machine:, retired:, limit:, before:, window:)))
+  Ok(.Run(Input(topic: selected, name:, project:, origin:, machine:, retired:, limit:, before:, window:, host_names:, max_age:)))
 }
 
 ## Parse supported commands and handle help before connecting.
@@ -303,6 +322,7 @@ export proc dispatch(arguments: List[Str]) -> Result[Decision, Error] {
     return Ok(.Handled(0))
   }
   if arguments.len() >= 2 and arguments[0] == "services" and arguments[1] == "usage" { return parse_command(.ServicesUsage, [arguments[0], @arguments[2..]]) }
+  if arguments.len() >= 2 and arguments[0] == "check" and arguments[1] == "hosts" { return parse_command(.CheckHosts, [arguments[0], @arguments[2..]]) }
   if let selected = topic(arguments[0]) { return parse_command(selected, arguments) }
   Ok(.Legacy)
 }
