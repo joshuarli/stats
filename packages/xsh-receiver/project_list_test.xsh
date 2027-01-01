@@ -58,12 +58,21 @@ test registry_contract {
   }
 }
 
-test duplicate_keys_gap {
+test duplicate_keys_match_node_last_wins {
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = fixture.setup(root)?
-    let duplicate = f"[{ONE.replace("\"id\":", with: "\"id\":\"wrong\",\"id\":")}]"
-    assert oracle(database, duplicate, NOW)?.status == 200
-    assert project_list.response(database, duplicate, NOW)?.status == 503
+    let cases = [
+      f"[{ONE.replace("\"id\":", with: "\"id\":\"wrong\",\"id\":")}]",
+      f"[{ONE.replace("\"name\":", with: "\"name\":\"Wrong\",\"\\u006eame\":")}]",
+      f"[{ONE.replace("\"buckets\":[]", with: "\"buckets\":null,\"buckets\":[]")}]",
+      f"[{ONE.replace("\"probes\":[]", with: "\"probes\":[{\"name\":\"a\",\"url\":\"https://127.0.0.1/\",\"name\":\"b\"}]")}]",
+    ]
+    for duplicate in cases {
+      let result = compare(database, duplicate)?
+      assert result.status == 200, duplicate
+    }
+    let invalid = f"[{ONE.replace("\"buckets\":[]", with: "\"buckets\":[],\"buckets\":null")}]"
+    assert compare(database, invalid)?.status == 503
   }
 }
 

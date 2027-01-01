@@ -3,6 +3,8 @@ use transport
 
 type Probe = {name: Str, url: Str}
 type Project = {id: Str, name: Str, worker: Str, workerBilling: Str, buckets: List[Str], durableObjectNamespaces: List[Str], d1Databases: List[Str], probes: List[Probe]}
+type JsonPart = {text: Str, next: Int}
+type JsonEntry = {key: Str, value: Str}
 type Run = {at_ms: Int, ok: Int, detail: Str}
 type Success = {at_ms: Int}
 type Payload = {payload: Str}
@@ -15,9 +17,106 @@ const BUCKET = rx"\A[a-z0-9][a-z0-9-]{1,62}\z"
 const NAMESPACE = rx"\A[0-9a-f]{32}\z"
 const DATABASE = rx"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z"
 
+pure json_space(text: Str, start: Int, length: Int) -> Int {
+  var i = start
+  while i < length and text[i..i + 1] in " \t\r\n" { i += 1 }
+  i
+}
+
+pure json_string(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] {
+  fail "expected JSON string" if start >= length or text[start..start + 1] != "\""
+  var i = start + 1
+  var escaped = false
+  var closed = false
+  while i < length {
+    let char = text[i..i + 1]
+    i += 1
+    if escaped { escaped = false } else if char == "\\" { escaped = true } else if char == "\"" { closed = true; break }
+  }
+  fail "unterminated JSON string" unless closed
+  Ok(JsonPart(text: text[start..i], next: i))
+}
+
+# Node's JSON.parse keeps the last value of a duplicate object key, while the
+# XSH decoder rejects duplicates. Rewrite only those duplicate members away and
+# leave grammar, numbers and strings for the strict decoder to validate.
+pure json_value(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] {
+  let i = json_space(text, start, length)
+  fail "expected JSON value" if i >= length
+  let char = text[i..i + 1]
+  if char == "\"" { return json_string(text, i, length) }
+  if char == "{" { return json_object(text, i, length) }
+  if char == "[" { return json_array(text, i, length) }
+  var end = i
+  while end < length and !(text[end..end + 1] in " \t\r\n,]}") { end += 1 }
+  fail "expected JSON value" if end == i
+  Ok(JsonPart(text: text[i..end], next: end))
+}
+
+pure json_object(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] {
+  var i = json_space(text, start + 1, length)
+  if i < length and text[i..i + 1] == "}" { return Ok(JsonPart(text: "{}", next: i + 1)) }
+  var entries: List[JsonEntry] = []
+  while true {
+    i = json_space(text, i, length)
+    fail "expected object key" if i >= length or text[i..i + 1] != "\""
+    let key_part = json_string(text, i, length)?
+    let key = json.decode(key_part.text)?.require(Str)?
+    i = json_space(text, key_part.next, length)
+    fail "expected colon" if i >= length or text[i..i + 1] != ":"
+    let value = json_value(text, i + 1, length)?
+    var replaced = false
+    var next_entries: List[JsonEntry] = []
+    for entry in entries {
+      if entry.key == key {
+        next_entries += [JsonEntry(key: key, value: value.text)]
+        replaced = true
+      } else {
+        next_entries += [entry]
+      }
+    }
+    if !replaced { next_entries += [JsonEntry(key: key, value: value.text)] }
+    entries = next_entries
+    i = json_space(text, value.next, length)
+    fail "expected comma or closing brace" if i >= length
+    let char = text[i..i + 1]
+    if char == "," { i += 1; continue }
+    fail "expected closing brace" unless char == "}"
+    i += 1
+    break
+  }
+  let parts = [json.encode(entry.key)? + ":" + entry.value for entry in entries]
+  Ok(JsonPart(text: "{" + parts.join(",") + "}", next: i))
+}
+
+pure json_array(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] {
+  var i = json_space(text, start + 1, length)
+  if i < length and text[i..i + 1] == "]" { return Ok(JsonPart(text: "[]", next: i + 1)) }
+  var items: List[Str] = []
+  while true {
+    let item = json_value(text, i, length)?
+    items += [item.text]
+    i = json_space(text, item.next, length)
+    fail "expected comma or closing bracket" if i >= length
+    let char = text[i..i + 1]
+    if char == "," { i += 1; continue }
+    fail "expected closing bracket" unless char == "]"
+    i += 1
+    break
+  }
+  Ok(JsonPart(text: "[" + items.join(",") + "]", next: i))
+}
+
+pure last_key_wins(text: Str) -> Result[Str, Error] {
+  let length = text.count_chars()
+  let value = json_value(text, 0, length)?
+  fail "trailing JSON data" if json_space(text, value.next, length) != length
+  Ok(value.text)
+}
+
 pure registry(text: Str?) -> Result[List[Project], Error] {
   fail "missing project registry" when text == null
-  let projects = json.decode(text)?.require_exact(List[Project])?
+  let projects = json.decode(last_key_wins(text)?)?.require_exact(List[Project])?
   var ids = []
   for project in projects {
     fail "invalid project id" if !ID.matches(project.id) or project.id in ids
