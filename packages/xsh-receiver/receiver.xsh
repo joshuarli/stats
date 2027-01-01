@@ -11,7 +11,8 @@ use wire
 
 const INGEST = "/ingest/v2/batches"
 const HOSTS = "/api/v1/hosts/"
-const SUMMARY = "/history?range=1h&kind=summary"
+const SUMMARY_HOUR = "/history?range=1h&kind=summary"
+const SUMMARY_SIX_HOURS = "/history?range=6h&kind=summary"
 const HOST_TOKEN = rx"\ABearer nft_[A-Za-z0-9_-]{43}\z"
 const HOST_ID = rx"\Ah_[0-9a-f]{32}\z"
 type Handled = {response: transport.Response, work: Result[operation.Work, Error]?}
@@ -74,10 +75,12 @@ proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int)
   guard gateway.authorized(request, secret) else {
     return Handled(response: problem(401, .Unauthorized, "gateway identity is required")?, work: null)
   }
-  if request.method == "GET" and request.target.starts_with(HOSTS) and request.target.ends_with(SUMMARY) {
-    let host_id = request.target[HOSTS.byte_len()..request.target.byte_len() - SUMMARY.byte_len()]
+  let suffix = if request.target.ends_with(SUMMARY_HOUR) { SUMMARY_HOUR } else if request.target.ends_with(SUMMARY_SIX_HOURS) { SUMMARY_SIX_HOURS } else { "" }
+  if request.method == "GET" and request.target.starts_with(HOSTS) and !suffix.is_empty() {
+    let host_id = request.target[HOSTS.byte_len()..request.target.byte_len() - suffix.byte_len()]
     if HOST_ID.matches(host_id) {
-      let frame = history.summary(database, host_id, now_ms)?
+      let range: history.Range = if suffix == SUMMARY_HOUR { .Hour } else { .SixHours }
+      let frame = history.summary(database, host_id, now_ms, range:)?
       return Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.history.v1", body: frame), work: null)
     }
   }
