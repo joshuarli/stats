@@ -4,30 +4,8 @@ use node_control
 use storage
 use wire
 
-type Oracle = {status: Int, body: Str, media: Str?}
 type Hour = {bucket_ms: Int, coverage_ms: Int, partial: Int, payload: Str}
 type Version = {host_id: Str, version: Int}
-
-# This opens and closes the production InstallationCore on every read.
-proc node_history(database: Path, range: history.Range) -> Result[Oracle, Error] {
-  node_control.validate(database)
-  let label = if range == .Day { "24h" } else if range == .Week { "7d" } else if range == .Month { "30d" } else { fail "unsupported test range" }
-  let source = r"""
-import {DatabaseSync} from 'node:sqlite';
-import {InstallationCore} from './cloudflare/src/core/installation/installation.ts';
-import {nodeSqlScopes} from './cloudflare/src/node/sql.ts';
-const [path,range,clock,host] = process.argv.slice(1);
-const db = new DatabaseSync(path);
-try {
- const core = new InstallationCore({sql:nodeSqlScopes(db),clock:{now:()=>Number(clock)},scheduler:{pending:async()=>null,at:async()=>{}},operations:{invocation:()=>{},operation:()=>{}},probesServices:false},{projects:()=> '[]',deploymentsEnabled:()=>false});
- const response = await core.fetch(new Request(`https://installation/hosts/${host}/history?range=${range}&kind=summary`));
- process.stdout.write(JSON.stringify({status:response.status,media:response.headers.get('content-type'),body:Buffer.from(await response.arrayBuffer()).toString('hex')}));
-} finally { db.close() }
-"""
-  let clock = f"{fixture.NOW}"
-  let output = run.text node --input-type=module -e $source $database $label $clock ${fixture.HOST}
-  json.decode(output)?.require()?
-}
 
 proc hours(database: Path) -> Result[List[Hour], Error] {
   with db = sqlite.open(database, mode: .ReadOnly)? {
@@ -42,11 +20,11 @@ proc native_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
 
 # Read each writer's database with the other implementation, then compare state.
 proc compare_history(native: Path, reference: Path, range: history.Range) -> Result[Bytes, Error] {
-  let expected = node_history(native, range)?
+  let expected = node_control.history_response(native, range, fixture.NOW)?
   let actual = history.summary(reference, fixture.HOST, fixture.NOW, range:)?
   assert expected.status == 200 and expected.media == "application/vnd.stats.history.v1"
-  assert actual.hex() == expected.body
-  let own_node = node_history(reference, range)?
+  assert actual == expected.body
+  let own_node = node_control.history_response(reference, range, fixture.NOW)?
   let own_native = history.summary(native, fixture.HOST, fixture.NOW, range:)?
   assert own_node.status == 200 and own_node.media == expected.media
   assert own_node.body == expected.body and own_native == actual

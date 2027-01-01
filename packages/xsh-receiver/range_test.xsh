@@ -1,10 +1,10 @@
 use fixture
 use history
+use node_control
 use receiver
 
 const SECRET = "synthetic-gateway"
 type Reply = {head: Bytes, body: Bytes}
-type Oracle = {status: Int, body: Str, media: Str?}
 
 proc exchange(database: Path, target: Str, authenticated = true, method = "GET") -> Result[Reply, Error] {
   let listener = net.listen("127.0.0.1", 0)?
@@ -24,24 +24,6 @@ proc exchange(database: Path, target: Str, authenticated = true, method = "GET")
   listener.close()
   guard let end = output.find(b"\r\n\r\n") else { fail "missing response head" }
   Ok(Reply(head: output[..end], body: output[end + 4..]))
-}
-
-proc node_history(database: Path, range: Str) -> Result[Oracle, Error] {
-  let source = r"""
-import {DatabaseSync} from 'node:sqlite';
-import {InstallationCore} from './cloudflare/src/core/installation/installation.ts';
-import {nodeSqlScopes} from './cloudflare/src/node/sql.ts';
-const [path,range,clock,host] = process.argv.slice(1);
-const db = new DatabaseSync(path);
-try {
- const core = new InstallationCore({sql:nodeSqlScopes(db),clock:{now:()=>Number(clock)},scheduler:{pending:async()=>null,at:async()=>{}},operations:{invocation:()=>{},operation:()=>{}},probesServices:false},{projects:()=> '[]',deploymentsEnabled:()=>false});
- const response = await core.fetch(new Request(`https://installation/hosts/${host}/history?range=${range}&kind=summary`));
- process.stdout.write(JSON.stringify({status:response.status,media:response.headers.get('content-type'),body:Buffer.from(await response.arrayBuffer()).toString('hex')}));
-} finally {db.close()}
-"""
-  let clock = f"{fixture.NOW + 1234}"
-  let result = run.text node --input-type=module -e $source $database $range $clock ${fixture.HOST}
-  json.decode(result)?.require()
 }
 
 proc populate(database: Path, count: Int, cadence: Int?) {
@@ -74,11 +56,11 @@ test six_hour_history_matches_node_for_empty_sparse_and_dense {
       with root = fs.tempdir_in(p".work/tmp")? {
         let database = fixture.setup(root)?
         populate(database, count, cadence)
-        let reference = node_history(database, "6h")?
+        let reference = node_control.history_response(database, .SixHours, fixture.NOW + 1234)?
         assert reference.status == 200
         assert reference.media == "application/vnd.stats.history.v1"
         let actual = history.summary(database, fixture.HOST, fixture.NOW + 1234, range: .SixHours)?
-        assert actual.hex() == reference.body
+        assert actual == reference.body
         let target = f"/api/v1/hosts/{fixture.HOST}/history?range=6h&kind=summary"
         let reply = exchange(database, target)?
         assert reply.head.starts_with(b"HTTP/1.1 200 ")
@@ -107,10 +89,11 @@ test six_hour_linux_metrics_and_existing_hour_match_node {
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = fixture.setup(root)?
     let _ = fixture.oracle(.LinuxIngest, database)?
-    for range in ["1h", "6h"] {
-      let reference = node_history(database, range)?
-      let actual = if range == "1h" { history.summary(database, fixture.HOST, fixture.NOW + 1234)? } else { history.summary(database, fixture.HOST, fixture.NOW + 1234, range: .SixHours)? }
-      assert reference.status == 200 and actual.hex() == reference.body
+    let ranges: List[history.Range] = [.Hour, .SixHours]
+    for range in ranges {
+      let reference = node_control.history_response(database, range, fixture.NOW + 1234)?
+      let actual = history.summary(database, fixture.HOST, fixture.NOW + 1234, range:)?
+      assert reference.status == 200 and actual == reference.body
     }
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let _ = db.execute("UPDATE samples SET payload = ? WHERE host_id = ?", ["{\"gpu\":null}", fixture.HOST])?
