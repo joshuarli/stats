@@ -23,7 +23,7 @@ proc native_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
   wire.ack(outcome.accepted, outcome.duplicates, outcome.rejected)?
 }
 
-test node_uncommitted_wal_is_discarded_before_native_retry { |ctx|
+test node_uncommitted_wal_is_discarded_before_native_retry {
   if system.uname()?.sysname != "Linux" { test.skip("WAL interruption proof requires Linux") }
   with root = fs.tempdir_in(p".work/tmp")? {
     with recovery_root = fs.tempdir_in(p".work/tmp")? {
@@ -40,7 +40,7 @@ test node_uncommitted_wal_is_discarded_before_native_retry { |ctx|
         let listener = net.listen("127.0.0.1", 0)?
         let node = process.which("node")?
         let path_value = e"PATH" ?? ""
-        let command = process.command_argv(node, [node.display(), "--input-type=module", "-e", NODE_WRITER, database.display(), ready.display(), fifo.display(), f"{listener.port}"], env_clear: true, env: {PATH: path_value})
+        let command = process.command_argv(node, [node, "--input-type=module", "-e", NODE_WRITER, database, ready, fifo, f"{listener.port}"], env_clear: true, env: {PATH: path_value})
         let child = spawn command ?
         var reaped = false
         defer { if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) } }
@@ -58,7 +58,7 @@ test node_uncommitted_wal_is_discarded_before_native_retry { |ctx|
         assert frames > 0
         for index in range(frames) {
           let offset = 32 + index * frame_size + 4
-          assert bytes.read_be(bytes_value, 4, offset: offset) == 0
+          assert bytes.read_be(bytes_value, 4, offset:) == 0
         }
         process.kill(child.pid, signal: "KILL")
         let result = process.wait_timeout([child], 5s)?
