@@ -90,7 +90,11 @@ a new sample. The test stops the writer, copies the unchanged main file
 and committed WAL without shared memory, then reopens them first in the
 other implementation. A retry must return a duplicate acknowledgement.
 The checks compare rows, counters, history and SQLite integrity in both
-directions. An interruption before WAL commit remains untested.
+directions. A synthetic SQLite trigger spills uncommitted WAL pages and pauses
+the Node writer after sample insertion; killing it leaves only uncommitted frames.
+XSH recovers pristine rows, retries and checks parity with Node. The reverse
+direction remains untested: the XSH SQLite API has no callback that can pause
+its production writer at the same deterministic boundary.
 
 Full service parity still needs equivalent workload measurements, more
 history queries, lifecycle coverage and a private shadow run before any
