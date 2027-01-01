@@ -160,8 +160,21 @@ test malformed_frames_fail_whole {
   for i in range(frame.len()) { assert wire.decode(frame[..i]) is Err(_) }
   assert wire.decode(bytes.concat([frame, b"x"])) is Err(_)
   assert wire.decode(bytes.concat([frame[..5], bytes.from_ints([1])?, frame[6..]])) is Err(_)
-  let unsupported = bytes.concat([frame[..54], bytes.from_ints([2])?, frame[55..]])
-  assert wire.decode(unsupported) is Err(_)
+  for mask in [1, 16] {
+    let invalid = bytes.concat([frame[..54], bytes.from_ints([mask])?, frame[55..]])
+    assert wire.decode(invalid) is Err(_)
+  }
+}
+
+test unavailable_load_is_distinct_from_an_invalid_group_mask {
+  let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
+  let missing = bytes.concat([frame[..54], bytes.from_ints([2])?, frame[55..]])
+  let item = wire.decode(missing)?.samples[0].sample
+  assert item != null
+  let fields = json.decode(item.payload)?.require(Record)?
+  assert fields.get("unavailable")?.require(List[Str])? == ["load"]
+  assert "cpu" in fields
+  assert "load" not in fields
 }
 
 test acknowledgment_matches_corpus_and_preserves_u64 {

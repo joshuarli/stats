@@ -18,18 +18,18 @@ import { InstallationCore } from './cloudflare/src/core/installation/installatio
 import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
 const [action, path] = process.argv.slice(1);
 const token = readFileSync(join(dirname(path), 'token'), 'utf8').trim();
-const unsupported = action === 'unsupported-frame' || action === 'unsupported-ingest';
+const includeGpu = action === 'gpu-frame' || action === 'gpu-ingest';
 const samples = source.samples.map(({seq, atMs, monoMs, cpuCount}, i) => ({
   seq, atMs, monoMs, cpuCount,
   ...(i === 0 ? {mem: source.samples[0].mem} : {}),
-  ...(unsupported && i === 0 ? {gpu: accelerated.samples[0].gpu} : {}),
+  ...(includeGpu && i === 0 ? {gpu: accelerated.samples[0].gpu} : {}),
   cpu: i === 0
     ? {user: '9223372036854775807', system: '9223372036854775808', idle: '18446744073709551614', iowait: '9223372036854775808', steal: '0', total: '18446744073709551614'}
     : {user: '9223372036854775808', system: '9223372036854775809', idle: '18446744073709551615', iowait: '9223372036854775809', steal: '1', total: '18446744073709551615'},
   uptimeMs: i === 0 ? '9223372036854775808' : '18446744073709551615'
 }));
 const frame = Buffer.from(encodeFrame({hostId: source.hostId, bootId: source.bootId, samples}));
-if (action === 'frame' || action === 'unsupported-frame') {
+if (action === 'frame' || action === 'gpu-frame') {
   process.stdout.write(frame);
 } else {
   const db = new DatabaseSync(path);
@@ -39,7 +39,7 @@ if (action === 'frame' || action === 'unsupported-frame') {
       scheduler: {pending: async () => null, at: async () => {}},
       operations: {invocation: () => {}, operation: () => {}}, probesServices: false
     }, {projects: () => '[]', deploymentsEnabled: () => false});
-    if (action === 'ingest' || action === 'replay' || action === 'unsupported-ingest') {
+    if (action === 'ingest' || action === 'replay' || action === 'gpu-ingest') {
       const response = await core.fetch(new Request('https://installation/ingest', {
         method: 'POST', headers: {authorization: `Bearer ${token}`, 'content-type': 'application/vnd.stats.ingest.v2'}, body: frame
       }));
@@ -129,18 +129,21 @@ test high_unsigned_cpu_and_uptime_survive_authenticated_ingest_and_replay {
   }
 }
 
-test unsupported_group_in_high_unsigned_frame_fails_closed {
+test gpu_in_high_unsigned_frame_matches_node_and_truncation_is_atomic {
   with native_root = fs.tempdir_in(p".work/tmp")? {
     with node_root = fs.tempdir_in(p".work/tmp")? {
       let native = fixture.setup(native_root)?
       let reference = fixture.setup(node_root)?
       let before = fixture.snapshot(native)?
-      let request = node("unsupported-frame", reference)? |> post(_)
-      let refused = exchange(native, request)?
+      let frame = node("gpu-frame", reference)?
+      let refused = exchange(native, post(frame[..frame.len() - 1]))?
       assert refused.head.starts_with(b"HTTP/1.1 400 ")
-      assert refused.body == b"{\"error\":{\"code\":\"invalid_frame\",\"message\":\"invalid or unsupported STB2 frame\"}}"
       assert fixture.snapshot(native)? == before
-      assert node("unsupported-ingest", reference)? == b"STA2\x02\x02\x00\x00"
+      let reply = exchange(native, post(frame))?
+      assert reply.head.starts_with(b"HTTP/1.1 200 ")
+      assert reply.body == b"STA2\x02\x02\x00\x00"
+      assert reply.body == node("gpu-ingest", reference)?
+      assert fixture.snapshot(native)? == fixture.snapshot(reference)?
     }
   }
 }

@@ -1,12 +1,15 @@
 ##! STB2 samples and STA2 acknowledgments.
 use block_record
 use disk_record
+use energy_record
 use filesystem_record
 use frame_error
+use group_mask
 use memory_record
 use net_record
 use psi_record
 use sample_record
+use service_record
 use system_record
 use varint
 
@@ -49,7 +52,7 @@ export type Rejection = {seq: Str, code: Str}
 ## A host boot and its samples in wire order.
 export type Batch = {host_id: Str, boot_id: Str, host_system: system_record.System?, samples: List[Entry]}
 type Cpu = {shape: Int, values: List[varint.U64]}
-type Previous = {cpu: Cpu?, uptime: varint.U64?, swap: memory_record.Swap?, disks: disk_record.State, nets: net_record.State, psi: psi_record.State?, filesystems: filesystem_record.State}
+type Previous = {cpu: Cpu?, uptime: varint.U64?, swap: memory_record.Swap?, disks: disk_record.State, nets: net_record.State, psi: psi_record.State?, filesystems: filesystem_record.State, gpu: energy_record.Gpu?, power: energy_record.Power?, services: service_record.State}
 type DecodedSample = {entry: Entry, state: Previous, offset: Int}
 enum RejectionCode { InvalidSample, TooOld, Conflict }
 
@@ -75,7 +78,7 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
   let mono = varint.read(data, at.offset, "monoMs")?
   let present = varint.read(data, mono.offset, "present mask")?
   let unavailable = varint.read(data, present.offset, "unavailable mask")?
-  fail "unsupported groups" if present.value.hi != 0 or present.value.lo >= 1024 or unavailable.value.hi != 0 or unavailable.value.lo != 0
+  let missing = group_mask.decode(present.value, unavailable.value)?
   let has_cpu = present.value.lo % 2 == 1
   let has_load = present.value.lo % 4 >= 2
   let has_memory = present.value.lo % 8 >= 4
@@ -86,6 +89,9 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
   let has_psi = present.value.lo % 256 >= 128
   let has_filesystems = present.value.lo % 512 >= 256
   let has_block = present.value.lo % 1024 >= 512
+  let has_gpu = present.value.lo % 2048 >= 1024
+  let has_power = present.value.lo % 4096 >= 2048
+  let has_services = present.value.lo >= 4096
   var offset = unavailable.offset
   var decoded_cpu: Cpu? = null
   var cpu: Map[Str] = {}
@@ -192,8 +198,33 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
     valid_groups = valid_groups and group.valid
     block_text = f",\"block\":{group.payload}"
   }
+  var gpu: energy_record.Gpu? = null
+  var gpu_text = ""
+  if has_gpu {
+    let group = energy_record.decode_gpu(data, offset, base.gpu)?
+    offset = group.offset
+    gpu = group.state
+    gpu_text = f",\"gpu\":{group.payload}"
+  }
+  var power: energy_record.Power? = null
+  var power_text = ""
+  if has_power {
+    let group = energy_record.decode_power(data, offset, base.power)?
+    offset = group.offset
+    power = group.state
+    power_text = f",\"power\":{group.payload}"
+  }
+  var services = service_record.State(entries: base.services.entries, previous: null)
+  var services_text = ""
+  if has_services {
+    let group = service_record.decode(data, offset, base.services)?
+    offset = group.offset
+    services = group.state
+    services_text = f",\"services\":{group.payload}"
+  }
   let seq_text = varint.decimal(seq.value)
-  var valid = (has_cpu or has_load or has_memory or has_uptime or has_disks or has_nets or has_psi or has_filesystems or has_block) and valid_groups and seq.value.hi <= 2097151 and at.value.hi <= 2097151 and mono.value.hi <= 2097151
+  let metric = present.value.lo != 0 and present.value.lo != 16
+  var valid = metric and valid_groups and seq.value.hi <= 2097151 and at.value.hi <= 2097151 and mono.value.hi <= 2097151
   for value in load_values { if value.hi != 0 or value.lo > 999999999 { valid = false } }
   if count_value != null and (count_value.hi != 0 or count_value.lo < 1 or count_value.lo > 4096) { valid = false }
   var item: Sample? = null
@@ -207,11 +238,12 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
       let load = sample_record.Load(one: fixed_load(load_values[0].lo), five: fixed_load(load_values[1].lo), fifteen: fixed_load(load_values[2].lo))
       load_text = f",\"load\":{json.encode(load)?}"
     }
+    let missing_text = if missing.is_empty() { "" } else { f",\"unavailable\":{json.encode(missing)?}" }
     let uptime_text = if uptime == null { "" } else { f",\"uptimeMs\":\"{varint.decimal(uptime)}\"" }
-    let payload = f"{{\"atMs\":\"{at_text}\"{block_text}{cpu_text}{count_text}{disk_text}{filesystem_text}{load_text}{memory_text},\"monoMs\":\"{mono_text}\"{net_text}{psi_text},\"seq\":\"{seq_text}\"{uptime_text}}}"
+    let payload = f"{{\"atMs\":\"{at_text}\"{block_text}{cpu_text}{count_text}{disk_text}{filesystem_text}{gpu_text}{load_text}{memory_text},\"monoMs\":\"{mono_text}\"{net_text}{power_text}{psi_text},\"seq\":\"{seq_text}\"{services_text}{missing_text}{uptime_text}}}"
     item = Sample(seq: seq_text, at_ms: at.value.hi * 4294967296 + at.value.lo, mono_ms: mono.value.hi * 4294967296 + mono.value.lo, payload:)
   }
-  Ok(DecodedSample(entry: Entry(seq_text, item), state: Previous(cpu: decoded_cpu, uptime:, swap:, disks:, nets:, psi:, filesystems:), offset:))
+  Ok(DecodedSample(entry: Entry(seq_text, item), state: Previous(cpu: decoded_cpu, uptime:, swap:, disks:, nets:, psi:, filesystems:, gpu:, power:, services:), offset:))
 }
 
 ## Decode a batch with optional system information and Linux telemetry.
@@ -227,7 +259,7 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
   let host_id = "h_" + hex(frame, 6, 22)?
   let boot = hex(frame, 22, 38)?
   let boot_id = boot[..8] + "-" + boot[8..12] + "-" + boot[12..16] + "-" + boot[16..20] + "-" + boot[20..]
-  var previous = Previous(cpu: null, uptime: null, swap: null, disks: disk_record.empty(), nets: net_record.empty(), psi: null, filesystems: filesystem_record.empty())
+  var previous = Previous(cpu: null, uptime: null, swap: null, disks: disk_record.empty(), nets: net_record.empty(), psi: null, filesystems: filesystem_record.empty(), gpu: null, power: null, services: service_record.empty())
   var offset = 39
   var host_system: system_record.System? = null
   if flags == 1 {

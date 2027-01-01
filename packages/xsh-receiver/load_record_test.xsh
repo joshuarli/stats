@@ -49,9 +49,12 @@ test invalid_load_does_not_reject_other_samples {
   assert entry.sample.payload == node_result(second)?
 }
 
-test unsupported_groups_still_fail_closed {
+test truncated_or_overlapping_groups_fail_closed {
   assert wire.decode(frame([1, 2, 3, 6, 0, 0, 0, 0])?) is Err(_)
-  assert wire.decode(frame([1, 2, 3, 2, 1, 0, 0, 0])?) is Err(_)
+  assert wire.decode(frame([1, 2, 3, 2, 2, 0, 0, 0])?) is Err(_)
+  let item = wire.decode(frame([1, 2, 3, 2, 1, 0, 0, 0])?)?.samples[0].sample
+  assert item != null
+  assert json.decode(item.payload)?.require(Record)?.get("unavailable")?.require(List[Str])? == ["cpu"]
 }
 
 test load_over_limit_is_sample_rejection {
