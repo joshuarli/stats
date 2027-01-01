@@ -18,7 +18,7 @@ import { Badge, EmptyState, PageHeader, Skeleton } from "@laputa-systems/ui-dash
 import { ChartFrame } from "../components/TimeChart";
 import { ErrorState, Notice, Widget } from "../components/ui";
 import { BlockCompletionsWidget, BlockWidget } from "./host/Block";
-import { CpuWidget, GpuWidget, LoadWidget, reportsPressure } from "./host/Compute";
+import { CpuWidget, GpuWidget, LoadWidget, reportsGpu, reportsPressure } from "./host/Compute";
 import { DiskWidget } from "./host/Disk";
 import { FilesystemsWidget } from "./host/Filesystems";
 import { MemoryWidget } from "./host/Memory";
@@ -195,7 +195,9 @@ function HostView(props: { readonly host: Host; readonly queries: ReturnType<typ
             </Show>
             <section class="charts host host-rows" aria-label="Charts">
               <CpuWidget table={table()} stepMs={summary().stepMs} events={events()} psiWindow={psiWindow()} />
-              <GpuWidget table={table()} stepMs={summary().stepMs} events={events()} />
+              <Show when={reportsGpu(table())}>
+                <GpuWidget table={table()} stepMs={summary().stepMs} events={events()} />
+              </Show>
               <LoadWidget table={table()} stepMs={summary().stepMs} events={events()} />
               <MemoryWidget table={table()} stepMs={summary().stepMs} events={events()} psiWindow={psiWindow()} />
               <Show when={reportsPower(table())}>
@@ -211,8 +213,8 @@ function HostView(props: { readonly host: Host; readonly queries: ReturnType<typ
             </section>
             <HostGuests hostId={hostId()} />
             <HostServices hostId={hostId()} hostName={props.host.name} />
-            <Show when={!reportsPressure(table()) || !reportsBlock()}>
-              <p class="host-foot"><Show when={!reportsPressure(table())}><span id="pressure">Pressure stalls are not reported by this host's kernel.</span></Show><Show when={!reportsBlock()}><span>Block latency is not reported: this agent runs without the optional eBPF probe.</span></Show></p>
+            <Show when={!reportsGpu(table()) || !reportsPressure(table()) || !reportsBlock()}>
+              <p class="host-foot"><Show when={!reportsGpu(table())}><span id="gpu">GPU utilization is not reported by this host.</span></Show><Show when={!reportsPressure(table())}><span id="pressure">Pressure stalls are not reported by this host's kernel.</span></Show><Show when={!reportsBlock()}><span>Block latency is not reported: this agent runs without the optional eBPF probe.</span></Show></p>
             </Show>
             </ChartFrame>
           </Show>

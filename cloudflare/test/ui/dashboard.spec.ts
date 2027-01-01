@@ -374,7 +374,8 @@ test("fleet and host views render charts, ranges, and keyboard controls", { tag:
   await expect(page.getByRole("img", { name: /Block latency;/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Power" })).toHaveCount(0);
   await expect(page.getByRole("img", { name: /GPU busy;/ })).toHaveCount(0);
-  await expect(page.locator("#gpu")).toContainText("GPU utilization is not reported in this range.");
+  await expect(page.getByRole("heading", { name: "GPU" })).toHaveCount(0);
+  await expect(page.locator(".host-foot #gpu")).toHaveText("GPU utilization is not reported by this host.");
   await page.screenshot({ path: testInfo.outputPath("host.png"), fullPage: true });
 });
 

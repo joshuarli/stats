@@ -73,18 +73,16 @@ export function GpuWidget(props: {
 }): JSX.Element {
   return (
     <Widget id="gpu" title="GPU" expandable>
-      <Show when={reportsGpu(props.table)} fallback={<p class="host-foot">GPU utilization is not reported in this range.</p>}>
-        <PanelChart
-          label="GPU busy"
-          area
-          series={[{ label: "busy", color: "magenta", scored: false, track: props.table.track("gpu.busyPct") }]}
-          format={percent}
-          min={0}
-          max={100}
-          events={props.events}
-          stepMs={props.stepMs}
-        />
-      </Show>
+      <PanelChart
+        label="GPU busy"
+        area
+        series={[{ label: "busy", color: "magenta", scored: false, track: props.table.track("gpu.busyPct") }]}
+        format={percent}
+        min={0}
+        max={100}
+        events={props.events}
+        stepMs={props.stepMs}
+      />
     </Widget>
   );
 }
