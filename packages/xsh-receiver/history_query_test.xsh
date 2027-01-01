@@ -46,14 +46,24 @@ try {
 
 proc history_target(host: Str, query: Str) -> Str { f"/api/v1/hosts/{host}/history{query}" }
 
-test summary_query_matches_node_for_supported_selection {
+test history_query_matches_node_for_supported_selection {
   with left = fs.tempdir_in(p".work/tmp")? {
     with right = fs.tempdir_in(p".work/tmp")? {
       let native = fixture.setup(left)?
       let control = fixture.setup(right)?
       let _ = fixture.oracle(.LinuxIngest, native)?
       let _ = fixture.oracle(.LinuxIngest, control)?
-      for query in ["", "?", "?kind=summary", "?range=1h", "?kind=summary&range=6h", "?range=24h&kind=summary", "?kind=summary&range=7d", "?range=30d", "?range=1h&kinds=summary,disks,nets,filesystems", "?kinds=summary%2Cdisks%2Cnets%2Cfilesystems&range=6h", "?range=24h&kinds=summary,disks,nets,filesystems", "?range=7d&kinds=summary,disks,nets,filesystems", "?range=30d&kinds=summary,disks,nets,filesystems", "?%72ange=1%68&k%69nd=summ%61ry", "?range=1h&range=6h&kind=summary&kind=disks", "?range=1h&range=%ZZ&kind=summary", "?&&kind=summary&&range=1h&"] {
+      for query in ["", "?", "?kind=summary", "?range=1h", "?kind=summary&range=6h", "?range=24h&kind=summary", "?kind=summary&range=7d", "?range=30d", "?range=1h&kinds=summary,disks,nets,filesystems", "?kinds=summary%2Cdisks%2Cnets%2Cfilesystems&range=6h", "?range=24h&kinds=summary,disks,nets,filesystems", "?range=7d&kinds=summary,disks,nets,filesystems", "?range=30d&kinds=summary,disks,nets,filesystems", "?%72ange=1%68&k%69nd=summ%61ry", "?range=1h&range=6h&kind=summary&kind=disks", "?range=1h&range=%ZZ&kind=summary", "?&&kind=summary&&range=1h&",
+        "?range=6h&kind=disks", "?kind=nets", "?kind=filesystems", "?kind=block",
+        "?from=1&to=2&kind=summary", "?kinds=summary", "?kinds=summary,disks,nets,filesystems&volume=1",
+        "?from=1793510340000&to=1793510460000&kinds=block,nets,nets,summary&volume=1",
+        "?from=1793510340000&to=1793510460000&kind=disks", "?kinds=block&volume=1",
+        "?range=1h&kinds=summary%2Cdisks%2Cnets%2Cfilesystems%2Cblock&volume=1",
+        "?range=24h&kinds=summary,disks,nets,filesystems,block&volume=1",
+        "?range=7d&kinds=summary,disks,nets,filesystems,block&volume=1",
+        "?range=30d&kinds=summary,disks,nets,filesystems,block&volume=1",
+        "?from=1793424060000&to=1793510460000&kinds=summary,disks,block,filesystems,nets&volume=1",
+      ] {
         let expected = reference(control, fixture.HOST, query)?
         let actual = exchange(native, history_target(fixture.HOST, query))?
         assert expected.status == 200
@@ -90,7 +100,7 @@ test invalid_combinations_and_missing_host_match_node_status {
 test reference_observations_for_current_unsupported_queries {
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = fixture.setup(root)?
-    for query in ["?range=6h&kind=disks", "?range=6h&kind=summary&extra=1", "?from=1&to=2&kind=summary", "?kinds=summary", "?kinds=summary,disks,nets,filesystems&volume=1"] {
+    for query in ["?range=6h&kind=summary&extra=1"] {
       assert reference(database, fixture.HOST, query)?.status == 200
       assert exchange(database, history_target(fixture.HOST, query))?.head.starts_with(b"HTTP/1.1 404 ")
     }

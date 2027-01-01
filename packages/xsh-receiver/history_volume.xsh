@@ -1,10 +1,9 @@
 ##! Host history byte volumes and their exact boundary coverage.
 use gauge_json
 use history_data
+use history_window
 use volume_totals
 
-## History resolution chosen by the caller for this window.
-export enum Resolution { Raw, Minute, Hourly }
 ## Host byte totals and an optional uptime on the latest sample.
 export type Volume = {window: volume_totals.Totals, boundaryLimited: Bool, sinceBoot: volume_totals.Totals, uptimeMs: Str?}
 type DeltaRow = {delta: Str}
@@ -74,7 +73,7 @@ proc raw_edge(db: SqliteDb, host_id: Str, from_ms: Int, to_ms: Int, sum: volume_
   Ok(result)
 }
 
-proc edge(db: SqliteDb, host_id: Str, from_ms: Int, to_ms: Int, kind: Resolution, now_ms: Int, sum: volume_totals.Sum) -> Result[Aggregate, Error] {
+proc edge(db: SqliteDb, host_id: Str, from_ms: Int, to_ms: Int, kind: history_window.Resolution, now_ms: Int, sum: volume_totals.Sum) -> Result[Aggregate, Error] {
   return Ok(Aggregate(sum:, limited: false)) when from_ms >= to_ms
   if kind == .Minute {
     return Ok(Aggregate(sum:, limited: true)) when from_ms < now_ms - 172800000
@@ -95,7 +94,7 @@ pure floor_bucket(value: Int, step: Int) -> Int {
   if value >= 0 { value / step * step } else { 0 - (0 - value + step - 1) / step * step }
 }
 
-proc window(db: SqliteDb, host_id: Str, from_ms: Int, to_ms: Int, kind: Resolution, now_ms: Int, initial: volume_totals.Sum, payloads: List[Str]) -> Result[Aggregate, Error] {
+proc window(db: SqliteDb, host_id: Str, from_ms: Int, to_ms: Int, kind: history_window.Resolution, now_ms: Int, initial: volume_totals.Sum, payloads: List[Str]) -> Result[Aggregate, Error] {
   let step = if kind == .Minute { 60000 } else { 3600000 }
   let rounded = ceil_bucket(from_ms, step)
   let left_end = if to_ms < rounded { to_ms } else { rounded }
@@ -130,7 +129,7 @@ proc since_boot(db: SqliteDb, host_id: Str) -> Result[Boot, Error] {
 }
 
 ## Compute the unsampled window and latest boot totals using an open SQLite connection.
-export proc load(db: SqliteDb, host_id: Str, source: history_data.Source, from_ms: Int, to_ms: Int, resolution: Resolution, now_ms: Int) -> Result[Volume, Error] {
+export proc load(db: SqliteDb, host_id: Str, source: history_data.Source, from_ms: Int, to_ms: Int, resolution: history_window.Resolution, now_ms: Int) -> Result[Volume, Error] {
   fail "invalid volume window" when from_ms < -9007199254740991 or from_ms > to_ms or to_ms > 9007199254740991 or now_ms < 0 or now_ms > 9007199254740991
   let initial = volume_totals.empty()
   let result = match source {

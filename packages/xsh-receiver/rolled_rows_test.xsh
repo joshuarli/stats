@@ -1,6 +1,21 @@
 use fixture
+use history_data
+use history_rows
+use history_window
 use node_control
-use rolled_rows
+
+type Window = {collection: Str?, payloads: List[Str]}
+enum Resolution { Minute, Hour }
+
+proc load(database: Path, host_id: Str, from_ms: Int, to_ms: Int, resolution: Resolution) -> Result[Window, Error] {
+  let kind: history_window.Resolution = if resolution == .Minute { .Minute } else { .Hourly }
+  let window = history_window.Window(range: null, from_ms:, to_ms:, resolution: kind)
+  let result = history_rows.load(database, host_id, window, fixture.NOW, false)?
+  match result.source {
+    history_data.Rolled(payloads) => Window(collection: result.collection, payloads:)
+    history_data.Raw(_) => fail "expected rollup rows"
+  }
+}
 
 type Bucket = {bucketMs: Int}
 type Pending = {host_id: Str, hour_ms: Int}
@@ -24,7 +39,7 @@ proc prepare(database: Path) {
   execute(database, "INSERT INTO rollup_pending_hours (host_id, hour_ms) VALUES ('other', 0)")
 }
 
-proc node(database: Path, host: Str, from_ms: Int, to_ms: Int, resolution: rolled_rows.Resolution) -> Result[rolled_rows.Window, Error] {
+proc node(database: Path, host: Str, from_ms: Int, to_ms: Int, resolution: Resolution) -> Result[Window, Error] {
   let source = r"""
 import { DatabaseSync } from 'node:sqlite';
 import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
@@ -65,7 +80,7 @@ test minute_and_hour_reads_match_node_and_preserve_other_hosts {
       prepare(reference)
       let hour = fixture.NOW / 3600000 * 3600000
       let before = fixture.snapshot(native)?
-      let minutes = rolled_rows.load(native, fixture.HOST, hour - 60000, hour, .Minute)?
+      let minutes = load(native, fixture.HOST, hour - 60000, hour, .Minute)?
       let node_minutes = node(reference, fixture.HOST, hour - 60000, hour, .Minute)?
       assert minutes == node_minutes
       assert minutes.collection == """{"profile":"persistent","sampleIntervalMs":15000}"""
@@ -73,14 +88,14 @@ test minute_and_hour_reads_match_node_and_preserve_other_hosts {
       assert json.decode(minutes.payloads[0])?.require(Bucket)?.bucketMs == hour - 60000
       assert json.decode(minutes.payloads[1])?.require(Bucket)?.bucketMs == hour
       assert fixture.snapshot(native)? == before and fixture.snapshot(reference)? == before
-      let one = rolled_rows.load(native, fixture.HOST, hour, hour, .Minute)?
+      let one = load(native, fixture.HOST, hour, hour, .Minute)?
       assert one.payloads.len() == 1 and one.payloads[0] == minutes.payloads[1]
       assert one == node(reference, fixture.HOST, hour, hour, .Minute)?
       let bad_profile = "UPDATE hosts SET collection = '{' WHERE host_id = 'h_0123456789abcdef0123456789abcdef'"
       execute(native, bad_profile)
       execute(reference, bad_profile)
       let invalid_profile = fixture.snapshot(native)?
-      assert rolled_rows.load(native, fixture.HOST, hour, hour + 1, .Hour) is Err(_)
+      assert load(native, fixture.HOST, hour, hour + 1, .Hour) is Err(_)
       assert node(reference, fixture.HOST, hour, hour + 1, .Hour) is Err(_)
       assert fixture.snapshot(native)? == invalid_profile and fixture.snapshot(reference)? == invalid_profile
       let restore = "UPDATE hosts SET collection = '{\"profile\":\"persistent\",\"sampleIntervalMs\":15000}' WHERE host_id = 'h_0123456789abcdef0123456789abcdef'"
@@ -89,31 +104,31 @@ test minute_and_hour_reads_match_node_and_preserve_other_hosts {
       let trigger = "CREATE TRIGGER stop_delete BEFORE DELETE ON rollup_pending_hours WHEN OLD.host_id = 'h_0123456789abcdef0123456789abcdef' BEGIN SELECT RAISE(ABORT, 'leave pending'); END"
       execute(native, trigger)
       execute(reference, trigger)
-      assert rolled_rows.load(native, fixture.HOST, hour, hour + 1, .Hour) is Err(_)
+      assert load(native, fixture.HOST, hour, hour + 1, .Hour) is Err(_)
       assert node(reference, fixture.HOST, hour, hour + 1, .Hour) is Err(_)
       assert fixture.snapshot(native)? == before and fixture.snapshot(reference)? == before
       execute(native, "DROP TRIGGER stop_delete")
       execute(reference, "DROP TRIGGER stop_delete")
-      let selected = rolled_rows.load(native, fixture.HOST, hour, hour + 1, .Hour)?
+      let selected = load(native, fixture.HOST, hour, hour + 1, .Hour)?
       let expected = node(reference, fixture.HOST, hour, hour + 1, .Hour)?
       assert selected == expected and selected.payloads.len() == 1
       assert json.decode(selected.payloads[0])?.require(Bucket)?.bucketMs == hour
       assert fixture.snapshot(native)? == fixture.snapshot(reference)?
       assert pending(native)? == [Pending("other", 0)]
-      let whole = rolled_rows.load(native, fixture.HOST, hour - 3600000, hour, .Hour)?
+      let whole = load(native, fixture.HOST, hour - 3600000, hour, .Hour)?
       assert whole == node(reference, fixture.HOST, hour - 3600000, hour, .Hour)?
       assert whole.payloads.len() == 2
       assert json.decode(whole.payloads[0])?.require(Bucket)?.bucketMs == hour - 3600000
       assert json.decode(whole.payloads[1])?.require(Bucket)?.bucketMs == hour
       let after = fixture.snapshot(native)?
-      assert rolled_rows.load(native, "missing", hour, hour + 1, .Hour) is Err(_)
+      assert load(native, "missing", hour, hour + 1, .Hour) is Err(_)
       assert node(reference, "missing", hour, hour + 1, .Hour) is Err(_)
-      assert rolled_rows.load(native, fixture.HOST, -1, hour, .Minute) is Err(_)
-      assert rolled_rows.load(native, fixture.HOST, hour + 1, hour, .Hour) is Err(_)
-      assert rolled_rows.load(native, fixture.HOST, 0, 2592000001, .Hour) is Err(_)
-      assert rolled_rows.load(native, fixture.HOST, 0, 2592000000, .Minute) is Ok(_)
-      assert rolled_rows.load(native, fixture.HOST, 9007199254740991, 9007199254740991, .Minute) is Ok(_)
-      assert rolled_rows.load(native, fixture.HOST, 9007199254740992, 9007199254740992, .Minute) is Err(_)
+      assert load(native, fixture.HOST, -1, hour, .Minute) is Err(_)
+      assert load(native, fixture.HOST, hour + 1, hour, .Hour) is Err(_)
+      assert load(native, fixture.HOST, 0, 2592000001, .Hour) is Err(_)
+      assert load(native, fixture.HOST, 0, 2592000000, .Minute) is Ok(_)
+      assert load(native, fixture.HOST, 9007199254740991, 9007199254740991, .Minute) is Ok(_)
+      assert load(native, fixture.HOST, 9007199254740992, 9007199254740992, .Minute) is Err(_)
       assert fixture.snapshot(native)? == after
     }
   }
@@ -134,7 +149,7 @@ test maximum_u64_uptime_minute_matches_node {
       let now = fixture.NOW
       seed_maximum(native, reference)
       let minute = now / 60000 * 60000
-      let actual = rolled_rows.load(native, fixture.HOST, minute, minute, .Minute)?
+      let actual = load(native, fixture.HOST, minute, minute, .Minute)?
       assert actual == node(reference, fixture.HOST, minute, minute, .Minute)?
       assert actual.payloads.len() == 1
     }
@@ -149,7 +164,7 @@ test maximum_u64_uptime_hour_matches_node {
       seed_maximum(native, reference)
       let hour = fixture.NOW / 3600000 * 3600000
       let expected_hour = node(reference, fixture.HOST, hour, hour, .Hour)?
-      let actual_hour = rolled_rows.load(native, fixture.HOST, hour, hour, .Hour)?
+      let actual_hour = load(native, fixture.HOST, hour, hour, .Hour)?
       assert actual_hour == expected_hour
     }
   }
@@ -167,14 +182,14 @@ test corrupt_selected_payload_fails_after_hour_finalization_like_node {
       let insert = f"INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES ('{fixture.HOST}', '1h', {corrupt}, 0, 1, '{{')"
       execute(native, insert)
       execute(reference, insert)
-      assert rolled_rows.load(native, fixture.HOST, corrupt, hour, .Hour) is Err(_)
+      assert load(native, fixture.HOST, corrupt, hour, .Hour) is Err(_)
       assert node(reference, fixture.HOST, corrupt, hour, .Hour) is Err(_)
       assert fixture.snapshot(native)? == fixture.snapshot(reference)?
       assert pending(native)? == [Pending("other", 0)]
       let remove = f"DELETE FROM rollups WHERE host_id = '{fixture.HOST}' AND resolution = '1h' AND bucket_ms = {corrupt}"
       execute(native, remove)
       execute(reference, remove)
-      assert rolled_rows.load(native, fixture.HOST, corrupt, hour, .Hour)? == node(reference, fixture.HOST, corrupt, hour, .Hour)?
+      assert load(native, fixture.HOST, corrupt, hour, .Hour)? == node(reference, fixture.HOST, corrupt, hour, .Hour)?
       assert fixture.snapshot(native)? == fixture.snapshot(reference)?
     }
   }

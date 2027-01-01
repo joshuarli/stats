@@ -1,5 +1,5 @@
 use fixture
-use history
+use history_window
 use node_control
 use receiver
 
@@ -78,11 +78,11 @@ test dense_dashboard_history_matches_node_after_hour_finalization {
       let values = seeds()?
       seed(native, values, null)
       seed(control, values, null)
-      let ranges: List[history.Range] = [.Day, .Month]
+      let ranges: List[history_window.Range] = [.Day, .Month]
       for range in ranges {
         let expected = node_control.fleet_response(control, range, fixture.NOW)?
         assert expected.status == 200
-        let actual = history.summary(native, fixture.HOST, fixture.NOW, range:, with_devices: true)?
+        let actual = fixture.read_history(native, fixture.HOST, fixture.NOW, range:, with_devices: true)?
         if actual != expected.body { test.fail(f"dashboard frame differs for {range}") }
       }
     }
@@ -100,7 +100,7 @@ test rolled_history_matches_real_node_through_receiver {
         seed(native, values, interval)
         seed(reference, values, interval)
         for clock in [fixture.NOW, fixture.NOW + 1234] {
-          let ranges: List[history.Range] = [.Day, .Week, .Month]
+          let ranges: List[history_window.Range] = [.Day, .Week, .Month]
           for range in ranges {
             let label = if range == .Day { "24h" } else if range == .Week { "7d" } else { "30d" }
             let expected = node_control.history_response(reference, range, clock)?
@@ -122,7 +122,7 @@ test empty_unknown_malformed_and_hour_failure {
     with right = fs.tempdir_in(p".work/tmp")? {
       let native = fixture.setup(left)?
       let reference = fixture.setup(right)?
-      let ranges: List[history.Range] = [.Day, .Week, .Month]
+      let ranges: List[history_window.Range] = [.Day, .Week, .Month]
       for range in ranges {
         let label = if range == .Day { "24h" } else if range == .Week { "7d" } else { "30d" }
         let expected = node_control.history_response(reference, range, fixture.NOW + 1)?
@@ -182,7 +182,7 @@ test maximum_u64_uptime_ingest_to_long_history {
       let input = f"""{{"hostId":"{fixture.HOST}","bootId":"3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f","samples":[{{"seq":"1","atMs":"{now}","monoMs":"1","uptimeMs":"18446744073709551615"}}]}}"""
       let frame = node_control.call(.Encode, native, input)?
       assert node_control.ingest(native, frame)? == node_control.ingest(reference, frame)?
-      let ranges: List[history.Range] = [.Day, .Month]
+      let ranges: List[history_window.Range] = [.Day, .Month]
       for range in ranges {
         let label = if range == .Day { "24h" } else { "30d" }
         let expected = node_control.history_response(reference, range, now)?

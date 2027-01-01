@@ -1,5 +1,6 @@
 use history_data
 use history_volume
+use history_window
 
 type PayloadRow = {payload: Str}
 const NOW = 1800000000000
@@ -67,8 +68,8 @@ try {
   Ok(output)
 }
 
-proc compare(database: Path, host: Str, from_ms: Int, to_ms: Int, resolution: history_volume.Resolution, now = NOW) {
-  let kind = match resolution { history_volume.Raw => "raw", history_volume.Minute => "1m", history_volume.Hourly => "1h" }
+proc compare(database: Path, host: Str, from_ms: Int, to_ms: Int, resolution: history_window.Resolution, now = NOW) {
+  let kind = match resolution { history_window.Raw => "raw", history_window.Minute => "1m", history_window.Hourly => "1h" }
   let expected = oracle(database, host, from_ms, to_ms, kind, now)?
   with db = sqlite.open(database, mode: .ReadOnly)? {
     db.begin()
@@ -100,7 +101,7 @@ test raw_and_rolled_window_edges_match_node {
     assert "\"boundaryLimited\":true" in oracle(database, "host", NOW - 2 * day - 1, NOW - 2 * day + 60001, "1m", NOW)?
     assert "\"boundaryLimited\":true" in oracle(database, "host", NOW - 7 * day - 1, NOW - 7 * day + 3600001, "1h", NOW)?
     assert "\"uptimeMs\":\"18446744073709551615\"" in oracle(database, "host", NOW - 1, NOW, "raw", NOW)?
-    let kinds: List[history_volume.Resolution] = [.Raw, .Minute, .Hourly]
+    let kinds: List[history_window.Resolution] = [.Raw, .Minute, .Hourly]
     for kind in kinds { compare(database, "missing", NOW - 3600000, NOW, kind) }
   }
 }

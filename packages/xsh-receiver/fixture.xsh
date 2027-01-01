@@ -1,4 +1,7 @@
 ##! Test fixtures for comparing the XSH receiver with the Node service on disk.
+use history
+use history_frame
+use history_window
 use node_control
 
 ## Frozen receiver clock shared with the Node oracle.
@@ -7,6 +10,13 @@ export const NOW = 1793510460000
 export const HOST = "h_0123456789abcdef0123456789abcdef"
 ## Synthetic bearer token for the local fixture only.
 export const TOKEN = "nft_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+## Compare named history responses on a known fixture clock.
+export proc read_history(database: Path, host_id: Str, now_ms: Int, range: history_window.Range = .Hour, with_devices = false) -> Result[Bytes, Error] {
+  guard let window = history_window.select(f"{range}", null, null, now_ms) else { fail "invalid history clock" }
+  let selection: history.Selection = if with_devices { .Bundle([.Summary, .Disks, .Nets, .Filesystems], false) } else { .Single(.Summary) }
+  history.read(database, host_id, now_ms, window, selection)
+}
 
 ## Rows that either writer may change in the shared database.
 export type Snapshot = {hosts: Str, samples: Str, versions: Str, rollups: Str, pending: Str, systems: Str}

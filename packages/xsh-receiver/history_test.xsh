@@ -1,4 +1,4 @@
-use history
+use fixture
 
 type EnergyRow = {payload: Str, delta: Str}
 
@@ -26,16 +26,16 @@ process.stdout.write(JSON.stringify(cases));
 import {DatabaseSync} from 'node:sqlite'; import {rowPoints} from './cloudflare/src/aggregate.ts'; import {hostHistoryColumns,encodeHostHistory} from './cloudflare/src/history-frame.ts'; const db=new DatabaseSync(process.argv[1],{readOnly:true}); const rows=db.prepare('SELECT payload,delta FROM samples WHERE host_id=? ORDER BY at_ms,mono_ms').all('host'); const points=rows.map(row=>rowPoints({sample:JSON.parse(row.payload),delta:JSON.parse(row.delta)}).summary); process.stdout.write(Buffer.from(encodeHostHistory(hostHistoryColumns({hostId:'host',range:'1h',kind:'summary',fromMs:15000,toMs:3615000,resolution:'raw',stepMs:15000,points}))).toString('hex'));
 """
     let expected = run.text node --input-type=module -e $source $database
-    assert history.summary(database, "host", 3615000)?.hex() == expected
+    assert fixture.read_history(database, "host", 3615000)?.hex() == expected
     with db = sqlite.open(database)? {
       for invalid in ["""{"gpu":null}""", """{"power":{"cpuNj":null}}""", """{"services":null}""", """{"unavailable":null}"""] {
         let _ = db.execute("UPDATE samples SET payload = ? WHERE mono_ms = 0", [invalid])?
-        assert history.summary(database, "host", 3615000) is Err(_)
+        assert fixture.read_history(database, "host", 3615000) is Err(_)
       }
       let _ = db.execute("UPDATE samples SET payload = ? WHERE mono_ms = 0", [rows[0].payload])?
       for invalid in ["""{"intervalMs":1,"gpu":null}""", """{"intervalMs":1,"gpu":{"active":"1","total":"-1"}}""", """{"intervalMs":1,"power":{"systemMwSum":"1"}}"""] {
         let _ = db.execute("UPDATE samples SET delta = ? WHERE mono_ms = 0", [invalid])?
-        assert history.summary(database, "host", 3615000) is Err(_)
+        assert fixture.read_history(database, "host", 3615000) is Err(_)
       }
     }
   }
@@ -71,11 +71,11 @@ const points=rows.map(row=>rowPoints({sample:JSON.parse(row.payload),delta:JSON.
 process.stdout.write(Buffer.from(encodeHostHistory(hostHistoryColumns({hostId:'host',range:'1h',kind:'summary',fromMs:15000,toMs:3615000,resolution:'raw',stepMs:15000,points}))).toString('hex'));
 """
     let expected = run.text node --input-type=module -e $source $database
-    assert history.summary(database, "host", 3615000)?.hex() == expected
+    assert fixture.read_history(database, "host", 3615000)?.hex() == expected
     with db = sqlite.open(database)? {
       for invalid in ["""{"psi":null}""", """{"psi":{}}""", """{"psi":{"cpu":null}}""", """{"psi":{"cpu":{"some10":"1.00","some60":"0.00","some300":"0.00","total":"0","full10":"0.00"}}}"""] {
         let _ = db.execute("UPDATE samples SET payload = ? WHERE mono_ms = 0", [invalid])?
-        assert history.summary(database, "host", 3615000) is Err(_)
+        assert fixture.read_history(database, "host", 3615000) is Err(_)
       }
     }
   }
@@ -100,7 +100,7 @@ test test_summary_columns_and_coverage {
   tempdir dir {
     let database = dir / "test.sqlite"
     setup(database)
-    let frame = history.summary(database, "host", 3615000)?
+    let frame = fixture.read_history(database, "host", 3615000)?
     assert frame[..4] == b"STC1"
     let metadata_length = bytes.unpack_le(frame, 4, offset: 8)?
     let data = (16 + metadata_length + 7) / 8 * 8
@@ -114,11 +114,11 @@ test test_summary_columns_and_coverage {
     assert bytes.unpack_le(frame, 1, offset: data + 73)? == 1
     assert bytes.unpack_le(frame, 1, offset: data + 80)? == 2
     assert f64(frame, data + 96)? == 33.333
-    assert history.summary(database, "missing", 3615000) is Err(_)
+    assert fixture.read_history(database, "missing", 3615000) is Err(_)
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let _ = db.execute("UPDATE samples SET payload = ? WHERE host_id = ? AND mono_ms = ?", ["{\"load\":{}}", "host", 2])?
     }
-    assert history.summary(database, "host", 3615000) is Err(_)
+    assert fixture.read_history(database, "host", 3615000) is Err(_)
   }
 }
 
@@ -150,7 +150,7 @@ const frame = encodeHostHistory(hostHistoryColumns({hostId: 'host', range: '1h',
 process.stdout.write(Buffer.from(frame).toString('hex'));
 """
     let expected = run.text node --input-type=module -e $source $database
-    assert history.summary(database, "host", 3615000)?.hex() == expected
+    assert fixture.read_history(database, "host", 3615000)?.hex() == expected
     with db = sqlite.open(database)? {
       for payload in [
         """{"load":{}}""",
@@ -164,12 +164,12 @@ process.stdout.write(Buffer.from(frame).toString('hex'));
         """{"mem":{}}""",
       ] {
         let _ = db.execute("UPDATE samples SET payload = ? WHERE mono_ms = 0", [payload])?
-        assert history.summary(database, "host", 3615000) is Err(_)
+        assert fixture.read_history(database, "host", 3615000) is Err(_)
       }
       let _ = db.execute("UPDATE samples SET payload = json_object('atMs', CAST(at_ms AS TEXT))")?
     }
     let no_load_expected = run.text node --input-type=module -e $source $database
-    assert history.summary(database, "host", 3615000)?.hex() == no_load_expected
+    assert fixture.read_history(database, "host", 3615000)?.hex() == no_load_expected
   }
 }
 
@@ -209,7 +209,7 @@ const frame = encodeHostHistory(hostHistoryColumns({hostId: 'host', range: '1h',
 process.stdout.write(Buffer.from(frame).toString('hex'));
 """
     let expected = run.text node --input-type=module -e $source $database
-    assert history.summary(database, "host", 3615000)?.hex() == expected
+    assert fixture.read_history(database, "host", 3615000)?.hex() == expected
     with db = sqlite.open(database)? {
       for invalid in [
         """{"mem":null}""",
@@ -221,16 +221,16 @@ process.stdout.write(Buffer.from(frame).toString('hex'));
         """{"mem":{"total":"1","available":"0","swapTotal":"0","swapFree":"0","extra":true}}""",
       ] {
         let _ = db.execute("UPDATE samples SET payload = ? WHERE mono_ms = 0", [invalid])?
-        assert history.summary(database, "host", 3615000) is Err(_)
+        assert fixture.read_history(database, "host", 3615000) is Err(_)
       }
       let _ = db.execute("UPDATE samples SET payload = json_object('atMs', CAST(at_ms AS TEXT))")?
       for invalid in ["""{"intervalMs":0,"swap":null}""", """{"intervalMs":0,"swap":{"swapIn":"-1","swapOut":"0"}}"""] {
         let _ = db.execute("UPDATE samples SET delta = ? WHERE mono_ms = 0", [invalid])?
-        assert history.summary(database, "host", 3615000) is Err(_)
+        assert fixture.read_history(database, "host", 3615000) is Err(_)
       }
       let _ = db.execute("UPDATE samples SET delta = '{\"intervalMs\":1000,\"disks\":{},\"nets\":{}}'")?
     }
     let no_memory = run.text node --input-type=module -e $source $database
-    assert history.summary(database, "host", 3615000)?.hex() == no_memory
+    assert fixture.read_history(database, "host", 3615000)?.hex() == no_memory
   }
 }

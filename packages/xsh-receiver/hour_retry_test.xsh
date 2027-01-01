@@ -1,5 +1,5 @@
 use fixture
-use history
+use history_window
 use node_control
 use storage
 use wire
@@ -19,13 +19,13 @@ proc native_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
 }
 
 # Read each writer's database with the other implementation, then compare state.
-proc compare_history(native: Path, reference: Path, range: history.Range) -> Result[Bytes, Error] {
+proc compare_history(native: Path, reference: Path, range: history_window.Range) -> Result[Bytes, Error] {
   let expected = node_control.history_response(native, range, fixture.NOW)?
-  let actual = history.summary(reference, fixture.HOST, fixture.NOW, range:)?
+  let actual = fixture.read_history(reference, fixture.HOST, fixture.NOW, range:)?
   assert expected.status == 200 and expected.media == "application/vnd.stats.history.v1"
   assert actual == expected.body
   let own_node = node_control.history_response(reference, range, fixture.NOW)?
-  let own_native = history.summary(native, fixture.HOST, fixture.NOW, range:)?
+  let own_native = fixture.read_history(native, fixture.HOST, fixture.NOW, range:)?
   assert own_node.status == 200 and own_node.media == expected.media
   assert own_node.body == expected.body and own_native == actual
   assert fixture.snapshot(native)? == fixture.snapshot(reference)?

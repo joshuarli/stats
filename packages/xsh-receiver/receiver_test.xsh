@@ -1,5 +1,5 @@
 use fixture
-use history
+use history_window
 use node_control
 use receiver
 
@@ -58,9 +58,30 @@ test linux_metrics_match_node_through_replay_rollups_and_history {
       assert summary.head.starts_with(b"HTTP/1.1 200 ")
       assert summary.body == fixture.oracle(.History, reference)?
       let bundle = exchange(native, history_request(f"Stats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n", "kinds=summary,disks,nets,filesystems"))?
-      let expected = node_control.fleet_response(reference, history.Hour, fixture.NOW)?
+      let expected = node_control.fleet_response(reference, history_window.Hour, fixture.NOW)?
       assert expected.status == 200 and bundle.head.starts_with(b"HTTP/1.1 200 ")
       assert bundle.body == expected.body
+      let dashboard = exchange(native, history_request(f"Stats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n", "kinds=summary,disks,nets,filesystems,block&volume=1"))?
+      assert dashboard.head.starts_with(b"HTTP/1.1 200 ")
+      let saved = native_root.host_path()? / "host.stc"
+      saved.write(dashboard.body)
+      let decode = r"""
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {openHistory} from './cloudflare/src/binary/history.ts';
+import {decodeHostHistories} from './cloudflare/src/client/history.ts';
+const h = decodeHostHistories(openHistory(readFileSync(process.argv[1])).root);
+assert.equal(h.summary.table.rows, 2);
+assert.equal(h.block.series.length, 1);
+assert.equal(h.block.series[0].id, 'block');
+assert.equal(h.block.series[0].table.cells('count')[0], 110);
+assert.equal(h.volume.uptimeMs, '900015000');
+assert.equal(h.volume.window.diskReadBytes, '614400');
+assert.equal(h.volume.window.netRxBytes, '62500');
+assert.equal(h.volume.sinceBoot.diskReadBytes, '6144614400');
+assert.equal(h.volume.sinceBoot.netRxBytes, '1125062500');
+"""
+      run node --input-type=module -e $decode $saved
     }
   }
 }
