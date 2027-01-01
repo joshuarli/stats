@@ -4,7 +4,13 @@ use display
 ## A services response did not satisfy the telemetry contract.
 export error ServiceError = Invalid
 
-type Service = {name: Str, hostIds: List[Str], healthUrl: Str?, unit: Str?, createdAtMs: Int}
+enum CheckStatus { CheckDegraded, CheckDown }
+type Check = {name: Str, status: CheckStatus}
+type Reading = {at_ms: Int, ms: Int, http_status: Int?, reason: Str?, checks: List[Check]}
+enum Health { Unprobed, Missing, Healthy(Reading), Degraded(Reading), Down(Reading) }
+type Marker = {id: Str, at_ms: Int, message: Str?, version: Str}
+enum Latest { NoDeployment, UnavailableDeployment, AvailableDeployment(Marker) }
+type Service = {name: Str, host_ids: List[Str], health_url: Str?, unit: Str?, created_at_ms: Int, expected_producers: Int?, finite: Bool, latest: Latest?, health: Health?}
 
 pure object(value: Any) -> Result[Map[Any], Error] {
   guard let result = value.require(Map[Any]) else { fail "invalid deployment response" }
@@ -52,11 +58,7 @@ pure hosts(value: Any) -> Result[List[Str], Error] {
   Ok(result)
 }
 
-pure health(value: Any) -> Result[Map[Any], Error] {
-  let item = object(value)?
-  let status = (item.get("status") ?? null).require(Str) ?? ""
-  return Ok({status: status}) when status in ["unprobed", "missing"]
-  fail "invalid service health" unless status in ["ok", "degraded", "down"]
+pure reading(item: Map[Any]) -> Result[Reading, Error] {
   let ms = time_value(item.get("ms") ?? null)?
   fail "invalid service time" unless "httpStatus" in item
   let status_value = item.get("httpStatus")?
@@ -64,15 +66,31 @@ pure health(value: Any) -> Result[Map[Any], Error] {
   fail "invalid service string" unless "reason" in item
   let reason = nullable_string(item.get("reason")?, 256)?
   let raw_checks = array(item.get("checks") ?? null, 512)?
-  let checks: List[Map[Any]] = collect {
+  let checks: List[Check] = collect {
     for raw in raw_checks {
       let check = object(raw)?
-      let check_status = (check.get("status") ?? null).require(Str) ?? ""
-      fail "invalid check status" unless check_status in ["degraded", "down"]
-      yield {name: string(check.get("name") ?? null, 4096)?, status: check_status}
+      let check_status: CheckStatus = match (check.get("status") ?? null).require(Str) ?? "" {
+        "degraded" => .CheckDegraded
+        "down" => .CheckDown
+        else => { fail "invalid check status" }
+      }
+      yield Check(string(check.get("name") ?? null, 4096)?, check_status)
     }
   }
-  Ok({status: status, atMs: time_value(item.get("atMs") ?? null)?, ms: ms, httpStatus: http_status, reason: reason, checks: checks})
+  Ok(Reading(at_ms: time_value(item.get("atMs") ?? null)?, ms:, http_status:, reason:, checks:))
+}
+
+pure health(value: Any) -> Result[Health, Error] {
+  let item = object(value)?
+  let status = (item.get("status") ?? null).require(Str) ?? ""
+  match status {
+    "unprobed" => Ok(.Unprobed)
+    "missing" => Ok(.Missing)
+    "ok" => Ok(.Healthy(reading(item)?))
+    "degraded" => Ok(.Degraded(reading(item)?))
+    "down" => Ok(.Down(reading(item)?))
+    else => { fail "invalid service health" }
+  }
 }
 
 pure annotation(value: Str?) -> Str? {
@@ -85,12 +103,12 @@ pure annotation(value: Str?) -> Str? {
   result
 }
 
-pure marker(value: Any) -> Result[Map[Any], Error] {
+pure marker(value: Any) -> Result[Marker, Error] {
   let item = object(value)?
   let id = string(item.get("id") ?? null, 36)?
   fail "invalid marker deployment id" unless rx"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$".matches(id)
   let raw_versions = array(item.get("versions") ?? null, 1)?
-  let versions: List[Map[Any]] = collect {
+  let versions: List[Str] = collect {
     for raw_version in raw_versions {
       let entry = object(raw_version)?
       let version = string(entry.get("id") ?? null, 128)?
@@ -98,7 +116,7 @@ pure marker(value: Any) -> Result[Map[Any], Error] {
       let integer = percentage.require(Int) ?? -1
       let decimal = percentage.require(Float) ?? -1.0
       fail "invalid marker version" unless rx"^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$".matches(version) and (integer == 100 or decimal == 100.0)
-      yield {id: version, percentage: 100}
+      yield version
     }
   }
   fail "invalid marker deployment" if versions.len() != 1
@@ -108,23 +126,27 @@ pure marker(value: Any) -> Result[Map[Any], Error] {
   let at = time_value(item.get("atMs") ?? null)?
   fail "invalid service string" unless "message" in item
   let message = nullable_string(item.get("message")?, 1000)?
-  Ok({id: id, atMs: at, source: "marker", message: annotation(message), versions: versions, deferred: false})
+  Ok(Marker(id:, at_ms: at, message: annotation(message), version: versions[0]))
 }
 
-pure latest(value: Any) -> Result[Map[Any], Error] {
+pure latest(value: Any) -> Result[Latest, Error] {
   let item = object(value)?
   let status = (item.get("status") ?? null).require(Str) ?? ""
-  return Ok({status: status}) when status in ["none", "unavailable"]
-  fail "invalid service deployment summary" if status != "available"
+  match status {
+    "none" => { return Ok(.NoDeployment) }
+    "unavailable" => { return Ok(.UnavailableDeployment) }
+    "available" => {}
+    else => { fail "invalid service deployment summary" }
+  }
   let versions = array(item.get("versions") ?? null, 0)?
   fail "invalid service deployment summary" unless versions.is_empty()
-  Ok({status: "available", deployment: marker(item.get("deployment") ?? null)?, versions: []})
+  Ok(.AvailableDeployment(marker(item.get("deployment") ?? null)?))
 }
 
-pure decode(data: Any) -> Result[List[Map[Any]], Error] {
+pure decode(data: Any) -> Result[List[Service], Error] {
   let root = object(data)?
   let rows = array(root.get("services") ?? null, 1000)?
-  let result: List[Map[Any]] = collect {
+  let result: List[Service] = collect {
     for value in rows {
       let row = object(value)?
       let name = string(row.get("name") ?? null, 32)?
@@ -132,24 +154,24 @@ pure decode(data: Any) -> Result[List[Map[Any]], Error] {
       fail "invalid service string" unless "healthUrl" in row and "unit" in row
       let url = nullable_string(row.get("healthUrl")?, 2048)?
       let unit = nullable_string(row.get("unit")?, 128)?
-      var entry: Map[Any] = {name: name, hostIds: host_ids, healthUrl: url, unit: unit}
+      var expected_producers: Int? = null
       if "expectedProducers" in row {
         let expected = time_value(row.get("expectedProducers")?)
         fail "invalid service expected producers" if expected is Err(_)
         let count = expected?
         fail "invalid service expected producers" if count < 1 or count > 256
-        entry = entry.set("expectedProducers", count)
+        expected_producers = count
       }
       let lifecycle = (row.get("lifecycle") ?? null).require(Str) ?? ""
-      if lifecycle == "finite" { entry = entry.set("lifecycle", "finite") }
-      entry = entry.set("createdAtMs", time_value(row.get("createdAtMs") ?? null)?)
+      let finite = lifecycle == "finite"
+      let created_at_ms = time_value(row.get("createdAtMs") ?? null)?
+      var latest_value: Latest? = null
       if "latestDeployment" in row {
         let deployment = latest(row.get("latestDeployment")?)
-        let normalized = if let Ok(deployment_value) = deployment { deployment_value } else { {status: "unavailable"} }
-        entry = entry.set("latestDeployment", normalized)
+        latest_value = if let Ok(deployment_value) = deployment { deployment_value } else { .UnavailableDeployment }
       }
-      if "health" in row { entry = entry.set("health", health(row.get("health")?)?) }
-      yield entry
+      let health_value = if "health" in row { health(row.get("health")?)? } else { null }
+      yield Service(name:, host_ids:, health_url: url, unit:, created_at_ms:, expected_producers:, finite:, latest: latest_value, health: health_value)
     }
   }
   Ok(result)
@@ -177,29 +199,65 @@ proc table(rows: List[List[Str]]) {
   }
 }
 
+pure reading_json(status: Str, sample: Reading) -> Map[Any] {
+  let checks: List[Map[Any]] = [
+    {name: check.name, status: match check.status { CheckDegraded => "degraded", CheckDown => "down" }} for check in sample.checks
+  ]
+  {status: status, atMs: sample.at_ms, ms: sample.ms, httpStatus: sample.http_status, reason: sample.reason, checks: checks}
+}
+
+pure health_json(value: Health) -> Map[Any] {
+  match value {
+    Unprobed => {status: "unprobed"}
+    Missing => {status: "missing"}
+    Healthy(sample) => reading_json("ok", sample)
+    Degraded(sample) => reading_json("degraded", sample)
+    Down(sample) => reading_json("down", sample)
+  }
+}
+
+pure latest_json(value: Latest) -> Map[Any] {
+  match value {
+    NoDeployment => {status: "none"}
+    UnavailableDeployment => {status: "unavailable"}
+    AvailableDeployment(deployment) => {status: "available", deployment: {id: deployment.id, atMs: deployment.at_ms, source: "marker", message: deployment.message, versions: [{id: deployment.version, percentage: 100}], deferred: false}, versions: []}
+  }
+}
+
+pure service_json(item: Service) -> Map[Any] {
+  var output: Map[Any] = {name: item.name, hostIds: item.host_ids, healthUrl: item.health_url, unit: item.unit, createdAtMs: item.created_at_ms}
+  if let expected = item.expected_producers { output = output.set("expectedProducers", expected) }
+  if item.finite { output = output.set("lifecycle", "finite") }
+  if let deployment = item.latest { output = output.set("latestDeployment", latest_json(deployment)) }
+  if let state = item.health { output = output.set("health", health_json(state)) }
+  output
+}
+
+pure health_text(item: Service) -> Str {
+  return "finite, no probe" when item.health_url == null and item.finite
+  if let state = item.health {
+    return match state {
+      Unprobed => "unprobed"
+      Missing => "missing"
+      Healthy(_) => "ok"
+      Degraded(_) => "degraded"
+      Down(sample) => "down: " + (sample.reason ?? "health check failed")
+    }
+  }
+  if item.health_url == null { "missing" } else { "unprobed" }
+}
+
 ## Validate and render a service list.
 export proc render(data: Any, machine: Bool) -> Result[Map[Any], Error] {
-  let items = match decode(data) {
-    Ok(value) => value
-    Err(error) => { return Err(ServiceError.Invalid(error.message), cause: error) }
-  }
+  let items = decode(data) ?? { return Err(ServiceError.Invalid(.message), cause: .) }
   if !machine {
     if items.is_empty() { print "no services configured" } else {
       var rows = [["service", "hosts", "unit", "health", "health url"]]
       for item in items {
-        let service = item.require(Service)?
-        let lifecycle = (item.get("lifecycle") ?? null).require(Str?)?
-        var status = if service.healthUrl == null { "missing" } else { "unprobed" }
-        if let Ok(raw_health) = item.get("health") {
-          let value = raw_health.require(Map[Any])?
-          status = value.get("status")?.require(Str)?
-          if status == "down" { status = "down: " + ((value.get("reason") ?? null).require(Str?)? ?? "health check failed") }
-        }
-        if service.healthUrl == null and lifecycle == "finite" { status = "finite, no probe" }
-        rows += [[service.name, f"{service.hostIds.len()}", service.unit ?? "-", status, service.healthUrl ?? "-"]]
+        rows += [[item.name, f"{item.host_ids.len()}", item.unit ?? "-", health_text(item), item.health_url ?? "-"]]
       }
       table(rows)
     }
   }
-  Ok({services: items})
+  Ok({services: [service_json(item) for item in items]})
 }

@@ -41,6 +41,11 @@ test latest_marker_and_health_states_match_node {
   for machine in [false, true] { services_pair(body, machine) }
 }
 
+test service_state_variants_and_fallbacks_match_node {
+  let body = r"""{"services":[{"name":"absent","hostIds":[],"healthUrl":null,"unit":null,"createdAtMs":0},{"name":"unprobed","hostIds":[],"healthUrl":"http://localhost","unit":null,"createdAtMs":1,"health":{"status":"unprobed","secret":"private-token"},"latestDeployment":{"status":"none","secret":"private-token"}},{"name":"missing","hostIds":[],"healthUrl":null,"unit":null,"createdAtMs":2,"health":{"status":"missing"},"latestDeployment":{"status":"unavailable"}},{"name":"healthy","hostIds":[],"healthUrl":"http://localhost","unit":null,"createdAtMs":3,"health":{"status":"ok","atMs":1,"ms":2,"httpStatus":200,"reason":null,"checks":[{"name":"disk","status":"degraded"},{"name":"net","status":"down"}]}},{"name":"degraded","hostIds":[],"healthUrl":"http://localhost","unit":null,"createdAtMs":4,"health":{"status":"degraded","atMs":1,"ms":2,"httpStatus":null,"reason":"slow","checks":[]},"latestDeployment":{"status":"unexpected"}},{"name":"down","hostIds":[],"healthUrl":"http://localhost","unit":null,"createdAtMs":5,"health":{"status":"down","atMs":1,"ms":2,"httpStatus":503,"reason":null,"checks":[]},"latestDeployment":{"status":"available","versions":[],"deployment":{"id":"00000000-0000-4000-8000-0000000000aa","atMs":6,"source":"marker","message":"a\nb","versions":[{"id":"v1","percentage":100}],"deferred":false}}}]}"""
+  for machine in [false, true] { services_pair(body, machine) }
+}
+
 test unicode_service_table_matches_node {
   let body = """{"services":[{"name":"😀-worker","hostIds":[],"healthUrl":"https://example.test/😀 ","unit":"😀.service","createdAtMs":1,"health":{"status":"degraded","atMs":1,"ms":0,"httpStatus":200,"reason":null,"checks":[]}}]}"""
   services_pair(body, false)
