@@ -1,26 +1,32 @@
-# Offline runner health projection
+# Replay runner observations offline
 
-`runner-health.xsh` is an experimental offline projection of the runner health
-response. It reads a synthetic JSON file and emits a JSON object containing the
-HTTP status and body. It does not serve requests or run in production.
+Run the XSH programs on synthetic JSON files. Neither program contacts GitHub,
+reads credentials or changes the production observer.
 
-The input has `now` in monotonic milliseconds and `sample`, either null or an
-object with `at` and `result`. The result must contain `ok`, `reason` (use an
-empty string when absent), `pending`, `verified`, `disconnected`, `queued`,
-`queued_by_lane`, and `stalled`. This normalized input is narrower than the
-live observer's result: controller-only and missing fields need adaptation
-before it can replace the server. Lane names in this replay are ASCII. XSH's
-JSON parser rejects duplicate keys that JavaScript accepts. The projection
-preserves lane insertion order in the GitHub detail.
+`runner-health.xsh` takes a monotonic timestamp `now` in milliseconds and a
+`sample`. The sample can be null or an object with `at` and `result`.
+The result requires `ok`. The optional fields include `reason`, `pending`,
+`verified`, `disconnected`, `queued`, `queued_by_lane` and `stalled`.
+An absent queue count means the observation omitted demand. An explicit null
+means demand is unknown. The response preserves lane order in the GitHub
+detail and reports missing observations and samples older than 30 seconds
+as degraded.
 
-Run the differential test from the repository root:
+`runner-queue.xsh` takes a `lane`, its runner `labels` and the recorded API
+`pages`. Each page supplies the repository `repo`, request `path` and
+`result`. The replay verifies pagination and applies the trusted workflow,
+ref and runner filters before returning the pending jobs. It accepts UTC
+timestamps ending in `Z`. It rejects other date forms accepted by JavaScript,
+duplicate JSON keys, files over 4 MiB, more than 2,000 pages or more than
+100 repositories.
+
+Run both comparisons from the repository root with the pinned Node and XSH
+executables on the path.
 
 ```sh
-node --experimental-strip-types --test deploy/observer/runner-health.test.mts
+node --experimental-strip-types --test deploy/observer/runner-health.test.mts deploy/observer/runner-queue.test.mts
 ```
 
-The test supplies synthetic samples to both the XSH projection and the existing
-JavaScript HTTP server. It covers stale and controller failures, degraded checks,
-redaction, ordering and truncation. It does not exercise collection, queue scan
-timing, webhook delivery, provisioning, or rollback. Those remain necessary
-before changing the caller or retiring Node.
+The tests use the JavaScript health server, runner checks and queue reader as
+independent controls. Live collection, scan timing, webhook delivery,
+provisioning and rollback still require qualification before retiring Node.
