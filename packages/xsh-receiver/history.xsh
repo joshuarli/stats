@@ -4,13 +4,37 @@ use sample_record
 type Host = {collection: Str?}
 type Collection = {sampleIntervalMs: Int}
 type Row = {at_ms: Int, delta: Str, payload: Str}
-type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?}
-type Delta = {intervalMs: Int, cpu: sample_record.Cpu?}
+enum Pressure { Normal, Warn, Critical }
+type Memory = {total: Str, available: Str, swapTotal: Str, swapFree: Str, swapIn: Str?, swapOut: Str?, pressure: Str?}
+type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: Memory?}
+type Swap = {swapIn: Str, swapOut: Str}
+type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: Swap?}
 type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 
 pure number(value: Str, total: Float) -> Result[Float, Error] {
   let share = value as Float / total * 100.0
   Ok((share * 1000.0 + 0.5).floor().float() / 1000.0)
+}
+
+pure counter(value: Str) -> Result[Float, Error] {
+  fail "invalid memory counter" unless rx"^(0|[1-9][0-9]{0,19})$".matches(value)
+  fail "invalid memory counter" if value.byte_len() == 20 and value > "18446744073709551615"
+  Ok(value as Float)
+}
+
+pure rounded(value: Float) -> Float {
+  return value when value >= 4503599627370496.0 or value <= -4503599627370496.0
+  return value when value == value.floor().float()
+  (value * 1000.0 + 0.5).floor().float() / 1000.0
+}
+
+pure pressure_level(value: Str) -> Result[Pressure, Error] {
+  match value {
+    "normal" => Ok(.Normal)
+    "warn" => Ok(.Warn)
+    "critical" => Ok(.Critical)
+    else => fail "invalid memory pressure"
+  }
 }
 
 pure column(name: Str, is_byte: Bool, values: List[Float?]) -> Column {
@@ -78,14 +102,32 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
   var load_one: List[Float?] = []
   var load_five: List[Float?] = []
   var load_fifteen: List[Float?] = []
+  var memories: List[Float?] = []
+  var mem_total: List[Float?] = []
+  var mem_available: List[Float?] = []
+  var mem_swap_used: List[Float?] = []
+  var mem_swap_in: List[Float?] = []
+  var mem_swap_out: List[Float?] = []
+  var pressures: List[Float?] = []
+  var pressure_warn: List[Float?] = []
+  var pressure_critical: List[Float?] = []
   for i in range(loaded.rows.len()) {
     guard i % stride == 0 else { continue }
     let row = loaded.rows[i]
-    let delta = json.decode(row.delta)?.require(Delta)?
+    let raw_delta = json.decode(row.delta)?
+    let delta = raw_delta.require(Delta)?
+    let delta_fields = raw_delta.require(Record)?
+    fail "invalid swap delta" if "swap" in delta_fields and delta.swap == null
+    if delta.swap != null {
+      let _ = delta_fields.get("swap")?.require_exact(Swap)?
+      let _ = counter(delta.swap.swapIn)?
+      let _ = counter(delta.swap.swapOut)?
+    }
     let raw = json.decode(row.payload)?
     let sample = raw.require_exact(Sample)?
     let fields = raw.require(Record)?
     fail "invalid load" if "load" in fields and sample.load == null
+    fail "invalid memory" if "mem" in fields and sample.mem == null
     ats += [row.at_ms.float()]
     let covered = if has_collection and delta.intervalMs > interval { interval } else { delta.intervalMs }
     coverage += [covered.float()]
@@ -119,6 +161,36 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
       load_five += [sample_record.load_number(load.five)?]
       load_fifteen += [sample_record.load_number(load.fifteen)?]
     }
+    if sample.mem == null {
+      memories += [null]; mem_total += [null]; mem_available += [null]; mem_swap_used += [null]
+      mem_swap_in += [null]; mem_swap_out += [null]
+      pressures += [null]; pressure_warn += [null]; pressure_critical += [null]
+    } else {
+      let mem = sample.mem
+      let raw_mem = fields.get("mem")?.require(Record)?
+      fail "invalid memory" if ("swapIn" in raw_mem and mem.swapIn == null) or ("swapOut" in raw_mem and mem.swapOut == null) or ("pressure" in raw_mem and mem.pressure == null)
+      if mem.swapIn != null { let _ = counter(mem.swapIn)? }
+      if mem.swapOut != null { let _ = counter(mem.swapOut)? }
+      memories += [1.0]
+      mem_total += [counter(mem.total)?]
+      mem_available += [counter(mem.available)?]
+      mem_swap_used += [counter(mem.swapTotal)? - counter(mem.swapFree)?]
+      if delta.swap != null and delta.intervalMs > 0 {
+        let swap = delta.swap
+        mem_swap_in += [rounded(counter(swap.swapIn)? * 1000.0 / delta.intervalMs.float())]
+        mem_swap_out += [rounded(counter(swap.swapOut)? * 1000.0 / delta.intervalMs.float())]
+      } else {
+        mem_swap_in += [null]; mem_swap_out += [null]
+      }
+      if mem.pressure == null {
+        pressures += [null]; pressure_warn += [null]; pressure_critical += [null]
+      } else {
+        let level = pressure_level(mem.pressure)?
+        pressures += [1.0]
+        pressure_warn += [if level == .Normal { 0.0 } else { 100.0 }]
+        pressure_critical += [if level == .Critical { 100.0 } else { 0.0 }]
+      }
+    }
   }
   let columns: List[Column] = collect {
     if ! ats.is_empty() {
@@ -136,6 +208,15 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
         column("load.one", false, load_one),
         column("load.five", false, load_five),
         column("load.fifteen", false, load_fifteen),
+        column("mem", true, memories),
+        column("mem.total", false, mem_total),
+        column("mem.available", false, mem_available),
+        column("mem.swapUsed", false, mem_swap_used),
+        column("mem.swapInBytesPerSec", false, mem_swap_in),
+        column("mem.swapOutBytesPerSec", false, mem_swap_out),
+        column("mem.pressure", true, pressures),
+        column("mem.pressure.warnPct", false, pressure_warn),
+        column("mem.pressure.criticalPct", false, pressure_critical),
       ] {
         var found = false
         for value in item.values { if value != null { found = true } }

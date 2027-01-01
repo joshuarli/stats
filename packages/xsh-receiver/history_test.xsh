@@ -91,3 +91,65 @@ process.stdout.write(Buffer.from(frame).toString('hex'));
     assert history.summary(database, "host", 3615000)?.hex() == no_load_expected
   }
 }
+
+test memory_history_matches_node_from_sql {
+  tempdir dir {
+    let database = dir / "memory.sqlite"
+    with db = sqlite.open(database)? {
+      let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
+      let _ = db.execute("CREATE TABLE samples (host_id TEXT, at_ms INTEGER, mono_ms INTEGER, delta TEXT, payload TEXT)")?
+      let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
+      let values = [
+        """{"atMs":"3601000","mem":{"total":"18446744073709551615","available":"9007199254740993","swapTotal":"9007199254740993","swapFree":"9007199254740992","swapIn":"2","swapOut":"3","pressure":"normal"}}""",
+        """{"atMs":"3602000"}""",
+        """{"atMs":"3603000","mem":{"total":"4096","available":"7","swapTotal":"100","swapFree":"99","pressure":"warn"}}""",
+        """{"atMs":"3604000","mem":{"total":"0","available":"1","swapTotal":"1","swapFree":"9","pressure":"critical"}}""",
+        """{"atMs":"3605000","mem":{"total":"1","available":"1","swapTotal":"0","swapFree":"0"}}""",
+      ]
+      let deltas = [
+        """{"intervalMs":1000,"swap":{"swapIn":"18446744073709551615","swapOut":"1"},"disks":{},"nets":{}}""",
+        """{"intervalMs":1000,"disks":{},"nets":{}}""",
+        """{"intervalMs":3000,"swap":{"swapIn":"1","swapOut":"2"},"disks":{},"nets":{}}""",
+        """{"intervalMs":0,"swap":{"swapIn":"8","swapOut":"9"},"disks":{},"nets":{}}""",
+        """{"intervalMs":16000,"swap":{"swapIn":"1","swapOut":"2"},"disks":{},"nets":{}}""",
+      ]
+      for i in range(values.len()) {
+        let _ = db.execute("INSERT INTO samples VALUES (?, ?, ?, ?, ?)", ["host", 3601000 + i * 1000, i, deltas[i], values[i]])?
+      }
+    }
+    let source = r"""
+import {DatabaseSync} from 'node:sqlite';
+import {rowPoints} from './cloudflare/src/aggregate.ts';
+import {hostHistoryColumns, encodeHostHistory} from './cloudflare/src/history-frame.ts';
+const db = new DatabaseSync(process.argv[1], {readOnly: true});
+const rows = db.prepare('SELECT payload, delta FROM samples WHERE host_id = ? ORDER BY at_ms, mono_ms').all('host');
+const points = rows.map(row => rowPoints({sample: JSON.parse(row.payload), delta: JSON.parse(row.delta)}).summary);
+const frame = encodeHostHistory(hostHistoryColumns({hostId: 'host', range: '1h', kind: 'summary', fromMs: 15000, toMs: 3615000, resolution: 'raw', stepMs: 15000, points}));
+process.stdout.write(Buffer.from(frame).toString('hex'));
+"""
+    let expected = run.text node --input-type=module -e $source $database
+    assert history.summary(database, "host", 3615000)?.hex() == expected
+    with db = sqlite.open(database)? {
+      for invalid in [
+        """{"mem":null}""",
+        """{"mem":{"total":"01","available":"0","swapTotal":"0","swapFree":"0"}}""",
+        """{"mem":{"total":"18446744073709551616","available":"0","swapTotal":"0","swapFree":"0"}}""",
+        """{"mem":{"total":"1","available":"0","swapTotal":"0","swapFree":"0","pressure":"unknown"}}""",
+        """{"mem":{"total":"1","available":"0","swapTotal":"0","swapFree":"0","pressure":null}}""",
+        """{"mem":{"total":"1","available":"0","swapTotal":"0","swapFree":"0","swapIn":null}}""",
+        """{"mem":{"total":"1","available":"0","swapTotal":"0","swapFree":"0","extra":true}}""",
+      ] {
+        let _ = db.execute("UPDATE samples SET payload = ? WHERE mono_ms = 0", [invalid])?
+        assert history.summary(database, "host", 3615000) is Err(_)
+      }
+      let _ = db.execute("UPDATE samples SET payload = json_object('atMs', CAST(at_ms AS TEXT))")?
+      for invalid in ["""{"intervalMs":0,"swap":null}""", """{"intervalMs":0,"swap":{"swapIn":"-1","swapOut":"0"}}"""] {
+        let _ = db.execute("UPDATE samples SET delta = ? WHERE mono_ms = 0", [invalid])?
+        assert history.summary(database, "host", 3615000) is Err(_)
+      }
+      let _ = db.execute("UPDATE samples SET delta = '{\"intervalMs\":1000,\"disks\":{},\"nets\":{}}'")?
+    }
+    let no_memory = run.text node --input-type=module -e $source $database
+    assert history.summary(database, "host", 3615000)?.hex() == no_memory
+  }
+}
