@@ -2,6 +2,50 @@ use delta
 
 type ReferenceCase = {previous: Str, current: Str, previous_mono_ms: Int, current_mono_ms: Int, expected: Str}
 
+test swap_and_cpu_deltas_match_node_independently {
+  let source = r"""
+import { computeDelta } from './cloudflare/src/delta.ts';
+import { readdirSync, readFileSync } from 'node:fs';
+const cases = [];
+const add = (previous, current, previous_mono_ms = 10, current_mono_ms = 20) => {
+  cases.push({previous:JSON.stringify(previous),current:JSON.stringify(current),previous_mono_ms,current_mono_ms,expected:JSON.stringify(computeDelta(previous,current,current_mono_ms - previous_mono_ms))});
+};
+const cpu = {user:'1',system:'2',idle:'3',total:'6'};
+const mem = {total:'20',available:'10',swapTotal:'8',swapFree:'4',swapIn:'9',swapOut:'19'};
+const both = {cpu,mem};
+add(both, {cpu:{user:'2',system:'3',idle:'4',total:'9'},mem:{...mem,swapIn:'10',swapOut:'21'}});
+add(both, {cpu:{...cpu,user:'0'},mem:{...mem,swapIn:'10',swapOut:'21'}});
+add(both, {cpu:{...cpu,user:'2'},mem:{...mem,swapIn:'8',swapOut:'21'}});
+add(both, both, 20, 20);
+add(both, both, 20, 10);
+for (const key of ['swapIn','swapOut']) {
+  const absent = {...mem}; delete absent[key];
+  add({mem:absent}, {mem}); add({mem}, {mem:absent});
+  add({mem:{...mem,[key]:'0'}}, {mem:{...mem,[key]:'18446744073709551615'}});
+  add({mem:{...mem,[key]:'18446744073709551614'}}, {mem:{...mem,[key]:'18446744073709551615'}});
+  add({mem}, {mem:{...mem,[key]:'0'}});
+}
+add({}, {mem}); add({mem}, {}); add({cpu}, {mem}); add({mem}, {cpu});
+for (const name of readdirSync('fixtures/v2/sources').filter(name => name.endsWith('.json'))) {
+  const samples = JSON.parse(readFileSync(`fixtures/v2/sources/${name}`)).samples ?? [];
+  for (let i = 1; i < samples.length; i++) {
+    const project = sample => ({...(sample.cpu === undefined ? {} : {cpu:sample.cpu}),...(sample.mem === undefined ? {} : {mem:sample.mem})});
+    add(project(samples[i-1]),project(samples[i]),Number(samples[i-1].monoMs),Number(samples[i].monoMs));
+  }
+}
+process.stdout.write(JSON.stringify(cases));
+"""
+  let file = module.path()
+  assert file != null
+  let root = file.parent().parent().parent()
+  let output = cd (root) { run.text node --input-type=module -e $source }?
+  let cases = json.decode(output)?.require(List[ReferenceCase])?
+  assert cases.len() > 20
+  for item in cases {
+    assert delta.compute(item.previous, item.current, item.previous_mono_ms, item.current_mono_ms)? == item.expected
+  }
+}
+
 test corpus_matches_node_compute_delta {
   let source = r"""
 import { readdirSync, readFileSync } from 'node:fs';
