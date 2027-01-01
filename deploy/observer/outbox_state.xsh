@@ -91,12 +91,12 @@ export proc reconstruct(dir: Path) -> Result[Snapshot, Error] {
 ## Append a change to the local outbox.
 ## Delivery only marks runner alerts pending; this operation sends nothing.
 export proc transition(dir: Path, condition: Str, failed: Bool, runner_delivery: Bool, at: Str, id: Str?) -> Result[Unit, Error] {
-  guard dir.exists(follow_symlinks: false)? and dir.metadata()?.kind == "dir" else { fail "invalid outbox directory" }
+  guard dir.exists(follow_symlinks: false) and dir.is_dir() else { fail "invalid outbox directory" }
   let lock = fs.lock(dir)?
   defer fs.unlock(lock)
   let before = read_state(dir)?
-  return Ok() when (condition in before.snapshot.open) == failed
-  fail "invalid alert time" unless valid_at(at)?
+  return when condition in before.snapshot.open == failed
+  fail "invalid alert time" unless valid_at(at)
   let runner: Result[Runner, Error] = condition.require()
   let pending = runner_delivery and runner is Ok(_)
   let action: Transition = if failed { .Open } else { .Resolve }
@@ -104,16 +104,16 @@ export proc transition(dir: Path, condition: Str, failed: Bool, runner_delivery:
   var record: Map[Any] = {at, condition, transition: action, delivery}
   if pending {
     guard let value = id else { fail "missing alert id" }
-    validate_delivery(DeliveryRecord(id: value, at:))?
+    validate_delivery(DeliveryRecord(id: value, at:))
     fail "alert id already used" if value in before.used_ids
     delivery = .Pending
     record = {at, condition, transition: action, delivery, id: value}
   }
   let file = dir / "alerts.jsonl"
   fail "too many records" if before.alert_count >= 10000
-  let old_size = if file.exists(follow_symlinks: false)? { file.metadata()?.size } else { 0 }
+  let old_size = if file.exists(follow_symlinks: false) { file.metadata()?.size } else { 0 }
   let size = (json.encode(record)? + "\n").byte_len()
   fail "outbox too large" if old_size > 4MiB - size
-  evidence.append_durable(file, record)?
+  evidence.append_durable(file, record)
   Ok()
 }
