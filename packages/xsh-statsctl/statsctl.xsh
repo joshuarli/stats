@@ -1,5 +1,6 @@
 ##! Read project and CPU data through a local authenticated Stats proxy.
 use discovery
+use help
 
 type Counters = {user: Str, system: Str, idle: Str, total: Str}
 type Sample = {atMs: Str, seq: Str, cpu: Counters}
@@ -29,6 +30,8 @@ proc latest(port: Int, host: Str) [net, error, io] {
   }
   print f"{host} at_ms={atMs} seq={seq} CPU ticks user={cpu.user} system={cpu.system} idle={cpu.idle} total={cpu.total}"
 }
+
+if let status = help.dispatch(args)? { exit status }
 
 if ! args.is_empty() and args[0] in ["projects", "hosts", "deployments", "services"] {
   var name: Str? = null
