@@ -1,6 +1,6 @@
 use std::process::Command;
 
-/// The link stubs list no symbols, so only a launch proves that the system has them all.
+/// The link stubs promise symbols; only a launch proves that the running system has them all.
 #[test]
 fn the_program_launches_and_draws_a_view() {
     let output = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("ram.png");
