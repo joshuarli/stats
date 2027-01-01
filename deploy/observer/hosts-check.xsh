@@ -30,9 +30,7 @@ export pure interpret(code_ok: Bool, data: Bytes) -> Result[Observation, Error] 
   Ok(Observation(ok:, wire:))
 }
 
-## Invoke the owned statsctl executable with fixed arguments and a bounded deadline.
-export proc check(executable: Path, hosts: Str, timeout: Duration = 60s) [process, error] -> Result[Observation, Error] {
-  let command = process.command_argv(executable, [executable.display(), "check", "hosts", "--hosts", hosts, "--json"], stderr: p"/dev/null", timeout:)
+proc capture(command: Command) -> Result[Observation, Error] {
   let captured = process.capture(command, max_output: 262144)
   if let Err(problem) = captured {
     return Err(problem) when problem is Canceled
@@ -40,4 +38,16 @@ export proc check(executable: Path, hosts: Str, timeout: Duration = 60s) [proces
   }
   let result = captured?
   interpret(result.status.ok, result.stdout)
+}
+
+## Invoke the owned statsctl executable with fixed arguments and a bounded deadline.
+export proc check(executable: Path, hosts: Str, timeout: Duration = 60s) [process, error] -> Result[Observation, Error] {
+  capture(process.command_argv(executable, [executable.display(), "check", "hosts", "--hosts", hosts, "--json"], stderr: p"/dev/null", timeout:))
+}
+
+## Invoke the XSH statsctl source against an explicitly selected loopback origin.
+export proc check_xsh(runtime: Path, script: Path, origin: Str, hosts: Str, timeout: Duration = 60s) [process, error] -> Result[Observation, Error] {
+  guard rx"\Ahttp://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}\z".matches(origin) and (origin.split(":")[2].parse_int() ?? 0) <= 65535 else { fail "invalid loopback origin" }
+  let args = [runtime.display(), script.display(), "--", "check", "hosts", "--hosts", hosts, "--json", "--origin", origin]
+  capture(process.command_argv(runtime, args, stderr: p"/dev/null", timeout:))
 }
