@@ -79,8 +79,13 @@ test failed_receipt_preserves_pending [fs, process, env, net, time, error] { |ct
   let script = root / "failed-append.xsh"
   script.write(FAILED_APPEND)
   let xsh = process.which("xsh")?
-  let setpriv = process.which("setpriv")?
-  let attempt = process.capture(process.command_argv(setpriv, [setpriv, p"--bounding-set=-dac_override,-dac_read_search", xsh, script, p"--", root], env: {PATH: e"PATH"}, env_clear: true, timeout: 10s))?
+  let command = if applet.current_euid() == 0 and system.uname()?.sysname == "Linux" {
+    let setpriv = process.which("setpriv")?
+    [setpriv, p"--bounding-set=-dac_override,-dac_read_search", xsh, script, p"--", root]
+  } else {
+    [xsh, script, p"--", root]
+  }
+  let attempt = process.capture(process.command_argv(command[0], command, env: {PATH: e"PATH"}, env_clear: true, timeout: 10s))?
   assert attempt.status.ok, attempt.stderr as Str
   assert receipts.read_text()? == "" and outbox.reconstruct(root)?.pending[0].id == A
   receipts.remove()
