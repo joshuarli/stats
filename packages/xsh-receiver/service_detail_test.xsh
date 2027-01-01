@@ -67,7 +67,10 @@ test queries_and_missing_service_precedence {
         assert response.status == (if query in ["", "?", "?&", "?&&"] { 200 } else { 400 })
       }
     }
-    assert service_detail.response(database, "/api/v1/services/web", NOW) is Err(_)
+    assert compare(database, "/api/v1/services/missing")?.status == 404
+    for query in ["", "?", "?ignored=1&x=2"] {
+      assert compare(database, f"/api/v1/services/web{query}")?.status == 200
+    }
     assert service_detail.response(database, "/api/v1/services/web/deployments", 9007199254740992) is Err(_)
     assert service_detail.response(root.host_path()? / "missing.db", "/api/v1/services/web/deployments", NOW) is Err(_)
   }
@@ -190,5 +193,49 @@ test database_failure_responses {
     }
     assert compare(database, "/api/v1/services/web/deployments?invalid=1")?.status == 400
     assert compare(database, "/api/v1/services/missing/health/transitions")?.status == 404
+  }
+}
+
+test service_detail_and_health_match_node {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let database = setup(root)?
+    with db = sqlite.open(database, mode: .ReadWrite)? {
+      let _ = db.execute("INSERT INTO services(name,token_hash,host_ids,health_url,unit,created_at_ms,expected_producers,lifecycle) VALUES ('web','synthetic',' [\"h_1\", \"h_2\"] ','http://127.0.0.1/health','req.s',1,3,'continuous'),('finite','synthetic','[]',NULL,NULL,2,NULL,'finite')")?
+      let _ = db.execute("INSERT INTO service_probe_results(service,status,http_status,latency_ms,at_ms,checks,reason) VALUES ('web','degraded',503,9,123,?, 'synthetic')", [r"""{"b":[{"status":"degraded"}],"a":null}"""])?
+      let _ = db.execute("BEGIN")?
+      let bucket = (NOW / 300000) * 300000
+      for i in range(13) {
+        let at = bucket - i * 300000
+        let _ = db.execute("INSERT INTO project_samples(project,metric,bucket_ms,value) VALUES ('service:web','probe.health.up',?,?),('service:web','probe.health.ms',?,?)", [at, if i % 3 == 0 { 0 } else { 1 }, at, i])?
+      }
+      let hour = (NOW / 3600000) * 3600000
+      for i in range(12) {
+        let at = hour - i * 3600000
+        let _ = db.execute("INSERT INTO project_hours(project,metric,hour_ms,value) VALUES ('service:web','probe.health.up',?,?),('service:web','probe.health.ms',?,?)", [at, 1, at, 2 + i])?
+      }
+      let _ = db.execute("COMMIT")?
+    }
+    let detail = compare(database, "/api/v1/services/web?ignored=1")?
+    assert json.encode(json.decode(detail.body as Str)?)? == json.encode(json.decode(r"""{"name":"web","hostIds":["h_1","h_2"],"healthUrl":"http://127.0.0.1/health","unit":"req.s","expectedProducers":3,"createdAtMs":1,"health":{"status":"degraded","httpStatus":503,"ms":9,"atMs":123,"checks":{"b":[{"status":"degraded"}],"a":null},"reason":"synthetic"}}""")?)?
+    let finite = compare(database, "/api/v1/services/finite")?
+    assert json.encode(json.decode(finite.body as Str)?)? == json.encode(json.decode(r"""{"name":"finite","hostIds":[],"healthUrl":null,"unit":null,"lifecycle":"finite","createdAtMs":2,"health":{"status":"unprobed"}}""")?)?
+    for query in [
+      f"?fromMs={NOW - 3600000}&toMs={NOW}",
+      f"?toMs={NOW}&fromMs={NOW - 86400000}",
+      f"?fromMs={NOW - 2592000000}&toMs={NOW}",
+      f"?fromMs={NOW - 8 * 86400000}&toMs={NOW}",
+    ] {
+      let _ = compare(database, f"/api/v1/services/web/health{query}")?
+    }
+    for query in [
+      "", "?", "?fromMs=1", f"?fromMs={NOW}&toMs={NOW}", f"?fromMs={NOW + 1}&toMs={NOW}",
+      f"?fromMs={NOW - 1}&toMs={NOW}&x=1", f"?fromMs={NOW - 1}&fromMs={NOW - 2}&toMs={NOW}",
+      "?fromMs=&toMs=", "?fromMs=1.5&toMs=2", "?fromMs=9007199254740992&toMs=9007199254740993",
+      "?fromMs=1_0&toMs=2", "?fromMs=NaN&toMs=2", "?fromMs=0x10&toMs=0x20",
+    ] {
+      assert compare(database, f"/api/v1/services/web/health{query}")?.status == 400
+    }
+    assert compare(database, "/api/v1/services/missing/health?fromMs=1&toMs=2")?.status == 404
+    assert compare(database, "/api/v1/services/web/health?fromMs=https://x&toMs=2")?.status == 400
   }
 }

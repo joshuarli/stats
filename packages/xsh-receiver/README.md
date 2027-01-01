@@ -16,6 +16,10 @@ Node retains production write authority and the resource collector stays in Rust
   `GET /api/v1/services` return JSON. The host list includes freshness and
   observed cadence. The service list includes the latest retained deployment
   and probe result. Each list reads one SQLite snapshot.
+- Authenticated gateway requests to `GET /api/v1/services/<name>` return the
+  service with its current probe result, `/health` returns the bounded health
+  history bars, `/deployments` returns retained deployment markers and
+  `/health/transitions` returns probe state changes.
 - `GET /api/v1/hosts/<id>/history` checks the gateway identity and returns
   a binary STC1 frame. The default is a one-hour summary. The first value
   of a repeated parameter wins. The supported values for `kind` are
