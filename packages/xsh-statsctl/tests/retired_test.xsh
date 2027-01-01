@@ -25,7 +25,7 @@ test retired_page_preserves_cursor_and_validates_every_row {
 test retired_request_uses_loopback_and_returns_a_page {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
-  let options = ["hosts", "--retired", "--name", "a & b", "--limit", "2", "--before", "x/y", "--origin", origin]
+  let options = ["hosts", "--retired", "--name", "a & b!~'()*-._", "--limit", "2", "--before", "x/y", "--origin", origin]
   for machine in [false, true] {
     let flags = if machine { [@options, "--json"] } else { options }
     let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @flags]),
@@ -41,7 +41,7 @@ test retired_request_uses_loopback_and_returns_a_page {
         head = net.parse_request_head(request)?
       }
       assert head != null
-      assert head.target == "/api/v1/hosts/retired?name=a+%26+b&limit=2&before=x%2Fy"
+      assert head.target == "/api/v1/hosts/retired?name=a+%26+b%21%7E%27%28%29*-._&limit=2&before=x%2Fy"
       let body = """{"hosts":[{"hostId":"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"old","createdAtMs":1,"lastReceivedAtMs":null,"revoked":true,"online":false,"retired":{"atMs":2,"reason":"done"}}],"next":"cursor"}"""
       let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
       connection.send(bytes.from_text(response), timeout: 5s)
