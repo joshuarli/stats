@@ -136,9 +136,10 @@ test empty_unknown_malformed_and_hour_failure {
       let actual = exchange(native, f"/api/v1/hosts/{unknown}/history?range=24h&kind=summary", fixture.NOW)?
       assert expected.status == 404 and actual.head.starts_with(b"HTTP/1.1 404 ") and actual.body == expected.body
       assert exchange(native, f"/api/v1/hosts/{fixture.HOST}/history?range=31d&kind=summary", fixture.NOW)?.head.starts_with(b"HTTP/1.1 400 ")
-      for target in [f"/api/v1/hosts/{fixture.HOST}/history?range=24h&kind=summary&extra=1", f"/api/v1/hosts/{fixture.HOST}/other/history?range=7d&kind=summary"] {
-        assert exchange(native, target, fixture.NOW)?.head.starts_with(b"HTTP/1.1 404 ")
-      }
+      let extra = exchange(native, f"/api/v1/hosts/{fixture.HOST}/history?range=24h&kind=summary&extra=1", fixture.NOW)?
+      assert extra.head.starts_with(b"HTTP/1.1 200 ") and extra.body == node_control.history_response(reference, .Day, fixture.NOW)?.body
+      let wrong_path = f"/api/v1/hosts/{fixture.HOST}/other/history?range=7d&kind=summary"
+      assert exchange(native, wrong_path, fixture.NOW)?.head.starts_with(b"HTTP/1.1 404 ")
       let minute = fixture.NOW / 60000 * 60000
       let invalid = f"""{{"v":1,"bucketMs":{minute},"samples":1,"coverageMs":0,"partial":true,"cpu":{{"user":"bad","system":"0","idle":"0","total":"1"}},"gauges":{{}},"psi":{{}},"disks":{{}},"nets":{{}},"filesystems":{{}}}}"""
       with db = sqlite.open(native, mode: .ReadWrite)? {

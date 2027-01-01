@@ -79,7 +79,9 @@ test six_hour_rejects_bad_paths_methods_and_unauthorized {
     assert exchange(database, valid, method: "POST")?.head.starts_with(b"HTTP/1.1 404 ")
     assert exchange(database, f"/api/v1/hosts/{fixture.HOST}/history?range=12h&kind=summary")?.head.starts_with(b"HTTP/1.1 400 ")
     assert exchange(database, f"/api/v1/hosts/{fixture.HOST}/history?range=6h&kind=disks")?.head.starts_with(b"HTTP/1.1 200 ")
-    for target in [f"/api/v1/hosts/{fixture.HOST}/extra/history?range=6h&kind=summary", f"/api/v1/hosts/{fixture.HOST}/history?range=6h&kind=summary&extra=1", "/api/v1/hosts/invalid/history?range=6h&kind=summary"] {
+    let extra = exchange(database, f"{valid}&extra=1")?
+    assert extra.head.starts_with(b"HTTP/1.1 200 ") and extra.body == exchange(database, valid)?.body
+    for target in [f"/api/v1/hosts/{fixture.HOST}/extra/history?range=6h&kind=summary", "/api/v1/hosts/invalid/history?range=6h&kind=summary"] {
       assert exchange(database, target)?.head.starts_with(b"HTTP/1.1 404 ")
     }
     let near_epoch = node_control.history_response(database, .SixHours, 21599999)?
