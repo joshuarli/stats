@@ -56,6 +56,13 @@ test unsupported_rows_and_profile_fail_inside_transaction {
     db.begin()
     assert rollups.rebuild(db, "host", [0]) is Err(_)
     db.rollback()
+    for uptime in ["", "-1", "01", "18446744073709551616"] {
+      let payload = f"""{{"seq":"1","atMs":"1","monoMs":"1","uptimeMs":"{uptime}"}}"""
+      let _ = db.execute("UPDATE samples SET payload = ?", [payload])?
+      db.begin()
+      assert rollups.rebuild(db, "host", [0]) is Err(_)
+      db.rollback()
+    }
     let _ = db.execute("UPDATE hosts SET collection = '{}' WHERE host_id = 'host'")?
     db.begin()
     assert rollups.rebuild(db, "host", [0]) is Err(_)
@@ -127,4 +134,51 @@ test boundary_rebuilds_match_node_after_late_sample_and_gap {
       db.rollback()
     }
   }
+}
+
+proc uptime_case(samples: List[Str]) {
+  with db = sqlite.memory()? {
+    let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
+    let _ = db.execute("CREATE TABLE samples (host_id TEXT, seq TEXT, at_ms INTEGER, mono_ms INTEGER, payload TEXT, delta TEXT)")?
+    let _ = db.execute("CREATE TABLE rollups (host_id TEXT, resolution TEXT, bucket_ms INTEGER, coverage_ms INTEGER, partial INTEGER, payload TEXT, PRIMARY KEY(host_id, resolution, bucket_ms))")?
+    let _ = db.execute("CREATE TABLE rollup_pending_hours (host_id TEXT, hour_ms INTEGER, PRIMARY KEY(host_id, hour_ms))")?
+    let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
+    let delta = """{"intervalMs":1000,"disks":{},"nets":{}}"""
+    var rows: List[Str] = []
+    for i in range(samples.len()) {
+      insert(db, f"{i}", 60000 + i, i, samples[i], delta)
+      rows += [f"""{{"sample":{samples[i]},"delta":{delta}}}"""]
+    }
+    let input = f"[{rows.join(",")}]"
+    let source = r"""
+import {rollupFromRaw} from './cloudflare/src/aggregate.ts';
+process.stdout.write(JSON.stringify(rollupFromRaw(JSON.parse(process.argv[1]), 60000, 60000, null)));
+"""
+    let expected = run.text node --input-type=module -e $source $input
+    db.begin()
+    rollups.rebuild(db, "host", [60000])
+    let actual = sqlite.rows(db, "SELECT payload, coverage_ms, partial FROM rollups")?.require(List[Row])?
+    assert actual.len() == 1 and actual[0].payload == expected
+    db.rollback()
+  }
+}
+
+test uptime_gauges_match_node_with_cpu_and_first_seen_order {
+  let empty = """{"seq":"0","atMs":"60000","monoMs":"0"}"""
+  let uptime = """{"seq":"1","atMs":"60001","monoMs":"1","uptimeMs":"12345"}"""
+  let cpu = """{"seq":"2","atMs":"60002","monoMs":"2","cpuCount":8,"cpu":{"user":"1","system":"2","idle":"3","total":"6"}}"""
+  let both = """{"seq":"3","atMs":"60003","monoMs":"3","uptimeMs":"67890","cpuCount":16,"cpu":{"user":"2","system":"3","idle":"4","total":"9"}}"""
+  uptime_case([empty, uptime, cpu, both])
+  uptime_case([cpu, uptime, both])
+  uptime_case([both])
+  uptime_case([empty])
+}
+
+test uptime_u64_and_large_sum_match_node {
+  let maximum = """{"seq":"1","atMs":"60000","monoMs":"1","uptimeMs":"18446744073709551615"}"""
+  let rounding = """{"seq":"2","atMs":"60001","monoMs":"2","uptimeMs":"9007199254740993"}"""
+  uptime_case([maximum, rounding])
+  var samples: List[Str] = []
+  for _ in range(60) { samples += [maximum] }
+  uptime_case(samples)
 }

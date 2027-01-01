@@ -1,10 +1,28 @@
-##! CPU-only minute rollups within an existing ingest transaction.
+##! CPU and uptime minute rollups within an existing ingest transaction.
 
 type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
-type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?, cpuCount: Int?}
+type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?}
 type Delta = {intervalMs: Int, cpu: Cpu?, disks: Map[Any], nets: Map[Any]}
 type Raw = {payload: Str, delta: Str}
 type Host = {collection: Str?}
+
+pure uptime_number(value: Str) -> Result[Float, Error] {
+  fail "invalid uptime" when value.is_empty() or value.byte_len() > 20
+  fail "invalid uptime" when value.byte_len() > 1 and value.starts_with("0")
+  for digit in bytes.from_text(value) { fail "invalid uptime" when digit < 48 or digit > 57 }
+  fail "invalid uptime" when value.byte_len() == 20 and value > "18446744073709551615"
+  Ok(value as Float)
+}
+
+pure number_json(value: Float) -> Str {
+  let digits = f"{value}"
+  if digits.byte_len() <= 21 { return digits }
+  var end = digits.byte_len()
+  while end > 1 and digits[end - 1..end] == "0" { end -= 1 }
+  let exponent = digits.byte_len() - 1
+  if end == 1 { return f"{digits[0..1]}e+{exponent}" }
+  f"{digits[0..1]}.{digits[1..end]}e+{exponent}"
+}
 
 pure add(a: Str, b: Str) -> Result[Str, Error] {
   var result = ""
@@ -39,8 +57,16 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   var cpu: Cpu? = null
   var cpu_count_sum = 0
   var cpu_count_samples = 0
+  var uptime_sum = 0.0
+  var uptime_samples = 0
+  var uptime_first = false
   for row in rows {
     let sample = json.decode(row.payload)?.require_exact(Sample)?
+    if sample.uptimeMs != null {
+      if uptime_samples == 0 and cpu_count_samples == 0 { uptime_first = true }
+      uptime_sum += uptime_number(sample.uptimeMs)?
+      uptime_samples += 1
+    }
     if sample.cpuCount != null {
       fail "invalid cpu count" if sample.cpuCount < 1 or sample.cpuCount > 4096
       fail "cpu count sum exceeds exact range" if cpu_count_sum > 9007199254740991 - sample.cpuCount
@@ -65,8 +91,14 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   }
   let partial_json = if partial { "true" } else { "false" }
   let count = rows.len()
-  var gauges = "{}"
-  if cpu_count_samples > 0 { gauges = f"""{{\"cpuCount\":{{\"sum\":{cpu_count_sum},\"count\":{cpu_count_samples}}}}}""" }
+  var fields: List[Str] = []
+  let uptime_value = number_json(uptime_sum)
+  let uptime_gauge = f"""\"uptimeMs\":{{\"sum\":{uptime_value},\"count\":{uptime_samples}}}"""
+  let cpu_gauge = f"""\"cpuCount\":{{\"sum\":{cpu_count_sum},\"count\":{cpu_count_samples}}}"""
+  if uptime_first and uptime_samples > 0 { fields += [uptime_gauge] }
+  if cpu_count_samples > 0 { fields += [cpu_gauge] }
+  if !uptime_first and uptime_samples > 0 { fields += [uptime_gauge] }
+  let gauges = f"{{{fields.join(",")}}}"
   let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json},\"gauges\":{gauges},\"psi\":{{}},\"disks\":{{}},\"nets\":{{}},\"filesystems\":{{}}}}"""
   let partial_int = if partial { 1 } else { 0 }
   let _ = db.execute("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload", [host_id, bucket, coverage, partial_int, payload])?
