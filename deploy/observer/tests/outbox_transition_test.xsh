@@ -39,15 +39,15 @@ proc replay(ctx: TestContext, enabled: Bool) {
   let root = test.temp_dir(ctx, name: if enabled { "outbox-pending" } else { "outbox-local" })?
   let node_dir = root / "node"
   let xsh_dir = root / "xsh"
-  node_dir.mkdir()?
-  xsh_dir.mkdir()?
+  node_dir.mkdir()
+  xsh_dir.mkdir()
   let flag = if enabled { "true" } else { "false" }
   let node = process.which("node")?
   let xsh = process.which("xsh")?
-  let clean_env = {PATH: env.get("PATH")?}
-  let reference = process.capture(process.command_argv(node, [node.display(), "--input-type=module", "-e", NODE, node_dir.display(), flag], env: clean_env, env_clear: true, timeout: 10s))?
-  assert reference.status.ok, (reference.stderr as Str)
-  let expected = json.decode(reference.stdout.utf8()?)?.require(List[Any])?
+  let clean_env = {PATH: e"PATH"}
+  let reference = process.capture(process.command_argv(node, [node, p"--input-type=module", p"-e", fp"{NODE}", node_dir, fp"{flag}"], env: clean_env, env_clear: true, timeout: 10s))?
+  assert reference.status.ok, reference.stderr as Str
+  let expected = json.decode(reference.stdout as Str)?.require(List[Any])?
   let events: List[Event] = [
     {condition: "health", failed: true}, {condition: "health", failed: true},
     {condition: "smolrunners", failed: true}, {condition: "smolrunners", failed: true},
@@ -59,20 +59,20 @@ proc replay(ctx: TestContext, enabled: Bool) {
   var actual: List[Any] = []
   for i in range(events.len()) {
     let event = events[i]
-    outbox.transition(xsh_dir, event.condition, event.failed, enabled, DATE, ids[i])?
-    let readback = process.capture(process.command_argv(xsh, [xsh.display(), "deploy/observer/outbox.xsh", "--", xsh_dir.display()], env: clean_env, env_clear: true, timeout: 5s))?
+    outbox.transition(xsh_dir, event.condition, event.failed, enabled, DATE, ids[i])
+    let readback = process.capture(process.command_argv(xsh, [xsh, p"deploy/observer/outbox.xsh", p"--", xsh_dir], env: clean_env, env_clear: true, timeout: 5s))?
     assert readback.status.ok
-    let snapshot = json.decode(readback.stdout.utf8()?)?.require(Snapshot)?
+    let snapshot = json.decode(readback.stdout as Str)?.require(Snapshot)?
     let lines = (xsh_dir / "alerts.jsonl").read_text()?.split("\n")
-    let rows: List[Any] = collect { for line in lines { if !line.is_empty() { yield json.decode(line)? } } }
+    let rows: List[Any] = collect { for line in lines { yield json.decode(line)? unless line.is_empty() } }
     actual += [{open: snapshot.open, pending: snapshot.pending, rows}]
   }
   assert json.encode(actual)? == json.encode(expected)?
 }
 
 test transitions_match_node_and_restart [fs, process, env, net, time, error] { |ctx|
-  replay(ctx, false)?
-  replay(ctx, true)?
+  replay(ctx, false)
+  replay(ctx, true)
 }
 
 test transition_preserves_invalid_and_bounded_journals [fs, process, net, time, error] { |ctx|
@@ -81,10 +81,14 @@ test transition_preserves_invalid_and_bounded_journals [fs, process, net, time, 
   let missing = root / "missing"
   assert outbox.transition(missing, "health", true, false, DATE, null) is Err(_)
   assert !missing.exists()?
-  file.write("broken")?
+  let linked = root / "linked"
+  linked.symlink(to: root)
+  assert outbox.transition(linked, "health", true, false, DATE, null) is Err(_)
+  assert !file.exists()?
+  file.write("broken")
   assert outbox.transition(root, "health", true, false, DATE, null) is Err(_)
   assert file.read_text()? == "broken"
-  file.write("")?
+  file.write("")
   assert outbox.transition(root, "smolrunners", true, true, DATE, null) is Err(_)
   assert file.read_text()? == ""
   assert outbox.transition(root, "smolrunners", true, true, DATE, "invalid") is Err(_)
@@ -92,16 +96,16 @@ test transition_preserves_invalid_and_bounded_journals [fs, process, net, time, 
   assert outbox.transition(root, "health", true, false, "bad", null) is Err(_)
   assert file.read_text()? == ""
   let row = """{"condition":"health","transition":"open","delivery":"unconfigured"}\n"""
-  file.write(row.repeat(10000)?)?
+  file.write(row.repeat(10000)?)
   assert outbox.transition(root, "other", true, false, DATE, null) is Err(_)
   assert file.read_text()? == row.repeat(10000)?
 }
 
 test delivered_alerts_stay_cleared_after_new_transition [fs, process, net, time, error] { |ctx|
   let root = test.temp_dir(ctx, name: "outbox-delivered")?
-  outbox.transition(root, "smolrunners", true, true, DATE, ID)?
-  (root / "runner-delivered.jsonl").write(json.encode({id: ID, at: DATE})? + "\n")?
-  outbox.transition(root, "smolrunners", false, true, DATE, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")?
+  outbox.transition(root, "smolrunners", true, true, DATE, ID)
+  (root / "runner-delivered.jsonl").write(json.encode({id: ID, at: DATE})? + "\n")
+  outbox.transition(root, "smolrunners", false, true, DATE, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
   let snapshot = outbox.reconstruct(root)?
   assert snapshot.open.is_empty()
   assert snapshot.pending.len() == 1
@@ -113,14 +117,14 @@ test reused_pending_or_delivered_ids_never_append [fs, process, net, time, error
   let alerts = root / "alerts.jsonl"
   let receipts = root / "runner-delivered.jsonl"
   let receipt_only = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
-  outbox.transition(root, "smolrunners", true, true, DATE, ID)?
+  outbox.transition(root, "smolrunners", true, true, DATE, ID)
   let original = alerts.read_text()?
   let original_state = outbox.reconstruct(root)?
-  outbox.transition(root, "smolrunners", true, true, "invalid", ID)?
+  outbox.transition(root, "smolrunners", true, true, "invalid", ID)
   assert outbox.transition(root, "smolrunners-worker", true, true, DATE, ID) is Err(_)
   assert alerts.read_text()? == original and outbox.reconstruct(root)? == original_state
   let delivered = json.encode({id: ID, at: DATE})? + "\n" + json.encode({id: receipt_only, at: DATE})? + "\n"
-  receipts.write(delivered)?
+  receipts.write(delivered)
   let delivered_state = outbox.reconstruct(root)?
   assert outbox.transition(root, "smolrunners-worker", true, true, DATE, ID) is Err(_)
   assert outbox.transition(root, "smolrunners-worker", true, true, DATE, receipt_only) is Err(_)
@@ -131,11 +135,11 @@ test reused_pending_or_delivered_ids_never_append [fs, process, net, time, error
 test simultaneous_reuse_appends_only_once [fs, process, env, net, time, error] { |ctx|
   let root = test.temp_dir(ctx, name: "outbox-concurrent-id")?
   let script = root / "child.xsh"
-  script.write(CHILD)?
+  script.write(CHILD)
   let xsh = process.which("xsh")?
-  let clean_env = {PATH: env.get("PATH")?}
-  let first = process.spawn_duplex(process.command_argv(xsh, [xsh.display(), script.display(), "--", root.display(), "smolrunners"], env: clean_env, env_clear: true), lifetime: 10s)?
-  let second = process.spawn_duplex(process.command_argv(xsh, [xsh.display(), script.display(), "--", root.display(), "smolrunners-worker"], env: clean_env, env_clear: true), lifetime: 10s)?
+  let clean_env = {PATH: e"PATH"}
+  let first = process.spawn_duplex(process.command_argv(xsh, [xsh, script, p"--", root, p"smolrunners"], env: clean_env, env_clear: true), lifetime: 10s)?
+  let second = process.spawn_duplex(process.command_argv(xsh, [xsh, script, p"--", root, p"smolrunners-worker"], env: clean_env, env_clear: true), lifetime: 10s)?
   let a = wait first?
   let b = wait second?
   assert a.ok != b.ok
