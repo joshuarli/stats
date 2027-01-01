@@ -22,6 +22,9 @@ workflows:
     '.github/workflows/lint.yml':
         - 'actions/checkout@v7.0.1'
         - 'pnpm/setup@v3.2.0'
+    '.github/workflows/menu-bar-release.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'softprops/action-gh-release@v3.1.1'
     '.github/workflows/outside-watch.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/github-script@v9.0.0'
