@@ -6,6 +6,8 @@ use receiver
 const GATEWAY = "synthetic-gateway"
 
 type Reply = {head: Bytes, body: Bytes}
+type ListedHost = {hostId: Str, online: Bool}
+type Roster = {hosts: List[ListedHost]}
 
 proc exchange(database: Path, request: Bytes) -> Result[Reply, Error] {
   let listener = net.listen("127.0.0.1", 0)?
@@ -171,6 +173,33 @@ test seventh_request_matches_the_host_rate_limit_without_another_charge {
     assert refused.head.starts_with(b"HTTP/1.1 429 ")
     assert refused.head.find(b"\r\nRetry-After: 60\r\n") != null
     assert refused.body == bytes.from_text(json.encode({error: {code: "rate_limited", message: "host request rate exceeded"}})?)
+    assert fixture.snapshot(database)? == before
+  }
+}
+
+test roster_queries_require_the_gateway_and_see_new_samples {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let database = fixture.setup(root)?
+    let frame = fixture.oracle(.LinuxFrame, database)?
+    let receipt = exchange(database, post(frame, fixture.TOKEN, "application/vnd.stats.ingest.v2"))?
+    assert receipt.head.starts_with(b"HTTP/1.1 200 ")
+    let before = fixture.snapshot(database)?
+    let identity = f"Stats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n"
+    for path in ["/api/v1/hosts", "/api/v1/services"] {
+      let denied = exchange(database, bytes.from_text(f"GET {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {fixture.TOKEN}\r\n\r\n"))?
+      assert denied.head.starts_with(b"HTTP/1.1 401 ")
+      let other = exchange(database, bytes.from_text(f"GET {path}/ HTTP/1.1\r\nHost: localhost\r\n{identity}\r\n"))?
+      assert other.head.starts_with(b"HTTP/1.1 404 ")
+      let reply = exchange(database, bytes.from_text(f"GET {path}?ignored=1 HTTP/1.1\r\nHost: localhost\r\n{identity}\r\n"))?
+      assert reply.head.starts_with(b"HTTP/1.1 200 Response\r\nContent-Type: application/json\r\n")
+      if path == "/api/v1/hosts" {
+        let roster = json.decode(reply.body as Str)?.require(Roster)?
+        assert roster.hosts.len() == 1
+        assert roster.hosts[0].hostId == fixture.HOST and roster.hosts[0].online
+      } else {
+        assert reply.body == b"{\"services\":[]}"
+      }
+    }
     assert fixture.snapshot(database)? == before
   }
 }

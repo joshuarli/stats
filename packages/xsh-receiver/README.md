@@ -12,6 +12,10 @@ Node retains production write authority and the resource collector stays in Rust
   The receiver checks the frame and the host, applies admission and
   deduplication, writes samples and rollups in SQLite and returns an STA2
   acknowledgement. Wide counters retain their exact integer values.
+- Authenticated gateway requests to `GET /api/v1/hosts` and
+  `GET /api/v1/services` return JSON. The host list includes freshness and
+  observed cadence. The service list includes the latest retained deployment
+  and probe result. Each list reads one SQLite snapshot.
 - `GET /api/v1/hosts/<id>/history` checks the gateway identity and returns
   a binary STC1 frame. The default is a one-hour summary. The first value
   of a repeated parameter wins. The supported values for `kind` are

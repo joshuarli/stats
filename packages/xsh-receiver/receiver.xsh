@@ -4,8 +4,10 @@ use gateway
 use history
 use history_frame
 use history_window
+use host_list
 use meter
 use operation
+use service_list
 use storage
 use system_record
 use transport
@@ -132,6 +134,15 @@ pure history_query(request: transport.Request, now_ms: Int) -> HistoryQuery? {
 proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int) -> Result[Handled, Error] {
   guard gateway.authorized(request, secret) else {
     return Handled(response: problem(401, .Unauthorized, "gateway identity is required")?, work: null)
+  }
+  if request.method == "GET" {
+    let path = request.target.split("?")[0]
+    if path == "/api/v1/hosts" {
+      return Handled(host_list.response(database, request.target, now_ms)?, null)
+    }
+    if path == "/api/v1/services" {
+      return Handled(service_list.response(database, request.target, now_ms)?, null)
+    }
   }
   guard let selected = history_query(request, now_ms) else {
     return Handled(response: problem(404, .NotFound, "unsupported receiver route")?, work: null)
