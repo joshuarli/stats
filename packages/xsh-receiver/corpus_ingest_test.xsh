@@ -1,15 +1,18 @@
 use fixture
+use node_control
 use receiver
 
 type Reply = {head: Bytes, body: Bytes}
 enum OracleAction { Frame, Ingest }
 
 proc oracle(command: OracleAction, database: Path, name: Str) -> Result[Bytes, Error] {
-  let token_file = database.parent() / "token"
-  let action = match command { Frame => "frame", Ingest => "ingest" }
-  let result = run.capture --bytes node packages/xsh-receiver/oracle/corpus.ts $action $database $token_file $name
-  if !result.status.ok { fail "Node corpus oracle failed" }
-  Ok(result.stdout)
+  fail "unsupported corpus fixture" unless name in ["gpu-power", "linux-power", "services", "services-boundaries", "block-histogram"]
+  node_control.validate(database)
+  let frame = fp"fixtures/v2/frames/{name}.stb2".read_bytes()?
+  match command {
+    Frame => frame,
+    Ingest => node_control.ingest(database, frame)?,
+  }
 }
 
 proc exchange(database: Path, body: Bytes) -> Result[Reply, Error] {

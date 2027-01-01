@@ -1,4 +1,5 @@
 ##! Test fixtures for comparing the XSH receiver with the Node service on disk.
+use node_control
 
 ## Frozen receiver clock shared with the Node oracle.
 export const NOW = 1793510460000
@@ -13,23 +14,116 @@ export type Snapshot = {hosts: Str, samples: Str, versions: Str, rollups: Str, p
 ## Optional system facts encoded by the production Linux fixture.
 export enum Facts { Absent, Original, Changed }
 
+type Source = {samples: List[Any], system: Any?}
+type Sample = {seq: Str, monoMs: Str, load: Any, mem: Any, disks: Any, nets: Any}
+type Latest = {sample: Sample}
+type System = {system: Any}
+type DeltaRow = {delta: Str}
+
+proc linux_source(facts: Facts) -> Result[Str, Error] {
+  let path = if facts == .Absent { p"fixtures/v2/sources/linux-normal.json" } else { p"fixtures/v2/sources/linux-normal-system.json" }
+  let text = path.read_text()?
+  if facts == .Changed { text.replace("\"hostname\": \"threadripper\"", with: "\"hostname\": \"threadripper-replay\"") } else { text }
+}
+
+proc linux_frame(database: Path, facts: Facts) -> Result[Bytes, Error] {
+  let frame = node_control.call(.Encode, database, linux_source(facts)?)?
+  if facts != .Changed {
+    let expected = if facts == .Absent { p"fixtures/v2/frames/linux-normal.stb2" } else { p"fixtures/v2/frames/linux-normal-system.stb2" }
+    fail "Node frame differs from golden" unless frame == expected.read_bytes()?
+  }
+  frame
+}
+
+proc linux_sample(database: Path) {
+  let source = json.decode(linux_source(.Absent)?)?.require(Source)?
+  fail "missing Linux sample controls" if source.samples.len() < 2
+  let before = source.samples[-2]
+  let expected_raw = source.samples[-1]
+  let previous = before.require(Sample)?
+  let expected = expected_raw.require(Sample)?
+  let result = node_control.call(.Latest, database)?.utf8()?
+  let actual = json.decode(result)?.require(Latest)?.sample
+  fail "Node latest sample mismatch" unless json.encode(actual.load)? == json.encode(expected.load)? and json.encode(actual.mem)? == json.encode(expected.mem)? and json.encode(actual.disks)? == json.encode(expected.disks)? and json.encode(actual.nets)? == json.encode(expected.nets)?
+  let elapsed = expected.monoMs as Int - previous.monoMs as Int
+  let input = f"[{json.encode(before)?},{json.encode(expected_raw)?},{elapsed}]"
+  let delta = node_control.call(.Delta, database, input)?.utf8()?
+  with db = sqlite.open(database, mode: .ReadOnly)? {
+    let rows = sqlite.rows(db, "SELECT delta FROM samples WHERE host_id = ? AND seq = ?", [HOST, expected.seq])?.require(List[DeltaRow])?
+    fail "Node stored delta mismatch" unless rows.len() == 1 and json.encode(json.decode(rows[0].delta)?)? == json.encode(json.decode(delta)?)?
+  }
+}
+
+proc ingest(database: Path, frame: Bytes, expected: Str) -> Result[Bytes, Error] {
+  let ack = node_control.ingest(database, frame)?
+  fail "Node acknowledgment mismatch" unless ack.hex() == expected
+  ack
+}
+
+proc check_system(database: Path, facts: Facts) {
+  let expected = json.decode(linux_source(facts)?)?.require(Source)?.system
+  let actual = json.decode(node_control.call(.System, database)?.utf8()?)?.require(System)?.system
+  fail "Node system mismatch" unless json.encode(actual)? == json.encode(expected)?
+}
+
+proc replay(database: Path, frame: Bytes, first_ack: Str, duplicate_ack: Str, facts: Facts, linux: Bool) -> Result[Bytes, Error] {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let reference = setup(root)?
+    let initial = if linux and facts != .Absent { linux_frame(reference, .Original)? } else { frame }
+    let _ = ingest(reference, initial, first_ack)?
+    if linux and facts != .Absent { check_system(reference, .Original) }
+    if !linux or facts == .Absent {
+      fail "Node reference rows differ before replay" unless snapshot(database)? == snapshot(reference)?
+      let before = node_control.history(database)?
+      fail "Node reference history differs before replay" unless before == node_control.history(reference)?
+      let actual = ingest(database, frame, duplicate_ack)?
+      let _ = ingest(reference, frame, duplicate_ack)?
+      fail "Node reference rows differ after replay" unless snapshot(database)? == snapshot(reference)?
+      fail "Node history changed after duplicate" unless node_control.history(database)? == before
+      if linux { linux_sample(database) }
+      return actual
+    }
+    let actual = ingest(database, frame, duplicate_ack)?
+    let _ = ingest(reference, frame, duplicate_ack)?
+    fail "Node reference rows differ after system replay" unless snapshot(database)? == snapshot(reference)?
+    check_system(database, .Changed)
+    linux_sample(database)
+    fail "Node history differs after system replay" unless node_control.history(database)? == node_control.history(reference)?
+    actual
+  }?
+}
+
 ## Run the existing Node receiver against a private fixture database.
 export proc oracle(command: Str, database: Path, facts: Facts = .Absent) -> Result[Bytes, Error] {
-  let token_file = database.parent() / "token"
-  let args = match facts { Absent => [], Original => ["--system"], Changed => ["--changed-system"] }
-  let result = run.capture --bytes node packages/xsh-receiver/oracle/oracle.ts $command $database $token_file @args
-  if !result.status.ok { fail "Node oracle failed" }
-  Ok(result.stdout)
+  if facts != .Absent and !(command in ["linux-frame", "linux-ingest", "linux-replay"]) { fail "system facts unsupported for oracle command" }
+  match command {
+    "setup" => { let _ = node_control.call(.Setup, database)?; b"setup: ok\n" },
+    "history" => node_control.history(database)?,
+    "seed" => { let _ = ingest(database, p"fixtures/v2/frames/minimal.stb2".read_bytes()?, "5354413202010000")?; b"seed: ok\n" },
+    "replay" => { let _ = replay(database, p"fixtures/v2/frames/minimal.stb2".read_bytes()?, "5354413202010000", "5354413202000100", .Absent, false)?; b"replay: ok\n" },
+    "seed-multi" => { let _ = ingest(database, p"fixtures/v2/frames/partial-acceptance.stb2".read_bytes()?, "53544132020200020101808080808080801001")?; b"seed-multi: ok\n" },
+    "replay-multi" => { let _ = replay(database, p"fixtures/v2/frames/partial-acceptance.stb2".read_bytes()?, "53544132020200020101808080808080801001", "53544132020002020101808080808080801001", .Absent, false)?; b"replay-multi: ok\n" },
+    "linux-frame" => linux_frame(database, facts)?,
+    "linux-ingest" => {
+      let ack = linux_frame(database, facts)? |> ingest(database, _, "5354413202020000")?
+      linux_sample(database)
+      ack
+    },
+    "linux-replay" => {
+      let mode: Facts = if facts == .Absent { .Absent } else { .Changed }
+      linux_frame(database, mode)? |> replay(database, _, "5354413202020000", "5354413202000200", mode, true)?
+    },
+    else => fail "invalid oracle command",
+  }
 }
 
 ## Create and migrate an isolated database using the production schema.
 export proc setup(root: FsRoot) -> Result[Path, Error] {
   let dir = root.host_path()?
-  let token_file = dir / "token"
-  token_file.write(TOKEN, mode: 0o600)
+  node_control.prepare_token(dir)
   let database = dir / "host.db"
   let _ = oracle("setup", database)?
-  Ok(database)
+  database
 }
 
 ## Take a stable dump of the committed receiver rows.
