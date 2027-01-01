@@ -1,0 +1,89 @@
+##! Read the authenticated host roster from an already migrated database.
+use collection
+use transport
+
+type Host = {host_id: Str, name: Str, created_at_ms: Int, revoked_at_ms: Int?, last_received_at_ms: Int?, last_rejected_at_ms: Int?, guest_of: Str?, collection: Str?}
+type Count = {n: Int}
+type Elapsed = {elapsed_ms: Int}
+type Settings = {sampleIntervalMs: Int, uploadIntervalMs: Int, requestTimeoutMs: Int, maxQueueSamples: Int, families: List[Str], profile: Str}
+type Freshness = {state: Str, reason: Str, staleAfterMs: Float, offlineAfterMs: Float}
+
+pure freshness(settings: Settings, host: Host, now_ms: Int) -> Freshness {
+  let sample = settings.sampleIntervalMs.float()
+  let upload = settings.uploadIntervalMs.float()
+  var tolerance = upload / 2.0
+  if tolerance < sample { tolerance = sample }
+  if tolerance < 15000.0 { tolerance = 15000.0 }
+  if tolerance > 300000.0 { tolerance = 300000.0 }
+  let stale = upload + tolerance
+  let offline = 3.0 * upload + tolerance
+  let {last_received_at_ms: received, last_rejected_at_ms: rejected, ..} = host
+  let refused = rejected != null and (received == null or rejected > received) and now_ms.float() - rejected.float() <= stale
+  var state = "unknown"
+  var reason = "the credential is revoked, so the host cannot report"
+  if host.revoked_at_ms == null {
+    if received == null {
+      if refused {
+        reason = "the host uploads, but every sample of its newest upload was refused; compare its clock with the receiver's"
+      } else {
+        state = "awaiting-first-observation"
+        reason = "no sample has been accepted from this host"
+      }
+    } else {
+      let age = now_ms.float() - received.float()
+      if age < -stale {
+        reason = "the last receipt is later than the receiver's clock"
+      } else if age <= stale {
+        state = "reporting"
+        reason = "a sample arrived within the registered upload interval and its tolerance"
+      } else if refused {
+        reason = "the host uploads, but every sample of its newest upload was refused; compare its clock with the receiver's"
+      } else if age <= offline {
+        state = "stale"
+        reason = "an upload is overdue"
+      } else {
+        state = "offline"
+        reason = "at least three uploads are overdue"
+      }
+    }
+  }
+  Freshness(state:, reason:, staleAfterMs: stale, offlineAfterMs: offline)
+}
+
+proc summary(db: SqliteDb, host: Host, now_ms: Int) -> Result[Str, Error] {
+  let received = host.last_received_at_ms
+  let revoked = host.revoked_at_ms != null
+  let online = !revoked and received != null and now_ms.float() - received.float() <= 45000.0
+  var fields = f"\"hostId\":{json.encode(host.host_id)?},\"name\":{json.encode(host.name)?},\"createdAtMs\":{json.encode(host.created_at_ms)?},\"revoked\":{json.encode(revoked)?},\"lastReceivedAtMs\":{json.encode(received)?}"
+  if host.guest_of != null { fields += f",\"guestOf\":{json.encode(host.guest_of)?}" }
+  if let raw = host.collection {
+    let _ = collection.interval(raw)?
+    let value = json.decode(raw)?
+    let settings = value.require(Settings)?
+    let fresh = freshness(settings, host, now_ms)
+    let elapsed = sqlite.rows(db, "SELECT elapsed_ms FROM samples WHERE host_id = ? ORDER BY at_ms DESC LIMIT 5", [host.host_id])?.require(List[Elapsed])?
+    let intervals = [row.elapsed_ms for row in elapsed if row.elapsed_ms > 0] |> sort()
+    let median = if intervals.is_empty() { null } else { intervals[intervals.len() / 2] }
+    fields += f",\"online\":{json.encode(fresh.state == "reporting")?},\"collection\":{json.encode(value)?},\"freshness\":{json.encode(fresh)?},\"observedSampleIntervalMs\":{json.encode(median)?}"
+  } else {
+    fields += f",\"online\":{json.encode(online)?}"
+  }
+  Ok(f"{{{fields}}}")
+}
+
+## Return the inner response; caller must authenticate and dispatch the canonical GET path.
+export proc response(database: Path, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
+  fail "unsupported host list target" unless target.split("?")[0] == "/api/v1/hosts"
+  fail "unsafe host list clock" when now_ms < -9007199254740991 or now_ms > 9007199254740991
+  with db = sqlite.open(database, mode: .ReadOnly)? {
+    defer { if db.in_transaction() { db.rollback() } }
+    db.begin()
+    let count = sqlite.rows(db, "SELECT count(*) AS n FROM hosts WHERE retired_at_ms IS NOT NULL")?.require(List[Count])?[0].n
+    let hosts = sqlite.rows(db, "SELECT host_id, name, created_at_ms, revoked_at_ms, last_received_at_ms, last_rejected_at_ms, guest_of, collection FROM hosts WHERE retired_at_ms IS NULL ORDER BY host_id")?.require(List[Host])?
+    let items = collect { for host in hosts { yield summary(db, host, now_ms)? } }
+    db.commit()
+    let retired = if count == 0 { "" } else { f",\"retiredHosts\":{count}" }
+    let body = f"{{\"hosts\":[{items.join(",")}]{retired}}}"
+    transport.Response(status: 200, media: "application/json", body: bytes.from_text(body), retry_after_seconds: null)
+  }?
+}
