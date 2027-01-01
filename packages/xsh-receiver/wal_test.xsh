@@ -5,6 +5,33 @@ use wire
 
 type Count = {n: Int}
 
+const NODE_SOURCE = r"""
+import { DatabaseSync } from 'node:sqlite';
+import { existsSync, readFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
+import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
+const [operation, path, port] = process.argv.slice(1);
+if (operation !== 'crash' && operation !== 'retry') throw new Error('unexpected operation');
+if (operation === 'retry' && existsSync(path + '-shm')) throw new Error('unexpected shared memory before Node open');
+const db = new DatabaseSync(path);
+try {
+  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+  const response = await core.fetch(new Request('https://installation/ingest', {method: 'POST', headers: {authorization: 'Bearer nft_' + 'a'.repeat(43), 'content-type': 'application/vnd.stats.ingest.v2'}, body: readFileSync('fixtures/v2/frames/minimal.stb2')}));
+  if (response.status !== 200) throw new Error('ingest failed');
+  const ack = Buffer.from(await response.arrayBuffer()).toString('hex');
+  if (operation === 'retry') {
+    process.stdout.write(ack);
+    db.close();
+  } else {
+    if (ack !== '5354413202010000') throw new Error('unexpected acknowledgement');
+    const socket = createConnection({host: '127.0.0.1', port: Number(port)}, () => socket.write('R'));
+    socket.on('data', () => { db.close(); socket.end(); });
+    socket.on('error', () => db.close());
+  }
+} catch (error) { db.close(); throw error; }
+"""
+
 proc native_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
   let outcome = storage.ingest(database, fixture.TOKEN, wire.decode(frame)?, fixture.NOW)?
   wire.ack(outcome.accepted, outcome.duplicates, outcome.rejected)?
@@ -12,20 +39,7 @@ proc native_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
 
 # Open the copied database in Node first, without the XSH validation helper opening it.
 proc node_duplicate(database: Path) -> Result[Str, Error] {
-  let source = r"""
-import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
-import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
-import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
-const db = new DatabaseSync(process.argv[1]);
-try {
-  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
-  const response = await core.fetch(new Request('https://installation/ingest', {method: 'POST', headers: {authorization: 'Bearer nft_' + 'a'.repeat(43), 'content-type': 'application/vnd.stats.ingest.v2'}, body: readFileSync('fixtures/v2/frames/minimal.stb2')}));
-  if (response.status !== 200) throw new Error('ingest failed');
-  process.stdout.write(Buffer.from(await response.arrayBuffer()).toString('hex'));
-} finally { db.close(); }
-"""
-  run.text node --input-type=module -e $source $database
+  run.text node --input-type=module -e $NODE_SOURCE retry $database
 }
 
 proc count(db: SqliteDb) -> Result[Int, Error] {
@@ -43,24 +57,8 @@ proc crash_with_wal(database: Path, recovered: Path, xsh: Path, native: Bool) {
     reader.begin()
     assert count(reader)? == 0
     let main_before = database.read_bytes()?
-    let source = r"""
-import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
-import { createConnection } from 'node:net';
-import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
-import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
-const [path, port] = process.argv.slice(1);
-const db = new DatabaseSync(path);
-const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
-const body = readFileSync('fixtures/v2/frames/minimal.stb2');
-const response = await core.fetch(new Request('https://installation/ingest', {method: 'POST', headers: {authorization: 'Bearer nft_' + 'a'.repeat(43), 'content-type': 'application/vnd.stats.ingest.v2'}, body}));
-const ack = Buffer.from(await response.arrayBuffer());
-if (response.status !== 200 || ack.toString('hex') !== '5354413202010000') throw new Error('unexpected acknowledgement');
-const socket = createConnection({host: '127.0.0.1', port: Number(port)}, () => socket.write('R'));
-socket.on('data', () => { db.close(); socket.end(); });
-"""
     let port = f"{listener.port}"
-    let argv = if native { [xsh.display(), "fixtures/v2/receiver/wal_writer.xsh", "--", database.display(), port] } else { ["node", "--input-type=module", "-e", source, database.display(), port] }
+    let argv = if native { [xsh.display(), "fixtures/v2/receiver/wal_writer.xsh", "--", database.display(), port] } else { ["node", "--input-type=module", "-e", NODE_SOURCE, "crash", database.display(), port] }
     let executable = if native { xsh.display() } else { "node" }
     let command = process.command_argv(executable, argv, env: {XSH_MODULE_PATH: "packages/xsh-receiver"})
     let child = spawn command ?
@@ -99,6 +97,8 @@ test committed_wal_recovers_in_alternate_writer_with_snapshot_isolation { |ctx|
           let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
           assert node_control.ingest(control, frame)? == b"STA2\x02\x01\x00\x00"
           crash_with_wal(database, recovered, ctx.xsh_bin, native)
+          let recovered_shm = fp"{recovered}-shm"
+          assert !recovered_shm.exists()?
           let duplicate = if native { node_duplicate(recovered)? } else { native_ingest(recovered, frame)?.hex() }
           assert duplicate == "5354413202000100"
           assert node_control.ingest(control, frame)?.hex() == duplicate
