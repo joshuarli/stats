@@ -1,6 +1,7 @@
 ##! Host device histories sampled against one step per metric family.
 use history_data
 use history_frame
+use history_order
 
 pure series(points: List[history_data.Point], fields: List[Str], stride: Int) -> history_frame.Series {
   let sampled = [points[i] for i in range(points.len()) if i % stride == 0]
@@ -21,6 +22,8 @@ export pure project(points: List[history_data.Point], fields: List[Str], interva
   let grouped = points |> group-by .id
   let longest = grouped |> map .items.len() |> max()
   let stride = history_data.stride(longest ?? 0)
-  let rows = [series(bucket.items, fields, stride) for bucket in grouped |> sort-by .key]
+  fail "history step outside safe range" if interval <= 0 or interval > 9007199254740991 / stride
+  let by_id = {key: items for {key, items} in grouped}
+  let rows = [series(by_id.get(id)?, fields, stride) for id in history_order.ids(by_id.keys())?]
   Ok(history_frame.Group(interval * stride, rows))
 }

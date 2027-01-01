@@ -25,9 +25,8 @@ pure key(name: Str) -> Result[Str, Error] {
 ## no collation, so any identical non-ASCII or control IDs can pass unchanged.
 ## Differing IDs outside printable ASCII fail closed rather than guessing Unicode order.
 export pure ids(names: List[Str]) -> Result[List[Str], Error] {
-  if names.is_empty() { return Ok([]) }
-  if names |> all { |name| name == names[0] } { return Ok(names) }
-  var entries: List[Keyed] = []
-  for name in names { entries += [Keyed(name:, key: key(name)?)] }
+  return Ok(names) when names.is_empty()
+  return Ok(names) when names |> all { |name| name == names[0] }
+  let entries = [Keyed(name:, key: key(name)?) for name in names]
   Ok([entry.name for entry in entries |> sort-by .key])
 }

@@ -12,50 +12,32 @@ type Counters = {reads: Str?, readSectors: Str?, writes: Str?, writeSectors: Str
 
 const FIELDS = ["readBytesPerSec", "writeBytesPerSec", "readsPerSec", "writesPerSec", "busyPct", "readLatencyMs", "writeLatencyMs", "queueDepth"]
 
-pure decimal(value: Str) -> Result[Float, Error] {
-  fail "invalid disk counter" unless rx"\A(0|[1-9][0-9]*)\z".matches(value)
-  fail "disk counter exceeds finite range" if value.byte_len() > 100
-  Ok(value as Float)
-}
-
-pure disk_id(id: Str) -> Bool {
-  return false unless rx"\A(0|[1-9][0-9]{0,3}):(0|[1-9][0-9]{0,6})\z".matches(id)
-  let parts = id.split(":")
-  parts[0] as Int <= 4095 and parts[1] as Int <= 1048575
-}
-
-pure rate(value: Str?, coverage: Float, multiplier: Float) -> Result[Float, Error] {
-  return Ok(0.0) when value == null
-  let number = decimal(value)?
-  if coverage <= 0.0 { Ok(0.0) } else { Ok(number * multiplier * 1000.0 / coverage) }
-}
-
 pure ratio(numerator: Str?, denominator: Str?) -> Result[Float?, Error] {
   return Ok(null) when numerator == null or denominator == null
-  let amount = decimal(numerator)?
-  let count = decimal(denominator)?
+  let amount = history_data.counter(numerator)?
+  let count = history_data.counter(denominator)?
   if count <= 0.0 { Ok(null) } else { Ok(amount / count) }
 }
 
 pure raw_values(disk: disk_metrics.Disk, elapsed: Int) -> Result[List[Float?], Error] {
   let duration = elapsed.float()
-  let read = decimal(disk.readSectors)? * 512.0 * 1000.0 / duration
-  let write = decimal(disk.writeSectors)? * 512.0 * 1000.0 / duration
-  let reads = decimal(disk.reads)? * 1000.0 / duration
-  let writes = decimal(disk.writes)? * 1000.0 / duration
-  let busy = if disk.ioMs == null { null } else { decimal(disk.ioMs)? / duration * 100.0 }
+  let read = history_data.counter(disk.readSectors)? * 512.0 * 1000.0 / duration
+  let write = history_data.counter(disk.writeSectors)? * 512.0 * 1000.0 / duration
+  let reads = history_data.counter(disk.reads)? * 1000.0 / duration
+  let writes = history_data.counter(disk.writes)? * 1000.0 / duration
+  let busy = if disk.ioMs == null { null } else { history_data.counter(disk.ioMs)? / duration * 100.0 }
   let read_latency = ratio(disk.readMs, disk.reads)?
   let write_latency = ratio(disk.writeMs, disk.writes)?
-  let queue = if disk.weightedIoMs == null { null } else { decimal(disk.weightedIoMs)? / duration }
+  let queue = if disk.weightedIoMs == null { null } else { history_data.counter(disk.weightedIoMs)? / duration }
   Ok([read, write, reads, writes, busy, read_latency, write_latency, queue])
 }
 
 pure roll_values(item: Counters, coverage: Float) -> Result[List[Float?], Error] {
-  let read = rate(item.readSectors, coverage, 512.0)?
-  let write = rate(item.writeSectors, coverage, 512.0)?
-  let reads = rate(item.reads, coverage, 1.0)?
-  let writes = rate(item.writes, coverage, 1.0)?
-  let busy = if item.ioMs == null { null } else { rate(item.ioMs, coverage, 1.0)? / 1000.0 * 100.0 }
+  let read = history_data.rate(item.readSectors, coverage, 512.0)?
+  let write = history_data.rate(item.writeSectors, coverage, 512.0)?
+  let reads = history_data.rate(item.reads, coverage, 1.0)?
+  let writes = history_data.rate(item.writes, coverage, 1.0)?
+  let busy = if item.ioMs == null { null } else { history_data.rate(item.ioMs, coverage, 1.0)? / 1000.0 * 100.0 }
   let read_latency = ratio(item.readMs, item.readsTimed)?
   let write_latency = ratio(item.writeMs, item.writesTimed)?
   let queue = ratio(item.weightedIoMs, item.weightedCoveredMs)?
@@ -90,15 +72,15 @@ pure rolled_points(payloads: List[Str]) -> Result[List[history_data.Point], Erro
       fail "invalid disk rollup" if value.v != 1 or value.bucketMs < 0 or value.bucketMs > 9007199254740991 or value.coverageMs < 0 or value.coverageMs > 9007199254740991
       fail "too many disk rollups" if value.disks.keys().len() > 16
       for {key: id, value: raw} in value.disks {
-        fail "invalid disk id" unless disk_id(id)
+        fail "invalid disk id" unless disk_metrics.valid_id(id)
         let fields = raw.require(Record)?
         let counters = raw.require_exact(Counters)?
         for key in fields.keys() {
           let element = fields.get(key)?
           fail "null disk counter" if element == null
-          let _ = decimal(element.require()?)?
+          let _ = history_data.counter(element.require()?)?
         }
-        let coverage = if counters.coveredMs == null { value.coverageMs.float() } else { decimal(counters.coveredMs)? }
+        let coverage = if counters.coveredMs == null { value.coverageMs.float() } else { history_data.counter(counters.coveredMs)? }
         yield history_data.Point(id:, name: null, at_ms: value.bucketMs, values: roll_values(counters, coverage)?)
       }
     }
@@ -108,7 +90,6 @@ pure rolled_points(payloads: List[Str]) -> Result[List[history_data.Point], Erro
 
 ## Convert raw or persisted disk histories to grouped, sampled frame columns.
 export pure project(source: history_data.Source, interval: Int) -> Result[history_frame.Group, Error] {
-  fail "invalid history interval" when interval <= 0 or interval > 9007199254740991
   let points = match source {
     history_data.Raw(rows) => raw_points(rows)?
     history_data.Rolled(payloads) => rolled_points(payloads)?

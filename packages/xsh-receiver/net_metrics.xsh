@@ -5,8 +5,11 @@ use counters
 export type Net = {id: Str, rxBytes: Str, rxPackets: Str, rxDrops: Str, rxErrors: Str, txBytes: Str, txPackets: Str, txErrors: Str, txDrops: Str?}
 type Row = {index: Int, text: Str}
 
+## Interface names allowed in Stats samples and rollups.
+export pure valid_id(id: Str) -> Bool { rx"\A[A-Za-z0-9_.:@-]{1,15}\z".matches(id) }
+
 pure valid_values(value: Net) -> Bool {
-  return false unless rx"^[A-Za-z0-9_.:@-]{1,15}$".matches(value.id)
+  return false unless valid_id(value.id)
   for item in [value.rxBytes, value.rxPackets, value.rxDrops, value.rxErrors, value.txBytes, value.txPackets, value.txErrors] {
     return false unless counters.valid_decimal(item)
   }

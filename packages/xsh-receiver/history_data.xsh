@@ -9,6 +9,21 @@ export enum Source { Raw(List[Row]), Rolled(List[Str]) }
 ## A device observation in schema order, with the timestamp stored separately.
 export type Point = {id: Str, name: Str?, at_ms: Int, values: List[Float?]}
 
+## Rollups sum unsigned counters and can exceed 64 bits before conversion to a rate.
+export pure counter(value: Str) -> Result[Float, Error] {
+  fail "invalid rollup counter" unless rx"\A(0|[1-9][0-9]*)\z".matches(value)
+  let number = value as Float
+  fail "rollup counter out of range" if number > 1e100
+  Ok(number)
+}
+
+## Scale a raw or rolled device counter by its coverage in milliseconds.
+export pure rate(value: Str?, coverage: Float, multiplier = 1.0) -> Result[Float, Error] {
+  return Ok(0.0) when value == null
+  let number = counter(value)?
+  if coverage <= 0.0 { Ok(0.0) } else { Ok(number * multiplier * 1000.0 / coverage) }
+}
+
 ## Match the 900 point limit per history series.
 export pure stride(count: Int) -> Int {
   if count <= 900 { 1 } else { (count + 899) / 900 }
