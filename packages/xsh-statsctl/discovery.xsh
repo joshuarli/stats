@@ -16,6 +16,8 @@ export enum WindowRange { Hour, SixHours, Day, Week, Month }
 ## Read-only commands supported by the authenticated proxy.
 export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?), NativeSeries(native_series.NativeFamily, WindowRange, Int), ServiceCheck(Str) }
 enum Fetch { Data(Any), Failure(Str, Str, Int) }
+error ServiceReadError = Required(code: Str, message: Str, status: Int)
+type ServiceRead = {path: Str, required: Bool}
 type Recent = {hosts: List[Map[Any]], cut: Bool}
 
 ## Parse the supported host history windows.
@@ -294,17 +296,36 @@ export proc read(cli: Request) -> Result[Int, Error] {
   Ok(0)
 }
 
+proc fetch_service_read(origin: Str, item: ServiceRead) -> Result[Fetch, Error] {
+  let response = fetch(origin, item.path)?
+  if item.required {
+    if let Failure(code, message, status) = response {
+      return Err(ServiceReadError.Required(code:, message:, status:))
+    }
+  }
+  Ok(response)
+}
+
 proc read_service_check(cli: Request, name: Str) -> Result[Int, Error] {
   let base = resource(.ServiceCheck(name))
-  let paths = [base, base + "/deployments", base + "/health/transitions", f"/api/observe/{name}/external/incident"]
-  let responses = paths |> par-map(jobs: 4) { |path| fetch(cli.origin, path) } |> collect()
+  let reads: List[ServiceRead] = [
+    {path: base, required: true}, {path: base + "/deployments", required: true},
+    {path: base + "/health/transitions", required: false},
+    {path: f"/api/observe/{name}/external/incident", required: false},
+  ]
+  let outcome = try { reads |> par-map(jobs: 4) { |item| fetch_service_read(cli.origin, item)? } |> collect() }
+  let responses = match outcome {
+    Ok(value) => value
+    Err(ServiceReadError.Required {code, message, status}) => { return reject(cli, code, message, status) }
+    Err(error) => { return Err(error) }
+  }
   let config_response = responses[0]?
   let history_response = responses[1]?
   let config_data = match config_response { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
   let history_data = match history_response { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
   let config = services.decode_one(config_data) ?? { return reject(cli, "contract", f"{base} did not match the telemetry contract: {.message}", 4) }
   if config.name != name { return reject(cli, "contract", f"{base} described service {config.name}", 4) }
-  let history_path = paths[1]
+  let history_path = reads[1].path
   let history = services.decode_history(history_data, name) ?? { return reject(cli, "contract", f"{history_path} did not match the telemetry contract: {.message}", 4) }
   let history_result = responses[2]?
   let incident_result = responses[3]?
