@@ -1,6 +1,34 @@
 use delta
+use fixture
+use storage
+use wire
 
 type ReferenceCase = {previous: Str, current: Str, previous_mono_ms: Int, current_mono_ms: Int, expected: Str}
+
+pure memory_sample(seq: Int, mono: Int, swap_in: Int, swap_out: Int) -> wire.Sample {
+  let at = fixture.NOW - 1000 + mono
+  let payload = f"""{{"atMs":"{at}","mem":{{"available":"10","swapFree":"4","swapIn":"{swap_in}","swapOut":"{swap_out}","swapTotal":"8","total":"20"}},"monoMs":"{mono}","seq":"{seq}"}}"""
+  wire.Sample(seq: f"{seq}", at_ms: at, mono_ms: mono, payload:)
+}
+
+test memory_deltas_do_not_cross_boots {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let database = fixture.setup(root)?
+    let first = memory_sample(1, 10, 9, 19)
+    let next = memory_sample(2, 20, 11, 22)
+    let rebooted = memory_sample(1, 5, 50, 60)
+    let prior_boot = wire.Batch(host_id: fixture.HOST, boot_id: "old", host_system: null, samples: [wire.Entry(first.seq, first), wire.Entry(next.seq, next)])
+    let new_boot = wire.Batch(host_id: fixture.HOST, boot_id: "new", host_system: null, samples: [wire.Entry(rebooted.seq, rebooted)])
+    assert storage.ingest(database, fixture.TOKEN, prior_boot, fixture.NOW)?.accepted == 2
+    assert storage.ingest(database, fixture.TOKEN, new_boot, fixture.NOW)?.accepted == 1
+    let rows = storage.history(database, fixture.HOST)?
+    let old_rows = [row for row in rows if row.boot_id == "old" and row.seq == "2"]
+    let new_rows = [row for row in rows if row.boot_id == "new"]
+    assert old_rows.len() == 1 and new_rows.len() == 1
+    assert old_rows[0].delta == """{"intervalMs":10,"swap":{"swapIn":"2","swapOut":"3"},"disks":{},"nets":{}}"""
+    assert new_rows[0].delta == """{"intervalMs":0,"disks":{},"nets":{}}"""
+  }
+}
 
 test swap_and_cpu_deltas_match_node_independently {
   let source = r"""

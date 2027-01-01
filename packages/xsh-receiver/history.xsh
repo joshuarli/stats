@@ -5,21 +5,13 @@ type Host = {collection: Str?}
 type Collection = {sampleIntervalMs: Int}
 type Row = {at_ms: Int, delta: Str, payload: Str}
 enum Pressure { Normal, Warn, Critical }
-type Memory = {total: Str, available: Str, swapTotal: Str, swapFree: Str, swapIn: Str?, swapOut: Str?, pressure: Str?}
-type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: Memory?}
-type Swap = {swapIn: Str, swapOut: Str}
-type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: Swap?}
+type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?}
+type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?}
 type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 
 pure number(value: Str, total: Float) -> Result[Float, Error] {
   let share = value as Float / total * 100.0
   Ok((share * 1000.0 + 0.5).floor().float() / 1000.0)
-}
-
-pure counter(value: Str) -> Result[Float, Error] {
-  fail "invalid memory counter" unless rx"^(0|[1-9][0-9]{0,19})$".matches(value)
-  fail "invalid memory counter" if value.byte_len() == 20 and value > "18446744073709551615"
-  Ok(value as Float)
 }
 
 pure rounded(value: Float) -> Float {
@@ -119,9 +111,8 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
     let delta_fields = raw_delta.require(Record)?
     fail "invalid swap delta" if "swap" in delta_fields and delta.swap == null
     if delta.swap != null {
-      let _ = delta_fields.get("swap")?.require_exact(Swap)?
-      let _ = counter(delta.swap.swapIn)?
-      let _ = counter(delta.swap.swapOut)?
+      let swap = delta_fields.get("swap")?.require_exact(sample_record.Swap)?
+      fail "invalid swap delta" unless sample_record.valid_swap(swap)
     }
     let raw = json.decode(row.payload)?
     let sample = raw.require_exact(Sample)?
@@ -168,17 +159,15 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
     } else {
       let mem = sample.mem
       let raw_mem = fields.get("mem")?.require(Record)?
-      fail "invalid memory" if ("swapIn" in raw_mem and mem.swapIn == null) or ("swapOut" in raw_mem and mem.swapOut == null) or ("pressure" in raw_mem and mem.pressure == null)
-      if mem.swapIn != null { let _ = counter(mem.swapIn)? }
-      if mem.swapOut != null { let _ = counter(mem.swapOut)? }
+      fail "invalid memory" unless sample_record.valid_memory(mem, raw_mem)
       memories += [1.0]
-      mem_total += [counter(mem.total)?]
-      mem_available += [counter(mem.available)?]
-      mem_swap_used += [counter(mem.swapTotal)? - counter(mem.swapFree)?]
+      mem_total += [mem.total as Float]
+      mem_available += [mem.available as Float]
+      mem_swap_used += [mem.swapTotal as Float - mem.swapFree as Float]
       if delta.swap != null and delta.intervalMs > 0 {
         let swap = delta.swap
-        mem_swap_in += [rounded(counter(swap.swapIn)? * 1000.0 / delta.intervalMs.float())]
-        mem_swap_out += [rounded(counter(swap.swapOut)? * 1000.0 / delta.intervalMs.float())]
+        mem_swap_in += [rounded(swap.swapIn as Float * 1000.0 / delta.intervalMs.float())]
+        mem_swap_out += [rounded(swap.swapOut as Float * 1000.0 / delta.intervalMs.float())]
       } else {
         mem_swap_in += [null]; mem_swap_out += [null]
       }

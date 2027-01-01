@@ -4,7 +4,7 @@ use varint
 ## Previous swap counters for a delta-coded memory group.
 export type Swap = {swap_in: varint.U64, swap_out: varint.U64}
 ## The next offset, predecessor counters and canonical stored memory object.
-export type Decoded = {offset: Int, swap: Swap?, payload: Str?}
+export type Decoded = {offset: Int, swap: Swap?, payload: Str}
 
 ## Decode one memory group, rejecting malformed flags, integers and delta bases.
 export pure decode(data: Bytes, offset: Int, previous: Swap?) -> Result[Decoded, Error] {

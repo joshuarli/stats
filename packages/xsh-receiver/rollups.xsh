@@ -2,8 +2,7 @@
 use sample_record
 
 enum GaugeOrder { LoadGauge, MemoryGauge, PressureGauge, UptimeGauge, CpuCountGauge }
-type Swap = {swapIn: Str, swapOut: Str}
-type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: Swap?, disks: Map[Any], nets: Map[Any]}
+type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, disks: Map[Any], nets: Map[Any]}
 type Raw = {payload: Str, delta: Str}
 type Host = {collection: Str?}
 
@@ -74,7 +73,7 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   var pressure_warn = 0
   var pressure_critical = 0
   var pressure_samples = 0
-  var swap: Swap? = null
+  var swap: sample_record.Swap? = null
   var swap_covered = 0
   let gauge_order: List[GaugeOrder] = collect {
     for row in rows {
@@ -124,8 +123,8 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
       fail "invalid swap delta" if "swap" in delta_fields and delta.swap == null
       if delta.swap != null {
         let difference = delta.swap
-        fail "invalid swap delta" unless sample_record.valid_decimal(difference.swapIn) and sample_record.valid_decimal(difference.swapOut)
-        if swap == null { swap = difference } else { swap = Swap(swapIn: add(swap.swapIn, difference.swapIn)?, swapOut: add(swap.swapOut, difference.swapOut)?) }
+        fail "invalid swap delta" unless sample_record.valid_swap(difference)
+        if swap == null { swap = difference } else { swap = sample_record.Swap(swapIn: add(swap.swapIn, difference.swapIn)?, swapOut: add(swap.swapOut, difference.swapOut)?) }
         swap_covered += delta.intervalMs
       }
       fail "unsupported device delta" unless delta.disks.is_empty() and delta.nets.is_empty()

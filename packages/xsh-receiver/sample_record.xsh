@@ -7,6 +7,14 @@ export type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, 
 export type Load = {one: Str, five: Str, fifteen: Str}
 ## Memory counters and optional swap activity for one sample.
 export type Memory = {total: Str, available: Str, swapTotal: Str, swapFree: Str, swapIn: Str?, swapOut: Str?, pressure: Str?}
+## Swap activity since the previous sample within this boot.
+export type Swap = {swapIn: Str, swapOut: Str}
+
+## Accept both unsigned counters together.
+export pure valid_swap(value: Swap) -> Bool {
+  counters.valid_decimal(value.swapIn) and counters.valid_decimal(value.swapOut)
+}
+
 ## Sample data as stored by the receiver.
 export type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?, load: Load?, mem: Memory?}
 
