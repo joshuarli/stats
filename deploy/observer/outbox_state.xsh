@@ -2,8 +2,6 @@
 ##! Unknown JSON fields are ignored, but pending output is projected to the
 ##! delivery fields only. Dates outside canonical UTC milliseconds fail closed.
 
-use evidence
-
 enum Transition: Str { Open = "open", Resolve = "resolve" }
 enum Delivery: Str { Pending = "pending", Unconfigured = "unconfigured" }
 enum Runner: Str { Primary = "smolrunners", Worker = "smolrunners-worker" }
@@ -111,9 +109,21 @@ export proc transition(dir: Path, condition: Str, failed: Bool, runner_delivery:
   }
   let file = dir / "alerts.jsonl"
   fail "too many records" if before.alert_count >= 10000
-  let old_size = if file.exists(follow_symlinks: false) { file.metadata()?.size } else { 0 }
   let size = (json.encode(record)? + "\n").byte_len()
+  fail "outbox too large" if size > 4MiB
+  if !file.exists(follow_symlinks: false) {
+    let temporary = fs.tempdir_in(dir)?
+    let temporary_dir = temporary.host_path()?
+    defer temporary_dir.remove()
+    temporary.write_atomic(p"initial", "", mode: 0o600)
+    (temporary_dir / "initial").hardlink(at: file)
+  }
+  let handle = fs.open_file(file)?
+  defer handle.close()
+  let old_size = handle.size()?
   fail "outbox too large" if old_size > 4MiB - size
-  evidence.append_durable(file, record)
+  handle.write_at(old_size as UInt, json.encode(record)? + "\n")
+  handle.sync()
+  fs.fsync(dir)
   Ok()
 }

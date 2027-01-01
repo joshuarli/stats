@@ -147,3 +147,30 @@ test simultaneous_reuse_appends_only_once [fs, process, env, net, time, error] {
   assert result.open.len() == 1 and result.pending.len() == 1
   assert result.pending[0].id == ID
 }
+
+test append_refuses_journal_links_and_preserves_targets [fs, process, net, time, error] { |ctx|
+  let root = test.temp_dir(ctx, name: "outbox-append-links")?
+  let file = root / "alerts.jsonl"
+  let target = root / "target"
+  for present in [false, true] {
+    if present { target.write("untouched") }
+    file.symlink(to: target)
+    assert outbox.transition(root, "health", true, false, DATE, null) is Err(_)
+    assert file.readlink()? == target
+    if present { assert target.read_text()? == "untouched"; target.remove() } else { assert !target.exists()? }
+    file.remove()
+  }
+}
+
+test append_keeps_prior_bytes_and_creation_mode [fs, process, net, time, error] { |ctx|
+  let root = test.temp_dir(ctx, name: "outbox-append-mode")?
+  let file = root / "alerts.jsonl"
+  outbox.transition(root, "health", true, false, DATE, null)
+  assert file.metadata()?.mode.bit_and(0o777) == 0o600
+  let initial = """{ "condition":"health", "transition":"open", "delivery":"unconfigured", "extra":"preserve" }\n"""
+  file.write(initial, mode: 0o640)
+  outbox.transition(root, "health", false, false, DATE, null)
+  assert file.read_text()?.starts_with(initial)
+  assert file.metadata()?.mode.bit_and(0o777) == 0o640
+  assert outbox.reconstruct(root)?.open.is_empty()
+}
