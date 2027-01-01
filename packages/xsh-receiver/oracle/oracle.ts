@@ -58,8 +58,8 @@ async function ingest(core: InstallationCore, body: Buffer, expected: Buffer) {
   return actual;
 }
 function linuxFrame(system?: "original" | "changed") {
-  const samples = linuxNormal.samples.map(({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs, load }) =>
-    ({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs, load }));
+  const samples = linuxNormal.samples.map(({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs, load, mem }) =>
+    ({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs, load, mem }));
   const systemInfo = system === "changed" ? { ...linuxNormalSystem.system, hostname: "threadripper-replay" } : linuxNormalSystem.system;
   return Buffer.from(encodeFrame({ hostId: linuxNormal.hostId, bootId: linuxNormal.bootId, ...(system === undefined ? {} : { system: systemInfo }), samples }));
 }
@@ -74,12 +74,13 @@ function rows(db: DatabaseSync) {
 function accounting(db: DatabaseSync) {
   return ["hosts", "host_history_versions"].map(table => db.prepare(`SELECT * FROM ${table} ORDER BY 1`).all());
 }
-async function assertLinuxLoad(core: InstallationCore) {
+async function assertLinuxSample(core: InstallationCore) {
   const expected = linuxNormal.samples[linuxNormal.samples.length - 1];
   assert.ok(expected);
   const latest = await core.latest(HOST);
   assert.ok(latest);
   assert.deepEqual(latest.sample.load, expected.load);
+  assert.deepEqual(latest.sample.mem, expected.mem);
 }
 const db = new DatabaseSync(path);
 try {
@@ -112,7 +113,7 @@ try {
   if (command === "linux-frame") process.stdout.write(linuxFrame(systemMode));
   else if (command === "linux-ingest") {
     process.stdout.write(await ingest(core, linuxFrame(systemMode), linuxAccepted));
-    await assertLinuxLoad(core);
+    await assertLinuxSample(core);
   } else if (command === "linux-replay" && systemMode !== undefined) {
     const reference = new DatabaseSync(":memory:");
     try {
@@ -126,11 +127,11 @@ try {
       assert.deepEqual(rows(db), rows(reference));
       assert.deepEqual(accounting(db), accounting(reference));
       assert.deepEqual((await core.system(HOST))?.system, { ...linuxNormalSystem.system, hostname: "threadripper-replay" });
-      await assertLinuxLoad(core);
+      await assertLinuxSample(core);
       assert.deepEqual(await history(core), await history(control));
     } finally { reference.close(); }
   } else if (command === "linux-replay") {
     process.stdout.write(await ingest(core, linuxFrame(), linuxDuplicate));
-    await assertLinuxLoad(core);
+    await assertLinuxSample(core);
   } else if (command !== "history") console.log(`${command}: ok`);
 } finally { db.close(); }
