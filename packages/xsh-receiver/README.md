@@ -15,8 +15,9 @@ collector and production write authority unchanged.
 - `GET /api/v1/hosts/<id>/history?range=1h&kind=summary` checks the
   gateway identity and returns a binary STC1 summary. The same route
   defaults to a one-hour summary and accepts `1h`, `6h`, `24h`, `7d` and
-  `30d`. Parameter order and URL escaping follow the Node handler. The first
-  two windows read raw samples. Longer windows use minute buckets when
+  `30d`. The first value of a repeated parameter wins. Tests compare URL
+  decoding and the 400 responses for invalid ranges, kinds and volume
+  parameters directly against Node. The first two windows read raw samples. Longer windows use minute buckets when
   the rounded start is within seven days of the request clock and hour
   buckets otherwise. The end rounds down to a 15-second boundary. A
   seven-day window can therefore use either resolution.

@@ -11,7 +11,9 @@ export type Group = {step_ms: Int, series: List[Series]}
 export type Fleet = {disks: Group, nets: Group, filesystems: Group}
 
 type Axis = {values: Bytes, index: Int}
-type Family = {kind: Str, step_ms: Int, series: List[Series]}
+## History families supported by the dashboard frame writer.
+export enum Kind: Str { Summary = "summary", Disks = "disks", Nets = "nets", Filesystems = "filesystems" }
+type Family = {kind: Kind, step_ms: Int, series: List[Series]}
 
 pure encode_column(item: Column) -> Result[Bytes, Error] {
   var chunks = []
@@ -40,7 +42,7 @@ pure encode_column(item: Column) -> Result[Bytes, Error] {
 }
 
 pure bundle(host_id: Str, range: Str, from_ms: Int, to_ms: Int, resolution_text: Str, step: Int, columns: List[Column], fleet: Fleet) -> Result[Bytes, Error] {
-  let families = [Family("summary", step, [Series(id: "", name: null, columns:)]), Family("disks", fleet.disks.step_ms, fleet.disks.series), Family("nets", fleet.nets.step_ms, fleet.nets.series), Family("filesystems", fleet.filesystems.step_ms, fleet.filesystems.series)]
+  let families = [Family(.Summary, step, [Series(id: "", name: null, columns:)]), Family(.Disks, fleet.disks.step_ms, fleet.disks.series), Family(.Nets, fleet.nets.step_ms, fleet.nets.series), Family(.Filesystems, fleet.filesystems.step_ms, fleet.filesystems.series)]
   let host_json = json.encode(host_id)?
   var entries = []
   var tables = []
@@ -53,7 +55,7 @@ pure bundle(host_id: Str, range: Str, from_ms: Int, to_ms: Int, resolution_text:
     for item in family.series {
       let table_index = tables.len()
       fail "too many tables" when table_index >= 16384
-      let series_meta = if family.kind == "summary" { "{}" } else {
+      let series_meta = if family.kind == .Summary { "{}" } else {
         let id = json.encode(item.id)?
         if let name = item.name { f"""{{"id":{id},"name":{json.encode(name)?}}}""" } else { f"""{{"id":{id}}}""" }
       }
@@ -97,7 +99,7 @@ pure bundle(host_id: Str, range: Str, from_ms: Int, to_ms: Int, resolution_text:
       tables += [f"""{{"name":"{table_index}","rows":{count},"columns":[{fields}]}}"""]
     }
     let kind = family.kind
-    let form = if kind == "summary" { "points" } else { "series" }
+    let form = if kind == .Summary { "points" } else { "series" }
     let series_json = series.join(",")
     let family_step = family.step_ms
     entries += [f"""{{"name":"{kind}","node":{{"form":"{form}","metadata":{{"hostId":{host_json},"range":"{range}","kind":"{kind}","fromMs":{from_ms},"toMs":{to_ms},"resolution":"{resolution_text}","stepMs":{family_step}}},"series":[{series_json}]}}}}"""]
