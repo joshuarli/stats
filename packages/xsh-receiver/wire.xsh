@@ -1,4 +1,4 @@
-##! STB2 CPU batches and STA2 acknowledgments.
+##! STB2 samples and STA2 acknowledgments.
 use system_record
 use varint
 
@@ -40,6 +40,7 @@ export type Rejection = {seq: Str, code: Str}
 ## A host boot and its samples in wire order.
 export type Batch = {host_id: Str, boot_id: Str, host_system: system_record.System?, samples: List[Entry]}
 type Cpu = {shape: Int, values: List[varint.U64]}
+type Load = {one: Str, five: Str, fifteen: Str}
 type DecodedSample = {entry: Entry, cpu: Cpu?, uptime: varint.U64?, offset: Int}
 enum RejectionCode { InvalidSample, TooOld, Conflict }
 
@@ -53,14 +54,21 @@ pure hex(data: Bytes, start: Int, end: Int) -> Result[Str, Error] {
   Ok(out)
 }
 
+pure fixed_load(value: Int) -> Str {
+  let fraction = value % 1000
+  let padding = if fraction < 10 { "00" } else if fraction < 100 { "0" } else { "" }
+  f"{value / 1000}.{padding}{fraction}"
+}
+
 pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: varint.U64?) -> Result[DecodedSample, Error] {
   let seq = varint.read(data, start)?
   let at = varint.read(data, seq.offset)?
   let mono = varint.read(data, at.offset)?
   let present = varint.read(data, mono.offset)?
   let unavailable = varint.read(data, present.offset)?
-  fail "unsupported groups" if present.value.hi != 0 or present.value.lo not in [0, 1, 8, 9, 16, 17, 24, 25] or unavailable.value.hi != 0 or unavailable.value.lo != 0
+  fail "unsupported groups" if present.value.hi != 0 or present.value.lo not in [0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27] or unavailable.value.hi != 0 or unavailable.value.lo != 0
   let has_cpu = present.value.lo % 2 == 1
+  let has_load = present.value.lo % 4 >= 2
   let has_uptime = present.value.lo % 16 >= 8
   let has_count = present.value.lo >= 16
   var offset = unavailable.offset
@@ -89,6 +97,15 @@ pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: varint.U64
     if shape / 2 == 1 { cpu["steal"] = varint.decimal(values[i]); i += 1 }
     cpu["total"] = varint.decimal(values[i])
   }
+  let load_values: List[varint.U64] = collect {
+    if has_load {
+      for _ in range(3) {
+        let value = varint.read(data, offset)?
+        offset = value.offset
+        yield value.value
+      }
+    }
+  }
   var uptime: varint.U64? = null
   if has_uptime {
     fail "truncated uptime" if offset >= data.len()
@@ -109,7 +126,8 @@ pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: varint.U64
     count_value = count.value
   }
   let seq_text = varint.decimal(seq.value)
-  var valid = (has_cpu or has_uptime) and seq.value.hi <= 2097151 and at.value.hi <= 2097151 and mono.value.hi <= 2097151
+  var valid = (has_cpu or has_load or has_uptime) and seq.value.hi <= 2097151 and at.value.hi <= 2097151 and mono.value.hi <= 2097151
+  for value in load_values { if value.hi != 0 or value.lo > 999999999 { valid = false } }
   if count_value != null and (count_value.hi != 0 or count_value.lo < 1 or count_value.lo > 4096) { valid = false }
   var item: Sample? = null
   if valid {
@@ -117,14 +135,19 @@ pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: varint.U64
     let mono_text = varint.decimal(mono.value)
     let cpu_text = if has_cpu { f",\"cpu\":{json.encode(cpu)?}" } else { "" }
     let count_text = if count_value == null { "" } else { f",\"cpuCount\":{count_value.lo}" }
+    var load_text = ""
+    if has_load {
+      let load = Load(one: fixed_load(load_values[0].lo), five: fixed_load(load_values[1].lo), fifteen: fixed_load(load_values[2].lo))
+      load_text = f",\"load\":{json.encode(load)?}"
+    }
     let uptime_text = if uptime == null { "" } else { f",\"uptimeMs\":\"{varint.decimal(uptime)}\"" }
-    let payload = f"{{\"atMs\":\"{at_text}\"{cpu_text}{count_text},\"monoMs\":\"{mono_text}\",\"seq\":\"{seq_text}\"{uptime_text}}}"
+    let payload = f"{{\"atMs\":\"{at_text}\"{cpu_text}{count_text}{load_text},\"monoMs\":\"{mono_text}\",\"seq\":\"{seq_text}\"{uptime_text}}}"
     item = Sample(seq: seq_text, at_ms: at.value.hi * 4294967296 + at.value.lo, mono_ms: mono.value.hi * 4294967296 + mono.value.lo, payload:)
   }
   Ok(DecodedSample(entry: Entry(seq_text, item), cpu: decoded_cpu, uptime:, offset:))
 }
 
-## Decodes a batch with optional system data, CPU, uptime and CPU-count samples.
+## Decodes a batch with optional system data, CPU, load, uptime and CPU-count samples.
 export pure decode(frame: Bytes) -> Result[Batch, Error] {
   fail "frame size" if frame.len() < 39 or frame.len() > 65536
   fail "magic" if frame[..4] != b"STB2"
