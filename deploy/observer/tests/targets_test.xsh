@@ -1,4 +1,8 @@
+use incident
+use targets
+
 const ORACLE = r"""
+import {deepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
 const cases = JSON.parse(readFileSync(process.argv[1], 'utf8'));
 process.argv[1] = './deploy/observer/runner-health.xsh';
@@ -14,16 +18,16 @@ const out = cases.map(({kind, present, value}) => {
     return {ok: true, value: parsed};
   } catch { return {ok: false, value: null}; }
 });
+const actual = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+deepStrictEqual(actual.length, out.length);
+for (let i = 0; i < out.length - 1; i++) deepStrictEqual(actual[i], out[i], 'target case ' + i);
 console.log(JSON.stringify(out));
 """
 
-const CHILD = r"""
-use targets
-use incident
 type Case = {kind: Str, present: Bool, value: Any?}
 type Outcome = {ok: Bool, value: Any?}
 proc parse(item: Case) -> Result[Any?, Error] {
-  var input: Str? = null
+  var input = null
   if item.present { input = item.value.require(Str)? }
   let output = match item.kind {
     "service" => json.encode(incident.parse_services(input)?)?,
@@ -32,38 +36,21 @@ proc parse(item: Case) -> Result[Any?, Error] {
     "content" => json.encode(targets.parse_content(input ?? "")?)?,
     else => { fail "unknown test kind" },
   }
-  json.decode(output)?.require(Any?)?
+  json.decode(output)?.require()?
 }
-cli main(file: Path) {
-  let cases = json.decode(file.read_text()?)?.require(List[Case])?
-  var out: List[Outcome] = []
-  for item in cases {
-    match parse(item) {
-      Ok(value) => { out += [Outcome(ok: true, value:)] }
-      Err(_) => { out += [Outcome(ok: false, value: null)] }
-    }
-  }
-  print (json.encode(out)?)
-}
-"""
-const COMPARE = r"""
-import {readFileSync} from 'node:fs';
-import {isDeepStrictEqual} from 'node:util';
-const actual = JSON.parse(readFileSync(process.argv[1], 'utf8'));
-const expected = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-actual.pop(); expected.pop();
-if (!isDeepStrictEqual(actual, expected)) process.exit(1);
-"""
 
-type Case = {kind: Str, present: Bool, value: Any?}
-type Outcome = {ok: Bool, value: Any?}
+
+test configured_services_route_each_incident_to_its_own_condition {
+  let services = incident.parse_services("stuff,stuff-2")?
+  let first = incident.interpret(json.decode(r"""{"payload":{"incident":{"state":"silent"}}}""")?.require()?)?
+  let second = incident.interpret(json.decode(r"""{"payload":{"incident":{"state":"incident"}}}""")?.require()?)?
+  assert incident.transitions(services[0], first.state) == [incident.Transition("silent:stuff", true)]
+  assert incident.transitions(services[1], second.state) == [incident.Transition("incident:stuff-2", true)]
+  assert incident.transitions(services[1], incident.interpret(null)?.state).is_empty()
+}
 
 test target_configuration_matches_node_offline {
   with root = fs.tempdir_in(p".work/tmp")? {
-    let _ = module.load(p"deploy/observer/targets.xsh")?
-    root.write(p"targets.xsh", p"deploy/observer/targets.xsh".read_text()?)
-    root.write(p"incident.xsh", p"deploy/observer/incident.xsh".read_text()?)
-    root.write(p"child.xsh", CHILD)
     let input = r"""[
       {"kind":"service","present":false,"value":null}, {"kind":"service","present":true,"value":"a,stuff-2"},
       {"kind":"service","present":true,"value":""}, {"kind":"service","present":true,"value":"a,a"}, {"kind":"service","present":true,"value":"A"},
@@ -95,17 +82,18 @@ test target_configuration_matches_node_offline {
     cases += [Case(kind: "http", present: true, value: "a=https://example.test/a^b")]
     root.write(p"cases.json", json.encode(cases)?)
     let dir = root.host_path()?
-    let expected = run.capture --text --timeout=10s node --input-type=module -e $ORACLE (dir / "cases.json")
-    let actual = run.capture --text --timeout=10s xsh (dir / "child.xsh") -- (dir / "cases.json")
+    let observed = [if let Ok(value) = parse(item) {
+      Outcome(ok: true, value:)
+    } else {
+      Outcome(ok: false, value: null)
+    } for item in cases]
+    # Both integral and fractional intervals are JavaScript numbers in the observer.
+    root.write(p"actual.json", json.encode(observed)?)
+    let expected = run.capture --text --timeout=10s node --input-type=module -e $ORACLE (dir / "cases.json") (dir / "actual.json")
     assert expected.status.ok, expected.stderr
-    assert actual.status.ok, actual.stderr
-    let observed = json.decode(actual.stdout)?.require(List[Outcome])?
     let control = json.decode(expected.stdout)?.require(List[Outcome])?
     assert observed.len() == cases.len() and control.len() == cases.len()
-    root.write(p"actual.json", actual.stdout)
-    root.write(p"expected.json", expected.stdout)
-    let compared = run.capture --text --timeout=5s node --input-type=module -e $COMPARE (dir / "actual.json") (dir / "expected.json")
-    assert compared.status.ok
+    # Node accepts the final caret path. XSH rejects it until URL normalization agrees.
     assert control[-1].ok and !observed[-1].ok
     assert observed[0].ok and observed[1].ok and !observed[2].ok
     assert observed[9].ok and observed[10].ok and !observed[11].ok

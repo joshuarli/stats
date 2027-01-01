@@ -43,6 +43,13 @@ compare checkpoint bytes and digests for records that serialize identically.
 A separate test covers the case where the same values produce different
 bytes. Keep Node as the production writer pending a shared record encoding.
 
+Use `targets.xsh` to parse named HTTP and TCP targets or the content
+checks from a captured configuration. It rejects carets in URL paths
+because XSH and Node normalize them differently. `health.xsh` interprets
+a captured Stats response. Supply a complete UTF-8 body of at most 4,096
+bytes and use `null` if reading failed. Details use the same 256 UTF-16
+code unit limit as Node. Duplicate JSON keys fail validation in XSH.
+
 Run the comparisons from the repository root with the pinned Node and XSH
 executables on the path.
 

@@ -49,7 +49,7 @@ proc send(database: Path, frame: Bytes) -> Result[Reply, Error] {
 
 proc reference(database: Path, frame: Bytes) -> Result[Oracle, Error] {
   let response = node_control.call(.Send, database, frame.hex(), fixture.NOW)?
-  json.decode(response as Str)?.require(Oracle)?
+  json.decode(response as Str)?.require()?
 }
 
 test mixed_insert_rejection_duplicate_and_rollback_match_node {

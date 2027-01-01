@@ -19,18 +19,19 @@ pure valid_name(name: Str) -> Bool {
 pure named(value: Str?) -> Result[List[Entry], Error] {
   guard value != null else { return Ok([]) }
   var seen: Set[Str] = set.empty()
-  var result: List[Entry] = []
-  for entry in value.split(",") {
-    guard let at = entry.find("=") else { return Err(TargetError.InvalidTarget("invalid target")) }
-    let name = entry[..at]
-    guard valid_name(name) and name not in seen else { return Err(TargetError.InvalidTarget("invalid target")) }
-    seen = seen.add(name)
-    result += [Entry(name:, target: entry[at + 1..])]
+  let result: List[Entry] = collect {
+    for entry in value.split(",") {
+      guard let at = entry.find("=") else { return Err(TargetError.InvalidTarget("invalid target")) }
+      let name = entry[..at]
+      guard valid_name(name) and name not in seen else { return Err(TargetError.InvalidTarget("invalid target")) }
+      seen = seen.add(name)
+      yield Entry(name:, target: entry[at + 1..])
+    }
   }
   Ok(result)
 }
 
-# net.parse_url differs from Node for carets in paths; reject those inputs.
+# net.parse_url and Node encode carets differently in paths.
 pure http_url(text: Str) -> Result[Str, Error] {
   let url = net.parse_url(text) ?? null
   guard url != null and (url.scheme == "http" or url.scheme == "https") and "^" not in url.path else {
@@ -42,10 +43,11 @@ pure http_url(text: Str) -> Result[Str, Error] {
 ## Parse named HTTP targets. Null means the option was absent.
 export pure parse_http(value: Str?) -> Result[List[HttpTarget], Error] {
   let entries = named(value)?
-  var result: List[HttpTarget] = []
-  for entry in entries {
-    let _ = http_url(entry.target)?
-    result += [HttpTarget(name: entry.name, url: entry.target)]
+  let result: List[HttpTarget] = collect {
+    for entry in entries {
+      let _ = http_url(entry.target)?
+      yield HttpTarget(name: entry.name, url: entry.target)
+    }
   }
   Ok(result)
 }
@@ -53,13 +55,14 @@ export pure parse_http(value: Str?) -> Result[List[HttpTarget], Error] {
 ## Parse named TCP targets. Null means the option was absent.
 export pure parse_tcp(value: Str?) -> Result[List[TcpTarget], Error] {
   let entries = named(value)?
-  var result: List[TcpTarget] = []
-  for entry in entries {
-    let match_value = rx"\A([^\r\n\x{2028}\x{2029}]+):([0-9]{1,5})\z".captures(entry.target)
-    guard match_value.len() == 3 else { return Err(TargetError.InvalidTarget("invalid TCP target")) }
-    let port = match_value[2].parse_int()?
-    guard port >= 1 and port <= 65535 else { return Err(TargetError.InvalidTarget("invalid TCP target")) }
-    result += [TcpTarget(name: entry.name, host: match_value[1], port:)]
+  let result: List[TcpTarget] = collect {
+    for entry in entries {
+      let match_value = rx"\A([^\r\n\x{2028}\x{2029}]+):([0-9]{1,5})\z".captures(entry.target)
+      guard match_value.len() == 3 else { return Err(TargetError.InvalidTarget("invalid TCP target")) }
+      let port = match_value[2] as Int
+      guard port >= 1 and port <= 65535 else { return Err(TargetError.InvalidTarget("invalid TCP target")) }
+      yield TcpTarget(name: entry.name, host: match_value[1], port:)
+    }
   }
   Ok(result)
 }
@@ -77,29 +80,30 @@ export pure parse_content(text: Str) -> Result[List[ContentTarget], Error] {
   let rows = decoded.require(List[Map[Any]]) ?? null
   guard rows != null else { return Err(TargetError.InvalidContent("invalid content targets")) }
   var names: Set[Str] = set.empty()
-  var result: List[ContentTarget] = []
-  for row in rows {
-    let name = (row.get("name") ?? null).require(Str) ?? ""
-    guard rx"\A[a-z][a-z0-9.-]*\z".matches(name) and name not in names else { return Err(TargetError.InvalidContent("invalid content target")) }
-    names = names.add(name)
-    let raw_url = (row.get("url") ?? null).require(Str) ?? ""
-    let url = http_url(raw_url) ?? null
-    guard url != null else { return Err(TargetError.InvalidContent("invalid content target")) }
-    let direct = (row.get("path") ?? null).require(Str) ?? ""
-    let resolve = (row.get("resolve") ?? null).require(Str) ?? ""
-    guard direct == "direct" and rx"\A[0-9]{1,3}(\.[0-9]{1,3}){3}\z".matches(resolve) else { return Err(TargetError.InvalidContent("invalid content target")) }
-    var sha256: Str? = null
-    if "sha256" in row {
-      sha256 = row.get("sha256")?.require(Str) ?? null
-      guard sha256 != null and rx"\A[0-9a-f]{64}\z".matches(sha256) else { return Err(TargetError.InvalidContent("invalid content target")) }
+  let result: List[ContentTarget] = collect {
+    for row in rows {
+      let name = (row.get("name") ?? null).require(Str) ?? ""
+      guard rx"\A[a-z][a-z0-9.-]*\z".matches(name) and name not in names else { return Err(TargetError.InvalidContent("invalid content target")) }
+      names = names.add(name)
+      let raw_url = (row.get("url") ?? null).require(Str) ?? ""
+      let url = http_url(raw_url) ?? null
+      guard url != null else { return Err(TargetError.InvalidContent("invalid content target")) }
+      let direct = (row.get("path") ?? null).require(Str) ?? ""
+      let resolve = (row.get("resolve") ?? null).require(Str) ?? ""
+      guard direct == "direct" and rx"\A[0-9]{1,3}(\.[0-9]{1,3}){3}\z".matches(resolve) else { return Err(TargetError.InvalidContent("invalid content target")) }
+      var sha256 = null
+      if "sha256" in row {
+        sha256 = row.get("sha256")?.require(Str) ?? null
+        guard sha256 != null and rx"\A[0-9a-f]{64}\z".matches(sha256) else { return Err(TargetError.InvalidContent("invalid content target")) }
+      }
+      var intervalS = null
+      if "intervalS" in row {
+        let number = row.get("intervalS")?
+        intervalS = positive_number(number)
+        guard intervalS != null else { return Err(TargetError.InvalidContent("invalid content target")) }
+      }
+      yield ContentTarget(name:, url:, path: .Direct, resolve:, sha256:, intervalS:)
     }
-    var intervalS: Float? = null
-    if "intervalS" in row {
-      let number = row.get("intervalS")?
-      intervalS = positive_number(number)
-      guard intervalS != null else { return Err(TargetError.InvalidContent("invalid content target")) }
-    }
-    result += [ContentTarget(name:, url:, path: .Direct, resolve:, sha256:, intervalS:)]
   }
   Ok(result)
 }

@@ -1,5 +1,6 @@
-# The incumbent probe receives only in-memory synthetic responses; fetch never
-# contacts a host. Both implementations consume the same captured fixtures.
+use health
+
+# The incumbent fetch receives only in-memory responses.
 const ORACLE = r"""
 import {readFileSync} from 'node:fs';
 const cases = JSON.parse(readFileSync(process.argv[1], 'utf8'));
@@ -21,22 +22,10 @@ for (const c of cases) {
 console.log(JSON.stringify(results));
 """
 
-const CHILD = r"""
-use health
 type Case = {response: health.Response, expected: Bool, supported: Bool}
-cli main(file: Path) {
-  let cases = json.decode(file.read_text()?)?.require(List[Case])?
-  let results = [health.interpret(case.response) for case in cases]
-  print (json.encode(results)?)
-}
-"""
 
-type Response = {status: Int, content_type: Str?, body: Str?}
-type Case = {response: Response, expected: Bool, supported: Bool}
-type Outcome = {ok: Bool}
-
-pure example(body: Str?, expected: Bool, status: Int = 200, content_type: Str? = "application/json", supported: Bool = true) -> Case {
-  Case(Response(status:, content_type:, body:), expected:, supported:)
+pure example(body: Str?, expected: Bool, status = 200, content_type: Str? = "application/json", supported = true) -> Case {
+  Case(health.Response(status:, content_type:, body:), expected:, supported:)
 }
 
 pure repeated(value: Str, count: Int) -> Str {
@@ -47,9 +36,6 @@ pure repeated(value: Str, count: Int) -> Str {
 
 test captured_health_matches_node { |ctx|
   let root = test.temp_dir(ctx, name: "health")?
-  p"deploy/observer/health.xsh".copy(to: root / "health.xsh")
-  let child = root / "child.xsh"
-  child.write(CHILD)
   let valid = """{"service":"stats","status":"ok","checks":{}}"""
   let prefix = """{"service":"stats","status":"ok","checks":{"db":{"status":"ok","detail": """ + "\""
   let suffix = "\"}}}"
@@ -98,10 +84,8 @@ test captured_health_matches_node { |ctx|
   file.write(json.encode(cases)?)
   let node = run.capture --text --timeout=10s node --input-type=module -e $ORACLE $file
   assert node.status.ok, node.stderr
-  let actual = run.capture --text --timeout=10s xsh $child -- $file
-  assert actual.status.ok, actual.stderr
-  let expected = json.decode(node.stdout)?.require(List[Outcome])?
-  let observed = json.decode(actual.stdout)?.require(List[Outcome])?
+  let expected = json.decode(node.stdout)?.require(List[health.HealthResult])?
+  let observed = [health.interpret(case.response) for case in cases]
   assert observed.len() == cases.len() and expected.len() == cases.len()
   for index in range(cases.len()) {
     assert expected[index].ok == cases[index].expected, f"Node case {index}"
