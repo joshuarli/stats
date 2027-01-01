@@ -35,14 +35,8 @@ let decision = help.dispatch(args)?
 if let .Handled(status) = decision { exit status }
 
 if let .Run(input) = decision {
-  let name = input.name
-  let project = input.project
-  let machine = input.machine
+  let {name, project, machine, retired, limit, before, window, ..} = input
   let origin = input.origin ?? ""
-  let retired = input.retired
-  let limit = input.limit
-  let before = input.before
-  let window = input.window
   if !rx"^http://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$".matches(origin) or (origin.split(":")[2].parse_int() ?? 0) > 65535 {
     exit help.origin_error(input.topic, machine)?
   }

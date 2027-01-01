@@ -99,13 +99,6 @@ export proc deployment_usage(origin: Str, machine: Bool, message: Str) -> Result
   Ok(2)
 }
 
-## Report a services option error in the statsctl output format.
-export proc services_usage(machine: Bool, message: Str) -> Result[Int, Error] {
-  if machine { print (json.encode(envelope("https://stats.17166969.xyz", "services").set("error", {code: "usage", message: message}))?) }
-  eprint f"statsctl: {message}"
-  Ok(2)
-}
-
 pure invalid_field(path: Str, field: Str) -> Str {
   let suffix = if field in ["disk", "filesystem", "network"] { " usage" } else { "" }
   f"{path} did not match the telemetry contract: invalid {field}{suffix}"
