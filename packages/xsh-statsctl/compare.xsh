@@ -8,7 +8,8 @@ export type ResultData = {payload: Map[Any], windows: List[Map[Any]], identities
 
 type Bounds = {fromMs: Int, toMs: Int}
 type Side = {deploymentId: Str?, versionIds: List[Str], fromMs: Int, toMs: Int}
-enum Window { Hour, SixHours, Day }
+## Supported deployment comparison windows.
+export enum Window { Hour, SixHours, Day }
 enum Selection { Exact, Latest }
 enum Verdict { Improved, Regressed, Unchanged, Insufficient, Confounded }
 enum MetricReason { ApplicationTruncated, ApplicationUnavailable, ApplicationGap }
@@ -21,11 +22,13 @@ type Spec = {before: Side, after: Side, scope: Scope?, measurementRevision: Revi
 type Metric = {metric: Str, label: Str, unit: Str, before: Numeric?, after: Numeric?, delta: Numeric?, deltaPercent: Numeric?, verdict: Verdict, supersededBy: Str?, reason: Str?, reasonCode: MetricReason?, basis: Bool}
 type Comparison = {deploymentId: Str, window: Window, before: Bounds, after: Bounds, readyAtMs: Int, beforeInvocations: Numeric?, afterInvocations: Numeric?, spec: Spec, reasons: List[Str], reasonCodes: List[Reason], deferredObjects: Bool, analyticsBefore: List[Bucket], analyticsAfter: List[Bucket], warnings: List[Str], metrics: List[Metric]}
 
-pure window_parse(value: Str) -> Result[Window, Error] {
+## Parse a comparison window.
+export pure window_parse(value: Str) -> Result[Window, Error] {
   match value { "1h" => Ok(.Hour), "6h" => Ok(.SixHours), "24h" => Ok(.Day), else => { fail "invalid comparison window" } }
 }
 
-pure window_text(value: Window) -> Str { match value { Hour => "1h", SixHours => "6h", Day => "24h" } }
+## Render a comparison window for the API.
+export pure window_text(value: Window) -> Str { match value { Hour => "1h", SixHours => "6h", Day => "24h" } }
 pure duration(value: Window) -> Int { match value { Hour => 3600000, SixHours => 21600000, Day => 86400000 } }
 pure verdict_parse(value: Str) -> Result[Verdict, Error] {
   match value { "improved" => Ok(.Improved), "regressed" => Ok(.Regressed), "unchanged" => Ok(.Unchanged), "insufficient-data" => Ok(.Insufficient), "confounded" => Ok(.Confounded), else => { fail "invalid comparison verdict" } }
@@ -204,13 +207,15 @@ pure comparison_json(item: Comparison) -> Map[Any] {
   {deploymentId: item.deploymentId, window: window_text(item.window), before: item.before, after: item.after, readyAtMs: item.readyAtMs, beforeInvocations: numeric_json(item.beforeInvocations), afterInvocations: numeric_json(item.afterInvocations), spec: spec_data, reasons: item.reasons, reasonCodes: [reason_text(code) for code in item.reasonCodes], deferredObjects: item.deferredObjects, analyticsInvocations: {before: before, after: after}, warnings: item.warnings, metrics: [metric_json(row) for row in item.metrics]}
 }
 
-# Restrict rendering to values whose four-decimal result needs no rounding.
+# Reject values near a rounding tie, where binary scaling cannot establish the
+# same direction as JavaScript's toFixed on the original double.
 proc number_text(value: Numeric?) -> Result[Str, Error] {
   guard value != null else { return Ok("unavailable") }
   let decimal = match value { Whole(integer) => { return Ok(f"{integer}") }, Fraction(number_value) => number_value }
   fail "unsupported comparison text precision" if decimal.abs() >= 100000000.0
-  let scaled = decimal * 10000.0
-  fail "unsupported comparison text precision" if scaled.floor()?.float() != scaled
+  let scaled = decimal.abs() * 10000.0
+  let fraction = scaled - scaled.floor()?.float()
+  fail "unsupported comparison text precision" if (fraction - 0.5).abs() < 0.001
   var text = decimal.format(precision: 4)
   while text.ends_with("0") { text = text[..text.count_chars() - 1] }
   if text.ends_with(".") { text = text[..text.count_chars() - 1] }
@@ -271,8 +276,8 @@ proc build(data: Any, requested: Str, deployment_id: Str, window: Str, version_i
 ## Validate the server response and construct the envelope fields and text.
 ## The caller resolves latest and supplies its sorted version IDs before invoking this function.
 ## Exact IDs require no version IDs. Both machine and text callers receive the
-## same fail-closed result: integers outside the safe range and display numbers
-## requiring rounding, or floating displays at magnitude >= 100000000, fail.
+## same fail-closed result: integers outside the safe range, display numbers
+## close to rounding ties, or floating displays at magnitude >= 100000000, fail.
 ## No I/O, envelope timestamp, project or transport behavior is supplied here.
 export proc render(data: Any, requested: Str, deployment_id: Str, window: Str, version_ids: List[Str]) -> Result[ResultData, Error] {
   build(data, requested, deployment_id, window, version_ids) ?? { return Err(CompareError.Invalid(.message), cause: .) }

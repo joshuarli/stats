@@ -1,13 +1,13 @@
 ##! Offline help for the read-only commands available through a loopback proxy.
 
 ## Supported read-only commands.
-export enum Topic { Projects, Hosts, Deployments, Services, ServicesUsage, CheckHosts }
-enum Key { Json, Origin, Help, Name, Window, Retired, Limit, Before, Project, HostNames, MaxAge }
+export enum Topic { Projects, Hosts, Deployments, Compare, Services, ServicesUsage, CheckHosts }
+enum Key { Json, Origin, Help, Name, Window, Retired, Limit, Before, Project, Deployment, HostNames, MaxAge }
 enum Kind { Flag, Value(Str), Required(Str, Str) }
 type Option = {key: Key, flag: Str, alias: Str?, kind: Kind, description: Str}
 type CommandSpec = {topic: Topic, name: Str, options: List[Option]}
 ## Parsed command options, before endpoint-specific validation.
-export type Input = {topic: Topic, name: Str?, project: Str?, origin: Str?, machine: Bool, retired: Bool, limit: Str?, before: Str?, window: Str?, host_names: Str?, max_age: Str?}
+export type Input = {topic: Topic, name: Str?, project: Str?, deployment: Str?, origin: Str?, machine: Bool, retired: Bool, limit: Str?, before: Str?, window: Str?, host_names: Str?, max_age: Str?}
 ## Help is handled immediately; a command or legacy probe is returned to the caller.
 export enum Decision { Handled(Int), Run(Input), Legacy }
 
@@ -27,6 +27,11 @@ pure local(value: Topic) -> List[Option] {
       {key: .Before, flag: "--before", alias: null, kind: .Value("CURSOR"), description: "with --retired, payload.next of the previous page"},
     ]
     Deployments => [{key: .Project, flag: "--project", alias: null, kind: .Required("ID", "stats"), description: "project id from `statsctl projects` (required)"}]
+    Compare => [
+      {key: .Project, flag: "--project", alias: null, kind: .Required("ID", "stats"), description: "project id from `statsctl projects` (required)"},
+      {key: .Deployment, flag: "--deployment", alias: null, kind: .Required("ID", "DEPLOYMENT_ID"), description: "deployment id from `statsctl deployments`, or latest (required)"},
+      {key: .Window, flag: "--window", alias: null, kind: .Value("SPAN"), description: "trailing window, one of 1h, 6h, 24h; UTC, half-open [from, to) (default 1h)"},
+    ]
     ServicesUsage => [{key: .Window, flag: "--window", alias: null, kind: .Value("RANGE"), description: "window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)"}]
     CheckHosts => [
       {key: .HostNames, flag: "--hosts", alias: null, kind: .Required("NAMES", "threadripper"), description: "comma-separated names of expected online hosts (required)"},
@@ -56,13 +61,13 @@ pure option_lines(specs: List[Option]) -> Str {
 }
 
 pure topic(value: Str) -> Topic? {
-  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services, .ServicesUsage, .CheckHosts]
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Compare, .Services, .ServicesUsage, .CheckHosts]
   for selected in topics { return selected when descriptor(selected).name == value }
   null
 }
 
 pure topic_name(value: Topic) -> Str {
-  match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Services => "services", ServicesUsage => "services usage", CheckHosts => "check hosts" }
+  match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Compare => "compare", Services => "services", ServicesUsage => "services usage", CheckHosts => "check hosts" }
 }
 
 pure descriptor(value: Topic) -> CommandSpec { CommandSpec(value, topic_name(value), local(value)) }
@@ -89,6 +94,14 @@ targets: authenticated loopback proxy"""
 Lists deployments from the server's recorded history, newest first, with versions, source, and sync state.
 Each deployment carries, for the 1h, 6h, and 24h comparison windows, whether the windows around it are free of other deployments (clean), overlapped by others (overlap), or lack a known stable baseline (no-baseline).
 Only clean windows can give a comparison that is not confounded by another release.
+
+access: read-only
+targets: authenticated loopback proxy"""
+    Compare => r"""compare one deployment against the window before it
+
+Reports the server comparison for one exact deployment: before and after windows, invocations, per-metric deltas, and the verdict with its reasons.
+This is descriptive, not acceptance: it exits 0 whenever the read succeeds, whatever the verdicts say. Use `statsctl verify` for a pre-registered decision.
+--deployment latest resolves once to the newest deployment id in the recorded history and reports the id it used.
 
 access: read-only
 targets: authenticated loopback proxy"""
@@ -140,7 +153,7 @@ usage: statsctl <command> [options]
 An authenticated loopback proxy with an explicit port is required for reads.
 The legacy positional form reads the latest CPU counters for HOST_ID on localhost:PORT."""
   let legacy = "example: statsctl 8787 h_0123456789abcdef0123456789abcdef"
-  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services, .ServicesUsage, .CheckHosts]
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Compare, .Services, .ServicesUsage, .CheckHosts]
   let sections = [section(value) + constraints(value) + "\n\n" + examples(value) for value in topics]
   let footer = r"""Maintained by Joshua Li: https://github.com/joshuarli/stats
 Bugs and features: https://github.com/joshuarli/stats/issues
@@ -187,6 +200,9 @@ pure limitations(value: Topic) -> Str {
     Deployments => r"""limitations:
   Text output shows the newest 50 deployments; --json carries all of them.
   Cleanliness uses the deployments the server has recorded; if sync is truncated or stale, older or newer deployments may be missing."""
+    Compare => r"""limitations:
+  Global, project-wide metrics only; operation-scoped metrics belong to `verify`.
+  The after window may not be complete yet; check readyAtMs and the reasons."""
     Services => "limitations:\n  Deploy tokens are never listed."
     ServicesUsage => r"""limitations:
   Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.
@@ -243,6 +259,7 @@ proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -
   var seen: List[Key] = []
   var name = null
   var project = null
+  var deployment = null
   var origin = null
   var machine = false
   var retired = false
@@ -294,6 +311,7 @@ proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -
       Limit => { limit = value }
       Before => { before = value }
       Project => { project = value }
+      Deployment => { deployment = value }
       HostNames => { host_names = value }
       MaxAge => { max_age = value }
     }
@@ -305,7 +323,7 @@ proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -
       return Ok(.Handled(invalid(command, f"missing required option {option.flag}", machine_requested, help_only: false)?))
     }
   }
-  Ok(.Run(Input(topic: selected, name:, project:, origin:, machine:, retired:, limit:, before:, window:, host_names:, max_age:)))
+  Ok(.Run(Input(topic: selected, name:, project:, deployment:, origin:, machine:, retired:, limit:, before:, window:, host_names:, max_age:)))
 }
 
 ## Parse supported commands and handle help before connecting.

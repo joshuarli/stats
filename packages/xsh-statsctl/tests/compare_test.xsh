@@ -55,7 +55,7 @@ test malformed_comparisons_match_node {
 
 test unsupported_numeric_precision_fails_closed {
   let id = "00000000-0000-4000-8000-000000000001"
-  let body = fixture().replace("1.25", with: "1.23456")
+  let body = fixture().replace("1.25", with: "1.23455")
   assert node_control(body, "1h", id)?.get("ok")?.require(Bool)?
   assert compare.render(json.decode(body)?, id, id, "1h", []) is Err(_)
   let huge = fixture().replace("\"measurement\":1", with: "\"measurement\":9007199254740993")
@@ -65,7 +65,7 @@ test unsupported_numeric_precision_fails_closed {
 test node_accepts_scopes_codes_and_exact_display_values {
   let id = "00000000-0000-4000-8000-000000000001"
   let body = fixture()
-  for value in ["0", "-0.0001", "-1.125", "1.2345", "99999999.25", "9007199254740991"] {
+  for value in ["0", "-0.0001", "-1.125", "1.2345", "1.23456", "-1.23456", "0.00004", "99999999.25", "9007199254740991"] {
     pair(body.replace("1.25", with: value), "1h", id, true)
   }
   let codes = "\"reasonCodes\":[\"unsettled\",\"disabled\",\"not-ready\",\"expired\",\"truncated\",\"stale-history\",\"split\",\"baseline-missing\",\"baseline-split\",\"overlap\",\"invocations-missing\",\"invocations-floor\",\"route-mix\",\"no-data\"]"
