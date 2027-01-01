@@ -100,7 +100,7 @@ pure encode_column(item: Column) -> Result[Bytes, Error] {
 ## Reads a summary frame for supported fields from a migrated disposable database.
 export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .Hour) -> Result[Bytes, Error] {
   let span = match range { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
-  fail "invalid clock" if now_ms < span
+  fail "invalid clock" if now_ms < 0
   let to_ms = now_ms / 15000 * 15000
   let from_ms = to_ms - span
   let resolution: Resolution = if span <= 21600000 { .Raw } else if from_ms >= now_ms - 604800000 { .Minute } else { .Hourly }
@@ -113,7 +113,16 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
     }?
   } else {
     let kind: rolled_rows.Resolution = if resolution == .Minute { .Minute } else { .Hour }
-    let window = rolled_rows.load(database, host_id, from_ms, to_ms, kind)?
+    if from_ms < 0 {
+      let bucket_resolution = if resolution == .Minute { "1m" } else { "1h" }
+      with db = sqlite.open(database, mode: .ReadOnly)? {
+        let invalid = sqlite.rows(db, "SELECT bucket_ms FROM rollups WHERE host_id = ? AND resolution = ? AND bucket_ms >= ? AND bucket_ms < 0 LIMIT 1", [host_id, bucket_resolution, from_ms])?
+        fail "invalid negative rollup bucket" unless invalid.is_empty()
+      }
+    }
+    # Valid persisted bucket timestamps are nonnegative even across the epoch.
+    let load_from = if from_ms < 0 { 0 } else { from_ms }
+    let window = rolled_rows.load(database, host_id, load_from, to_ms, kind)?
     Loaded(host: Host(window.collection), rows: [], payloads: window.payloads)
   }
   let unit = match resolution { Raw => 15000, Minute => 60000, Hourly => 3600000 }
@@ -157,8 +166,9 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
   var psi_rows = []
   var energy_rows = []
   for i in range(loaded.rows.len()) {
-    guard i % stride == 0 else { continue }
     let row = loaded.rows[i]
+    fail "invalid negative sample timestamp" when row.at_ms < 0
+    guard i % stride == 0 else { continue }
     let raw_delta = json.decode(row.delta)?
     let delta = raw_delta.require(Delta)?
     let delta_fields = raw_delta.require(Record)?
