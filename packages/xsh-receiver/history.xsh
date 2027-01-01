@@ -5,6 +5,7 @@ use energy_history
 use energy_metrics
 use filesystem_metrics
 use group_mask
+use history_frame
 use net_metrics
 use pressure_history
 use psi_metrics
@@ -21,7 +22,6 @@ enum Resolution { Raw, Minute, Hourly }
 enum Pressure { Normal, Warn, Critical }
 type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?, psi: psi_metrics.Psi?, filesystems: List[filesystem_metrics.Filesystem]?, block: block_metrics.Block?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, services: List[service_metrics.Service]?, unavailable: List[group_mask.Group]?}
 type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?}
-type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 ## History ranges supported by the receiver.
 export enum Range: Str { Hour = "1h", SixHours = "6h", Day = "24h", Week = "7d", Month = "30d" }
 
@@ -67,34 +67,8 @@ pure pressure_level(value: Str) -> Result[Pressure, Error] {
   }
 }
 
-pure column(name: Str, is_byte: Bool, values: List[Float?]) -> Column {
-  Column(name:, is_byte:, values:)
-}
-
-pure encode_column(item: Column) -> Result[Bytes, Error] {
-  var chunks = []
-  var nullable = false
-  for value in item.values { if value == null { nullable = true } }
-  if nullable {
-    var current = 0
-    var bit = 1
-    let mask: List[Int] = collect {
-      for value in item.values {
-        if value != null { current += bit }
-        bit *= 2
-        if bit == 256 { yield current; current = 0; bit = 1 }
-      }
-      yield current when bit != 1
-    }
-    chunks += [bytes.from_ints(mask)?, bytes.zero((8 - mask.len() % 8) % 8)?]
-  }
-  for value in item.values {
-    let v = value ?? 0.0
-    if item.is_byte { chunks += [bytes.pack_le(v.floor()?, 1)?] } else { chunks += [bytes.pack_float(v, "binary64", "little")?] }
-  }
-  let size = item.values.len() * (if item.is_byte { 1 } else { 8 })
-  chunks += [bytes.zero((8 - size % 8) % 8)?]
-  Ok(bytes.concat(chunks))
+pure column(name: Str, is_byte: Bool, values: List[Float?]) -> history_frame.Column {
+  history_frame.Column(name:, is_byte:, values:)
 }
 
 ## Reads a summary frame for supported fields from a migrated disposable database.
@@ -314,7 +288,7 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
     psi_rows += [rolled_psi(point.psi)]
     energy_rows += [rolled_energy(point.gpu, point.power)]
   }
-  let columns: List[Column] = collect {
+  let columns: List[history_frame.Column] = collect {
     if ! ats.is_empty() {
       yield @[column("atMs", false, ats), column("coverageMs", false, coverage), column("partial", true, partial)]
       for item in [
@@ -360,27 +334,6 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
       }
     }
   }
-  var descriptors = []
-  var payload = []
-  for item in columns {
-    var nullable = false
-    for value in item.values { if value == null { nullable = true } }
-    let name = json.encode(item.name)?
-    let null_text = if nullable { "true" } else { "false" }
-    let wire_type = if item.is_byte { "u8" } else { "f64" }
-    descriptors += [f"""{{"name":{name},"type":"{wire_type}","nullable":{null_text}}}"""]
-    payload += [encode_column(item)?]
-  }
-  let host_json = json.encode(host_id)?
-  let fields = descriptors.join(",")
-  let count = ats.len()
-  let step = interval * stride
   let resolution_text = match resolution { Raw => "raw", Minute => "1m", Hourly => "1h" }
-  let meta = f"""{{"metadata":{{"format":"stats-history","node":{{"form":"points","metadata":{{"hostId":{host_json},"range":"{range}","kind":"summary","fromMs":{from_ms},"toMs":{to_ms},"resolution":"{resolution_text}","stepMs":{step}}},"series":[{{"metadata":{{}},"table":"0"}}]}}}},"tables":[{{"name":"0","rows":{count},"columns":[{fields}]}}]}}"""
-  let metadata = bytes.from_text(meta)
-  let padding = (8 - (16 + metadata.len()) % 8) % 8
-  let body = bytes.concat(payload)
-  let length = 16 + metadata.len() + padding + body.len()
-  fail "frame too large" if length > 33554432 or metadata.len() > 4194304 or count > 16384
-  bytes.concat([b"STC1", bytes.pack_le(1, 2)?, bytes.zero(2)?, bytes.pack_le(metadata.len(), 4)?, bytes.pack_le(length, 4)?, metadata, bytes.zero(padding)?, body])
+  history_frame.summary(host_id, f"{range}", from_ms, to_ms, resolution_text, interval * stride, columns)
 }
