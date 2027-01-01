@@ -133,24 +133,7 @@ export pure decode(value: Any, host_id: Str) -> Result[Map[Any], Error] {
 pure percent(value: Any) -> Result[Str, Error] {
   let measured = level(value)?
   return Ok("-") when measured == null
-  Ok(f"{fixed(measured.mean, 0)?}/{fixed(measured.peak, 0)?}%")
-}
-
-pure fixed(value: Float, precision: Int) -> Result[Str, Error] {
-  return Ok(if precision == 0 { "0" } else { "0.0" }) when value == 0.0
-  return Ok(json.encode(value)?) when value.abs() >= 1e21
-  if value.abs() < 1000000000000000.0 {
-    let integer = value.abs().floor()?.float()
-    let fraction = value.abs() - integer
-    return Ok(f"{value.round()?}") when precision == 0 and fraction == 0.5
-    if precision == 1 and (fraction == 0.25 or fraction == 0.75) {
-      let scaled = (value * 10.0).round()?
-      let sign = if scaled < 0 { "-" } else { "" }
-      let absolute = if scaled < 0 { 0 - scaled } else { scaled }
-      return Ok(f"{sign}{absolute / 10}.{absolute % 10}")
-    }
-  }
-  Ok(value.format(precision:))
+  Ok(f"{display.fixed(measured.mean, 0)?}/{display.fixed(measured.peak, 0)?}%")
 }
 
 pure device_level(usage: Map[Any], key: Str, field: Str) -> Result[Any, Error] {
@@ -178,7 +161,7 @@ export proc render(payload: Map[Any]) -> Result[Unit, Error] {
     let disk = device_level(usage, "disk", "busyPct")?
     let filesystem = device_level(usage, "filesystem", "usedPct")?
     let net = level(device_level(usage, "network", "bytesPerSec")?)?
-    let rate = if net == null { "-" } else { f"{fixed(net.mean / 1000.0, 1)?}/{fixed(net.peak / 1000.0, 1)?} kB/s" }
+    let rate = if net == null { "-" } else { f"{display.fixed(net.mean / 1000.0, 1)?}/{display.fixed(net.peak / 1000.0, 1)?} kB/s" }
     let constraints = usage.get("constraints")?.require(List[Map[Any]])?
     let names = [item.get("resource")?.require(Str)? for item in constraints]
     cells += [covered, percent(usage.get("cpuUsedPct")?)?, percent(usage.get("cpuWaitingPct")?)?, percent(usage.get("memoryUsedPct")?)?, percent(usage.get("ioWaitingPct")?)?, percent(disk)?, percent(filesystem)?, rate, if names.is_empty() { "nothing measured" } else { names.join(", ") }]

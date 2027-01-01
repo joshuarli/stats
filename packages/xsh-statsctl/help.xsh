@@ -1,7 +1,7 @@
 ##! Offline help for the read-only commands available through a loopback proxy.
 
 ## Supported read-only commands.
-export enum Topic { Projects, Hosts, Deployments, Services }
+export enum Topic { Projects, Hosts, Deployments, Services, ServicesUsage }
 enum Key { Json, Origin, Help, Name, Window, Retired, Limit, Before, Project }
 enum Kind { Flag, Value(Str), Required(Str, Str) }
 type Option = {key: Key, flag: Str, alias: Str?, kind: Kind, description: Str}
@@ -27,6 +27,7 @@ pure local(value: Topic) -> List[Option] {
       {key: .Before, flag: "--before", alias: null, kind: .Value("CURSOR"), description: "with --retired, payload.next of the previous page"},
     ]
     Deployments => [{key: .Project, flag: "--project", alias: null, kind: .Required("ID", "stats"), description: "project id from `statsctl projects` (required)"}]
+    ServicesUsage => [{key: .Window, flag: "--window", alias: null, kind: .Value("RANGE"), description: "window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)"}]
     Projects | Services => []
   }
 }
@@ -51,13 +52,13 @@ pure option_lines(specs: List[Option]) -> Str {
 }
 
 pure topic(value: Str) -> Topic? {
-  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services]
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services, .ServicesUsage]
   for selected in topics { return selected when descriptor(selected).name == value }
   null
 }
 
 pure topic_name(value: Topic) -> Str {
-  match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Services => "services" }
+  match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Services => "services", ServicesUsage => "services usage" }
 }
 
 pure descriptor(value: Topic) -> CommandSpec { CommandSpec(value, topic_name(value), local(value)) }
@@ -93,6 +94,14 @@ Lists every service with its hosts, health URL, and unit. Deploy tokens are neve
 
 access: read-only
 targets: authenticated loopback proxy"""
+    ServicesUsage => r"""group services by host and rank their CPU and memory over a window
+
+Places every service under each host it is assigned to, busiest host first and busiest service first within a host, as the dashboard's Services page does.
+CPU is the window's mean cgroup CPU in cores, peak its highest sample, and memory the latest reading. Share compares each service's mean CPU with the busiest service on any host.
+A service without cgroup data carries a cgroup state saying why: not listed by the host agent, listed but unreadable, an invalid registered unit, or not applicable because the host has no cgroup hierarchy.
+
+access: read-only
+targets: authenticated loopback proxy"""
   }
 }
 
@@ -118,7 +127,7 @@ usage: statsctl <command> [options]
 An authenticated loopback proxy with an explicit port is required for reads.
 The legacy positional form reads the latest CPU counters for HOST_ID on localhost:PORT."""
   let legacy = "example: statsctl 8787 h_0123456789abcdef0123456789abcdef"
-  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services]
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services, .ServicesUsage]
   let sections = [section(value) + constraints(value) + "\n\n" + examples(value) for value in topics]
   let footer = r"""Maintained by Joshua Li: https://github.com/joshuarli/stats
 Bugs and features: https://github.com/joshuarli/stats/issues
@@ -165,6 +174,9 @@ pure limitations(value: Topic) -> Str {
   Text output shows the newest 50 deployments; --json carries all of them.
   Cleanliness uses the deployments the server has recorded; if sync is truncated or stale, older or newer deployments may be missing."""
     Services => "limitations:\n  Deploy tokens are never listed."
+    ServicesUsage => r"""limitations:
+  Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.
+  The reason comes from each host's newest sample, so it describes the host as of that sample, not throughout the window; a sample older than the online window gives no reason."""
   }
 }
 
@@ -290,6 +302,7 @@ export proc dispatch(arguments: List[Str]) -> Result[Decision, Error] {
     print (command_text(selected))
     return Ok(.Handled(0))
   }
+  if arguments.len() >= 2 and arguments[0] == "services" and arguments[1] == "usage" { return parse_command(.ServicesUsage, [arguments[0], @arguments[2..]]) }
   if let selected = topic(arguments[0]) { return parse_command(selected, arguments) }
   Ok(.Legacy)
 }

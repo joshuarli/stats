@@ -184,7 +184,8 @@ pure trim_table_end(line: Str) -> Str {
   line[..end]
 }
 
-proc table(rows: List[List[Str]]) {
+## Render a table with the incumbent CLI's trailing-space handling.
+export proc table(rows: List[List[Str]]) {
   var widths = [0 for _ in rows[0]]
   for row in rows {
     for i in range(row.len()) {
