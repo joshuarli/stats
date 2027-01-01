@@ -333,16 +333,15 @@ proc read_rollouts(cli: Request, requested: Str?, span: rollout.Window) -> Resul
     let history_path = f"/api/v1/projects/{project_id}/deployments"
     let result = fetch(cli.origin, history_path)?
     let data = match result { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
-    let history = match deployments.render(data, project_id, true, 0) {
+    let history = match deployments.decode_history(data, project_id) {
       Ok(value) => value
-      Err(deployments.DeploymentError.Invalid {message: message}) => { return reject(cli, "contract", f"{history_path} did not match the telemetry contract: {message}", 4) }
-      Err(error) => { return Err(error) }
+      Err(error) => { return reject(cli, "contract", f"{history_path} did not match the telemetry contract: {error.message}", 4) }
     }
-    if !history.payload.get("enabled")?.require(Bool) {
+    if !history.enabled {
       warnings += [{code: "deployments_not_enabled", message: f"{service} has no deployment history, so its rollouts are not checked"}]
       continue
     }
-    let entries = history.payload.get("deployments")?.require(List[Map[Any]])?
+    let entries: List[Map[Any]] = [{id: item.id, atMs: item.atMs} for item in history.deployments]
     let ordered = rollout.due(entries, span)?
     if ids.len() + ordered.len() > 1000 { return reject(cli, "contract", "rollout results exceed the 1000-impact development limit", 4) }
     checked += [rollout.Checked(service, ordered.len())]
@@ -415,16 +414,14 @@ proc read_compare(cli: Request, project: Str, requested: Str, span: compare.Wind
     let path = resource(.Deployments(project))
     let fetched = fetch(cli.origin, path)?
     let data = match fetched { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
-    let history = match deployments.render(data, project, true, time.now()) {
+    let history = match deployments.decode_history(data, project) {
       Ok(value) => value
-      Err(deployments.DeploymentError.Invalid {message: message}) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4) }
-      Err(error) => { return Err(error) }
+      Err(error) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {error.message}", 4) }
     }
-    let entries = history.payload.get("deployments")?.require(List[Map[Any]])?
+    let entries = history.deployments |> sort-by .id |> sort-by(desc: true) .atMs |> collect()
     if entries.is_empty() { return reject(cli, "no_deployments", f"no deployments are recorded for {project}", 4) }
-    id = entries[0].get("id")?.require(Str)?
-    let selected = entries[0].get("versions")?.require(List[Map[Any]])?
-    versions = [item.get("id")?.require(Str)? for item in selected]
+    id = entries[0].id
+    versions = [item.id for item in entries[0].versions]
   }
   let path = resource(.Compare(project, id, span))
   let fetched = fetch(cli.origin, path)?

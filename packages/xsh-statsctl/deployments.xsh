@@ -4,11 +4,16 @@ use display
 ## A deployment response did not satisfy the telemetry contract.
 export error DeploymentError = Invalid
 
-type Version = {id: Str, percentage: Float}
-type Deployment = {id: Str, atMs: Int, source: Str, message: Str?, deferred: Bool, versions: List[Version]}
-type Sync = {lastAttemptAtMs: Int, lastSuccessAtMs: Int?, error: Str?, truncated: Bool}
-type SyncPayload = {lastAttemptAtMs: Int, lastSuccessAtMs: Int?, ageMs: Int?, error: Str?, truncated: Bool}
-type History = {worker: Str, enabled: Bool, sync: Sync?, deployments: List[Deployment]}
+## One allocated version and its percentage.
+export type Version = {id: Str, percentage: Float}
+## One recorded deployment.
+export type Deployment = {id: Str, atMs: Int, source: Str, message: Str?, deferred: Bool, versions: List[Version]}
+## Deployment synchronization attempt.
+export type Sync = {lastAttemptAtMs: Int, lastSuccessAtMs: Int?, error: Str?, truncated: Bool}
+## Synchronization fields shown in the command payload.
+export type SyncPayload = {lastAttemptAtMs: Int, lastSuccessAtMs: Int?, ageMs: Int?, error: Str?, truncated: Bool}
+## Validated deployment history.
+export type History = {worker: Str, enabled: Bool, sync: Sync?, deployments: List[Deployment]}
 type Bounds = {fromMs: Int, toMs: Int}
 type Comparable = {window: Str, before: Bounds, after: Bounds, overlaps: List[Str], baselineKnown: Bool, clean: Bool}
 type Listed = {id: Str, atMs: Int, source: Str, message: Str?, deferred: Bool, versions: List[Version], comparable: List[Comparable]}
@@ -83,7 +88,8 @@ pure timestamp(value: Any) -> Result[Int, Error] {
   Ok(integer)
 }
 
-pure decode(data: Any, project: Str) -> Result[History, Error] {
+## Validate deployment history without computing presentation metadata.
+export pure decode_history(data: Any, project: Str) -> Result[History, Error] {
   let root = object(data)?
   let found = (root.get("projectId") ?? null).require(Str)
   fail "deployment project mismatch" if found is Err(_) or found? != project
@@ -181,7 +187,7 @@ pure percentage_text(value: Float) -> Str {
 
 ## Validate and render deployment history.
 export proc render(data: Any, project: Str, machine: Bool, now: Int) -> Result[ResultData, Error] {
-  let history = decode(data, project) ?? { return Err(DeploymentError.Invalid(.message), cause: .) }
+  let history = decode_history(data, project) ?? { return Err(DeploymentError.Invalid(.message), cause: .) }
   let all = history.deployments |> sort-by .id |> sort-by(desc: true) .atMs
   var listed: List[Listed] = []
   var version_ids = []
