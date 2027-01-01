@@ -13,9 +13,13 @@ const INGEST = "/ingest/v2/batches"
 const HOSTS = "/api/v1/hosts/"
 const SUMMARY_HOUR = "/history?range=1h&kind=summary"
 const SUMMARY_SIX_HOURS = "/history?range=6h&kind=summary"
+const SUMMARY_DAY = "/history?range=24h&kind=summary"
+const SUMMARY_WEEK = "/history?range=7d&kind=summary"
+const SUMMARY_MONTH = "/history?range=30d&kind=summary"
 const HOST_TOKEN = rx"\ABearer nft_[A-Za-z0-9_-]{43}\z"
 const HOST_ID = rx"\Ah_[0-9a-f]{32}\z"
 type Handled = {response: transport.Response, work: Result[operation.Work, Error]?}
+type HostMatch = {present: Int}
 enum ProblemCode: Str { InvalidRequest = "invalid_request", Unauthorized = "unauthorized", UnknownVersion = "unknown_version", InvalidFrame = "invalid_frame", InvalidBatch = "invalid_batch", RateLimited = "rate_limited", NotFound = "not_found", Internal = "internal", TooLarge = "too_large" }
 ## Classified ingest work or its failure, alongside response delivery.
 export type Observed = {work: Result[operation.Work, Error]?, summary: operation.Summary?, delivery: Result[Unit, Error]}
@@ -75,11 +79,15 @@ proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int)
   guard gateway.authorized(request, secret) else {
     return Handled(response: problem(401, .Unauthorized, "gateway identity is required")?, work: null)
   }
-  let suffix = if request.target.ends_with(SUMMARY_HOUR) { SUMMARY_HOUR } else if request.target.ends_with(SUMMARY_SIX_HOURS) { SUMMARY_SIX_HOURS } else { "" }
+  let suffix = if request.target.ends_with(SUMMARY_HOUR) { SUMMARY_HOUR } else if request.target.ends_with(SUMMARY_SIX_HOURS) { SUMMARY_SIX_HOURS } else if request.target.ends_with(SUMMARY_DAY) { SUMMARY_DAY } else if request.target.ends_with(SUMMARY_WEEK) { SUMMARY_WEEK } else if request.target.ends_with(SUMMARY_MONTH) { SUMMARY_MONTH } else { "" }
   if request.method == "GET" and request.target.starts_with(HOSTS) and !suffix.is_empty() {
     let host_id = request.target[HOSTS.byte_len()..request.target.byte_len() - suffix.byte_len()]
     if HOST_ID.matches(host_id) {
-      let range: history.Range = if suffix == SUMMARY_HOUR { .Hour } else { .SixHours }
+      let hosts = with db = sqlite.open(database, mode: .ReadOnly)? {
+        sqlite.rows(db, "SELECT 1 AS present FROM hosts WHERE host_id = ?", [host_id])?.require(List[HostMatch])?
+      }?
+      if hosts.is_empty() { return Handled(problem(404, .NotFound, "host not found")?, null) }
+      let range: history.Range = if suffix == SUMMARY_HOUR { .Hour } else if suffix == SUMMARY_SIX_HOURS { .SixHours } else if suffix == SUMMARY_DAY { .Day } else if suffix == SUMMARY_WEEK { .Week } else { .Month }
       let frame = history.summary(database, host_id, now_ms, range:)?
       return Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.history.v1", body: frame), work: null)
     }
@@ -124,7 +132,7 @@ export proc serve_observed(connection: TcpConnection, database: Path, gateway_se
   } else {
     let result = query(request?, database, gateway_secret, now_ms)
     if result is Err(_) {
-      Handled(response: problem(500, .Internal, "receiver failed")?, work: null)
+      Handled(response: problem(500, .Internal, "internal error")?, work: null)
     } else { result? }
   }
   let delivery = transport.respond(connection, handled.response)
