@@ -1,10 +1,10 @@
-proc services_pair(body: Str, machine: Bool, expected_status: Int = 0, http_status: Int = 200) {
+proc services_pair(body: Str, machine: Bool, expected_status = 0, http_status = 200) {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
   let options = ["services", "--origin", origin, @if machine { ["--json"] } else { [] }]
   let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options])]
-  var outputs: List[Str] = []
-  var diagnostics: List[Str] = []
+  var outputs = []
+  var diagnostics = []
   for command in commands {
     let child = process.spawn_duplex(command, lifetime: 10s)?
     let connection = listener.accept(timeout: 5s)?
@@ -88,8 +88,8 @@ test service_host_list_limit_matches_node {
 test service_option_errors_match_node {
   for options in [["services", "--wat", "--json"], ["services", "--origin", "--json"], ["services", "--name", "box", "--json"]] {
     let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options])]
-    var outputs: List[Str] = []
-    var errors: List[Str] = []
+    var outputs = []
+    var errors = []
     for command in commands {
       let child = process.spawn_duplex(command, lifetime: 10s)?
       var output = b""
@@ -109,7 +109,7 @@ test service_retries_transient_responses {
   let origin = f"http://127.0.0.1:{listener.port}"
   let options = ["services", "--origin", origin, "--json"]
   let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options])]
-  var outputs: List[Str] = []
+  var outputs = []
   for command in commands {
     let child = process.spawn_duplex(command, lifetime: 10s)?
     for i in range(3) {
