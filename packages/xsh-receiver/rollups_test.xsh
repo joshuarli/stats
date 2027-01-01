@@ -299,3 +299,72 @@ test invalid_memory_and_swap_delta_fail_closed {
     }
   }
 }
+
+type DeviceInput = {payload: Str, delta: Str}
+type DeviceCase = {rows: List[DeviceInput], expected: Str}
+
+test disk_and_network_rollups_match_node {
+  let source = r"""
+import {computeDelta} from './cloudflare/src/delta.ts';
+import {rollupFromRaw} from './cloudflare/src/aggregate.ts';
+const disk=(id,n,extra={})=>({id,name:'disk',reads:String(n),readSectors:String(n),writes:String(n),writeSectors:String(n),...extra});
+const net=(id,n,extra={})=>({id,rxBytes:String(n),rxPackets:String(n),rxDrops:String(n),rxErrors:String(n),txBytes:String(n),txPackets:String(n),txErrors:String(n),...extra});
+const sample=(i,disks,nets)=>({seq:String(i),atMs:String(60000+i),monoMs:String(i*1000),cpuCount:4,disks,nets});
+const snapshots=[
+ sample(1,[disk('8:0',0,{readMs:'0',ioMs:'0',weightedIoMs:'0'}),disk('8:1',3)],[net('eth0',0),net('10',0),net('2',0),net('constructor',0)]),
+ sample(2,[disk('8:0',10,{readMs:'4',ioMs:'2',weightedIoMs:'6'}),disk('8:1',5,{writeMs:'10'}),disk('8:2',1)],[net('eth0',10,{txDrops:'2'}),net('10',10),net('2',10),net('constructor',3)]),
+ sample(3,[disk('8:1',7,{writeMs:'12'}),disk('8:0',20,{readMs:'8',ioMs:'5',writeMs:'3',weightedIoMs:'9'}),disk('8:2',7)],[net('2',20),net('01',5),net('eth0',20,{txDrops:'4'}),net('10',20),net('constructor',5)]),
+ sample(4,[disk('8:0',1),disk('8:1',10,{writeMs:'20'})],[net('2',2),net('eth0',22),net('01',7)]),
+];
+const extreme=[sample(1,[disk('8:0',0)],[net('9',0)]),sample(2,[disk('8:0','18446744073709551615')],[net('9','18446744073709551615')]),sample(3,[disk('8:0',0)],[net('9',0)]),sample(4,[disk('8:0','18446744073709551615')],[net('9','18446744073709551615')])];
+const cases=[[snapshots[0],snapshots[2],snapshots[3]],snapshots,extreme];
+process.stdout.write(JSON.stringify(cases.map(samples=>{
+ const rows=samples.map((sample,i)=>({sample,delta:computeDelta(samples[i-1],sample,i ? Number(sample.monoMs)-Number(samples[i-1].monoMs) : 0)}));
+ return {rows:rows.map(row=>({payload:JSON.stringify({seq:row.sample.seq,atMs:row.sample.atMs,monoMs:row.sample.monoMs,cpuCount:4}),delta:JSON.stringify(row.delta)})),expected:JSON.stringify(rollupFromRaw(rows,60000,60000,null))};
+})));
+"""
+  let output = run.text node --input-type=module -e $source
+  let cases = json.decode(output)?.require(List[DeviceCase])?
+  with db = sqlite.memory()? {
+      let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
+      let _ = db.execute("CREATE TABLE samples (host_id TEXT, seq TEXT, at_ms INTEGER, mono_ms INTEGER, payload TEXT, delta TEXT)")?
+      let _ = db.execute("CREATE TABLE rollups (host_id TEXT, resolution TEXT, bucket_ms INTEGER, coverage_ms INTEGER, partial INTEGER, payload TEXT, PRIMARY KEY(host_id, resolution, bucket_ms))")?
+      let _ = db.execute("CREATE TABLE rollup_pending_hours (host_id TEXT, hour_ms INTEGER, PRIMARY KEY(host_id, hour_ms))")?
+      let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
+    for scenario in cases {
+      db.begin()
+      let _ = db.execute("DELETE FROM samples")?
+      for i in range(scenario.rows.len()) { insert(db, f"{i}", 60000 + i, i, scenario.rows[i].payload, scenario.rows[i].delta) }
+      rollups.rebuild(db, "host", [60000])
+      let rows = sqlite.rows(db, "SELECT payload, coverage_ms, partial FROM rollups")?.require(List[Row])?
+      assert rows.len() == 1 and rows[0].payload == scenario.expected
+      db.commit()
+    }
+  }
+}
+
+test invalid_device_deltas_fail_without_writing {
+  with db = sqlite.memory()? {
+    let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
+    let _ = db.execute("CREATE TABLE samples (host_id TEXT, seq TEXT, at_ms INTEGER, mono_ms INTEGER, payload TEXT, delta TEXT)")?
+    let _ = db.execute("CREATE TABLE rollups (host_id TEXT, resolution TEXT, bucket_ms INTEGER, coverage_ms INTEGER, partial INTEGER, payload TEXT, PRIMARY KEY(host_id, resolution, bucket_ms))")?
+    let _ = db.execute("CREATE TABLE rollup_pending_hours (host_id TEXT, hour_ms INTEGER, PRIMARY KEY(host_id, hour_ms))")?
+    let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
+    let sample = """{"seq":"1","atMs":"1","monoMs":"1","cpuCount":1}"""
+    for bad in [
+      """{"intervalMs":1,"disks":{"8:0":{}},"nets":{}}""",
+      """{"intervalMs":1,"disks":{"8:0":{"id":"8:1","name":"sda","reads":"1","readSectors":"2","writes":"3","writeSectors":"4"}},"nets":{}}""",
+      """{"intervalMs":1,"disks":{"8:0":{"id":"8:0","name":"sda","reads":"18446744073709551616","readSectors":"2","writes":"3","writeSectors":"4"}},"nets":{}}""",
+      """{"intervalMs":1,"disks":{"8:0":{"id":"8:0","name":"sda","reads":"1","readSectors":"2","writes":"3","writeSectors":"4","readMs":null}},"nets":{}}""",
+      """{"intervalMs":1,"disks":{},"nets":{"eth0":{"id":"eth0","rxBytes":"01","rxPackets":"1","rxDrops":"1","rxErrors":"1","txBytes":"1","txPackets":"1","txErrors":"1"}}}""",
+      """{"intervalMs":1,"disks":{},"nets":{"eth0":{"id":"eth0","rxBytes":"1","rxPackets":"1","rxDrops":"1","rxErrors":"1","txBytes":"1","txPackets":"1","txErrors":"1","txDrops":null}}}""",
+    ] {
+      insert(db, "1", 1, 1, sample, bad)
+      db.begin()
+      assert rollups.rebuild(db, "host", [0]) is Err(_)
+      assert sqlite.rows(db, "SELECT payload, coverage_ms, partial FROM rollups")?.require(List[Row])?.is_empty()
+      db.rollback()
+      let _ = db.execute("DELETE FROM samples")?
+    }
+  }
+}
