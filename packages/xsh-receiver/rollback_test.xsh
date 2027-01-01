@@ -1,3 +1,4 @@
+use fixture
 use storage
 use wire
 
@@ -23,8 +24,8 @@ test test_v16_aborted_rollup_rolls_back_and_node_accepts_retry {
     let dir = scratch.host_path()?
     let database = dir / "stats.sqlite"
     let token_file = dir / "token"
-    token_file.write("nft_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", mode: 0o600)
-    run node packages/xsh-receiver/oracle/oracle.ts setup $database $token_file
+    token_file.write(fixture.TOKEN, mode: 0o600)
+    let _ = fixture.oracle("setup", database)?
     let before = node_snapshot(database)?
     assert before == """{"rows":[[],[],[],[]],"host":{"window_start_ms":0,"window_count":0,"last_received_at_ms":null,"last_rejected_at_ms":null}}"""
     with db = sqlite.open(database, mode: .ReadWrite)? {
@@ -47,7 +48,7 @@ test test_v16_aborted_rollup_rolls_back_and_node_accepts_retry {
     let retried = storage.ingest(database, token, batch, NOW)?
     assert retried.accepted == 1 and retried.duplicates == 0 and retried.rejected.is_empty()
     assert storage.history(database, HOST)?.len() == 1
-    run node packages/xsh-receiver/oracle/oracle.ts replay $database $token_file
+    let _ = fixture.oracle("replay", database)?
     assert storage.history(database, HOST)?.len() == 1
   }
 }

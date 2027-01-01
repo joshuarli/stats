@@ -1,4 +1,5 @@
 use fixture
+use node_control
 use receiver
 
 type Rejections = {invalid_sample: Int, too_old: Int, conflict: Int}
@@ -45,11 +46,22 @@ pure changed(before: List[TableRows], after: List[TableRows]) -> List[Str] {
 }
 
 proc node(command: Str, database: Path, scenario: Str, now: Int) -> Result[Bytes, Error] {
-  let token = database.parent() / "token"
-  let clock = f"{now}"
-  let result = run.capture --bytes node packages/xsh-receiver/oracle/accounting.ts $command $database $token $scenario $clock
-  fail "accounting oracle failed" unless result.status.ok
-  Ok(result.stdout)
+  fail "invalid accounting scenario" unless scenario in ["accept", "reject", "old", "conflict", "malformed", "mixed"]
+  fail "invalid accounting clock" if now < 172800001 or now > 9007199254440990
+  node_control.validate(database)
+  let sequence = if scenario == "reject" { "9" } else if scenario == "old" { "8" } else { "1" }
+  let at = if scenario == "reject" { now + 300001 } else if scenario == "old" { now - 172800001 } else { fixture.NOW }
+  let uptime = if scenario == "conflict" { "11" } else { "10" }
+  let sample = f"""{{"seq":"{sequence}","atMs":"{at}","monoMs":"1","cpuCount":8,"uptimeMs":"{uptime}"}}"""
+  let invalid_at = now + 300001
+  let samples = if scenario == "mixed" { f"""{sample},{{"seq":"9","atMs":"{invalid_at}","monoMs":"1","cpuCount":8,"uptimeMs":"10"}}""" } else { sample }
+  let batch = f"""{{"hostId":"{fixture.HOST}","bootId":"3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f","samples":[{samples}]}}"""
+  let frame = if scenario == "malformed" { b"broken" } else { node_control.call(.Encode, database, batch, now)? }
+  match command {
+    "frame" => frame,
+    "send" => node_control.call(.Send, database, frame.hex(), now)?,
+    else => fail "invalid accounting command",
+  }
 }
 
 proc native(database: Path, frame: Bytes, now: Int) -> Result[Reply, Error] {
