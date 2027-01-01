@@ -5,12 +5,90 @@ export type Request = {method: Str, target: Str, authorization: Str?, content_ty
 ## An HTTP response with its raw body.
 export type Response = {status: Int, media: Str, body: Bytes, retry_after_seconds: Int?}
 
-## A request whose declared body exceeds the receiver limit.
+## A request whose decoded body exceeds the receiver limit.
 export error TransportError = BodyTooLarge
 
 const MAX_HEAD = 16384
 const MAX_BODY = 65536
 const DEADLINE_NS = 5000000000
+# Chunk extensions are tokens or quoted strings, including HTTP obs-text bytes.
+const CHUNK_LINE = rx"""\A[0-9A-Fa-f]+([ \t]*;[ \t]*[!#$%&'*+.^_`|~0-9A-Za-z-]+([ \t]*=[ \t]*([!#$%&'*+.^_`|~0-9A-Za-z-]+|"([\t\x20-\x21\x23-\x5b\x5d-\x7e\x{80}-\x{10ffff}]|\\[\t\x20-\x7e\x{80}-\x{10ffff}])*"))?)*\z"""
+
+type Line = {value: Bytes, rest: Bytes}
+
+proc read_line(connection: TcpConnection, initial: Bytes, budget: Int, started: Int) -> Result[Line] {
+  var buffer = initial
+  while true {
+    if let end = buffer.find(b"\r\n") {
+      fail "chunk metadata too large" when end + 2 > budget
+      return Ok(Line(value: buffer[..end], rest: buffer[end + 2..]))
+    }
+    fail "chunk metadata too large" when buffer.len() >= budget
+    let part = receive(connection, budget - buffer.len(), started)?
+    fail "incomplete chunk metadata" when part.is_empty()
+    buffer = bytes.concat([buffer, part])
+  }
+}
+
+proc read_chunked(connection: TcpConnection, initial: Bytes, started: Int) -> Result[Bytes, Error] {
+  var buffer = initial
+  var metadata = 0
+  var size = 0
+  let parts: List[Bytes] = collect {
+    while true {
+      let line = read_line(connection, buffer, MAX_HEAD - metadata, started)?
+      metadata += line.value.len() + 2
+      buffer = line.rest
+      let text = line.value.decode_lossy()
+      fail "invalid chunk size or extension" unless CHUNK_LINE.matches(text)
+      let digits = text.split(";")[0].trim().lower()
+      var count = 0
+      for i in range(digits.count_chars()) {
+        guard let digit = "0123456789abcdef".find(digits[i..i + 1]) else { fail "invalid chunk size" }
+        count = count * 16 + digit
+        return Err(TransportError.BodyTooLarge("request body too large")) when count > MAX_BODY - size
+      }
+      break when count == 0
+      var remaining = count
+      while remaining > 0 {
+        if buffer.is_empty() {
+          buffer = receive(connection, remaining, started)?
+          fail "incomplete chunk data" when buffer.is_empty()
+        }
+        let take = if buffer.len() < remaining { buffer.len() } else { remaining }
+        yield buffer[..take]
+        buffer = buffer[take..]
+        remaining -= take
+      }
+      while buffer.len() < 2 {
+        let part = receive(connection, 2 - buffer.len(), started)?
+        fail "incomplete chunk delimiter" when part.is_empty()
+        buffer = bytes.concat([buffer, part])
+      }
+      fail "invalid chunk delimiter" when buffer[..2] != b"\r\n"
+      size += count
+      metadata += 2
+      fail "chunk metadata too large" when metadata > MAX_HEAD
+      buffer = buffer[2..]
+    }
+  }
+  # Parse trailer fields with the same strict HTTP parser as request headers.
+  var trailer = b"GET / HTTP/1.1\r\n"
+  while true {
+    let line = read_line(connection, buffer, MAX_HEAD - metadata, started)?
+    metadata += line.value.len() + 2
+    buffer = line.rest
+    trailer = bytes.concat([trailer, line.value, b"\r\n"])
+    break when line.value.is_empty()
+  }
+  guard let parsed = net.parse_request_head(trailer)? else { fail "incomplete trailers" }
+  for header in parsed.headers {
+    let name = header.name.lower()
+    fail "forbidden trailer" when name in ["transfer-encoding", "content-length", "host", "authorization", "content-type", "content-encoding", "stats-gateway-secret", "stats-tailnet-identity", "trailer"]
+  }
+  fail "unexpected bytes after body" unless buffer.is_empty()
+  Ok(bytes.concat(parts))
+}
 
 proc receive(connection: TcpConnection, limit: Int, started: Int) -> Result[Bytes] {
   let remaining = DEADLINE_NS - (time.monotonic()? - started)
@@ -33,6 +111,7 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
   guard let parsed = head else { fail "incomplete request head" }
   fail "HTTP/1.1 required" when parsed.version != "HTTP/1.1"
   var length = null
+  var transfer = false
   var authorization = null
   var content_type = null
   var encoding = null
@@ -42,14 +121,15 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
   for header in parsed.headers {
     let name = header.name.lower()
     if name == "transfer-encoding" {
-      fail "transfer encoding unsupported"
+      fail "duplicate transfer encoding" when transfer
+      fail "transfer encoding unsupported" when header.value.lower() != "chunked"
+      transfer = true
     } else if name == "content-length" {
       fail "duplicate content length" when length != null
       fail "invalid content length" when header.value == "" or header.value.delete("0123456789") != ""
       var n = 0
       for i in range(header.value.count_chars()) {
-        n = n * 10 + header.value[i..i + 1] as Int
-        return Err(TransportError.BodyTooLarge("request body too large")) when n > MAX_BODY
+        if n <= MAX_BODY { n = n * 10 + header.value[i..i + 1] as Int }
       }
       length = n
     } else if name == "authorization" {
@@ -73,18 +153,24 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
     }
   }
   fail "missing host" when !host
+  fail "ambiguous request framing" when transfer and length != null
   let size = length ?? 0
+  return Err(TransportError.BodyTooLarge("request body too large")) when size > MAX_BODY
   let initial = buffer[parsed.consumed..]
-  fail "unexpected bytes after body" when initial.len() > size
-  var chunks = [initial]
-  var received = initial.len()
-  while received < size {
-    let chunk = receive(connection, size - received, started)?
-    fail "incomplete request body" when chunk.is_empty()
-    chunks += [chunk]
-    received += chunk.len()
+  let body = if transfer {
+    read_chunked(connection, initial, started)?
+  } else {
+    fail "unexpected bytes after body" when initial.len() > size
+    var chunks = [initial]
+    var received = initial.len()
+    while received < size {
+      let chunk = receive(connection, size - received, started)?
+      fail "incomplete request body" when chunk.is_empty()
+      chunks += [chunk]
+      received += chunk.len()
+    }
+    bytes.concat(chunks)
   }
-  let body = bytes.concat(chunks)
   Ok(Request(method: parsed.method, target: parsed.target, authorization:, content_type:, encoding:, gateway_secret:, tailnet_identity:, body:))
 }
 
