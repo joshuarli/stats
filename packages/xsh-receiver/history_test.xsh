@@ -1,5 +1,46 @@
 use history
 
+type EnergyRow = {payload: Str, delta: Str}
+
+test gpu_and_power_history_matches_node [fs, process, error] {
+  tempdir dir {
+    let database = dir / "energy.sqlite"
+    let generator = r"""
+import {readFileSync} from 'node:fs'; import {computeDelta} from './cloudflare/src/delta.ts';
+const files=['gpu-power','linux-power']; const cases=[]; let at=3601000;
+for(const file of files) { const samples=JSON.parse(readFileSync(`fixtures/v2/sources/${file}.json`)).samples; for(let i=0;i<samples.length;i++){const s={...samples[i],atMs:String(at)}; cases.push({payload:JSON.stringify(s),delta:JSON.stringify(computeDelta(i?samples[i-1]:undefined,s,1000))});at+=1000;} }
+for(const [sample,delta] of [[{services:[{name:'web',cpuUsec:'10'}],unavailable:['gpu']},{intervalMs:1000,disks:{},nets:{}}],[{cpu:{user:'1',system:'2',idle:'3',total:'6'},gpu:{active:'4',total:'8'}},{intervalMs:1000,cpu:{user:'1',system:'1',idle:'1',total:'3'},gpu:{active:'1',total:'3'},power:{cpuNj:'1',gpuNj:'18446744073709551615',systemMwSum:'1001',systemReadings:'2',batteryMwSum:'3333',batteryReadings:'3'},disks:{},nets:{}}],[{gpu:{active:'0',total:'0'}},{intervalMs:0,gpu:{active:'0',total:'0'},power:{cpuNj:'1',systemMwSum:'0',systemReadings:'0'},disks:{},nets:{}}]]) {cases.push({payload:JSON.stringify({...sample,atMs:String(at)}),delta:JSON.stringify(delta)});at+=1000;}
+process.stdout.write(JSON.stringify(cases));
+"""
+    let generated = run.text node --input-type=module -e $generator
+    let rows = json.decode(generated)?.require(List[EnergyRow])?
+    with db = sqlite.open(database)? {
+      let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
+      let _ = db.execute("CREATE TABLE samples (host_id TEXT, at_ms INTEGER, mono_ms INTEGER, delta TEXT, payload TEXT)")?
+      let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
+      for i in range(rows.len()) {
+        let _ = db.execute("INSERT INTO samples VALUES (?, ?, ?, ?, ?)", ["host", 3601000 + i * 1000, i, rows[i].delta, rows[i].payload])?
+      }
+    }
+    let source = r"""
+import {DatabaseSync} from 'node:sqlite'; import {rowPoints} from './cloudflare/src/aggregate.ts'; import {hostHistoryColumns,encodeHostHistory} from './cloudflare/src/history-frame.ts'; const db=new DatabaseSync(process.argv[1],{readOnly:true}); const rows=db.prepare('SELECT payload,delta FROM samples WHERE host_id=? ORDER BY at_ms,mono_ms').all('host'); const points=rows.map(row=>rowPoints({sample:JSON.parse(row.payload),delta:JSON.parse(row.delta)}).summary); process.stdout.write(Buffer.from(encodeHostHistory(hostHistoryColumns({hostId:'host',range:'1h',kind:'summary',fromMs:15000,toMs:3615000,resolution:'raw',stepMs:15000,points}))).toString('hex'));
+"""
+    let expected = run.text node --input-type=module -e $source $database
+    assert history.summary(database, "host", 3615000)?.hex() == expected
+    with db = sqlite.open(database)? {
+      for invalid in ["""{"gpu":null}""", """{"power":{"cpuNj":null}}""", """{"services":null}""", """{"unavailable":null}"""] {
+        let _ = db.execute("UPDATE samples SET payload = ? WHERE mono_ms = 0", [invalid])?
+        assert history.summary(database, "host", 3615000) is Err(_)
+      }
+      let _ = db.execute("UPDATE samples SET payload = ? WHERE mono_ms = 0", [rows[0].payload])?
+      for invalid in ["""{"intervalMs":1,"gpu":null}""", """{"intervalMs":1,"gpu":{"active":"1","total":"-1"}}""", """{"intervalMs":1,"power":{"systemMwSum":"1"}}"""] {
+        let _ = db.execute("UPDATE samples SET delta = ? WHERE mono_ms = 0", [invalid])?
+        assert history.summary(database, "host", 3615000) is Err(_)
+      }
+    }
+  }
+}
+
 test psi_history_matches_node_from_sql {
   tempdir dir {
     let database = dir / "psi.sqlite"

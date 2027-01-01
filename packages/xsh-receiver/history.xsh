@@ -1,18 +1,22 @@
 ##! Binary summary history for supported synthetic samples.
 use block_metrics
 use disk_metrics
+use energy_history
+use energy_metrics
 use filesystem_metrics
+use group_mask
 use net_metrics
 use pressure_history
 use psi_metrics
 use sample_record
+use service_metrics
 
 type Host = {collection: Str?}
 type Collection = {sampleIntervalMs: Int}
 type Row = {at_ms: Int, delta: Str, payload: Str}
 enum Pressure { Normal, Warn, Critical }
-type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?, psi: psi_metrics.Psi?, filesystems: List[filesystem_metrics.Filesystem]?, block: block_metrics.Block?}
-type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?}
+type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?, psi: psi_metrics.Psi?, filesystems: List[filesystem_metrics.Filesystem]?, block: block_metrics.Block?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, services: List[service_metrics.Service]?, unavailable: List[group_mask.Group]?}
+type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?}
 type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 
 pure number(value: Str, total: Float) -> Result[Float, Error] {
@@ -24,6 +28,10 @@ pure rounded(value: Float) -> Float {
   return value when value >= 4503599627370496.0 or value <= -4503599627370496.0
   return value when value == value.floor().float()
   (value * 1000.0 + 0.5).floor().float() / 1000.0
+}
+
+pure rounded_optional(value: Float?) -> Float? {
+  if value == null { null } else { rounded(value) }
 }
 
 pure pressure_level(value: Str) -> Result[Pressure, Error] {
@@ -110,12 +118,24 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
   var pressure_warn: List[Float?] = []
   var pressure_critical: List[Float?] = []
   var psi_rows = []
+  var energy_rows = []
   for i in range(loaded.rows.len()) {
     guard i % stride == 0 else { continue }
     let row = loaded.rows[i]
     let raw_delta = json.decode(row.delta)?
     let delta = raw_delta.require(Delta)?
     let delta_fields = raw_delta.require(Record)?
+    fail "invalid GPU delta" if "gpu" in delta_fields and delta.gpu == null
+    fail "invalid power delta" if "power" in delta_fields and delta.power == null
+    if delta.gpu != null {
+      let raw_gpu = delta_fields.get("gpu")?.require_exact(Record)?
+      fail "invalid GPU delta" unless energy_metrics.valid_gpu(delta.gpu, raw_gpu)
+    }
+    if delta.power != null {
+      let raw_power = delta_fields.get("power")?.require_exact(Record)?
+      fail "invalid power delta" unless energy_metrics.valid_power(delta.power, raw_power)
+    }
+    energy_rows += [energy_history.point(delta.gpu, delta.power, delta.intervalMs)]
     fail "invalid swap delta" if "swap" in delta_fields and delta.swap == null
     if delta.swap != null {
       let swap = delta_fields.get("swap")?.require_exact(sample_record.Swap)?
@@ -127,6 +147,26 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
     fail "invalid load" if "load" in fields and sample.load == null
     fail "invalid memory" if "mem" in fields and sample.mem == null
     fail "invalid psi" if "psi" in fields and sample.psi == null
+    fail "invalid GPU" if "gpu" in fields and sample.gpu == null
+    fail "invalid power" if "power" in fields and sample.power == null
+    fail "invalid services" if "services" in fields and sample.services == null
+    fail "invalid unavailable groups" if "unavailable" in fields and sample.unavailable == null
+    if sample.gpu != null {
+      fail "invalid GPU" unless energy_metrics.valid_gpu(sample.gpu, fields.get("gpu")?.require(Record)?)
+    }
+    if sample.power != null {
+      fail "invalid power" unless energy_metrics.valid_power(sample.power, fields.get("power")?.require(Record)?)
+    }
+    if sample.services != null {
+      fail "invalid services" unless service_metrics.valid(sample.services, fields.get("services")?.require()?)
+    }
+    if sample.unavailable != null {
+      fail "invalid unavailable groups" unless group_mask.valid(sample.unavailable)
+      for item in sample.unavailable {
+        let key = if item == .Uptime { "uptimeMs" } else { f"{item}" }
+        fail "unavailable group is present" when key in fields
+      }
+    }
     if sample.psi != null {
       fail "invalid psi" unless psi_metrics.valid(sample.psi, fields.get("psi")?.require(Record)?)
     }
@@ -229,6 +269,13 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
         var found = false
         for value in values { if value != null { found = true } }
         yield column(names[index], index in [0, 1, 8, 15], values) when found
+      }
+      let energy_names = energy_history.names()
+      for index in range(energy_names.len()) {
+        let values = [rounded_optional(row[index]) for row in energy_rows]
+        var found = false
+        for value in values { if value != null { found = true } }
+        yield column(energy_names[index], index in [0, 2], values) when found
       }
     }
   }
