@@ -12,30 +12,49 @@ use services
 ## Supported trailing usage windows.
 export enum WindowRange { Hour, SixHours, Day, Week, Month }
 ## Supported native runtime metric families.
-export enum NativeFamily { CpuUser, CpuSystem, Rss, HeapUsed, HeapTotal, External, ArrayBuffers, OpenFds, StartTime, LoopP50, LoopP99, LoopMax, LoopUtilization, GcCount, GcPause, ActiveRequests, InflightStreams, ResponseBytes, SqliteStatements, SqliteStatementUs, SqliteTransactions, SqliteTransactionUs, SqliteBusy, SqliteMainBytes, SqliteWalBytes, SqliteRetention, SqliteCheckpointBusy, SqliteCheckpointLog, SqliteCheckpointed, TelemetryAdmitted, TelemetrySent, TelemetryDropped, TelemetryRetried, TelemetryQueueHigh }
-## Resolve one catalog family at the CLI boundary.
-export pure parse_native_family(value: Str) -> NativeFamily? {
-  match value {
-    "cpu_user_us" => .CpuUser, "cpu_system_us" => .CpuSystem, "rss_bytes" => .Rss,
-    "heap_used_bytes" => .HeapUsed, "heap_total_bytes" => .HeapTotal, "external_bytes" => .External,
-    "array_buffers_bytes" => .ArrayBuffers, "open_fds" => .OpenFds, "start_time_ms" => .StartTime,
-    "event_loop_delay_p50_ns" => .LoopP50, "event_loop_delay_p99_ns" => .LoopP99, "event_loop_delay_max_ns" => .LoopMax,
-    "event_loop_utilization" => .LoopUtilization, "gc_count" => .GcCount, "gc_pause_us" => .GcPause,
-    "active_requests" => .ActiveRequests, "inflight_streams" => .InflightStreams, "response_bytes" => .ResponseBytes,
-    "sqlite_statements" => .SqliteStatements, "sqlite_statement_us" => .SqliteStatementUs, "sqlite_transactions" => .SqliteTransactions,
-    "sqlite_transaction_us" => .SqliteTransactionUs, "sqlite_busy" => .SqliteBusy, "sqlite_main_bytes" => .SqliteMainBytes,
-    "sqlite_wal_bytes" => .SqliteWalBytes, "sqlite_retention_lateness_ms" => .SqliteRetention, "sqlite_checkpoint_busy" => .SqliteCheckpointBusy,
-    "sqlite_checkpoint_log" => .SqliteCheckpointLog, "sqlite_checkpoint_checkpointed" => .SqliteCheckpointed,
-    "telemetry_admitted" => .TelemetryAdmitted, "telemetry_sent" => .TelemetrySent, "telemetry_dropped" => .TelemetryDropped,
-    "telemetry_retried" => .TelemetryRetried, "telemetry_queue_high" => .TelemetryQueueHigh, else => null,
-  }
+export enum NativeFamily: Str {
+  CpuUser = "cpu_user_us",
+  CpuSystem = "cpu_system_us",
+  Rss = "rss_bytes",
+  HeapUsed = "heap_used_bytes",
+  HeapTotal = "heap_total_bytes",
+  External = "external_bytes",
+  ArrayBuffers = "array_buffers_bytes",
+  OpenFds = "open_fds",
+  StartTime = "start_time_ms",
+  LoopP50 = "event_loop_delay_p50_ns",
+  LoopP99 = "event_loop_delay_p99_ns",
+  LoopMax = "event_loop_delay_max_ns",
+  LoopUtilization = "event_loop_utilization",
+  GcCount = "gc_count",
+  GcPause = "gc_pause_us",
+  ActiveRequests = "active_requests",
+  InflightStreams = "inflight_streams",
+  ResponseBytes = "response_bytes",
+  SqliteStatements = "sqlite_statements",
+  SqliteStatementUs = "sqlite_statement_us",
+  SqliteTransactions = "sqlite_transactions",
+  SqliteTransactionUs = "sqlite_transaction_us",
+  SqliteBusy = "sqlite_busy",
+  SqliteMainBytes = "sqlite_main_bytes",
+  SqliteWalBytes = "sqlite_wal_bytes",
+  SqliteRetention = "sqlite_retention_lateness_ms",
+  SqliteCheckpointBusy = "sqlite_checkpoint_busy",
+  SqliteCheckpointLog = "sqlite_checkpoint_log",
+  SqliteCheckpointed = "sqlite_checkpoint_checkpointed",
+  TelemetryAdmitted = "telemetry_admitted",
+  TelemetrySent = "telemetry_sent",
+  TelemetryDropped = "telemetry_dropped",
+  TelemetryRetried = "telemetry_retried",
+  TelemetryQueueHigh = "telemetry_queue_high"
 }
 
-pure native_family_text(value: NativeFamily) -> Str {
-  match value {
-    CpuUser => "cpu_user_us", CpuSystem => "cpu_system_us", Rss => "rss_bytes", HeapUsed => "heap_used_bytes", HeapTotal => "heap_total_bytes", External => "external_bytes", ArrayBuffers => "array_buffers_bytes", OpenFds => "open_fds", StartTime => "start_time_ms", LoopP50 => "event_loop_delay_p50_ns", LoopP99 => "event_loop_delay_p99_ns", LoopMax => "event_loop_delay_max_ns", LoopUtilization => "event_loop_utilization", GcCount => "gc_count", GcPause => "gc_pause_us", ActiveRequests => "active_requests", InflightStreams => "inflight_streams", ResponseBytes => "response_bytes", SqliteStatements => "sqlite_statements", SqliteStatementUs => "sqlite_statement_us", SqliteTransactions => "sqlite_transactions", SqliteTransactionUs => "sqlite_transaction_us", SqliteBusy => "sqlite_busy", SqliteMainBytes => "sqlite_main_bytes", SqliteWalBytes => "sqlite_wal_bytes", SqliteRetention => "sqlite_retention_lateness_ms", SqliteCheckpointBusy => "sqlite_checkpoint_busy", SqliteCheckpointLog => "sqlite_checkpoint_log", SqliteCheckpointed => "sqlite_checkpoint_checkpointed", TelemetryAdmitted => "telemetry_admitted", TelemetrySent => "telemetry_sent", TelemetryDropped => "telemetry_dropped", TelemetryRetried => "telemetry_retried", TelemetryQueueHigh => "telemetry_queue_high",
-  }
+## Resolve one catalog family at the CLI boundary.
+export pure parse_native_family(value: Str) -> NativeFamily? {
+  guard let family = value.require(NativeFamily) else { return null }
+  family
 }
+
 ## Read-only commands supported by the authenticated proxy.
 export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?), NativeSeries(NativeFamily, WindowRange, Int) }
 enum Fetch { Data(Any), Failure(Str, Str, Int) }
@@ -90,9 +109,9 @@ export pure resource(query: Query) -> Str {
     Services => "/api/v1/services"
     ServicesUsage(_) => "/api/v1/services"
     CheckHosts(_, _) => "/api/v1/hosts"
-    NativeSeries(family, window, now) => {
-      let duration = match window { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
-      f"/api/observe/stats-infra/metrics/native?family={native_family_text(family)}&from={now - duration}&to={now}"
+    NativeSeries(family, span, now) => {
+      let duration = match span { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
+      f"/api/observe/stats-infra/metrics/native?family={family}&from={now - duration}&to={now}"
     }
     Retired(name, limit, before) => {
       let params: List[Str] = collect {
@@ -180,7 +199,8 @@ pure invalid_field(path: Str, field: Str) -> Str {
   f"{path} did not match the telemetry contract: invalid {field}{suffix}"
 }
 
-proc fetch(origin: Str, path: Str, usage_host: Str? = null, preserve_raw: Bool = false, body_limit: Int = 1048576) -> Result[Fetch, Error] {
+proc fetch(origin: Str, path: Str, usage_host: Str? = null, native_series_body = false) -> Result[Fetch, Error] {
+  let body_limit = if native_series_body { 8388608 } else { 1048576 }
   let url = origin + path
   let request = {url: url, method: "GET", headers: [{name: "Accept", value: "application/json"}],
     timeout: 15s, redirects: 0, redirect_limit: "return", max_body_bytes: body_limit, truncate_body: true}
@@ -225,7 +245,7 @@ proc fetch(origin: Str, path: Str, usage_host: Str? = null, preserve_raw: Bool =
     }
   }
   guard let data = parsed else { return Ok(.Failure("malformed_json", f"{path} did not return valid JSON", 4)) }
-  if preserve_raw { return Ok(.Data(body)) }
+  return Ok(.Data(body)) when native_series_body
   Ok(.Data(data))
 }
 
@@ -248,14 +268,14 @@ export proc read(cli: Request) -> Result[Int, Error] {
   let path = resource(cli.query)
   let now = if cli.query is ServicesUsage(_) { time.now() } else { 0 }
   let is_native = cli.query is NativeSeries(_, _, _)
-  let response = fetch(origin, path, preserve_raw: is_native, body_limit: if is_native { 8388608 } else { 1048576 })?
+  let response = fetch(origin, path, native_series_body: is_native)?
   let data = match response {
     Data(value) => value
     Failure(code, message, status) => { return reject(cli, code, message, status) }
   }
   if let CheckHosts(names, age) = cli.query { return check_roster(cli, data, names, age) }
   if is_native {
-    let payload = match native_series.render(data.require(Str)?, cli.machine) {
+    let payload = match native_series.render(data.require()?, cli.machine) {
       Ok(value) => value
       Err(native_series.NativeSeriesError.InvalidSeries {message: message}) | Err(native_series.NativeSeriesError.InvalidSample {message: message}) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4) }
       Err(_) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: unsupported native series value", 4) }

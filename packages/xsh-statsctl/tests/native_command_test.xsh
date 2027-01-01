@@ -11,7 +11,7 @@ test native_retries_transient_responses_with_same_window {
   let origin = f"http://127.0.0.1:{listener.port}"
   let options = ["native", "series", "--family", "rss_bytes", "--origin", origin, "--json"]
   let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], env: {STATSCTL_TARGET: "node"}), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options], env: {STATSCTL_TARGET: "node"})]
-  var results: List[Str] = []
+  var results = []
   for command in commands {
     let child = process.spawn_duplex(command, lifetime: 10s)?
     var first = ""

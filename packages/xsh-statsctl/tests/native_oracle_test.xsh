@@ -2,40 +2,41 @@ use discovery
 
 type NativeResult = {out: Str, err: Str, status: Int}
 
-proc native_pair(body: Str, machine: Bool, span: Str = "1h", expected: Int = 0, response_code: Int = 200) {
+proc native_pair(body: Str, machine: Bool, span = "1h", expected = 0, response_code = 200) {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
   let options = ["native", "series", "--family", "rss_bytes", "--window", span, "--origin", origin, @if machine { ["--json"] } else { [] }]
   let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], env: {STATSCTL_TARGET: "node"}), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options], env: {STATSCTL_TARGET: "node"})]
-  var results: List[NativeResult] = []
-  for command in commands {
-    let before = time.now()
-    let child = process.spawn_duplex(command, lifetime: 20s)?
-    let connection = listener.accept(timeout: 5s)?
-    var request = b""
-    var head = net.parse_request_head(request)?
-    while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
-    assert head != null
-    let actual_path = head.target
-    let parts = actual_path.split("&")
-    assert parts.len() == 3 and parts[0] == "/api/observe/stats-infra/metrics/native?family=rss_bytes"
-    assert parts[1].starts_with("from=") and parts[2].starts_with("to=")
-    let from = parts[1][5..] as Int
-    let to = parts[2][3..] as Int
-    let duration = match span { "1h" => 3600000, "6h" => 21600000, "24h" => 86400000, "7d" => 604800000, else => 2592000000 }
-    assert to - from == duration and to >= before and to <= time.now()
-    let headers = f"HTTP/1.1 {response_code} fixture\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n"
-    let response = headers + body
-    let sent = connection.send(bytes.from_text(response), timeout: 10s)
-    if body.byte_len() <= 8388608 { sent? } else if sent is Err(.Timeout) { fail "oversized response send timed out" }
-    connection.close()
-    var output = b""
-    while let part = child.read_stdout(65536, timeout: 10s)? { output = bytes.concat([output, part]) }
-    var errors = b""
-    while let part = child.read_stderr(65536, timeout: 10s)? { errors = bytes.concat([errors, part]) }
-    let text = (output as Str).replace(actual_path, with: "/native-fixture")
-    let normalized = if machine { json.encode(json.decode(text)?.require(Map[Any])?.set("generatedAtMs", 0))? } else { text }
-    results += [NativeResult(out: normalized, err: (errors as Str).replace(actual_path, with: "/native-fixture"), status: (wait child?).exit_code()?)]
+  let results: List[NativeResult] = collect {
+    for command in commands {
+      let before = time.now()
+      let child = process.spawn_duplex(command, lifetime: 20s)?
+      let connection = listener.accept(timeout: 5s)?
+      var request = b""
+      var head = net.parse_request_head(request)?
+      while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
+      assert head != null
+      let actual_path = head.target
+      let parts = actual_path.split("&")
+      assert parts.len() == 3 and parts[0] == "/api/observe/stats-infra/metrics/native?family=rss_bytes"
+      assert parts[1].starts_with("from=") and parts[2].starts_with("to=")
+      let from = parts[1][5..] as Int
+      let to = parts[2][3..] as Int
+      let duration = match span { "1h" => 3600000, "6h" => 21600000, "24h" => 86400000, "7d" => 604800000, else => 2592000000 }
+      assert to - from == duration and to >= before and to <= time.now()
+      let headers = f"HTTP/1.1 {response_code} fixture\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n"
+      let response = headers + body
+      let sent = connection.send(bytes.from_text(response), timeout: 10s)
+      if body.byte_len() <= 8388608 { sent? } else if sent is Err(.Timeout) { fail "oversized response send timed out" }
+      connection.close()
+      var output = b""
+      while let part = child.read_stdout(65536, timeout: 10s)? { output = bytes.concat([output, part]) }
+      var errors = b""
+      while let part = child.read_stderr(65536, timeout: 10s)? { errors = bytes.concat([errors, part]) }
+      let text = (output as Str).replace(actual_path, with: "/native-fixture")
+      let normalized = if machine { json.encode(json.decode(text)?.require(Map[Any])?.set("generatedAtMs", 0))? } else { text }
+      yield NativeResult(out: normalized, err: (errors as Str).replace(actual_path, with: "/native-fixture"), status: (wait child?).exit_code()?)
+    }
   }
   if results[0] != results[1] { print f"xsh: {results[0].out}\nnode: {results[1].out}\nxsh stderr: {results[0].err}\nnode stderr: {results[1].err}" }
   assert results[0].status == expected and results[1].status == expected
