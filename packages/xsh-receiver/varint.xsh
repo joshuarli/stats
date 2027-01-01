@@ -4,6 +4,31 @@ export type U64 = {hi: Int, lo: Int}
 ## Value and the next unread byte in the frame.
 export type Read = {value: U64, offset: Int}
 
+## Render a counter without converting through a signed integer.
+export pure decimal(v: U64) -> Str {
+  var hi = v.hi
+  var lo = v.lo
+  var out = ""
+  loop {
+    let qhi = hi / 10
+    let combined = hi % 10 * 4294967296 + lo
+    let digit = combined % 10
+    out = f"{digit}" + out
+    hi = qhi
+    lo = combined / 10
+    break when hi == 0 and lo == 0
+  }
+  out
+}
+
+## Add a delta to a counter, rejecting overflow beyond the wire range.
+export pure add(a: U64, b: U64) -> Result[U64, Error] {
+  let low = a.lo + b.lo
+  let high = a.hi + b.hi + low / 4294967296
+  fail "counter overflow" if high > 4294967295
+  Ok(U64(hi: high, lo: low % 4294967296))
+}
+
 ## Read one canonical unsigned LEB128 integer starting at a byte offset.
 export pure read(data: Bytes, start: Int) -> Result[Read, Error] {
   fail "invalid varint offset" if start < 0 or start >= data.len()
