@@ -1,4 +1,5 @@
 ##! CPU and gauge minute rollups within an existing ingest transaction.
+use device_rollup
 use sample_record
 
 enum GaugeOrder { LoadGauge, MemoryGauge, PressureGauge, UptimeGauge, CpuCountGauge }
@@ -75,6 +76,7 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   var pressure_samples = 0
   var swap: sample_record.Swap? = null
   var swap_covered = 0
+  var devices = device_rollup.Devices(disks: [], nets: [])
   let gauge_order: List[GaugeOrder] = collect {
     for row in rows {
       let decoded = json.decode(row.payload)?
@@ -127,8 +129,8 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
         if swap == null { swap = difference } else { swap = sample_record.Swap(swapIn: add(swap.swapIn, difference.swapIn)?, swapOut: add(swap.swapOut, difference.swapOut)?) }
         swap_covered += delta.intervalMs
       }
-      fail "unsupported device delta" unless delta.disks.is_empty() and delta.nets.is_empty()
       fail "negative interval" if delta.intervalMs < 0
+      devices = device_rollup.advance(devices, row.delta, delta.intervalMs)?
       coverage += delta.intervalMs
       if delta.cpu != null {
         if cpu == null { cpu = delta.cpu } else { cpu = sum_cpu(cpu, delta.cpu)? }
@@ -165,7 +167,9 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
     }
   }
   let gauges = f"{{{fields.join(",")}}}"
-  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json}{swap_json},\"gauges\":{gauges},\"psi\":{{}},\"disks\":{{}},\"nets\":{{}},\"filesystems\":{{}}}}"""
+  let disks = device_rollup.render(devices.disks)?
+  let nets = device_rollup.render(devices.nets)?
+  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json}{swap_json},\"gauges\":{gauges},\"psi\":{{}},\"disks\":{disks},\"nets\":{nets},\"filesystems\":{{}}}}"""
   let partial_int = if partial { 1 } else { 0 }
   let _ = db.execute("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload", [host_id, bucket, coverage, partial_int, payload])?
 }
