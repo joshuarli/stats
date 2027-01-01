@@ -1,4 +1,5 @@
 ##! Convert a persisted minute or hour rollup to a summary history point.
+use gauge_json
 
 type CpuInput = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
 type SwapInput = {swapIn: Str, swapOut: Str, coveredMs: Int}
@@ -28,37 +29,6 @@ export type Point = {atMs: Int, coverageMs: Int, partial: Bool, cpu: Cpu?, load:
 pure numeric(value: Any) -> Result[Float, Error] {
   if let Ok(integer) = value.require(Int) { return Ok(integer.float()) }
   value.require()
-}
-
-# Node persists gauge sums as JSON numbers, including integers beyond i64.
-# Spell long integer tokens as floats for the decoder without touching strings.
-pure json_numbers(text: Str) -> Str {
-  var output = ""
-  var i = 0
-  var quoted = false
-  var escaped = false
-  while i < text.count_chars() {
-    let char = text[i..i + 1]
-    if quoted {
-      output += char
-      if escaped { escaped = false } else if char == "\\" { escaped = true } else if char == "\"" { quoted = false }
-      i += 1
-    } else if char == "\"" {
-      quoted = true
-      output += char
-      i += 1
-    } else if char in "-0123456789" {
-      let start = i
-      while i < text.count_chars() and text[i..i + 1] in "0123456789+-.eE" { i += 1 }
-      let number = text[start..i]
-      output += number
-      if number.byte_len() >= 19 and "." not in number and "e" not in number and "E" not in number { output += ".0" }
-    } else {
-      output += char
-      i += 1
-    }
-  }
-  output
 }
 
 pure counter(value: Str) -> Result[Float, Error] {
@@ -102,7 +72,7 @@ pure watt(value: Str?, denominator: Float, divisor: Float) -> Result[Float?, Err
 
 ## Convert one persisted rollup; null output members represent absent Node properties.
 export pure point(payload: Str) -> Result[Point, Error] {
-  let raw = json.decode(json_numbers(payload))?
+  let raw = gauge_json.decode(payload)?.value
   let fields = raw.require(Record)?
   let item = raw.require(Payload)?
   fail "invalid rollup metadata" if item.v != 1 or item.bucketMs < 0 or item.coverageMs < 0 or item.samples < 0
