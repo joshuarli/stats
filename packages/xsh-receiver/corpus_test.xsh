@@ -1,3 +1,5 @@
+use frame_error
+use system_record
 use wire
 
 type ExpectedSample = {seq: Str, payload: Str?}
@@ -34,7 +36,15 @@ test every_stb2_frame_matches_node_decode_and_sample_validation [process, fs, er
       yield f"fixture order mismatch at {i}" when names[i] != fixture.name
       let decoded = wire.decode(fp"fixtures/v2/frames/{fixture.name}".read_bytes()?)
       if !fixture.decoded {
-        yield f"{fixture.name}: XSH accepted Node-rejected frame" when decoded is Ok(_)
+        let code = match decoded {
+          Ok(_) => "accepted"
+          Err(frame_error.FrameError.UnknownVersion {..}) => "unknown_version"
+          Err(frame_error.FrameError.InvalidBatch {..}) => "invalid_batch"
+          Err(system_record.SystemError.InvalidBatch {..}) => "invalid_batch"
+          Err(frame_error.FrameError.InvalidFrame {..}) => "invalid_frame"
+          Err(_) => "unexpected_error"
+        }
+        yield f"{fixture.name}: Node {fixture.code}, XSH {code}" when code != fixture.code
       } else {
         if let Ok(batch) = decoded {
           yield f"{fixture.name}: host ID differs" when batch.host_id != fixture.hostId
