@@ -47,6 +47,18 @@ test actual_node_command_matches_native_series_rendering {
   pair(r"""{"family":"start_time_ms","fromMs":253402300800000,"toMs":8640000000000000,"identities":[{}],"points":[{"atMs":253402300800000,"identity":0,"value":1}]}""")
 }
 
+test identity_preserves_missing_null_and_producer_schema_fields {
+  pair(r"""{"family":"rss_bytes","fromMs":0,"toMs":1,"identities":[{},null,{"release":null,"sourceCommit":null,"node":"v26.13.1","processStartMs":null,"schemas":{"installation":1,"applicationEvents":2,"metrics":"v1","metricsCatalog":3,"observations":null}},{"schemas":null}],"points":[{"atMs":0,"identity":0,"value":1},{"atMs":0,"identity":1,"value":2},{"atMs":0,"identity":2,"value":{"z":1,"a":null}},{"atMs":0,"identity":3,"value":null}]}""")
+}
+
+test unknown_identity_and_schema_fields_fail_closed {
+  let base = r"""{"family":"rss_bytes","fromMs":0,"toMs":1,"identities":[IDENTITY],"points":[{"atMs":0,"identity":0,"value":1}]}"""
+  for identity in ["{\"unexpected\":1}", "{\"schemas\":{\"unexpected\":1}}", "{\"schemas\":{\"installation\":[]}}"] {
+    assert native_series.render(base.replace("IDENTITY", with: identity), true) is Err(_)
+  }
+  assert native_series.render(base.replace("IDENTITY", with: "{}").replace("rss_bytes", with: "unknown"), true) is Err(_)
+}
+
 test newest_fifty_and_dense_identity_indexes_match_node {
   var rows = []
   for i in range(52) {
