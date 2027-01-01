@@ -1,8 +1,9 @@
 ##! CPU and gauge minute rollups within an existing ingest transaction.
 use sample_record
 
-enum GaugeOrder { LoadGauge, UptimeGauge, CpuCountGauge }
-type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, disks: Map[Any], nets: Map[Any]}
+enum GaugeOrder { LoadGauge, MemoryGauge, PressureGauge, UptimeGauge, CpuCountGauge }
+type Swap = {swapIn: Str, swapOut: Str}
+type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: Swap?, disks: Map[Any], nets: Map[Any]}
 type Raw = {payload: Str, delta: Str}
 type Host = {collection: Str?}
 
@@ -15,13 +16,16 @@ pure uptime_number(value: Str) -> Result[Float, Error] {
 }
 
 pure number_json(value: Float) -> Str {
-  let digits = f"{value}"
-  return digits when digits.byte_len() <= 21
+  let negative = value < 0.0
+  let magnitude = if negative { -value } else { value }
+  let sign = if negative { "-" } else { "" }
+  let digits = f"{magnitude}"
+  return sign + digits when digits.byte_len() <= 21
   var end = digits.byte_len()
   while end > 1 and digits[end - 1..end] == "0" { end -= 1 }
   let exponent = digits.byte_len() - 1
-  return f"{digits[0..1]}e+{exponent}" when end == 1
-  f"{digits[0..1]}.{digits[1..end]}e+{exponent}"
+  return f"{sign}{digits[0..1]}e+{exponent}" when end == 1
+  f"{sign}{digits[0..1]}.{digits[1..end]}e+{exponent}"
 }
 
 pure add(a: Str, b: Str) -> Result[Str, Error] {
@@ -63,6 +67,15 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   var load_five = 0.0
   var load_fifteen = 0.0
   var load_samples = 0
+  var memory_total = 0.0
+  var memory_available = 0.0
+  var memory_swap_used = 0.0
+  var memory_samples = 0
+  var pressure_warn = 0
+  var pressure_critical = 0
+  var pressure_samples = 0
+  var swap: Swap? = null
+  var swap_covered = 0
   let gauge_order: List[GaugeOrder] = collect {
     for row in rows {
       let decoded = json.decode(row.payload)?
@@ -76,6 +89,23 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
         load_fifteen += sample_record.load_number(sample.load.fifteen)?
         load_samples += 1
       }
+      fail "invalid memory" if "mem" in fields and sample.mem == null
+      if sample.mem != null {
+        let memory = sample.mem
+        let raw_memory = fields.get("mem")?.require(Record)?
+        fail "invalid memory" unless sample_record.valid_memory(memory, raw_memory)
+        yield .MemoryGauge when memory_samples == 0
+        memory_total += memory.total as Float
+        memory_available += memory.available as Float
+        memory_swap_used += memory.swapTotal as Float - memory.swapFree as Float
+        memory_samples += 1
+        if memory.pressure != null {
+          yield .PressureGauge when pressure_samples == 0
+          if memory.pressure != "normal" { pressure_warn += 100 }
+          if memory.pressure == "critical" { pressure_critical += 100 }
+          pressure_samples += 1
+        }
+      }
       if sample.uptimeMs != null {
         yield .UptimeGauge when uptime_samples == 0
         uptime_sum += uptime_number(sample.uptimeMs)?
@@ -88,7 +118,16 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
         cpu_count_sum += sample.cpuCount
         cpu_count_samples += 1
       }
-      let delta = json.decode(row.delta)?.require_exact(Delta)?
+      let decoded_delta = json.decode(row.delta)?
+      let delta = decoded_delta.require_exact(Delta)?
+      let delta_fields = decoded_delta.require(Record)?
+      fail "invalid swap delta" if "swap" in delta_fields and delta.swap == null
+      if delta.swap != null {
+        let difference = delta.swap
+        fail "invalid swap delta" unless sample_record.valid_decimal(difference.swapIn) and sample_record.valid_decimal(difference.swapOut)
+        if swap == null { swap = difference } else { swap = Swap(swapIn: add(swap.swapIn, difference.swapIn)?, swapOut: add(swap.swapOut, difference.swapOut)?) }
+        swap_covered += delta.intervalMs
+      }
       fail "unsupported device delta" unless delta.disks.is_empty() and delta.nets.is_empty()
       fail "negative interval" if delta.intervalMs < 0
       coverage += delta.intervalMs
@@ -105,6 +144,8 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
     if cpu.steal != null { optional += f""",\"steal\":\"{cpu.steal}\"""" }
     cpu_json = f""",\"cpu\":{{\"user\":\"{cpu.user}\",\"system\":\"{cpu.system}\",\"idle\":\"{cpu.idle}\",\"total\":\"{cpu.total}\"{optional}}}"""
   }
+  var swap_json = ""
+  if swap != null { swap_json = f""",\"swap\":{{\"swapIn\":\"{swap.swapIn}\",\"swapOut\":\"{swap.swapOut}\",\"coveredMs\":{swap_covered}}}""" }
   let partial_json = if partial { "true" } else { "false" }
   let count = rows.len()
   let uptime_value = number_json(uptime_sum)
@@ -114,13 +155,18 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   let load_five_json = number_json(load_five)
   let load_fifteen_json = number_json(load_fifteen)
   let load_gauges = f"""\"load.one\":{{\"sum\":{load_one_json},\"count\":{load_samples}}},\"load.five\":{{\"sum\":{load_five_json},\"count\":{load_samples}}},\"load.fifteen\":{{\"sum\":{load_fifteen_json},\"count\":{load_samples}}}"""
+  let memory_total_json = number_json(memory_total)
+  let memory_available_json = number_json(memory_available)
+  let memory_swap_json = number_json(memory_swap_used)
+  let memory_gauges = f"""\"mem.total\":{{\"sum\":{memory_total_json},\"count\":{memory_samples}}},\"mem.available\":{{\"sum\":{memory_available_json},\"count\":{memory_samples}}},\"mem.swapUsed\":{{\"sum\":{memory_swap_json},\"count\":{memory_samples}}}"""
+  let pressure_gauges = f"""\"mem.pressureWarnPct\":{{\"sum\":{pressure_warn},\"count\":{pressure_samples}}},\"mem.pressureCriticalPct\":{{\"sum\":{pressure_critical},\"count\":{pressure_samples}}}"""
   let fields: List[Str] = collect {
     for item in gauge_order {
-      yield match item { LoadGauge => load_gauges, UptimeGauge => uptime_gauge, CpuCountGauge => cpu_gauge }
+      yield match item { LoadGauge => load_gauges, MemoryGauge => memory_gauges, PressureGauge => pressure_gauges, UptimeGauge => uptime_gauge, CpuCountGauge => cpu_gauge }
     }
   }
   let gauges = f"{{{fields.join(",")}}}"
-  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json},\"gauges\":{gauges},\"psi\":{{}},\"disks\":{{}},\"nets\":{{}},\"filesystems\":{{}}}}"""
+  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json}{swap_json},\"gauges\":{gauges},\"psi\":{{}},\"disks\":{{}},\"nets\":{{}},\"filesystems\":{{}}}}"""
   let partial_int = if partial { 1 } else { 0 }
   let _ = db.execute("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload", [host_id, bucket, coverage, partial_int, payload])?
 }

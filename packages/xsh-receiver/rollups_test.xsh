@@ -230,3 +230,72 @@ test invalid_load_rows_fail_closed {
     }
   }
 }
+
+type MemoryInput = {payload: Str, delta: Str}
+type MemoryCase = {rows: List[MemoryInput], expected: Str}
+
+test memory_rollups_match_node_gauges_swap_and_counter_resets {
+  let source = r"""
+import {computeDelta} from './cloudflare/src/delta.ts';
+import {rollupFromRaw} from './cloudflare/src/aggregate.ts';
+const mem = (total, available, swapTotal, swapFree, extra = {}) => ({total, available, swapTotal, swapFree, ...extra});
+const sample = (i, extra) => ({seq:String(i), atMs:String(60000+i), monoMs:String(i*1000), ...extra});
+const cases = [
+ [sample(1,{mem:mem('100','60','50','30')}), sample(2,{load:{one:'0.100',five:'0.200',fifteen:'0.300'},mem:mem('200','90','70','40',{pressure:'warn',swapIn:'4',swapOut:'8'})}), sample(3,{mem:mem('120','100','20','30',{pressure:'critical',swapIn:'10',swapOut:'20'})}), sample(4,{mem:mem('99','1','8','0',{pressure:'normal',swapIn:'1',swapOut:'21'})})],
+ [sample(1,{cpuCount:4}),sample(2,{mem:mem('18446744073709551615','9007199254740993','18446744073709551615','9007199254740993',{pressure:'critical',swapIn:'0',swapOut:'0'})}),sample(3,{uptimeMs:'1',mem:mem('18446744073709551615','9007199254740993','18446744073709551615','9007199254740993',{swapIn:'18446744073709551615',swapOut:'18446744073709551615'})}),sample(4,{mem:mem('1','2','3','4',{swapIn:'0',swapOut:'0'})})],
+ [sample(1,{mem:mem('1','2','3','4',{pressure:'normal'})}), sample(2,{load:{one:'0.001',five:'0.002',fifteen:'0.003'}}), sample(3,{mem:mem('7','8','9','10',{pressure:'warn'})})],
+ [sample(1,{mem:mem('1','2','3','4',{swapIn:'0',swapOut:'0'})}),sample(2,{mem:mem('1','2','3','4',{swapIn:'18446744073709551615',swapOut:'18446744073709551615'})}),sample(3,{mem:mem('1','2','3','4',{swapIn:'0',swapOut:'0'})}),sample(4,{mem:mem('1','2','3','4',{swapIn:'18446744073709551615',swapOut:'18446744073709551615'})})]
+];
+cases.push(Array.from({length: 60}, (_, i) => sample(i + 1, {mem:mem('18446744073709551615','9007199254740993','0','18446744073709551615')})));
+const result = cases.map(samples => {
+ const rows = samples.map((sample,i) => ({sample,delta:computeDelta(samples[i-1],sample,i ? 1000 : 0)}));
+ return {rows:rows.map(row => ({payload:JSON.stringify(row.sample),delta:JSON.stringify(row.delta)})),expected:JSON.stringify(rollupFromRaw(rows,60000,60000,null))};
+});
+process.stdout.write(JSON.stringify(result));
+"""
+  let output = run.text node --input-type=module -e $source
+  let cases = json.decode(output)?.require(List[MemoryCase])?
+  for scenario in cases {
+    with db = sqlite.memory()? {
+      let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
+      let _ = db.execute("CREATE TABLE samples (host_id TEXT, seq TEXT, at_ms INTEGER, mono_ms INTEGER, payload TEXT, delta TEXT)")?
+      let _ = db.execute("CREATE TABLE rollups (host_id TEXT, resolution TEXT, bucket_ms INTEGER, coverage_ms INTEGER, partial INTEGER, payload TEXT, PRIMARY KEY(host_id, resolution, bucket_ms))")?
+      let _ = db.execute("CREATE TABLE rollup_pending_hours (host_id TEXT, hour_ms INTEGER, PRIMARY KEY(host_id, hour_ms))")?
+      let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
+      for i in range(scenario.rows.len()) { insert(db, f"{i}", 60000 + i, i, scenario.rows[i].payload, scenario.rows[i].delta) }
+      db.begin()
+      rollups.rebuild(db, "host", [60000])
+      let actual = sqlite.rows(db, "SELECT payload, coverage_ms, partial FROM rollups")?.require(List[Row])?
+      assert actual.len() == 1 and actual[0].payload == scenario.expected
+      db.rollback()
+    }
+  }
+}
+
+test invalid_memory_and_swap_delta_fail_closed {
+  with db = sqlite.memory()? {
+    let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
+    let _ = db.execute("CREATE TABLE samples (host_id TEXT, seq TEXT, at_ms INTEGER, mono_ms INTEGER, payload TEXT, delta TEXT)")?
+    let _ = db.execute("CREATE TABLE rollups (host_id TEXT, resolution TEXT, bucket_ms INTEGER, coverage_ms INTEGER, partial INTEGER, payload TEXT, PRIMARY KEY(host_id, resolution, bucket_ms))")?
+    let _ = db.execute("CREATE TABLE rollup_pending_hours (host_id TEXT, hour_ms INTEGER, PRIMARY KEY(host_id, hour_ms))")?
+    let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
+    let delta = """{"intervalMs":1,"disks":{},"nets":{}}"""
+    for memory in ["null", "{}", """{"total":"1","available":"2","swapTotal":"3","swapFree":"4","swapIn":"1"}""", """{"total":"1","available":"2","swapTotal":"3","swapFree":"4","pressure":null}""", """{"total":"1","available":"2","swapTotal":"3","swapFree":"4","pressure":"bad"}""", """{"total":"18446744073709551616","available":"2","swapTotal":"3","swapFree":"4"}"""] {
+      let payload = f"""{{"seq":"1","atMs":"1","monoMs":"1","mem":{memory}}}"""
+      insert(db, "1", 1, 1, payload, delta)
+      db.begin()
+      assert rollups.rebuild(db, "host", [0]) is Err(_)
+      db.rollback()
+      let _ = db.execute("DELETE FROM samples")?
+    }
+    let payload = """{"seq":"1","atMs":"1","monoMs":"1","mem":{"total":"1","available":"2","swapTotal":"3","swapFree":"4"}}"""
+    for invalid in ["null", "{}", """{"swapIn":"1"}""", """{"swapIn":"01","swapOut":"1"}""", """{"swapIn":"18446744073709551616","swapOut":"1"}"""] {
+      let bad = f"""{{"intervalMs":1,"swap":{invalid},"disks":{{}},"nets":{{}}}}"""
+      insert(db, "1", 1, 1, payload, bad)
+      db.begin()
+      assert rollups.rebuild(db, "host", [0]) is Err(_)
+      db.rollback()
+      let _ = db.execute("DELETE FROM samples")?
+    }
+  }
+}
