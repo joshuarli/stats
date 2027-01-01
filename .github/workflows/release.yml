@@ -106,6 +106,41 @@ jobs:
             agent/dist/stats-*-aarch64-apple-darwin
             agent/dist/SHA256SUMS.macos
 
+  build-menu-bar-macos:
+    needs: build-agent-linux
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install the pinned Rust toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+      - name: Download the cargo registry from the Linux job
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: cargo-registry
+          path: .cargo-registry
+      - name: Restore the cargo registry
+        run: |
+          cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          mkdir -p "$cargo_home/registry"
+          cp -a "$GITHUB_WORKSPACE/.cargo-registry/." "$cargo_home/registry/"
+      - name: Build menu-bar (macOS arm64)
+        run: |
+          cd menu-bar
+          cargo build --release --locked --offline --bin stats-menu-bar
+          mkdir -p dist
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          cp target/release/stats-menu-bar "dist/stats-menu-bar-$version-aarch64-apple-darwin"
+          (cd dist && shasum -a 256 "stats-menu-bar-$version-aarch64-apple-darwin" > SHA256SUMS.menu-bar)
+      - name: Upload menu-bar artifacts
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: menu-bar-macos
+          path: |
+            menu-bar/dist/stats-menu-bar-*-aarch64-apple-darwin
+            menu-bar/dist/SHA256SUMS.menu-bar
+
   build-statsctl:
     runs-on: ubuntu-26.04-arm
     steps:
@@ -131,7 +166,7 @@ jobs:
             dist/SHA256SUMS.statsctl
 
   publish:
-    needs: [build-agent-linux, build-agent-macos, build-statsctl, dashboard-macos]
+    needs: [build-agent-linux, build-agent-macos, build-menu-bar-macos, build-statsctl, dashboard-macos]
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7.0.1
@@ -144,9 +179,10 @@ jobs:
           mkdir -p release
           find artifacts/agent-linux -type f -name 'stats-*' -exec cp {} release/ \;
           find artifacts/agent-macos -type f -name 'stats-*' -exec cp {} release/ \;
+          find artifacts/menu-bar-macos -type f -name 'stats-menu-bar-*' -exec cp {} release/ \;
           find artifacts/statsctl -type f -name 'statsctl-*' -exec cp {} release/ \;
           cp install.sh release/
-          (cd release && sha256sum stats-* statsctl-*.mjs install.sh > SHA256SUMS)
+          (cd release && sha256sum stats-* stats-menu-bar-* statsctl-*.mjs install.sh > SHA256SUMS)
           ls -la release/
       - name: Determine tag
         id: tag
