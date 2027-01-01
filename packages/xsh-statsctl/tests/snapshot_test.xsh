@@ -15,7 +15,33 @@ if (request.action === 'make') {
   const windows = { current: { fromMs: 10, toMs: 20 }, previous: { fromMs: 0, toMs: 10 }, monthToDate: false };
   const methods = request.methods ? { now: { fromMs: 0, toMs: 1, methods: [] }, before: null } : null;
   const input = { capturedAtMs: 20, project, windows, notes: [{ code: 'note', message: 'ok' }], requests: { shared: 2, project: 3 }, current: Uint8Array.from([1, 2, 3]), previous: request.previous ? Uint8Array.from([0, 255]) : null, methods };
-  process.stdout.write(serializeSnapshot(encodeSnapshot(input, 'fixture')));
+  if (request.variant === 'collector-absent') delete project.collector.lastRunAtMs;
+  if (request.variant === 'collector-null') project.collector.lastSuccessAtMs = null;
+  if (request.variant === 'collector-shape') project.collector = [];
+  if (request.variant === 'probe-shape') project.probes = [null];
+  if (request.variant === 'bucket-limit') project.buckets = Array(256).fill('b');
+  if (request.variant === 'bucket-bound') project.buckets = Array(257).fill('b');
+  if (request.variant === 'notes-null') input.notes = null;
+  if (request.variant === 'notes-absent') delete input.notes;
+  if (request.variant === 'notes-bound') input.notes = Array(65).fill({ code: 'n', message: 'm' });
+  if (request.variant === 'notes-limit') input.notes = Array(64).fill({ code: 'n', message: 'm' });
+  if (request.variant === 'window-null') windows.current = null;
+  if (request.variant === 'window-absent') delete windows.current.fromMs;
+  if (request.variant === 'clock-negative') input.capturedAtMs = -1;
+  if (request.variant === 'clock-max') input.capturedAtMs = Number.MAX_SAFE_INTEGER;
+  if (request.variant === 'clock-overflow') input.capturedAtMs = Number.MAX_SAFE_INTEGER + 1;
+  const snapshot = encodeSnapshot(input, 'fixture');
+  if (request.variant === 'identity-null') snapshot.identities.buckets = null;
+  if (request.variant === 'identity-absent') delete snapshot.identities.buckets;
+  if (request.variant === 'identity-shape') snapshot.identities = [];
+  if (request.variant === 'input-null') snapshot.inputs[0] = null;
+  if (request.variant === 'inputs-shape') snapshot.inputs = {};
+  if (request.variant === 'input-data-absent') delete snapshot.inputs[0].data;
+  if (request.variant === 'current-absent') snapshot.inputs = snapshot.inputs.filter(item => item.name !== 'history.current');
+  if (request.variant === 'current-json') snapshot.inputs[2] = { ...snapshot.inputs[1], name: 'history.current' };
+  if (request.variant === 'project-frame') snapshot.inputs[1] = { ...snapshot.inputs[2], name: 'project' };
+  if (request.variant === 'inputs-bound') snapshot.inputs = Array(17).fill(snapshot.inputs[0]);
+  process.stdout.write(serializeSnapshot(snapshot));
 } else {
   try {
     const value = parseSnapshot(request.source);
@@ -85,6 +111,24 @@ test json_digest_keeps_nested_source_order {
   let tampered = source.replace("Café", with: "Coffee")
   assert node_result(tampered)?.get("code")?.require(Str)? == "snapshot_hash_mismatch"
   assert snapshot.parse(tampered) is Err(snapshot.SnapshotError.HashMismatch {..})
+}
+
+test malformed_snapshot_boundaries_match_node {
+  for variant in [
+    "collector-absent", "collector-shape", "probe-shape", "bucket-bound",
+    "notes-null", "notes-absent", "notes-bound", "window-null", "window-absent",
+    "clock-negative", "clock-overflow", "identity-null", "identity-absent",
+    "identity-shape", "input-null", "inputs-shape", "input-data-absent", "current-absent",
+    "current-json", "project-frame", "inputs-bound",
+  ] {
+    let source = generated(variant:)?
+    assert_rejected(source)
+  }
+  for variant in ["collector-null", "clock-max", "bucket-limit", "notes-limit"] {
+    let source = generated(variant:)?
+    assert node_result(source)?.get("ok")?.require(Bool)?
+    assert snapshot.parse(source) is Ok(_)
+  }
 }
 
 test unsupported_observed_methods_are_not_silently_dropped {
