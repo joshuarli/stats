@@ -1,47 +1,116 @@
 ##! Synthetic receiver storage prototype for an already migrated Stats database.
 use wire
+use delta
+use limits
+use rollups
 
 ## Refuses unauthorized hosts and data outside the supported prototype slice.
-export error StorageError = Unauthorized | Unsupported
+export error StorageError = Unauthorized | Unsupported | RateLimited
 ## Counts committed sample outcomes.
-export type Outcome = {accepted: Int, duplicates: Int, conflicts: List[Str]}
+export type Outcome = {accepted: Int, duplicates: Int, rejected: List[wire.Rejection]}
 ## Raw stored history row.
 export type HistoryRow = {boot_id: Str, seq: Str, at_ms: Int, received_at_ms: Int, mono_ms: Int, elapsed_ms: Int, delta: Str, payload: Str}
-type Host = {token_hash: Str, revoked_at_ms: Int?, retired_at_ms: Int?}
+type Host = {token_hash: Str, revoked_at_ms: Int?, retired_at_ms: Int?, window_start_ms: Int, window_count: Int}
 type Payload = {payload: Str}
+type Neighbor = {seq: Str, at_ms: Int, mono_ms: Int, payload: Str}
+type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
+type CpuSample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu, cpuCount: Int?}
 
-proc authorize(db: SqliteDb, token: Str, host_id: Str) -> Result[Unit, Error] {
-  let hosts = sqlite.rows(db, "SELECT token_hash, revoked_at_ms, retired_at_ms FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
+pure valid_decimal(value: Str) -> Bool {
+  if value.byte_len() == 0 or value.byte_len() > 20 { return false }
+  if value.byte_len() > 1 and value.starts_with("0") { return false }
+  for c in bytes.from_text(value) {
+    if c < 48 or c > 57 { return false }
+  }
+  if value.byte_len() == 20 and value > "18446744073709551615" { return false }
+  true
+}
+
+proc check_payload(payload: Str) -> Result[CpuSample, Error] {
+  let decoded = json.decode(payload)
+  if decoded is Err(_) { return Err(StorageError.Unsupported("unsupported sample payload")) }
+  if json.encode(decoded?)? != payload { return Err(StorageError.Unsupported("noncanonical sample payload")) }
+  let sample = decoded?.require_exact(CpuSample)
+  if sample is Err(_) { return Err(StorageError.Unsupported("unsupported sample groups")) }
+  let value = sample?
+  if !valid_decimal(value.seq) or !valid_decimal(value.atMs) or !valid_decimal(value.monoMs) or !valid_decimal(value.cpu.user) or !valid_decimal(value.cpu.system) or !valid_decimal(value.cpu.idle) or !valid_decimal(value.cpu.total) {
+    return Err(StorageError.Unsupported("unsupported sample values"))
+  }
+  if value.cpu.iowait != null and !valid_decimal(value.cpu.iowait) { return Err(StorageError.Unsupported("unsupported sample values")) }
+  if value.cpu.steal != null and !valid_decimal(value.cpu.steal) { return Err(StorageError.Unsupported("unsupported sample values")) }
+  if value.cpuCount != null and (value.cpuCount < 1 or value.cpuCount > 4096) { return Err(StorageError.Unsupported("unsupported sample values")) }
+  value
+}
+
+proc authorize(db: SqliteDb, token: Str, host_id: Str) -> Result[Host, Error] {
+  let hosts = sqlite.rows(db, "SELECT token_hash, revoked_at_ms, retired_at_ms, window_start_ms, window_count FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
   if hosts.len() != 1 { return Err(StorageError.Unauthorized("host credential rejected")) }
   let host = hosts[0]
   let digest = hash.sha256(bytes.from_text(token)).hex()
   if host.revoked_at_ms != null or host.retired_at_ms != null or !crypto.constant_time_equal(bytes.from_text(host.token_hash), bytes.from_text(digest)) {
     return Err(StorageError.Unauthorized("host credential rejected"))
   }
+  host
 }
 
-## Writes one initial sample per boot to a disposable database, without rollups.
+## Writes CPU samples to a disposable database in one transaction.
 export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms: Int) -> Result[Outcome, Error] {
   with db = sqlite.open(database, mode: .ReadWrite)? {
     db.begin(mode: .Immediate)
     defer { if db.in_transaction() { db.rollback() } }
-    authorize(db, token, batch.host_id)
-    if batch.samples.len() != 1 { return Err(StorageError.Unsupported("only single-sample batches are supported")) }
-    let sample = batch.samples[0]
-    let existing = sqlite.rows(db, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? AND seq = ?", [batch.host_id, batch.boot_id, sample.seq])?.require(List[Payload])?
-    var outcome = Outcome(accepted: 0, duplicates: 0, conflicts: [])
-    if existing.len() > 0 {
-      if existing[0].payload == sample.payload { outcome.duplicates = 1 } else { outcome.conflicts = [sample.seq] }
-    } else {
-      let prior = sqlite.rows(db, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? LIMIT 1", [batch.host_id, batch.boot_id])?.require(List[Payload])?
-      if !prior.is_empty() { return Err(StorageError.Unsupported("successive samples require delta and rollup support")) }
-      let _ = db.execute("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)", [batch.host_id, batch.boot_id, sample.seq, sample.at_ms, received_at_ms, sample.mono_ms, "{\"intervalMs\":0,\"disks\":{},\"nets\":{}}", sample.payload])?
-      outcome.accepted = 1
+    let host = authorize(db, token, batch.host_id)?
+    let charge = limits.check(limits.Window(window_start_ms: host.window_start_ms, window_count: host.window_count), received_at_ms)
+    if charge == null { return Err(StorageError.RateLimited("host request rate exceeded")) }
+    if batch.samples.is_empty() or batch.samples.len() > 16 { return Err(StorageError.Unsupported("unsupported batch size")) }
+    var outcome = Outcome(accepted: 0, duplicates: 0, rejected: [])
+    var valid: List[wire.Sample] = []
+    var minutes: List[Int] = []
+    for entry in batch.samples {
+      if entry.sample == null { outcome.rejected += [wire.Rejection(seq: entry.seq, code: "invalid_sample")]; continue }
+      let sample = entry.sample
+      if entry.seq != sample.seq { return Err(StorageError.Unsupported("inconsistent sample identity")) }
+      let payload = check_payload(sample.payload)?
+      if payload.seq != sample.seq or payload.atMs != f"{sample.at_ms}" or payload.monoMs != f"{sample.mono_ms}" { return Err(StorageError.Unsupported("inconsistent sample identity")) }
+      if sample.at_ms > received_at_ms + 300000 {
+        outcome.rejected += [wire.Rejection(seq: sample.seq, code: "invalid_sample")]
+      } else if sample.at_ms < received_at_ms - 172800000 {
+        outcome.rejected += [wire.Rejection(seq: sample.seq, code: "too_old")]
+      } else { valid += [sample] }
     }
+    for sample in valid |> sort-by .mono_ms {
+      let existing = sqlite.rows(db, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? AND seq = ?", [batch.host_id, batch.boot_id, sample.seq])?.require(List[Payload])?
+      if existing.len() > 0 {
+        if existing[0].payload == sample.payload { outcome.duplicates += 1 } else { outcome.rejected += [wire.Rejection(seq: sample.seq, code: "conflict")] }
+        continue
+      }
+      let same = sqlite.rows(db, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms = ? LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Payload])?
+      if !same.is_empty() { outcome.rejected += [wire.Rejection(seq: sample.seq, code: "invalid_sample")]; continue }
+      let previous = sqlite.rows(db, "SELECT seq, at_ms, mono_ms, payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms < ? ORDER BY mono_ms DESC LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Neighbor])?
+      let next = sqlite.rows(db, "SELECT seq, at_ms, mono_ms, payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms > ? ORDER BY mono_ms ASC LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Neighbor])?
+      var elapsed = 0
+      var difference = "{\"intervalMs\":0,\"disks\":{},\"nets\":{}}"
+      if !previous.is_empty() {
+        let prior = previous[0]
+        let _ = check_payload(prior.payload)?
+        elapsed = sample.mono_ms - prior.mono_ms
+        difference = delta.compute(prior.payload, sample.payload, prior.mono_ms, sample.mono_ms)?
+      }
+      let _ = db.execute("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [batch.host_id, batch.boot_id, sample.seq, sample.at_ms, received_at_ms, sample.mono_ms, elapsed, difference, sample.payload])?
+      minutes += [(sample.at_ms / 60000) * 60000]
+      if !next.is_empty() {
+        let following = next[0]
+        let _ = check_payload(following.payload)?
+        let following_delta = delta.compute(sample.payload, following.payload, sample.mono_ms, following.mono_ms)?
+        let _ = db.execute("UPDATE samples SET elapsed_ms = ?, delta = ? WHERE host_id = ? AND boot_id = ? AND seq = ?", [following.mono_ms - sample.mono_ms, following_delta, batch.host_id, batch.boot_id, following.seq])?
+        minutes += [(following.at_ms / 60000) * 60000]
+      }
+      outcome.accepted += 1
+    }
+    limits.charge(db, batch.host_id, charge, outcome.accepted + outcome.duplicates > 0)
     if outcome.accepted + outcome.duplicates > 0 {
-      let _ = db.execute("UPDATE hosts SET last_received_at_ms = ? WHERE host_id = ?", [received_at_ms, batch.host_id])?
       let _ = db.execute("INSERT INTO host_history_versions (host_id, version) VALUES (?, 1) ON CONFLICT(host_id) DO UPDATE SET version = version + 1", [batch.host_id])?
     }
+    if !minutes.is_empty() { rollups.rebuild(db, batch.host_id, minutes) }
     db.commit()
     outcome
   }?
