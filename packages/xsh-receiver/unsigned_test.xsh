@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import source from './fixtures/v2/sources/linux-normal.json' with { type: 'json' };
+import accelerated from './fixtures/v2/sources/gpu-power.json' with { type: 'json' };
 import { encodeFrame } from './cloudflare/src/ingest/encode.ts';
 import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
 import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
@@ -20,7 +21,8 @@ const token = readFileSync(join(dirname(path), 'token'), 'utf8').trim();
 const unsupported = action === 'unsupported-frame' || action === 'unsupported-ingest';
 const samples = source.samples.map(({seq, atMs, monoMs, cpuCount}, i) => ({
   seq, atMs, monoMs, cpuCount,
-  ...(unsupported && i === 0 ? {mem: source.samples[0].mem} : {}),
+  ...(i === 0 ? {mem: source.samples[0].mem} : {}),
+  ...(unsupported && i === 0 ? {gpu: accelerated.samples[0].gpu} : {}),
   cpu: i === 0
     ? {user: '9223372036854775807', system: '9223372036854775808', idle: '18446744073709551614', iowait: '9223372036854775808', steal: '0', total: '18446744073709551614'}
     : {user: '9223372036854775808', system: '9223372036854775809', idle: '18446744073709551615', iowait: '9223372036854775809', steal: '1', total: '18446744073709551615'},
@@ -102,7 +104,7 @@ test high_unsigned_cpu_and_uptime_survive_authenticated_ingest_and_replay {
       assert first.body == node("ingest", reference)?
       let native_rows = storage.history(native, fixture.HOST)?
       assert native_rows.len() == 2
-      assert native_rows[0].payload == "{\"atMs\":\"1793510400000\",\"cpu\":{\"idle\":\"18446744073709551614\",\"iowait\":\"9223372036854775808\",\"steal\":\"0\",\"system\":\"9223372036854775808\",\"total\":\"18446744073709551614\",\"user\":\"9223372036854775807\"},\"cpuCount\":8,\"monoMs\":\"900000000\",\"seq\":\"900000\",\"uptimeMs\":\"9223372036854775808\"}"
+      assert native_rows[0].payload == "{\"atMs\":\"1793510400000\",\"cpu\":{\"idle\":\"18446744073709551614\",\"iowait\":\"9223372036854775808\",\"steal\":\"0\",\"system\":\"9223372036854775808\",\"total\":\"18446744073709551614\",\"user\":\"9223372036854775807\"},\"cpuCount\":8,\"mem\":{\"available\":\"4294967296\",\"swapFree\":\"2147483648\",\"swapIn\":\"4096000\",\"swapOut\":\"8192000\",\"swapTotal\":\"2147483648\",\"total\":\"8589934592\"},\"monoMs\":\"900000000\",\"seq\":\"900000\",\"uptimeMs\":\"9223372036854775808\"}"
       assert native_rows[1].payload == "{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"18446744073709551615\",\"iowait\":\"9223372036854775809\",\"steal\":\"1\",\"system\":\"9223372036854775809\",\"total\":\"18446744073709551615\",\"user\":\"9223372036854775808\"},\"cpuCount\":8,\"monoMs\":\"900015000\",\"seq\":\"900015\",\"uptimeMs\":\"18446744073709551615\"}"
       let snapshot = fixture.snapshot(native)?
       assert snapshot == fixture.snapshot(reference)?
