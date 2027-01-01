@@ -1,6 +1,6 @@
 use history
 
-proc setup(database: Path) -> Result[Unit, Error] {
+proc setup(database: Path) {
   with db = sqlite.open(database)? {
     let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
     let _ = db.execute("CREATE TABLE samples (host_id TEXT, at_ms INTEGER, mono_ms INTEGER, delta TEXT, payload TEXT)")?

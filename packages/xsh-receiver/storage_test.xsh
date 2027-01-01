@@ -2,7 +2,7 @@ use storage
 use wire
 type RejectedHost = {window_count: Int, last_rejected_at_ms: Int}
 
-proc setup(path: Path) -> Result[Unit, Error] {
+proc setup(path: Path) {
   with db = sqlite.open(path)? {
     let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, revoked_at_ms INTEGER, retired_at_ms INTEGER, last_received_at_ms INTEGER, last_rejected_at_ms INTEGER, collection TEXT, window_start_ms INTEGER NOT NULL DEFAULT 0, window_count INTEGER NOT NULL DEFAULT 0)")?
     let _ = db.execute("CREATE TABLE samples (host_id TEXT NOT NULL, boot_id TEXT NOT NULL, seq TEXT NOT NULL, at_ms INTEGER NOT NULL, received_at_ms INTEGER NOT NULL, mono_ms INTEGER NOT NULL, elapsed_ms INTEGER NOT NULL, delta TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(host_id, boot_id, seq))")?
@@ -104,7 +104,7 @@ test test_rejected_frames_charge_and_rate_limit {
   tempdir dir {
     let path = dir / "stats.sqlite"
     setup(path)
-    let invalid = wire.Batch(host_id: "host", boot_id: "boot", samples: [wire.Entry(seq: "9", sample: null)])
+    let invalid = wire.Batch(host_id: "host", boot_id: "boot", samples: [wire.Entry("9", null)])
     for _ in range(6) {
       let outcome = storage.ingest(path, "token", invalid, 1000)?
       assert outcome.rejected == [wire.Rejection(seq: "9", code: "invalid_sample")]
@@ -122,8 +122,8 @@ test test_rejections_keep_validation_order_before_conflicts {
     let path = dir / "stats.sqlite"
     setup(path)
     let old = cpu_sample(1, 100, 10)
-    let invalid = wire.Entry(seq: "99", sample: null)
-    let input = wire.Batch(host_id: "host", boot_id: "boot", samples: [wire.Entry(seq: old.seq, sample: old), invalid])
+    let invalid = wire.Entry("99", null)
+    let input = wire.Batch(host_id: "host", boot_id: "boot", samples: [wire.Entry(old.seq, old), invalid])
     let result = storage.ingest(path, "token", input, 200000000)?
     assert result.rejected == [wire.Rejection(seq: "1", code: "too_old"), wire.Rejection(seq: "99", code: "invalid_sample")]
     assert storage.history(path, "host")?.is_empty()

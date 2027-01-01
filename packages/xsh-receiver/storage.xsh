@@ -1,8 +1,8 @@
 ##! Synthetic receiver storage prototype for an already migrated Stats database.
-use wire
 use delta
 use limits
 use rollups
+use wire
 
 ## Refuses unauthorized hosts and data outside the supported prototype slice.
 export error StorageError = Unauthorized | Unsupported | RateLimited
@@ -17,12 +17,12 @@ type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: 
 type CpuSample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu, cpuCount: Int?}
 
 pure valid_decimal(value: Str) -> Bool {
-  if value.byte_len() == 0 or value.byte_len() > 20 { return false }
-  if value.byte_len() > 1 and value.starts_with("0") { return false }
+  return false when value.is_empty() or value.byte_len() > 20
+  return false when value.byte_len() > 1 and value.starts_with("0")
   for c in bytes.from_text(value) {
-    if c < 48 or c > 57 { return false }
+    return false when c < 48 or c > 57
   }
-  if value.byte_len() == 20 and value > "18446744073709551615" { return false }
+  return false when value.byte_len() == 20 and value > "18446744073709551615"
   true
 }
 
@@ -31,7 +31,7 @@ proc check_payload(payload: Str) -> Result[CpuSample, Error] {
   if decoded is Err(_) { return Err(StorageError.Unsupported("unsupported sample payload")) }
   if json.encode(decoded?)? != payload { return Err(StorageError.Unsupported("noncanonical sample payload")) }
   let sample = decoded?.require_exact(CpuSample)
-  if sample is Err(_) { return Err(StorageError.Unsupported("unsupported sample groups")) }
+  return Err(StorageError.Unsupported("unsupported sample groups")) when sample is Err(_)
   let value = sample?
   if !valid_decimal(value.seq) or !valid_decimal(value.atMs) or !valid_decimal(value.monoMs) or !valid_decimal(value.cpu.user) or !valid_decimal(value.cpu.system) or !valid_decimal(value.cpu.idle) or !valid_decimal(value.cpu.total) {
     return Err(StorageError.Unsupported("unsupported sample values"))
@@ -44,7 +44,7 @@ proc check_payload(payload: Str) -> Result[CpuSample, Error] {
 
 proc authorize(db: SqliteDb, token: Str, host_id: Str) -> Result[Host, Error] {
   let hosts = sqlite.rows(db, "SELECT token_hash, revoked_at_ms, retired_at_ms, window_start_ms, window_count FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
-  if hosts.len() != 1 { return Err(StorageError.Unauthorized("host credential rejected")) }
+  return Err(StorageError.Unauthorized("host credential rejected")) when hosts.len() != 1
   let host = hosts[0]
   let digest = hash.sha256(bytes.from_text(token)).hex()
   if host.revoked_at_ms != null or host.retired_at_ms != null or !crypto.constant_time_equal(bytes.from_text(host.token_hash), bytes.from_text(digest)) {
@@ -60,14 +60,13 @@ export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms
     defer { if db.in_transaction() { db.rollback() } }
     let host = authorize(db, token, batch.host_id)?
     let charge = limits.check(limits.Window(window_start_ms: host.window_start_ms, window_count: host.window_count), received_at_ms)
-    if charge == null { return Err(StorageError.RateLimited("host request rate exceeded")) }
+    return Err(StorageError.RateLimited("host request rate exceeded")) when charge == null
     if batch.samples.is_empty() or batch.samples.len() > 16 { return Err(StorageError.Unsupported("unsupported batch size")) }
     var outcome = Outcome(accepted: 0, duplicates: 0, rejected: [])
     var valid: List[wire.Sample] = []
-    var minutes: List[Int] = []
+    var minutes = []
     for entry in batch.samples {
-      if entry.sample == null { outcome.rejected += [wire.Rejection(seq: entry.seq, code: "invalid_sample")]; continue }
-      let sample = entry.sample
+      guard let sample = entry.sample else { outcome.rejected += [wire.Rejection(seq: entry.seq, code: "invalid_sample")]; continue }
       if entry.seq != sample.seq { return Err(StorageError.Unsupported("inconsistent sample identity")) }
       let payload = check_payload(sample.payload)?
       if payload.seq != sample.seq or payload.atMs != f"{sample.at_ms}" or payload.monoMs != f"{sample.mono_ms}" { return Err(StorageError.Unsupported("inconsistent sample identity")) }
@@ -79,7 +78,7 @@ export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms
     }
     for sample in valid |> sort-by .mono_ms {
       let existing = sqlite.rows(db, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? AND seq = ?", [batch.host_id, batch.boot_id, sample.seq])?.require(List[Payload])?
-      if existing.len() > 0 {
+      if ! existing.is_empty() {
         if existing[0].payload == sample.payload { outcome.duplicates += 1 } else { outcome.rejected += [wire.Rejection(seq: sample.seq, code: "conflict")] }
         continue
       }
@@ -96,13 +95,13 @@ export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms
         difference = delta.compute(prior.payload, sample.payload, prior.mono_ms, sample.mono_ms)?
       }
       let _ = db.execute("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [batch.host_id, batch.boot_id, sample.seq, sample.at_ms, received_at_ms, sample.mono_ms, elapsed, difference, sample.payload])?
-      minutes += [(sample.at_ms / 60000) * 60000]
+      minutes += [sample.at_ms / 60000 * 60000]
       if !next.is_empty() {
         let following = next[0]
         let _ = check_payload(following.payload)?
         let following_delta = delta.compute(sample.payload, following.payload, sample.mono_ms, following.mono_ms)?
         let _ = db.execute("UPDATE samples SET elapsed_ms = ?, delta = ? WHERE host_id = ? AND boot_id = ? AND seq = ?", [following.mono_ms - sample.mono_ms, following_delta, batch.host_id, batch.boot_id, following.seq])?
-        minutes += [(following.at_ms / 60000) * 60000]
+        minutes += [following.at_ms / 60000 * 60000]
       }
       outcome.accepted += 1
     }

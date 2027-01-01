@@ -1,5 +1,5 @@
-use transport
 use gateway
+use transport
 
 type Pair = {client: TcpConnection, server: TcpConnection}
 
@@ -7,7 +7,7 @@ proc pair() -> Result[Pair] {
   let listener = net.listen("127.0.0.1", 0)?
   let client = net.connect("127.0.0.1", listener.port, timeout: 2s)?
   let server = listener.accept(timeout: 2s)?
-  Ok(Pair(client: client, server: server))
+  Ok(Pair(client:, server:))
 }
 
 proc rejected(request: Bytes) -> Result[Bool] {
@@ -28,12 +28,12 @@ test binary_request_and_response {
   assert request.content_type == "application/octet-stream"
   assert request.encoding == "identity"
   assert request.body == body
-  transport.respond(sockets.server, transport.Response(status: 200, media: "application/octet-stream", body: body, retry_after_seconds: null))
+  transport.respond(sockets.server, transport.Response(status: 200, media: "application/octet-stream", body:, retry_after_seconds: null))
   let expected = bytes.concat([b"HTTP/1.1 200 Response\r\nContent-Type: application/octet-stream\r\nContent-Length: 4\r\nConnection: close\r\n\r\n", body])
   var reply = b""
   while reply.len() < expected.len() {
     let part = sockets.client.recv(expected.len() - reply.len(), timeout: 2s)?
-    fail "incomplete response" when part.len() == 0
+    fail "incomplete response" when part.is_empty()
     reply = bytes.concat([reply, part])
   }
   assert reply == expected

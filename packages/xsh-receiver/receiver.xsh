@@ -17,7 +17,7 @@ pure problem(status: Int, code: Str, message: Str, retry_after_seconds: Int? = n
 }
 
 proc ingest(request: transport.Request, database: Path, now_ms: Int) -> Result[transport.Response, Error] {
-  if request.method != "POST" { return problem(405, "invalid_request", "POST required") }
+  guard request.method == "POST" else { return problem(405, "invalid_request", "POST required") }
   let header = request.authorization ?? ""
   if !HOST_TOKEN.matches(header) { return problem(401, "unauthorized", "a host bearer token is required") }
   let media = (request.content_type ?? "").split(";")[0].trim().lower()
@@ -47,7 +47,7 @@ proc ingest(request: transport.Request, database: Path, now_ms: Int) -> Result[t
 }
 
 proc handle(request: transport.Request, database: Path, secret: Str, now_ms: Int) -> Result[transport.Response, Error] {
-  if request.target == INGEST { return ingest(request, database, now_ms) }
+  return ingest(request, database, now_ms) when request.target == INGEST
   if !gateway.authorized(request, secret) {
     return problem(401, "unauthorized", "gateway identity is required")
   }

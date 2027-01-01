@@ -15,7 +15,7 @@ proc exchange(database: Path, request: Bytes) -> Result[Reply, Error] {
   var output = b""
   while true {
     let chunk = client.recv(65536, timeout: 2s)?
-    break when chunk.len() == 0
+    break when chunk.is_empty()
     output = bytes.concat([output, chunk])
   }
   guard let end = output.find(b"\r\n\r\n") else { fail "missing HTTP response head" }

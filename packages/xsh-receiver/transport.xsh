@@ -26,18 +26,18 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
   while head == null {
     fail "request head too large" when buffer.len() >= MAX_HEAD
     let chunk = receive(connection, MAX_HEAD - buffer.len(), started)?
-    fail "incomplete request head" when chunk.len() == 0
+    fail "incomplete request head" when chunk.is_empty()
     buffer = bytes.concat([buffer, chunk])
     head = net.parse_request_head(buffer)?
   }
   guard let parsed = head else { fail "incomplete request head" }
   fail "HTTP/1.1 required" when parsed.version != "HTTP/1.1"
-  var length: Int? = null
-  var authorization: Str? = null
-  var content_type: Str? = null
-  var encoding: Str? = null
-  var gateway_secret: Str? = null
-  var tailnet_identity: Str? = null
+  var length = null
+  var authorization = null
+  var content_type = null
+  var encoding = null
+  var gateway_secret = null
+  var tailnet_identity = null
   var host = false
   for header in parsed.headers {
     let name = header.name.lower()
@@ -48,7 +48,7 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
       fail "invalid content length" when header.value == "" or header.value.delete("0123456789") != ""
       var n = 0
       for i in range(header.value.count_chars()) {
-        n = (n * 10) + (header.value[i..i + 1].parse_int()?)
+        n = n * 10 + header.value[i..i + 1] as Int
         return Err(TransportError.BodyTooLarge("request body too large")) when n > MAX_BODY
       }
       length = n
@@ -80,12 +80,12 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
   var received = initial.len()
   while received < size {
     let chunk = receive(connection, size - received, started)?
-    fail "incomplete request body" when chunk.len() == 0
+    fail "incomplete request body" when chunk.is_empty()
     chunks += [chunk]
     received += chunk.len()
   }
   let body = bytes.concat(chunks)
-  Ok(Request(method: parsed.method, target: parsed.target, authorization: authorization, content_type: content_type, encoding: encoding, gateway_secret: gateway_secret, tailnet_identity: tailnet_identity, body: body))
+  Ok(Request(method: parsed.method, target: parsed.target, authorization:, content_type:, encoding:, gateway_secret:, tailnet_identity:, body:))
 }
 
 ## Sends a response with an explicit body length and close header.

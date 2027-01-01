@@ -8,7 +8,7 @@ type Delta = {intervalMs: Int, cpu: Cpu?}
 type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 
 pure number(value: Str, total: Float) -> Result[Float, Error] {
-  let share = value.parse_float()? / total * 100.0
+  let share = value as Float / total * 100.0
   Ok((share * 1000.0 + 0.5).floor().float() / 1000.0)
 }
 
@@ -17,19 +17,20 @@ pure column(name: Str, is_byte: Bool, values: List[Float?]) -> Column {
 }
 
 pure encode_column(item: Column) -> Result[Bytes, Error] {
-  var chunks: List[Bytes] = []
+  var chunks = []
   var nullable = false
   for value in item.values { if value == null { nullable = true } }
   if nullable {
-    var mask: List[Int] = []
     var current = 0
     var bit = 1
-    for value in item.values {
-      if value != null { current += bit }
-      bit *= 2
-      if bit == 256 { mask += [current]; current = 0; bit = 1 }
+    let mask: List[Int] = collect {
+      for value in item.values {
+        if value != null { current += bit }
+        bit *= 2
+        if bit == 256 { yield current; current = 0; bit = 1 }
+      }
+      yield current when bit != 1
     }
-    if bit != 1 { mask += [current] }
     chunks += [bytes.from_ints(mask)?, bytes.zero((8 - mask.len() % 8) % 8)?]
   }
   for value in item.values {
@@ -67,13 +68,13 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
   var counts: List[Float?] = []
   var uptimes: List[Float?] = []
   var presence: List[Float?] = []
-  var users: List[Float?] = []
-  var systems: List[Float?] = []
-  var idles: List[Float?] = []
-  var waits: List[Float?] = []
-  var steals: List[Float?] = []
+  var users = []
+  var systems = []
+  var idles = []
+  var waits = []
+  var steals = []
   for i in range(loaded.rows.len()) {
-    if i % stride != 0 { continue }
+    guard i % stride == 0 else { continue }
     let row = loaded.rows[i]
     let delta = json.decode(row.delta)?.require(Delta)?
     let sample = json.decode(row.payload)?.require_exact(Sample)?
@@ -82,15 +83,15 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
     coverage += [covered.float()]
     partial += [0.0]
     counts += [if sample.cpuCount == null { null } else { sample.cpuCount.float() }]
-    uptimes += [if sample.uptimeMs == null { null } else { sample.uptimeMs.parse_float()? }]
-    var user: Float? = null
-    var system: Float? = null
-    var idle: Float? = null
-    var wait_value: Float? = null
-    var steal: Float? = null
+    uptimes += [if sample.uptimeMs == null { null } else { sample.uptimeMs as Float }]
+    var user = null
+    var system = null
+    var idle = null
+    var wait_value = null
+    var steal = null
     if delta.cpu != null {
       let cpu = delta.cpu
-      let total = cpu.total.parse_float()?
+      let total = cpu.total as Float
       if total > 0.0 {
         user = number(cpu.user, total)?
         system = number(cpu.system, total)?
@@ -102,17 +103,27 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
     presence += [if user == null { null } else { 1.0 }]
     users += [user]; systems += [system]; idles += [idle]; waits += [wait_value]; steals += [steal]
   }
-  var columns: List[Column] = []
-  if !ats.is_empty() {
-    columns += [column("atMs", false, ats), column("coverageMs", false, coverage), column("partial", true, partial)]
-    for item in [column("cpuCount", false, counts), column("uptimeMs", false, uptimes), column("cpu", true, presence), column("cpu.user", false, users), column("cpu.system", false, systems), column("cpu.idle", false, idles), column("cpu.iowait", false, waits), column("cpu.steal", false, steals)] {
-      var found = false
-      for value in item.values { if value != null { found = true } }
-      if found { columns += [item] }
+  let columns: List[Column] = collect {
+    if ! ats.is_empty() {
+      yield @[column("atMs", false, ats), column("coverageMs", false, coverage), column("partial", true, partial)]
+      for item in [
+        column("cpuCount", false, counts),
+        column("uptimeMs", false, uptimes),
+        column("cpu", true, presence),
+        column("cpu.user", false, users),
+        column("cpu.system", false, systems),
+        column("cpu.idle", false, idles),
+        column("cpu.iowait", false, waits),
+        column("cpu.steal", false, steals),
+      ] {
+        var found = false
+        for value in item.values { if value != null { found = true } }
+        yield item when found
+      }
     }
   }
-  var descriptors: List[Str] = []
-  var payload: List[Bytes] = []
+  var descriptors = []
+  var payload = []
   for item in columns {
     var nullable = false
     for value in item.values { if value == null { nullable = true } }

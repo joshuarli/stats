@@ -6,7 +6,7 @@ use wire
 type Row = {payload: Str, coverage_ms: Int, partial: Int}
 type Pending = {hour_ms: Int}
 
-proc insert(db: SqliteDb, seq: Str, at: Int, mono: Int, payload: Str, delta: Str) -> Result[Unit, Error] {
+proc insert(db: SqliteDb, seq: Str, at: Int, mono: Int, payload: Str, delta: Str) {
   let _ = db.execute("INSERT INTO samples VALUES ('host', ?, ?, ?, ?, ?)", [seq, at, mono, payload, delta])?
 }
 
@@ -72,7 +72,7 @@ pure boundary_batch(samples: List[wire.Sample]) -> wire.Batch {
   wire.Batch(host_id: fixture.HOST, boot_id: "boot", samples: [wire.Entry(seq: sample.seq, sample:) for sample in samples])
 }
 
-proc compare_boundary(db: SqliteDb, bucket: Int, phase: Int) -> Result[Unit, Error] {
+proc compare_boundary(db: SqliteDb, bucket: Int, phase: Int) {
   let actual = sqlite.rows(db, "SELECT payload, coverage_ms, partial FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms = ?", [fixture.HOST, bucket])?.require(List[Row])?
   let source = r"""
 import {computeDelta} from './cloudflare/src/delta.ts';

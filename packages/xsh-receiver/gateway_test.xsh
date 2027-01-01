@@ -2,7 +2,7 @@ use gateway
 use transport
 
 pure request(supplied: Str?, identity: Str?, authorization: Str?) -> transport.Request {
-  transport.Request(method: "GET", target: "/", authorization: authorization, content_type: null, encoding: null, gateway_secret: supplied, tailnet_identity: identity, body: b"")
+  transport.Request(method: "GET", target: "/", authorization:, content_type: null, encoding: null, gateway_secret: supplied, tailnet_identity: identity, body: b"")
 }
 
 test gateway_requires_its_own_secret_and_identity {

@@ -63,7 +63,7 @@ test cpu_shapes_are_decoded_in_wire_order {
     if shape % 2 == 1 { values += [44] }
     if shape / 2 == 1 { values += [55] }
     values += [66]
-    let input = bytes.concat([frame[..39], bytes.from_ints([1, 2, 3, 1, 0, shape] + values)?])
+    let input = bytes.concat([frame[..39], bytes.from_ints([1, 2, 3, 1, 0, shape, @values])?])
     let sample = wire.decode(input)?.samples[0].sample
     assert sample != null
     var cpu: Map[Str] = {user: "11", system: "22", idle: "33", total: "66"}
@@ -71,7 +71,7 @@ test cpu_shapes_are_decoded_in_wire_order {
     if shape / 2 == 1 { cpu["steal"] = "55" }
     assert sample.payload == json.encode({seq: "1", atMs: "2", monoMs: "3", cpu})?
     let increments = [1 for _ in values]
-    let pair = bytes.concat([frame[..38], bytes.from_ints([2, 1, 2, 3, 1, 0, shape] + values + [2, 3, 4, 1, 0, shape + 4] + increments)?])
+    let pair = bytes.concat([frame[..38], bytes.from_ints([2, 1, 2, 3, 1, 0, shape, @values, 2, 3, 4, 1, 0, shape + 4, @increments])?])
     let next = wire.decode(pair)?.samples[1].sample
     assert next != null
     cpu["user"] = "12"
@@ -89,14 +89,14 @@ test sample_validation_keeps_sequence_and_other_samples {
   let header = frame[..39]
   let cpu = [0, 11, 22, 33, 66]
   for count in [[0], [1], [128, 32], [129, 32]] {
-    let input = bytes.concat([header, bytes.from_ints([1, 2, 3, 17, 0] + cpu + count)?])
+    let input = bytes.concat([header, bytes.from_ints([1, 2, 3, 17, 0, @cpu, @count])?])
     let entry = wire.decode(input)?.samples[0]
     assert entry.seq == "1"
     if count == [1] or count == [128, 32] { assert entry.sample != null } else { assert entry.sample == null }
   }
   let wide = [128, 128, 128, 128, 128, 128, 128, 16]
-  for fields in [wide + [2, 3], [1] + wide + [3], [1, 2] + wide] {
-    let entry = wire.decode(bytes.concat([header, bytes.from_ints(fields + [1, 0] + cpu)?]))?.samples[0]
+  for fields in [[@wide, 2, 3], [1, @wide, 3], [1, 2, @wide]] {
+    let entry = wire.decode(bytes.concat([header, bytes.from_ints([@fields, 1, 0, @cpu])?]))?.samples[0]
     assert entry.sample == null
   }
   let empty = bytes.concat([header, bytes.from_ints([1, 2, 3, 16, 0, 1])?])

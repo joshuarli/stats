@@ -12,8 +12,8 @@ pure add(a: Str, b: Str) -> Result[Str, Error] {
   let size = if a.byte_len() > b.byte_len() { a.byte_len() } else { b.byte_len() }
   for i in range(size) {
     var value = carry
-    if i < a.byte_len() { value += a[a.byte_len() - i - 1..a.byte_len() - i].parse_int()? }
-    if i < b.byte_len() { value += b[b.byte_len() - i - 1..b.byte_len() - i].parse_int()? }
+    if i < a.byte_len() { value += a[a.byte_len() - i - 1..a.byte_len() - i] as Int }
+    if i < b.byte_len() { value += b[b.byte_len() - i - 1..b.byte_len() - i] as Int }
     result = f"{value % 10}{result}"
     carry = value / 10
   }
@@ -22,14 +22,14 @@ pure add(a: Str, b: Str) -> Result[Str, Error] {
 }
 
 pure sum_cpu(a: Cpu, b: Cpu) -> Result[Cpu, Error] {
-  var iowait: Str? = null
-  var steal: Str? = null
+  var iowait = null
+  var steal = null
   if a.iowait != null and b.iowait != null { iowait = add(a.iowait, b.iowait)? }
   if a.steal != null and b.steal != null { steal = add(a.steal, b.steal)? }
   Ok(Cpu(user: add(a.user, b.user)?, system: add(a.system, b.system)?, idle: add(a.idle, b.idle)?, total: add(a.total, b.total)?, iowait:, steal:))
 }
 
-proc minute(db: SqliteDb, host_id: Str, bucket: Int) -> Result[Unit, Error] {
+proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   let rows = sqlite.rows(db, "SELECT payload, delta FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms < ? ORDER BY mono_ms", [host_id, bucket, bucket + 60000])?.require(List[Raw])?
   if rows.is_empty() {
     let _ = db.execute("DELETE FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms = ?", [host_id, bucket])?
@@ -80,7 +80,7 @@ export proc rebuild(db: SqliteDb, host_id: Str, minutes: List[Int]) -> Result[Un
   for bucket in minutes |> unique-by . |> sort() {
     fail "invalid minute bucket" if bucket < 0 or bucket % 60000 != 0
     minute(db, host_id, bucket)
-    let hour = (bucket / 3600000) * 3600000
+    let hour = bucket / 3600000 * 3600000
     let _ = db.execute("INSERT OR IGNORE INTO rollup_pending_hours (host_id, hour_ms) VALUES (?, ?)", [host_id, hour])?
   }
 }

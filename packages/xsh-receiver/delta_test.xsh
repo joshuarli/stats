@@ -27,7 +27,7 @@ process.stdout.write(JSON.stringify(cases));
   let root = file.parent().parent().parent()
   let output = cd (root) { run.text node --input-type=module -e $source }?
   let cases = json.decode(output)?.require(List[ReferenceCase])?
-  assert cases.len() > 0
+  assert ! cases.is_empty()
   for item in cases {
     assert delta.compute(item.previous, item.current, item.previous_mono_ms, item.current_mono_ms)? == item.expected
   }

@@ -8,19 +8,19 @@ pure decimal(v: U64) -> Str {
   var out = ""
   loop {
     let qhi = hi / 10
-    let combined = (hi % 10) * 4294967296 + lo
+    let combined = hi % 10 * 4294967296 + lo
     let digit = combined % 10
     out = f"{digit}" + out
     hi = qhi
     lo = combined / 10
-    if hi == 0 and lo == 0 { break }
+    break when hi == 0 and lo == 0
   }
   out
 }
 
 pure parse_decimal(s: Str) -> Result[U64, Error] {
   let data = bytes.from_text(s)
-  fail "invalid u64" if data.len() == 0 or (data.len() > 1 and s.starts_with("0"))
+  fail "invalid u64" if data.is_empty() or (data.len() > 1 and s.starts_with("0"))
   var hi = 0
   var lo = 0
   for i in range(data.len()) {
@@ -44,13 +44,13 @@ pure varint(data: Bytes, start: Int) -> Result[Read, Error] {
     let part = b % 128
     if i < 4 { lo += part * [1, 128, 16384, 2097152][i] }
     if i == 4 {
-      lo += (part % 16) * 268435456
+      lo += part % 16 * 268435456
       hi += part / 16
     }
     if i > 4 { hi += part * [8, 1024, 131072, 16777216, 2147483648][i - 5] }
     if b < 128 {
       fail "non-canonical varint" if i > 0 and b == 0
-      return Ok(Read(value: U64(hi:, lo:), offset: start + i + 1))
+      return Ok(Read(U64(hi:, lo:), start + i + 1))
     }
   }
   fail "varint is too long"
@@ -59,12 +59,12 @@ pure varint(data: Bytes, start: Int) -> Result[Read, Error] {
 pure encoded(v: U64) -> List[Int] {
   var hi = v.hi
   var lo = v.lo
-  var out: List[Int] = []
+  var out = []
   loop {
     let b = lo % 128
-    lo = lo / 128 + (hi % 128) * 33554432
+    lo = lo / 128 + hi % 128 * 33554432
     hi = hi / 128
-    if hi == 0 and lo == 0 { return out + [b] }
+    return [@out, b] when hi == 0 and lo == 0
     out += [b + 128]
   }
 }
@@ -112,7 +112,7 @@ pure sample(data: Bytes, start: Int, previous: Cpu?) -> Result[DecodedSample, Er
   var cpu: Map[Str] = {}
   if has_cpu {
     fail "truncated cpu" if offset >= data.len()
-    let head = bytes.unpack_le(data, 1, offset: offset)?
+    let head = bytes.unpack_le(data, 1, offset:)?
     offset += 1
     fail "invalid cpu flags" if head > 7
     let shape = head % 4
@@ -151,7 +151,7 @@ pure sample(data: Bytes, start: Int, previous: Cpu?) -> Result[DecodedSample, Er
     let payload = f"{{\"atMs\":\"{at_text}\",\"cpu\":{cpu_text}{count_text},\"monoMs\":\"{mono_text}\",\"seq\":\"{seq_text}\"}}"
     item = Sample(seq: seq_text, at_ms: at.value.hi * 4294967296 + at.value.lo, mono_ms: mono.value.hi * 4294967296 + mono.value.lo, payload:)
   }
-  Ok(DecodedSample(entry: Entry(seq: seq_text, sample: item), cpu: decoded_cpu, offset:))
+  Ok(DecodedSample(entry: Entry(seq_text, item), cpu: decoded_cpu, offset:))
 }
 
 ## Decodes CPU and CPU-count frames, rejecting unsupported groups and system records.
@@ -165,14 +165,15 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
   let host_id = "h_" + hex(frame, 6, 22)?
   let boot = hex(frame, 22, 38)?
   let boot_id = boot[..8] + "-" + boot[8..12] + "-" + boot[12..16] + "-" + boot[16..20] + "-" + boot[20..]
-  var samples: List[Entry] = []
   var previous: Cpu? = null
   var offset = 39
-  for _ in range(count) {
-    let item = sample(frame, offset, previous)?
-    samples += [item.entry]
-    previous = item.cpu
-    offset = item.offset
+  let samples: List[Entry] = collect {
+    for _ in range(count) {
+      let item = sample(frame, offset, previous)?
+      yield item.entry
+      previous = item.cpu
+      offset = item.offset
+    }
   }
   fail "trailing bytes" if offset != frame.len()
   Ok(Batch(host_id:, boot_id:, samples:))
@@ -182,7 +183,7 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
 export pure ack(accepted: Int, duplicates: Int, rejected: List[Rejection]) -> Result[Bytes, Error] {
   fail "invalid counts" if accepted < 0 or duplicates < 0 or accepted > 16 or duplicates > 16 or rejected.len() > 16
   fail "invalid total" if accepted + duplicates + rejected.len() > 16 or accepted + duplicates == 0
-  var out = [83, 84, 65, 50, 2] + encoded(U64(hi: 0, lo: accepted)) + encoded(U64(hi: 0, lo: duplicates)) + encoded(U64(hi: 0, lo: rejected.len()))
+  var out = [83, 84, 65, 50, 2, @encoded(U64(hi: 0, lo: accepted)), @encoded(U64(hi: 0, lo: duplicates)), @encoded(U64(hi: 0, lo: rejected.len()))]
   for rejection in rejected {
     let code: RejectionCode = match rejection.code {
       "invalid_sample" => .InvalidSample
@@ -191,7 +192,7 @@ export pure ack(accepted: Int, duplicates: Int, rejected: List[Rejection]) -> Re
       else => { fail "invalid rejection code" }
     }
     let value = match code { InvalidSample => 1, TooOld => 2, Conflict => 3 }
-    out += encoded(parse_decimal(rejection.seq)?) + [value]
+    out += [@encoded(parse_decimal(rejection.seq)?), value]
   }
   bytes.from_ints(out)
 }
