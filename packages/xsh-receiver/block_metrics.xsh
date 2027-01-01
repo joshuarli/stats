@@ -6,11 +6,12 @@ export type Block = {buckets: List[Str], count: Str, totalUs: Str, minUs: Str, m
 ## Numeric history point with Node-compatible percentile bounds.
 export type Point = {atMs: Int, count: Float, totalUs: Float, minUs: Float, maxUs: Float, p50Us: Float, p95Us: Float, p99Us: Float}
 
-## Validate the histogram without converting unsigned counters through signed integers.
-export pure valid(value: Block) -> Result[Bool, Error] {
+pure valid_histogram(value: Block, rolled: Bool) -> Result[Bool, Error] {
   return false when value.buckets.len() != 16
   for number in [value.count, value.totalUs, value.minUs, value.maxUs, @value.buckets] {
-    return false unless counters.valid_decimal(number)
+    if rolled {
+      return false unless rx"\A(0|[1-9][0-9]{0,99})\z".matches(number)
+    } else { return false unless counters.valid_decimal(number) }
   }
   var remaining = value.count
   for bucket in value.buckets {
@@ -23,6 +24,9 @@ export pure valid(value: Block) -> Result[Bool, Error] {
   return false when counters.decimal_difference(value.maxUs, value.minUs)? == null
   counters.decimal_difference(value.totalUs, value.maxUs)? != null
 }
+
+## Validate an individual unsigned-counter histogram.
+export pure valid(value: Block) -> Result[Bool, Error] { valid_histogram(value, false) }
 
 ## Encode a validated block in canonical object-key order.
 export pure encode(value: Block) -> Result[Str, Error] {
@@ -50,10 +54,9 @@ pure floor_percent(value: Str, percent: Int) -> Result[Str, Error] {
   quotient[first..]
 }
 
-## Convert a present nonempty block into the history point used by Node.
-export pure point(at_ms: Int, value: Block?) -> Result[Point?, Error] {
+pure history_point(at_ms: Int, value: Block?, rolled: Bool) -> Result[Point?, Error] {
   return null when value == null
-  fail "invalid block histogram" unless valid(value)
+  fail "invalid block histogram" unless valid_histogram(value, rolled)
   return null when value.count == "0"
   let limits = [floor_percent(value.count, 50)?, floor_percent(value.count, 5)?, floor_percent(value.count, 1)?]
   let bounds = [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 2500000, 5000000]
@@ -75,3 +78,9 @@ export pure point(at_ms: Int, value: Block?) -> Result[Point?, Error] {
   fail "invalid block histogram" if p50 == null or p95 == null or p99 == null
   Ok(Point(atMs: at_ms, count: value.count as Float, totalUs: value.totalUs as Float, minUs: value.minUs as Float, maxUs: max, p50Us: p50, p95Us: p95, p99Us: p99))
 }
+
+## Convert an individual block to its history point.
+export pure point(at_ms: Int, value: Block?) -> Result[Point?, Error] { history_point(at_ms, value, false) }
+
+## Convert a rollup whose summed histogram counters may exceed u64.
+export pure rollup_point(at_ms: Int, value: Block?) -> Result[Point?, Error] { history_point(at_ms, value, true) }
