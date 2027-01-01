@@ -16,11 +16,11 @@ pure uptime_number(value: Str) -> Result[Float, Error] {
 
 pure number_json(value: Float) -> Str {
   let digits = f"{value}"
-  if digits.byte_len() <= 21 { return digits }
+  return digits when digits.byte_len() <= 21
   var end = digits.byte_len()
   while end > 1 and digits[end - 1..end] == "0" { end -= 1 }
   let exponent = digits.byte_len() - 1
-  if end == 1 { return f"{digits[0..1]}e+{exponent}" }
+  return f"{digits[0..1]}e+{exponent}" when end == 1
   f"{digits[0..1]}.{digits[1..end]}e+{exponent}"
 }
 
@@ -91,13 +91,14 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   }
   let partial_json = if partial { "true" } else { "false" }
   let count = rows.len()
-  var fields: List[Str] = []
   let uptime_value = number_json(uptime_sum)
   let uptime_gauge = f"""\"uptimeMs\":{{\"sum\":{uptime_value},\"count\":{uptime_samples}}}"""
   let cpu_gauge = f"""\"cpuCount\":{{\"sum\":{cpu_count_sum},\"count\":{cpu_count_samples}}}"""
-  if uptime_first and uptime_samples > 0 { fields += [uptime_gauge] }
-  if cpu_count_samples > 0 { fields += [cpu_gauge] }
-  if !uptime_first and uptime_samples > 0 { fields += [uptime_gauge] }
+  let fields: List[Str] = collect {
+    yield uptime_gauge when uptime_first and uptime_samples > 0
+    yield cpu_gauge when cpu_count_samples > 0
+    yield uptime_gauge when ! uptime_first and uptime_samples > 0
+  }
   let gauges = f"{{{fields.join(",")}}}"
   let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json},\"gauges\":{gauges},\"psi\":{{}},\"disks\":{{}},\"nets\":{{}},\"filesystems\":{{}}}}"""
   let partial_int = if partial { 1 } else { 0 }

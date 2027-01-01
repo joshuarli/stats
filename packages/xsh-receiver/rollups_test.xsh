@@ -144,7 +144,7 @@ proc uptime_case(samples: List[Str]) {
     let _ = db.execute("CREATE TABLE rollup_pending_hours (host_id TEXT, hour_ms INTEGER, PRIMARY KEY(host_id, hour_ms))")?
     let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
     let delta = """{"intervalMs":1000,"disks":{},"nets":{}}"""
-    var rows: List[Str] = []
+    var rows = []
     for i in range(samples.len()) {
       insert(db, f"{i}", 60000 + i, i, samples[i], delta)
       rows += [f"""{{"sample":{samples[i]},"delta":{delta}}}"""]
@@ -178,7 +178,6 @@ test uptime_u64_and_large_sum_match_node {
   let maximum = """{"seq":"1","atMs":"60000","monoMs":"1","uptimeMs":"18446744073709551615"}"""
   let rounding = """{"seq":"2","atMs":"60001","monoMs":"2","uptimeMs":"9007199254740993"}"""
   uptime_case([maximum, rounding])
-  var samples: List[Str] = []
-  for _ in range(60) { samples += [maximum] }
+  var samples = [maximum for _ in range(60)]
   uptime_case(samples)
 }

@@ -129,3 +129,64 @@ test test_rejections_keep_validation_order_before_conflicts {
     assert storage.history(path, "host")?.is_empty()
   }
 }
+
+test uptime_payloads_keep_exact_identity_and_cpu_gaps {
+  let source = r"""
+import { validateSample } from './cloudflare/src/ingest/sample.ts';
+import { canonicalJson } from './cloudflare/src/protocol.ts';
+const cpu = value => ({ idle: value, system: value, total: value, user: value });
+const cases = [
+  { seq: 1n, atMs: 1000n, monoMs: 100n, cpu: cpu(10n), uptimeMs: 18446744073709551615n },
+  { seq: 2n, atMs: 1000n, monoMs: 200n, uptimeMs: 0n },
+  { seq: 3n, atMs: 1000n, monoMs: 300n, cpu: cpu(30n), uptimeMs: 1n }
+].map(value => {
+  const result = validateSample({ ...value, unavailable: 0 });
+  if (!result.ok) throw new Error(result.message);
+  return canonicalJson(result.sample);
+});
+process.stdout.write(JSON.stringify(cases));
+"""
+  let file = module.path()
+  assert file != null
+  let root = file.parent().parent().parent()
+  let expected = json.decode(cd (root) { run.text node --input-type=module -e $source }?)?.require(List[Str])?
+  tempdir dir {
+    let path = dir / "stats.sqlite"
+    setup(path)
+    let first = wire.Sample(seq: "1", at_ms: 1000, mono_ms: 100, payload: """{"atMs":"1000","cpu":{"idle":"10","system":"10","total":"10","user":"10"},"monoMs":"100","seq":"1","uptimeMs":"18446744073709551615"}""")
+    let middle = wire.Sample(seq: "2", at_ms: 1000, mono_ms: 200, payload: """{"atMs":"1000","monoMs":"200","seq":"2","uptimeMs":"0"}""")
+    let last = wire.Sample(seq: "3", at_ms: 1000, mono_ms: 300, payload: """{"atMs":"1000","cpu":{"idle":"30","system":"30","total":"30","user":"30"},"monoMs":"300","seq":"3","uptimeMs":"1"}""")
+    assert [first.payload, middle.payload, last.payload] == expected
+    let result = storage.ingest(path, "token", cpu_batch([first, last]), 1000)?
+    assert result.accepted == 2
+    let inserted = storage.ingest(path, "token", cpu_batch([middle]), 1000)?
+    assert inserted.accepted == 1
+    let rows = storage.history(path, "host")?
+    assert rows.len() == 3 and rows[0].payload == first.payload and rows[1].payload == middle.payload
+    assert rows[1].delta == """{"intervalMs":100,"disks":{},"nets":{}}"""
+    assert rows[2].delta == """{"intervalMs":100,"disks":{},"nets":{}}"""
+    let duplicate = storage.ingest(path, "token", cpu_batch([middle]), 1000)?
+    assert duplicate.duplicates == 1
+    let changed = wire.Sample(seq: "2", at_ms: 1000, mono_ms: 200, payload: """{"atMs":"1000","monoMs":"200","seq":"2","uptimeMs":"1"}""")
+    let conflict = storage.ingest(path, "token", cpu_batch([changed]), 1000)?
+    assert conflict.rejected == [wire.Rejection(seq: "2", code: "conflict")]
+  }
+}
+
+test invalid_uptime_and_missing_metric_roll_back {
+  tempdir dir {
+    let path = dir / "stats.sqlite"
+    setup(path)
+    for payload in ["""{"atMs":"1000","monoMs":"200","seq":"2","uptimeMs":"18446744073709551616"}""", """{"atMs":"1000","monoMs":"200","seq":"2","uptimeMs":"01"}""", """{"atMs":"1000","monoMs":"200","seq":"2","uptimeMs":"-1"}""", """{"atMs":"1000","monoMs":"200","seq":"2","uptimeMs":1}""", """{"atMs":"1000","cpuCount":2,"monoMs":"200","seq":"2"}"""] {
+      let invalid = wire.Sample(seq: "2", at_ms: 1000, mono_ms: 200, payload:)
+      assert storage.ingest(path, "token", cpu_batch([cpu_sample(1, 100, 10), invalid]), 1000) is Err(storage.StorageError.Unsupported {..})
+      assert storage.history(path, "host")?.is_empty()
+      with db = sqlite.open(path, mode: .ReadOnly)? {
+        let hosts = db.query("SELECT window_count FROM hosts WHERE host_id = 'host'")?
+        let versions = db.query("SELECT * FROM host_history_versions")?
+        assert hosts.rows[0][0] == 0
+        assert versions.rows.is_empty()
+      }
+    }
+  }
+}

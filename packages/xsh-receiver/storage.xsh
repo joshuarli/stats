@@ -14,7 +14,7 @@ type Host = {token_hash: Str, revoked_at_ms: Int?, retired_at_ms: Int?, window_s
 type Payload = {payload: Str}
 type Neighbor = {seq: Str, at_ms: Int, mono_ms: Int, payload: Str}
 type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
-type CpuSample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu, cpuCount: Int?}
+type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?}
 
 pure valid_decimal(value: Str) -> Bool {
   return false when value.is_empty() or value.byte_len() > 20
@@ -26,18 +26,24 @@ pure valid_decimal(value: Str) -> Bool {
   true
 }
 
-proc check_payload(payload: Str) -> Result[CpuSample, Error] {
+proc check_payload(payload: Str) -> Result[Sample, Error] {
   let decoded = json.decode(payload)
   if decoded is Err(_) { return Err(StorageError.Unsupported("unsupported sample payload")) }
   if json.encode(decoded?)? != payload { return Err(StorageError.Unsupported("noncanonical sample payload")) }
-  let sample = decoded?.require_exact(CpuSample)
+  let sample = decoded?.require_exact(Sample)
   return Err(StorageError.Unsupported("unsupported sample groups")) when sample is Err(_)
   let value = sample?
-  if !valid_decimal(value.seq) or !valid_decimal(value.atMs) or !valid_decimal(value.monoMs) or !valid_decimal(value.cpu.user) or !valid_decimal(value.cpu.system) or !valid_decimal(value.cpu.idle) or !valid_decimal(value.cpu.total) {
+  if !valid_decimal(value.seq) or !valid_decimal(value.atMs) or !valid_decimal(value.monoMs) {
     return Err(StorageError.Unsupported("unsupported sample values"))
   }
-  if value.cpu.iowait != null and !valid_decimal(value.cpu.iowait) { return Err(StorageError.Unsupported("unsupported sample values")) }
-  if value.cpu.steal != null and !valid_decimal(value.cpu.steal) { return Err(StorageError.Unsupported("unsupported sample values")) }
+  if value.cpu == null and value.uptimeMs == null { return Err(StorageError.Unsupported("sample has no supported metric group")) }
+  if value.uptimeMs != null and !valid_decimal(value.uptimeMs) { return Err(StorageError.Unsupported("unsupported sample values")) }
+  if value.cpu != null {
+    let cpu = value.cpu
+    if !valid_decimal(cpu.user) or !valid_decimal(cpu.system) or !valid_decimal(cpu.idle) or !valid_decimal(cpu.total) { return Err(StorageError.Unsupported("unsupported sample values")) }
+    if cpu.iowait != null and !valid_decimal(cpu.iowait) { return Err(StorageError.Unsupported("unsupported sample values")) }
+    if cpu.steal != null and !valid_decimal(cpu.steal) { return Err(StorageError.Unsupported("unsupported sample values")) }
+  }
   if value.cpuCount != null and (value.cpuCount < 1 or value.cpuCount > 4096) { return Err(StorageError.Unsupported("unsupported sample values")) }
   value
 }
@@ -53,7 +59,7 @@ proc authorize(db: SqliteDb, token: Str, host_id: Str) -> Result[Host, Error] {
   host
 }
 
-## Writes CPU samples to a disposable database in one transaction.
+## Writes supported CPU and uptime samples to a disposable database in one transaction.
 export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms: Int) -> Result[Outcome, Error] {
   with db = sqlite.open(database, mode: .ReadWrite)? {
     db.begin(mode: .Immediate)

@@ -89,3 +89,34 @@ test missing_cpu_is_a_gap {
   let cpu = """{"cpu":{"user":"1","system":"2","idle":"3","total":"6"}}"""
   assert delta.compute("{}", cpu, 1, 2)? == """{"intervalMs":1,"disks":{},"nets":{}}"""
 }
+
+test uptime_samples_match_node_delta_and_keep_cpu_gaps {
+  let source = r"""
+import { computeDelta } from './cloudflare/src/delta.ts';
+import { validateSample } from './cloudflare/src/ingest/sample.ts';
+const cpu = { user: 10n, system: 20n, idle: 30n, total: 60n };
+const base = { seq: 1n, atMs: 1000n, monoMs: 100n, unavailable: 0 };
+const values = [
+  { ...base, cpu, uptimeMs: 18446744073709551615n },
+  { ...base, seq: 2n, monoMs: 200n, uptimeMs: 0n },
+  { ...base, seq: 3n, monoMs: 300n, cpu, uptimeMs: 1n },
+  { ...base, seq: 4n, monoMs: 400n, cpu, uptimeMs: 2n }
+].map(value => {
+  const result = validateSample(value);
+  if (!result.ok) throw new Error(result.message);
+  return result.sample;
+});
+const cases = values.slice(1).map((current, i) => ({ previous: JSON.stringify(values[i]), current: JSON.stringify(current), previous_mono_ms: Number(values[i].monoMs), current_mono_ms: Number(current.monoMs), expected: JSON.stringify(computeDelta(values[i], current, 100)) }));
+if (values[0].uptimeMs !== '18446744073709551615') throw new Error('uptime lost precision');
+process.stdout.write(JSON.stringify(cases));
+"""
+  let file = module.path()
+  assert file != null
+  let root = file.parent().parent().parent()
+  let output = cd (root) { run.text node --input-type=module -e $source }?
+  let cases = json.decode(output)?.require(List[ReferenceCase])?
+  assert cases.len() == 3
+  for item in cases {
+    assert delta.compute(item.previous, item.current, item.previous_mono_ms, item.current_mono_ms)? == item.expected
+  }
+}

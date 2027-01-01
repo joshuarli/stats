@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { closeSync, openSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import linuxNormal from "../../../fixtures/v2/sources/linux-normal.json" with { type: "json" };
+import { encodeFrame } from "../../../cloudflare/src/ingest/encode.ts";
 import { tokenHash } from "../../../cloudflare/src/auth.ts";
 import { InstallationCore } from "../../../cloudflare/src/core/installation/installation.ts";
 import { nodeSqlScopes } from "../../../cloudflare/src/node/sql.ts";
@@ -17,9 +19,9 @@ const multiAccepted = Buffer.from("53544132020200020101808080808080801001", "hex
 const multiDuplicate = Buffer.from("53544132020002020101808080808080801001", "hex");
 const scratch = realpathSync(resolve(ROOT, ".work/tmp"));
 const [commandArg, pathArg, tokenPath, ...extra] = process.argv.slice(2);
-const commands = ["setup", "seed", "replay", "seed-multi", "replay-multi", "history"] as const;
+const commands = ["setup", "seed", "replay", "seed-multi", "replay-multi", "linux-frame", "linux-ingest", "linux-replay", "history"] as const;
 const command = commands.find(candidate => candidate === commandArg);
-if (!command || !pathArg || !tokenPath || extra.length) throw new Error("usage: oracle.ts setup|seed|replay|seed-multi|replay-multi|history DB TOKEN_FILE");
+if (!command || !pathArg || !tokenPath || extra.length) throw new Error("usage: oracle.ts setup|seed|replay|seed-multi|replay-multi|linux-frame|linux-ingest|linux-replay|history DB TOKEN_FILE");
 const parent = realpathSync(dirname(resolve(pathArg)));
 if (parent !== scratch && !parent.startsWith(scratch + sep)) throw new Error("database must be under .work/tmp");
 const path = resolve(parent, basename(pathArg));
@@ -46,7 +48,14 @@ async function ingest(core: InstallationCore, body: Buffer, expected: Buffer) {
   const response = await core.fetch(new Request("https://installation/ingest", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/vnd.stats.ingest.v2" }, body }));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "application/vnd.stats.ingest-ack.v2");
-  assert.deepEqual(Buffer.from(await response.arrayBuffer()), expected);
+  const actual = Buffer.from(await response.arrayBuffer());
+  assert.deepEqual(actual, expected);
+  return actual;
+}
+function linuxFrame() {
+  const samples = linuxNormal.samples.map(({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs }) =>
+    ({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs }));
+  return Buffer.from(encodeFrame({ hostId: linuxNormal.hostId, bootId: linuxNormal.bootId, samples }));
 }
 async function history(core: InstallationCore) {
   const response = await core.fetch(new Request(`https://installation/hosts/${HOST}/history?range=1h&kind=summary`));
@@ -87,5 +96,9 @@ try {
       assert.deepEqual(await history(core), before);
     } finally { reference.close(); }
   }
-  if (command !== "history") console.log(`${command}: ok`);
+  if (command === "linux-frame") process.stdout.write(linuxFrame());
+  else if (command === "linux-ingest" || command === "linux-replay") {
+    const expected = Buffer.from(command === "linux-ingest" ? "5354413202020000" : "5354413202000200", "hex");
+    process.stdout.write(await ingest(core, linuxFrame(), expected));
+  } else if (command !== "history") console.log(`${command}: ok`);
 } finally { db.close(); }
