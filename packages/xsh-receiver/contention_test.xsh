@@ -3,33 +3,11 @@ use fixture
 use node_control
 use receiver
 
-const WORKER_ID = "packages/xsh-receiver/contention_test.xsh::serve_worker"
-
 type Count = {n: Int}
 enum ReplyStatus { Success, Internal }
 type Reply = {status: ReplyStatus, body: Bytes}
 type Problem = {code: Str, message: Str}
 type ProblemBody = {error: Problem}
-
-# The parent selects this test in two subprocesses. Ordinary suite discovery
-# skips it, since only the coordinator supplies a disposable fixture and port.
-test serve_worker {
-  guard let database_text = e"STATS_CONTENTION_DATABASE" else { test.skip("coordinator-only worker"); return }
-  guard let port_text = e"STATS_CONTENTION_PORT" else { fail "missing coordinator port" }
-  let database = fp"{database_text}"
-  let coordinator_port = port_text as Int
-  node_control.validate(database)
-  let control = net.connect("127.0.0.1", coordinator_port, timeout: 5s)?
-  let listener = net.listen("127.0.0.1", 0)?
-  control.send(bytes.from_text(f"{listener.port}\n"), timeout: 5s)
-  let connection = listener.accept(timeout: 10s)?
-  control.send(b"R", timeout: 5s)
-  assert control.recv(1, timeout: 10s)? == b"G"
-  receiver.serve(connection, database, "synthetic-gateway", fixture.NOW)
-  connection.close()
-  listener.close()
-  control.close()
-}
 
 proc read_port(control: TcpConnection) -> Result[Int, Error] {
   var raw = b""
@@ -65,10 +43,11 @@ proc reply(client: TcpConnection) -> Result[Reply, Error] {
 
 proc wave(database: Path, frame: Bytes) -> Result[List[Reply], Error] {
   let listener = net.listen("127.0.0.1", 0)?
-  let executable = process.which("xsht")?
+  let executable = process.which("xsh")?
   let module_path = path.absolute(p"packages/xsh-receiver")?.display()
+  let worker_path = path.absolute(p"packages/xsh-receiver/contention_worker.xsh")?.display()
   let tmp = path.absolute(p".work/tmp")?.display()
-  let arguments = [executable.display(), "test", "-j", "1", "--exact-id", WORKER_ID]
+  let arguments = [executable.display(), worker_path]
   let environment = {PATH: e"PATH" ?? "", TMPDIR: tmp, XSH_MODULE_PATH: module_path,
     STATS_CONTENTION_DATABASE: database.display(), STATS_CONTENTION_PORT: f"{listener.port}"}
   let first = spawn process.command_argv(executable, arguments, env: environment, env_clear: true) ?
