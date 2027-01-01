@@ -14,6 +14,29 @@ export proc timestamp(ms: Int?) -> Result[Str, Error] {
   Ok("never")
 }
 
+## Format a number with the fixed decimal rounding used by the Node CLI.
+export pure fixed(value: Float, precision: Int) -> Result[Str, Error] {
+  fail "unsupported fixed precision" if precision not in [0, 1, 2]
+  return Ok(match precision { 0 => "0", 1 => "0.0", else => "0.00" }) when value == 0.0
+  return Ok(json.encode(value)?) when value.abs() >= 1e21
+  if value.abs() < 1000000000000000.0 {
+    let integer = value.abs().floor()?.float()
+    let fraction = value.abs() - integer
+    return Ok(f"{value.round()?}") when precision == 0 and fraction == 0.5
+    let tie = (precision == 1 and fraction in [0.25, 0.75]) or (precision == 2 and fraction in [0.125, 0.375, 0.625, 0.875])
+    if tie {
+      let scale = if precision == 1 { 10 } else { 100 }
+      let scaled = (value * scale.float()).round()?
+      let sign = if scaled < 0 { "-" } else { "" }
+      let absolute = if scaled < 0 { 0 - scaled } else { scaled }
+      let digits = f"{absolute % scale}"
+      let padding = "0".repeat(precision - digits.byte_len())?
+      return Ok(f"{sign}{absolute / scale}.{padding}{digits}")
+    }
+  }
+  Ok(value.format(precision:))
+}
+
 ## Align a rectangular table without padding its final column.
 export proc table(rows: List[List[Str]]) -> Result[Unit, Error] {
   var widths = [0 for _ in rows[0]]

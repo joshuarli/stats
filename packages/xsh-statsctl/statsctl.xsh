@@ -48,6 +48,11 @@ if let .Run(input) = decision {
     exit discovery.read(discovery.Request(origin, .Deployments(selected), machine))?
   }
   if input.topic is .Services { exit discovery.read(discovery.Request(origin, .Services, machine))? }
+  if input.topic is .ServicesUsage {
+    let span = discovery.parse_window(window ?? "1h")
+    if span == null { exit discovery.services_usage_error(origin, machine, "--window must be one of 1h, 6h, 24h, 7d, 30d")? }
+    exit discovery.read(discovery.Request(origin, .ServicesUsage(span), machine))?
+  }
   if !retired and (limit != null or before != null) {
     exit discovery.usage(origin, machine, "--limit and --before need --retired")?
   }
