@@ -1,4 +1,5 @@
 use transport
+use gateway
 
 type Pair = {client: TcpConnection, server: TcpConnection}
 
@@ -62,4 +63,25 @@ test incomplete_request_expires {
   let sockets = pair()?
   sockets.client.send(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\n\r\n", timeout: 2s)
   assert transport.read_request(sockets.server) is Err(_)
+}
+
+test gateway_headers_are_separate_and_cannot_repeat {
+  let sockets = pair()?
+  sockets.client.send(b"GET / HTTP/1.1\r\nHost: x\r\nStats-Gateway-Secret: shared\r\nStats-Tailnet-Identity: user:person\r\n\r\n", timeout: 2s)
+  let request = transport.read_request(sockets.server)?
+  assert gateway.authorized(request, "shared")
+  let host_only = pair()?
+  host_only.client.send(b"GET / HTTP/1.1\r\nHost: x\r\nStats-Tailnet-Identity: user:person\r\nAuthorization: Bearer shared\r\n\r\n", timeout: 2s)
+  assert !gateway.authorized(transport.read_request(host_only.server)?, "shared")
+  assert rejected(b"GET / HTTP/1.1\r\nHost: x\r\nStats-Gateway-Secret: shared\r\nstats-gateway-secret: shared\r\nStats-Tailnet-Identity: user:person\r\n\r\n")?
+  assert rejected(b"GET / HTTP/1.1\r\nHost: x\r\nStats-Gateway-Secret: shared\r\nStats-Tailnet-Identity: user:person\r\nstats-tailnet-identity: user:person\r\n\r\n")?
+}
+
+test oversized_length_has_typed_error {
+  for declared in ["65537", "999999999999999999999999999999"] {
+    let sockets = pair()?
+    let request = f"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: {declared}\r\n\r\n"
+    sockets.client.send(bytes.from_text(request), timeout: 2s)
+    assert transport.read_request(sockets.server) is Err(transport.TransportError.BodyTooLarge {..})
+  }
 }
