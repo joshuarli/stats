@@ -7,6 +7,7 @@ The production CLI remains the reference for all commands.
 ```sh
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787 --json
+xsh packages/xsh-statsctl/statsctl.xsh -- deployments --project stats --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --name buildbox --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --window 24h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --retired --limit 100 --origin http://127.0.0.1:8787 --json
@@ -21,7 +22,10 @@ pass its `next` cursor as `--before` to read the next page. `--limit` accepts
 `1h`, `6h`, `24h`, `7d` or `30d`, includes hosts retired within that window,
 and reads usage for at most 50 hosts. A warning identifies truncated results.
 The window and retired-page options are mutually exclusive.
-Project discovery reads `/api/v1/projects`. Both use a 1 MiB response cap, a
+Project discovery reads `/api/v1/projects`. `deployments --project ID` reads
+the project's recorded deployment history and reports sync status and comparison
+window cleanliness. Text shows the newest 50 deployments; JSON includes all
+recorded deployments. These reads use a 1 MiB response cap, a
 15-second timeout per attempt, no redirects and at most two retries for
 network failures and 502, 503 or 504. Each prints a table or one `statsctl/1`
 document. Exit codes are 0 for success, 2 for usage, 3 for authentication
@@ -36,7 +40,8 @@ cd packages/xsh-statsctl && xsht test && cd ../..
 STATS_XSH="$(command -v xsh)" node --experimental-strip-types --test --test-name-pattern='XSH projects' cloudflare/test/node-e2e/server.test.ts
 ```
 
-This covers the supported project IDs (lowercase ASCII, digits and hyphens).
+The deployment command accepts project IDs beginning with a lowercase ASCII
+letter and containing up to 32 lowercase ASCII letters, digits or hyphens.
 The XSH client does not yet implement production origin selection, credential
 files, all error diagnostics, JSON usage errors or the other command families.
 See [the migration gates](../../docs/roadmap.md#campaign-xsh-displacement).

@@ -30,8 +30,9 @@ proc latest(port: Int, host: Str) [net, error, io] {
   print f"{host} at_ms={atMs} seq={seq} CPU ticks user={cpu.user} system={cpu.system} idle={cpu.idle} total={cpu.total}"
 }
 
-if ! args.is_empty() and args[0] in ["projects", "hosts"] {
+if ! args.is_empty() and args[0] in ["projects", "hosts", "deployments"] {
   var name: Str? = null
+  var project: Str? = null
   var machine = false
   var origin = ""
   var retired = false
@@ -40,8 +41,13 @@ if ! args.is_empty() and args[0] in ["projects", "hosts"] {
   var window: Str? = null
   var i = 1
   while i < args.len() {
-    if args[i] == "--json" and !machine {
+    if args[i] == "--json" and (!machine or args[0] == "deployments") {
       machine = true
+    } else if args[0] == "deployments" and args[i].starts_with("--project=") {
+      project = args[i][10..]
+    } else if args[0] == "deployments" and args[i] == "--project" and i + 1 < args.len() and !args[i + 1].starts_with("--") {
+      i = i + 1
+      project = args[i]
     } else if args[0] == "hosts" and args[i] == "--name" and name == null and i + 1 < args.len() {
       i = i + 1
       name = args[i]
@@ -56,18 +62,34 @@ if ! args.is_empty() and args[0] in ["projects", "hosts"] {
     } else if args[0] == "hosts" and args[i] == "--window" and window == null and i + 1 < args.len() {
       i = i + 1
       window = args[i]
-    } else if args[i] == "--origin" and origin == "" and i + 1 < args.len() {
+    } else if args[0] == "deployments" and args[i].starts_with("--origin=") {
+      origin = args[i][9..]
+    } else if args[i] == "--origin" and (origin == "" or args[0] == "deployments") and i + 1 < args.len() and (args[0] != "deployments" or !args[i + 1].starts_with("--")) {
       i = i + 1
       origin = args[i]
     } else {
+      if args[0] == "deployments" {
+        let message = if args[i] in ["--project", "--origin"] {
+          if i + 1 < args.len() { f"Option '{args[i]}' argument is ambiguous." } else { f"Option '{args[i]} <value>' argument missing" }
+        } else { f"Unknown option '{args[i]}'" }
+        exit discovery.deployment_usage("https://stats.17166969.xyz", "--json" in args, message + "\nrun `statsctl help deployments` for the options of this command")?
+      }
       eprint "usage: statsctl (projects | hosts [--name NAME] [--retired [--limit N] [--before CURSOR]]) --origin http://localhost:PORT [--json]"
       exit 2
     }
     i = i + 1
   }
+  if args[0] == "deployments" and project == null { exit discovery.deployment_usage("https://stats.17166969.xyz", machine, "missing required option --project")? }
   if !rx"^http://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$".matches(origin) or (origin.split(":")[2].parse_int() ?? 0) > 65535 {
     eprint "expected an authenticated loopback proxy with an explicit port"
     exit 2
+  }
+  if args[0] == "deployments" {
+    let selected = project ?? ""
+    if !rx"^[a-z][a-z0-9-]{0,31}$".matches(selected) {
+      exit discovery.deployment_usage(origin, machine, "--project must be a project id such as stats")?
+    }
+    exit discovery.read(discovery.Request(origin, .Deployments(selected), machine))?
   }
   if !retired and (limit != null or before != null) {
     exit discovery.usage(origin, machine, "--limit and --before need --retired")?
