@@ -5,6 +5,7 @@ use energy_history
 use energy_metrics
 use filesystem_metrics
 use group_mask
+use history_data
 use history_frame
 use net_metrics
 use pressure_history
@@ -16,8 +17,7 @@ use service_metrics
 
 type Host = {collection: Str?}
 type Collection = {sampleIntervalMs: Int}
-type Row = {at_ms: Int, delta: Str, payload: Str}
-type Loaded = {host: Host, rows: List[Row], payloads: List[Str]}
+type Loaded = {host: Host, source: history_data.Source}
 enum Resolution { Raw, Minute, Hourly }
 enum Pressure { Normal, Warn, Critical }
 type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?, psi: psi_metrics.Psi?, filesystems: List[filesystem_metrics.Filesystem]?, block: block_metrics.Block?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, services: List[service_metrics.Service]?, unavailable: List[group_mask.Group]?}
@@ -27,7 +27,7 @@ export enum Range: Str { Hour = "1h", SixHours = "6h", Day = "24h", Week = "7d",
 
 pure rolled_resource(group: rolled_summary.PsiGroup?) -> List[Float?] {
   return [null, null, null, null, null, null, null] when group == null
-  [1.0, rounded_optional(group.some10), rounded_optional(group.some60), rounded_optional(group.some300), rounded_optional(group.full10), rounded_optional(group.full60), rounded_optional(group.full300)]
+  [1.0, history_data.rounded(group.some10), history_data.rounded(group.some60), history_data.rounded(group.some300), history_data.rounded(group.full10), history_data.rounded(group.full60), history_data.rounded(group.full300)]
 }
 
 pure rolled_psi(value: rolled_summary.Psi?) -> List[Float?] {
@@ -46,16 +46,6 @@ pure rolled_energy(gpu: rolled_summary.Gpu?, power: rolled_summary.Power?) -> Li
 pure number(value: Str, total: Float) -> Result[Float, Error] {
   let share = value as Float / total * 100.0
   Ok((share * 1000.0 + 0.5).floor().float() / 1000.0)
-}
-
-pure rounded(value: Float) -> Float {
-  return value when value >= 4503599627370496.0 or value <= -4503599627370496.0
-  return value when value == value.floor().float()
-  (value * 1000.0 + 0.5).floor().float() / 1000.0
-}
-
-pure rounded_optional(value: Float?) -> Float? {
-  if value == null { null } else { rounded(value) }
 }
 
 pure pressure_level(value: Str) -> Result[Pressure, Error] {
@@ -82,8 +72,8 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
     with db = sqlite.open(database, mode: .ReadOnly)? {
       let hosts = sqlite.rows(db, "SELECT collection FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
       fail "host not found" if hosts.len() != 1
-      let rows = sqlite.rows(db, "SELECT at_ms, delta, payload FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms <= ? ORDER BY at_ms ASC, mono_ms ASC", [host_id, from_ms, to_ms])?.require(List[Row])?
-      Loaded(host: hosts[0], rows:, payloads: [])
+      let rows = sqlite.rows(db, "SELECT at_ms, delta, payload FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms <= ? ORDER BY at_ms ASC, mono_ms ASC", [host_id, from_ms, to_ms])?.require(List[history_data.Row])?
+      Loaded(host: hosts[0], source: .Raw(rows))
     }?
   } else {
     let kind: rolled_rows.Resolution = if resolution == .Minute { .Minute } else { .Hour }
@@ -97,7 +87,7 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
     # Valid persisted bucket timestamps are nonnegative even across the epoch.
     let load_from = if from_ms < 0 { 0 } else { from_ms }
     let window = rolled_rows.load(database, host_id, load_from, to_ms, kind)?
-    Loaded(host: Host(window.collection), rows: [], payloads: window.payloads)
+    Loaded(host: Host(window.collection), source: .Rolled(window.payloads))
   }
   let unit = match resolution { Raw => 15000, Minute => 60000, Hourly => 3600000 }
   var interval = unit
@@ -109,10 +99,13 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
     has_collection = true
   }
   fail "invalid collection interval" if interval <= 0
-  let roll_points: List[rolled_summary.Point] = collect { for value in loaded.payloads { yield rolled_summary.point(value)? } }
-  let row_count = if resolution == .Raw { loaded.rows.len() } else { roll_points.len() }
-  let needed_stride = (row_count + 899) / 900
-  let stride = if needed_stride < 1 { 1 } else { needed_stride }
+  let samples: List[history_data.Row] = match loaded.source { history_data.Raw(rows) => rows, history_data.Rolled(_) => [] }
+  let roll_points: List[rolled_summary.Point] = match loaded.source {
+    history_data.Raw(_) => []
+    history_data.Rolled(payloads) => collect { for value in payloads { yield rolled_summary.point(value)? } }
+  }
+  let row_count = samples.len() + roll_points.len()
+  let stride = history_data.stride(row_count)
   var ats: List[Float?] = []
   var coverage: List[Float?] = []
   var partial: List[Float?] = []
@@ -139,8 +132,8 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
   var pressure_critical: List[Float?] = []
   var psi_rows = []
   var energy_rows = []
-  for i in range(loaded.rows.len()) {
-    let row = loaded.rows[i]
+  for i in range(samples.len()) {
+    let row = samples[i]
     fail "invalid negative sample timestamp" when row.at_ms < 0
     guard i % stride == 0 else { continue }
     let raw_delta = json.decode(row.delta)?
@@ -239,8 +232,8 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
       mem_swap_used += [mem.swapTotal as Float - mem.swapFree as Float]
       if delta.swap != null and delta.intervalMs > 0 {
         let swap = delta.swap
-        mem_swap_in += [rounded(swap.swapIn as Float * 1000.0 / delta.intervalMs.float())]
-        mem_swap_out += [rounded(swap.swapOut as Float * 1000.0 / delta.intervalMs.float())]
+        mem_swap_in += [history_data.round_value(swap.swapIn as Float * 1000.0 / delta.intervalMs.float())]
+        mem_swap_out += [history_data.round_value(swap.swapOut as Float * 1000.0 / delta.intervalMs.float())]
       } else {
         mem_swap_in += [null]; mem_swap_out += [null]
       }
@@ -261,30 +254,30 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
     coverage += [point.coverageMs.float()]
     partial += [if point.partial { 1.0 } else { 0.0 }]
     counts += [if point.cpuCount == null { null } else { point.cpuCount.float() }]
-    uptimes += [rounded_optional(point.uptimeMs)]
+    uptimes += [history_data.rounded(point.uptimeMs)]
     let cpu = point.cpu
     presence += [if cpu == null { null } else { 1.0 }]
-    users += [if cpu == null { null } else { rounded(cpu.user) }]
-    systems += [if cpu == null { null } else { rounded(cpu.system) }]
-    idles += [if cpu == null { null } else { rounded(cpu.idle) }]
-    waits += [if cpu == null { null } else { rounded_optional(cpu.iowait) }]
-    steals += [if cpu == null { null } else { rounded_optional(cpu.steal) }]
+    users += [if cpu == null { null } else { history_data.round_value(cpu.user) }]
+    systems += [if cpu == null { null } else { history_data.round_value(cpu.system) }]
+    idles += [if cpu == null { null } else { history_data.round_value(cpu.idle) }]
+    waits += [if cpu == null { null } else { history_data.rounded(cpu.iowait) }]
+    steals += [if cpu == null { null } else { history_data.rounded(cpu.steal) }]
     let load = point.load
     loads += [if load == null { null } else { 1.0 }]
-    load_one += [if load == null { null } else { rounded(load.one) }]
-    load_five += [if load == null { null } else { rounded_optional(load.five) }]
-    load_fifteen += [if load == null { null } else { rounded_optional(load.fifteen) }]
+    load_one += [if load == null { null } else { history_data.round_value(load.one) }]
+    load_five += [if load == null { null } else { history_data.rounded(load.five) }]
+    load_fifteen += [if load == null { null } else { history_data.rounded(load.fifteen) }]
     let memory = point.mem
     memories += [if memory == null { null } else { 1.0 }]
-    mem_total += [if memory == null { null } else { rounded(memory.total) }]
-    mem_available += [if memory == null { null } else { rounded_optional(memory.available) }]
-    mem_swap_used += [if memory == null { null } else { rounded_optional(memory.swapUsed) }]
-    mem_swap_in += [if memory == null { null } else { rounded_optional(memory.swapInBytesPerSec) }]
-    mem_swap_out += [if memory == null { null } else { rounded_optional(memory.swapOutBytesPerSec) }]
+    mem_total += [if memory == null { null } else { history_data.round_value(memory.total) }]
+    mem_available += [if memory == null { null } else { history_data.rounded(memory.available) }]
+    mem_swap_used += [if memory == null { null } else { history_data.rounded(memory.swapUsed) }]
+    mem_swap_in += [if memory == null { null } else { history_data.rounded(memory.swapInBytesPerSec) }]
+    mem_swap_out += [if memory == null { null } else { history_data.rounded(memory.swapOutBytesPerSec) }]
     let pressure = memory?.pressure
     pressures += [if pressure == null { null } else { 1.0 }]
-    pressure_warn += [if pressure == null { null } else { rounded(pressure.warnPct) }]
-    pressure_critical += [if pressure == null { null } else { rounded_optional(pressure.criticalPct) }]
+    pressure_warn += [if pressure == null { null } else { history_data.round_value(pressure.warnPct) }]
+    pressure_critical += [if pressure == null { null } else { history_data.rounded(pressure.criticalPct) }]
     psi_rows += [rolled_psi(point.psi)]
     energy_rows += [rolled_energy(point.gpu, point.power)]
   }
@@ -327,7 +320,7 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
       }
       let energy_names = energy_history.names()
       for index in range(energy_names.len()) {
-        let values = [rounded_optional(row[index]) for row in energy_rows]
+        let values = [history_data.rounded(row[index]) for row in energy_rows]
         var found = false
         for value in values { if value != null { found = true } }
         yield column(energy_names[index], index in [0, 2], values) when found

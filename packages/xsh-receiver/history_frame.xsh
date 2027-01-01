@@ -3,6 +3,11 @@
 ## Numeric values with an optional validity mask.
 export type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 
+## One device's sampled columns.
+export type Series = {id: Str, name: Str?, columns: List[Column]}
+## The longest series determines the sampling step for the whole family.
+export type Group = {step_ms: Int, series: List[Series]}
+
 pure encode_column(item: Column) -> Result[Bytes, Error] {
   var chunks = []
   var nullable = false
