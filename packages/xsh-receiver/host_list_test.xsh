@@ -1,3 +1,4 @@
+##! Host roster parity tests and isolated synthetic fixture setup.
 use fixture
 use host_list
 use node_control
@@ -5,6 +6,44 @@ use node_control
 type Oracle = {status: Int, media: Str, body: Any}
 type Listed = {hostId: Str, revoked: Bool, online: Bool, observedSampleIntervalMs: Int?}
 type Roster = {hosts: List[Listed], retiredHosts: Int?}
+
+## Create a private synthetic fixture using the production migration and ingest.
+proc setup(root: FsRoot, seed = false) -> Result[Path, Error] {
+  let dir = root.host_path()?
+  node_control.prepare_token(dir)
+  let database = dir / "host.db"
+  with file = fs.open_file(database, create: true, exclusive: true)? { database.chmod(0o600) }
+  let node = p"/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node"
+  let source = r"""
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { tokenHash } from './cloudflare/src/auth.ts';
+import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
+import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
+const [path, tokenPath, seed] = process.argv.slice(1);
+const token = readFileSync(tokenPath, 'utf8').trim();
+if (token !== `nft_${'a'.repeat(43)}` || !['yes', 'no'].includes(seed)) throw new Error('invalid synthetic fixture');
+const db = new DatabaseSync(path);
+try {
+  const now = 1793510460000;
+  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => now }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+  core.initialize();
+  db.prepare('INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)').run('h_0123456789abcdef0123456789abcdef', 'synthetic', await tokenHash(token), now);
+  if (seed === 'yes') {
+    const body = readFileSync('fixtures/v2/frames/linux-normal-system.stb2');
+    const response = await core.fetch(new Request('http://127.0.0.1/ingest', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/vnd.stats.ingest.v2' }, body }));
+    if (response.status !== 200 || Buffer.from(await response.arrayBuffer()).toString('hex') !== '5354413202020000') throw new Error('synthetic ingest failed');
+  }
+} finally { db.close(); }
+"""
+  let mode = if seed { "yes" } else { "no" }
+  let token = dir / "token"
+  let argv = [node.display(), "--input-type=module", "-e", source, database.display(), token.display(), mode]
+  let plan = process.command_argv(node, argv, env_clear: true, timeout: 10s)
+  let status = process.run(plan)?
+  fail "synthetic fixture setup failed" unless status.ok
+  database
+}
 
 proc compare(database: Path, target: Str, now: Int) {
   node_control.validate(database)
@@ -29,7 +68,7 @@ proc execute(db: SqliteDb, statement: Str) {
 
 test empty_and_unprofiled_rosters {
   with scratch = fs.tempdir_in(p".work/tmp")? {
-    let database = fixture.setup(scratch)?
+    let database = setup(scratch)?
     let before = fixture.snapshot(database)?
     compare(database, "/api/v1/hosts?ignored=1&ignored=2", fixture.NOW)
     assert fixture.snapshot(database)? == before
@@ -45,8 +84,7 @@ test empty_and_unprofiled_rosters {
 
 test profiles_retirement_order_cadence_and_freshness {
   with scratch = fs.tempdir_in(p".work/tmp")? {
-    let database = fixture.setup(scratch)?
-    let _ = fixture.oracle(.LinuxIngest, database)?
+    let database = setup(scratch, true)?
     let profile = r"""{"profile":"persistent","sampleIntervalMs":15000,"uploadIntervalMs":30001,"requestTimeoutMs":10000,"maxQueueSamples":16,"families":["cpu","load"]}"""
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let _ = db.execute("UPDATE hosts SET collection = ?, last_received_at_ms = ? WHERE host_id = ?", [profile, fixture.NOW, fixture.HOST])?
@@ -80,7 +118,7 @@ test profiles_retirement_order_cadence_and_freshness {
 
 test invalid_inputs_and_missing_database_fail_closed {
   with scratch = fs.tempdir_in(p".work/tmp")? {
-    let database = fixture.setup(scratch)?
+    let database = setup(scratch)?
     assert host_list.response(database, "/api/v1/hosts/other", fixture.NOW) is Err(_)
     assert host_list.response(database, "/api/v1/hosts", 9007199254740992) is Err(_)
     let missing = scratch.host_path()? / "missing.db"

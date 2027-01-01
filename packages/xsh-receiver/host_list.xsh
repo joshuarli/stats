@@ -5,10 +5,14 @@ use transport
 type Host = {host_id: Str, name: Str, created_at_ms: Int, revoked_at_ms: Int?, last_received_at_ms: Int?, last_rejected_at_ms: Int?, guest_of: Str?, collection: Str?}
 type Count = {n: Int}
 type Elapsed = {elapsed_ms: Int}
-type Settings = {sampleIntervalMs: Int, uploadIntervalMs: Int, requestTimeoutMs: Int, maxQueueSamples: Int, families: List[Str], profile: Str}
+## Resolved collection settings stored with a host registration.
+export type Settings = {sampleIntervalMs: Int, uploadIntervalMs: Int, requestTimeoutMs: Int, maxQueueSamples: Int, families: List[Str], profile: Str}
+## Age thresholds for a collection profile, including fractional milliseconds.
+export type Limits = {staleAfterMs: Float, offlineAfterMs: Float}
 type Freshness = {state: Str, reason: Str, staleAfterMs: Float, offlineAfterMs: Float}
 
-pure freshness(settings: Settings, host: Host, now_ms: Int) -> Freshness {
+## Compute the same upload tolerance for roster and latest sample responses.
+export pure freshness_limits(settings: Settings) -> Limits {
   let sample = settings.sampleIntervalMs.float()
   let upload = settings.uploadIntervalMs.float()
   var tolerance = upload / 2.0
@@ -17,6 +21,18 @@ pure freshness(settings: Settings, host: Host, now_ms: Int) -> Freshness {
   if tolerance > 300000.0 { tolerance = 300000.0 }
   let stale = upload + tolerance
   let offline = 3.0 * upload + tolerance
+  Limits(staleAfterMs: stale, offlineAfterMs: offline)
+}
+
+## Validate and decode the stored resolved collection settings.
+export pure parse_settings(raw: Str) -> Result[Settings, Error] {
+  let _ = collection.interval(raw)?
+  json.decode(raw)?.require()
+}
+
+pure freshness(settings: Settings, host: Host, now_ms: Int) -> Freshness {
+  let limits = freshness_limits(settings)
+  let {staleAfterMs: stale, offlineAfterMs: offline, ..} = limits
   let {last_received_at_ms: received, last_rejected_at_ms: rejected, ..} = host
   let refused = rejected != null and (received == null or rejected > received) and now_ms.float() - rejected.float() <= stale
   var state = "unknown"
@@ -57,10 +73,9 @@ proc summary(db: SqliteDb, host: Host, now_ms: Int) -> Result[Str, Error] {
   var fields = f"\"hostId\":{json.encode(host.host_id)?},\"name\":{json.encode(host.name)?},\"createdAtMs\":{json.encode(host.created_at_ms)?},\"revoked\":{json.encode(revoked)?},\"lastReceivedAtMs\":{json.encode(received)?}"
   if host.guest_of != null { fields += f",\"guestOf\":{json.encode(host.guest_of)?}" }
   if let raw = host.collection {
-    let _ = collection.interval(raw)?
+    let resolved = parse_settings(raw)?
     let value = json.decode(raw)?
-    let settings = value.require(Settings)?
-    let fresh = freshness(settings, host, now_ms)
+    let fresh = freshness(resolved, host, now_ms)
     let elapsed = sqlite.rows(db, "SELECT elapsed_ms FROM samples WHERE host_id = ? ORDER BY at_ms DESC LIMIT 5", [host.host_id])?.require(List[Elapsed])?
     let intervals = [row.elapsed_ms for row in elapsed if row.elapsed_ms > 0] |> sort()
     let median = if intervals.is_empty() { null } else { intervals[intervals.len() / 2] }

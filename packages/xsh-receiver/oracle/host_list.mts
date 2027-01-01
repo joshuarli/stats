@@ -6,7 +6,7 @@ import { InstallationCore } from '../../../cloudflare/src/core/installation/inst
 import { nodeSqlScopes } from '../../../cloudflare/src/node/sql.ts';
 
 const [path, target, clock] = process.argv.slice(2);
-if (!path || !target || target.split('?')[0] !== '/api/v1/hosts') throw new Error('invalid fixture request');
+if (!path || !target || !/^\/api\/v1\/hosts(?:\/h_[0-9a-f]{32}\/(?:latest|system))?$/u.test(target.split('?')[0]!)) throw new Error('invalid fixture request');
 const scratch = realpathSync('.work/tmp');
 const directory = realpathSync(dirname(path));
 const inside = relative(scratch, directory);
@@ -21,7 +21,6 @@ try {
   const versions = db.prepare('SELECT version FROM schema_version').all();
   if (versions.length !== 1 || versions[0]?.version !== 16) throw new Error('unexpected fixture schema');
   const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => now }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
-  const query = target.includes('?') ? target.slice(target.indexOf('?')) : '';
-  const response = await core.fetch(new Request(`http://127.0.0.1/hosts${query}`));
+  const response = await core.fetch(new Request(`http://127.0.0.1${target.slice('/api/v1'.length)}`));
   process.stdout.write(JSON.stringify({status: response.status, media: response.headers.get('content-type'), body: await response.json()}));
 } finally { db.close(); }
