@@ -1,6 +1,7 @@
 use filesystem_record
+use frame_error
 
-const NODE = """import {decodeFrame} from './cloudflare/src/ingest/frame.ts'; import {validateSample} from './cloudflare/src/ingest/sample.ts'; import {readFileSync} from 'node:fs'; const r=decodeFrame(readFileSync(process.argv[1])); if(!r.ok){process.stdout.write(r.code);process.exit(0)} const v=validateSample(r.batch.samples[0]); if(!v.ok)process.exit(2); process.stdout.write(JSON.stringify(v.sample.filesystems));"""
+const NODE = """import {decodeFrame} from './cloudflare/src/ingest/frame.ts'; import {validateSample} from './cloudflare/src/ingest/sample.ts'; import {readFileSync} from 'node:fs'; const r=decodeFrame(readFileSync(process.argv[1])); if(!r.ok){process.stdout.write(r.code+'\\n'+r.message);process.exit(0)} const v=validateSample(r.batch.samples[0]); if(!v.ok)process.exit(2); process.stdout.write(JSON.stringify(v.sample.filesystems));"""
 const NODE_SECOND = """import {decodeFrame} from './cloudflare/src/ingest/frame.ts'; import {validateSample} from './cloudflare/src/ingest/sample.ts'; import {readFileSync} from 'node:fs'; const r=decodeFrame(readFileSync(process.argv[1])); if(!r.ok)process.exit(1); const v=validateSample(r.batch.samples[1]); if(!v.ok)process.exit(2); process.stdout.write(JSON.stringify(v.sample.filesystems));"""
 
 test definitions_references_and_bounds [error] {
@@ -11,9 +12,9 @@ test definitions_references_and_bounds [error] {
   let second = filesystem_record.decode(bytes.from_ints([1, 1, 1, 2])?, 0, first.state)?
   assert second.offset == 4
   assert second.payload == "[{\"id\":\"/\",\"type\":\"ext4\",\"total\":\"1\",\"available\":\"2\"}]"
-  assert filesystem_record.decode(bytes.from_ints([1, 2])?, 0, first.state) is Err(filesystem_record.FilesystemError.InvalidFrame {..})
-  assert filesystem_record.decode(bytes.from_ints([1, 0, 1, 97, 2, 0, 0])?, 0, first.state) is Err(filesystem_record.FilesystemError.InvalidBatch {..})
-  assert filesystem_record.decode(bytes.from_ints([1, 0, 1, 47, 13, 0, 0])?, 0, filesystem_record.empty()) is Err(filesystem_record.FilesystemError.InvalidFrame {..})
+  assert filesystem_record.decode(bytes.from_ints([1, 2])?, 0, first.state) is Err(frame_error.FrameError.InvalidFrame {..})
+  assert filesystem_record.decode(bytes.from_ints([1, 0, 1, 97, 2, 0, 0])?, 0, first.state) is Err(frame_error.FrameError.InvalidBatch {..})
+  assert filesystem_record.decode(bytes.from_ints([1, 0, 1, 47, 13, 0, 0])?, 0, filesystem_record.empty()) is Err(frame_error.FrameError.InvalidFrame {..})
 }
 
 test dictionary_across_samples_matches_node [fs, process, error] { |ctx|
@@ -55,14 +56,28 @@ test synthetic_node_differential [fs, process, error] { |ctx|
     bytes.from_ints([2, 0, 1, 47, 2, 0, 0, 1, 0, 0])?,
     bytes.from_ints([2, 0, 1, 47, 2, 0, 0, 0, 1, 47, 2, 0, 0])?,
     bytes.from_ints([17])?,
+    bytes.from_ints([])?,
+    bytes.from_ints([1])?,
+    bytes.from_ints([1, 0])?,
+    bytes.from_ints([1, 0, 0])?,
+    bytes.from_ints([1, 0, 128, 2])?,
+    bytes.from_ints([1, 0, 255, 1])?,
+    bytes.from_ints([1, 0, 2, 47])?,
+    bytes.from_ints([1, 0, 1, 255])?,
+    bytes.from_ints([1, 0, 1, 47])?,
+    bytes.from_ints([1, 0, 1, 47, 13])?,
+    bytes.from_ints([1, 0, 1, 47, 2])?,
+    bytes.from_ints([1, 0, 1, 47, 2, 128])?,
+    bytes.from_ints([1, 0, 1, 47, 2, 0, 128])?,
+    bytes.from_ints([2, 0, 1, 47, 2, 0, 0, 0, 1, 47, 2, 0, 0])?,
   ]
   for record in cases {
     test_path.write(bytes.concat([header, prefix, record]))
     let expected = run.text node --input-type=module -e $NODE $test_path
     match filesystem_record.decode(record, 0, filesystem_record.empty()) {
       Ok(decoded) => assert decoded.payload == expected
-      Err(filesystem_record.FilesystemError.InvalidFrame {..}) => assert expected == "invalid_frame"
-      Err(filesystem_record.FilesystemError.InvalidBatch {..}) => assert expected == "invalid_batch"
+      Err(frame_error.FrameError.InvalidFrame {message, ..}) => assert expected == "invalid_frame\n" + message
+      Err(frame_error.FrameError.InvalidBatch {message, ..}) => assert expected == "invalid_batch\n" + message
       Err(_) => fail "unexpected decoder error"
     }
   }
