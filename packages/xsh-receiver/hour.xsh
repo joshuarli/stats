@@ -2,6 +2,7 @@
 use collection
 use counters
 use energy_metrics
+use gauge_json
 use linux_rollup
 use sample_record
 
@@ -226,11 +227,11 @@ pure ordered(names: List[Str]) -> List[Str] {
 }
 
 pure quote(value: Str) -> Str { json.encode(value) ?? "\"\"" }
-pure gauge_json(value: Gauge) -> Str { f"{{\"sum\":{linux_rollup.number_json(value.sum)},\"count\":{value.count}}}" }
+pure render_gauge(value: Gauge) -> Str { f"{{\"sum\":{linux_rollup.number_json(value.sum)},\"count\":{value.count}}}" }
 
 pure gauges_json(values: List[Gauge]) -> Str {
   var entries: List[Str] = [
-    quote(name) + ":" + gauge_json(value)
+    quote(name) + ":" + render_gauge(value)
     for name in ordered([value.name for value in values])
     for value in values
     if value.name == name
@@ -262,7 +263,7 @@ pure devices_json(values: List[Device]) -> Str {
 
 pure filesystems_json(values: List[Filesystem]) -> Str {
   var entries: List[Str] = [
-    quote(name) + ":{\"total\":" + gauge_json(value.total) + ",\"available\":" + gauge_json(value.available) + "}"
+    quote(name) + ":{\"total\":" + render_gauge(value.total) + ",\"available\":" + render_gauge(value.available) + "}"
     for name in ordered([value.name for value in values])
     for value in values
     if value.name == name
@@ -280,7 +281,7 @@ pure services_json(values: List[Service]) -> Str {
           yield f"\"io\":{{\"readBytes\":\"{io.readBytes}\",\"writeBytes\":\"{io.writeBytes}\",\"coveredMs\":{io.coveredMs}}}"
         }
 
-        if let memory = service.memory { yield "\"memoryCurrent\":" + gauge_json(memory) }
+        if let memory = service.memory { yield "\"memoryCurrent\":" + render_gauge(memory) }
       }
       entries += [quote(name) + ":{" + fields.join(",") + "}"]
     } }
@@ -309,8 +310,9 @@ export pure combine(rows: List[Str], bucket_ms: Int, interval_ms: Int?) -> Resul
   var filesystem_values: List[Filesystem] = []
   var block: Block? = null
   var service_values: List[Service] = []
-  for text in rows {
-    let raw = json.decode(text)?
+  for input in rows {
+    let decoded = gauge_json.decode(input)?
+    let {text, value: raw, ..} = decoded
     let fields = raw.require(Record)?
     let value = raw.require_exact(Minute)?
     fail "invalid minute" when value.v != 1 or value.bucketMs < 0 or value.bucketMs > 9007199254740991
