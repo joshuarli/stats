@@ -4,6 +4,7 @@ use compare
 use discovery
 use help
 use native_series
+use rollout
 
 enum StatsTarget: Str { Orange = "orange", Node = "node" }
 
@@ -44,6 +45,25 @@ if let .Run(input) = decision {
   let origin = input.origin ?? ""
   if !rx"^http://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$".matches(origin) or (origin.split(":")[2].parse_int() ?? 0) > 65535 {
     exit help.origin_error(input.topic, machine)?
+  }
+  if input.topic is .ObserveRollouts {
+    if let Ok(target) = e"STATSCTL_TARGET" {
+      if target != "" and target not in ["orange", "node"] { exit discovery.rollout_error(origin, machine, "usage", f"STATSCTL_TARGET must be orange or node, not {target}")? }
+      if target == "node" { exit discovery.rollout_error(origin, machine, "unsupported_on_target", f"observe rollouts is not available on the node target {origin}")? }
+    }
+    let observed = rollout.observed_services()
+    if let selected = project {
+      if selected not in observed { exit discovery.rollout_error(origin, machine, "not_observed", f"only {observed.join(", ")} are observed, not {selected}")? }
+    }
+    let settle = input.settle ?? "3h"
+    let within_value = input.within ?? "24h"
+    for option in [{name: "settle", value: settle}, {name: "within", value: within_value}] {
+      guard rx"^[1-9][0-9]{0,3}[mhd]$".matches(option.value) else {
+        exit discovery.rollout_error(origin, machine, "usage", f"--{option.name} must be a number of minutes, hours, or days such as 90m, 3h, or 2d")?
+      }
+    }
+    guard let span = rollout.window(settle, within_value, time.now()) else { exit discovery.rollout_error(origin, machine, "usage", "--settle must be shorter than --within")? }
+    exit discovery.read(discovery.Request(origin, .Rollouts(project, span), machine))?
   }
   if input.topic is .Deployments {
     let selected = project ?? ""

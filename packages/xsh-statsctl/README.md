@@ -18,6 +18,7 @@ xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:878
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- deployments --project stats --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- compare --project stats --deployment latest --window 6h --origin http://127.0.0.1:8787 --json
+xsh packages/xsh-statsctl/statsctl.xsh -- observe rollouts --project stats --settle 3h --within 24h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- check hosts --hosts buildbox,runner --max-age 2m --origin http://127.0.0.1:8787 --json
 STATSCTL_TARGET=node xsh packages/xsh-statsctl/statsctl.xsh -- native series --family rss_bytes --window 1h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- services --origin http://127.0.0.1:8787 --json
@@ -74,6 +75,26 @@ When a required read fails while another read is still pending, this client
 waits for the outstanding reads before emitting the error. The Node client
 emits the error immediately, although its process can remain alive while the
 other reads finish. Each attempt still has the 15-second deadline.
+
+`observe rollouts` checks observed services' deployment histories and impact
+reports for settled rollouts, without deploying or recording state. It reads
+only the orange target; `STATSCTL_TARGET=node` is rejected before a request.
+`--settle` defaults to `3h`, `--within` to `24h`; both take 1–9999 minutes,
+hours or days (`m`, `h`, `d`) and settle must be shorter. The selection
+includes both age endpoints. Expired impacts and disabled histories produce
+warnings. Exit 8 means findings; exit 0 means none. Each run reports the same
+findings again until they age out. Status filters and pagination options are
+not part of this command; a single deployment history is limited to 1,000 rows.
+
+The development client additionally limits a run to 1,000 impact reports and
+requires selected project IDs to be lowercase ASCII project identifiers of at
+most 32 characters. The existing impact renderer enforces its own numeric,
+string, list and safe drill-in limits (see `rollout.xsh`); out-of-range or
+unsupported inputs fail closed. Contract-error details can differ from Node,
+including its distinction between missing fields and invalid fields. Use the
+production CLI when these restrictions or diagnostics matter. The test suite
+compares loopback JSON, text, windows, request order, target and error behavior
+with Node and separately checks inclusive endpoints and interruption.
 
 `compare` reads an exact deployment or `latest` over a `1h`, `6h` or `24h`
 window. A successful read exits 0 regardless of the server verdict. The

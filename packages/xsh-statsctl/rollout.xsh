@@ -1,6 +1,11 @@
 ##! Offline rollout finding calculation and presentation; no transport or dispatch.
 use display
 
+## Observed services accepted by the reference rollout command.
+export pure observed_services() -> List[Str] {
+  ["stats", "usr-memories", "nanoshop-storied", "nanoshop-fieldhouse", "nanoshop-tidewater", "discover", "discover-preview"]
+}
+
 ## A validated rollout age window.
 export type Window = {settle: Str, within: Str, startedFromMs: Int, startedToMs: Int}
 ## Count supplied by the caller after selecting due deployments.
@@ -31,6 +36,13 @@ export pure window(settle: Str, within_value: Str, now: Int) -> Result[Window, E
   fail "settle must be shorter than within" if a >= b
   fail "invalid clock" if now < 0 or now > 8640000000000000
   Ok(Window(settle:, within: within_value, startedFromMs: now - b, startedToMs: now - a))
+}
+
+## Select the inclusive age window and order ties by deployment ID.
+## The caller supplies a validated deployment history.
+export pure due(entries: List[Map[Any]], window: Window) -> Result[List[Map[Any]], Error] {
+  let selected = [item for item in entries if item.get("atMs")?.require(Int)? >= window.startedFromMs and item.get("atMs")?.require(Int)? <= window.startedToMs]
+  Ok(selected |> sort-by .get("id")?.require(Str)? |> sort-by .get("atMs")?.require(Int)? |> collect())
 }
 
 pure obj(value: Any) -> Result[Map[Any], Error] { value.require() }
