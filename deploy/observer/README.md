@@ -24,7 +24,7 @@ Run both comparisons from the repository root with the pinned Node and XSH
 executables on the path.
 
 ```sh
-node --experimental-strip-types --test deploy/observer/runner-health.test.mts deploy/observer/runner-queue.test.mts
+xsht test deploy/observer/tests
 ```
 
 The tests use the JavaScript health server, runner checks and queue reader as
