@@ -15,6 +15,8 @@ const HOST = "h_0123456789abcdef0123456789abcdef";
 const NOW = 1_793_510_460_000;
 const frame = readFileSync(resolve(ROOT, "fixtures/v2/frames/minimal.stb2"));
 const multiFrame = readFileSync(resolve(ROOT, "fixtures/v2/frames/partial-acceptance.stb2"));
+const linuxNormalFrame = readFileSync(resolve(ROOT, "fixtures/v2/frames/linux-normal.stb2"));
+const linuxNormalSystemFrame = readFileSync(resolve(ROOT, "fixtures/v2/frames/linux-normal-system.stb2"));
 const accepted = Buffer.from([83, 84, 65, 50, 2, 1, 0, 0]);
 const duplicate = Buffer.from([83, 84, 65, 50, 2, 0, 1, 0]);
 const linuxAccepted = Buffer.from("5354413202020000", "hex");
@@ -59,10 +61,14 @@ async function ingest(core: InstallationCore, body: Buffer, expected: Buffer) {
   return actual;
 }
 function linuxFrame(system?: "original" | "changed") {
-  const samples = linuxNormal.samples.map(({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs, load, mem, disks, nets }) =>
-    ({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs, load, mem, disks, nets }));
-  const systemInfo = system === "changed" ? { ...linuxNormalSystem.system, hostname: "threadripper-replay" } : linuxNormalSystem.system;
-  return Buffer.from(encodeFrame({ hostId: linuxNormal.hostId, bootId: linuxNormal.bootId, ...(system === undefined ? {} : { system: systemInfo }), samples }));
+  const source = system === undefined ? linuxNormal : linuxNormalSystem;
+  const batch = system === "changed"
+    ? { ...source, system: { ...linuxNormalSystem.system, hostname: "threadripper-replay" } }
+    : source;
+  const encoded = Buffer.from(encodeFrame(batch));
+  if (system === undefined) assert.deepEqual(encoded, linuxNormalFrame);
+  if (system === "original") assert.deepEqual(encoded, linuxNormalSystemFrame);
+  return encoded;
 }
 async function history(core: InstallationCore) {
   const response = await core.fetch(new Request(`https://installation/hosts/${HOST}/history?range=1h&kind=summary`));
@@ -139,7 +145,21 @@ try {
       assert.deepEqual(await history(core), await history(control));
     } finally { reference.close(); }
   } else if (command === "linux-replay") {
-    process.stdout.write(await ingest(core, linuxFrame(), linuxDuplicate));
-    await assertLinuxSample(core);
+    const reference = new DatabaseSync(":memory:");
+    try {
+      const control = harness(reference, true);
+      await provision(reference);
+      await ingest(control, linuxFrame(), linuxAccepted);
+      assert.deepEqual(rows(db), rows(reference));
+      assert.deepEqual(accounting(db), accounting(reference));
+      const before = await history(core);
+      assert.deepEqual(before, await history(control));
+      process.stdout.write(await ingest(core, linuxFrame(), linuxDuplicate));
+      await ingest(control, linuxFrame(), linuxDuplicate);
+      assert.deepEqual(rows(db), rows(reference));
+      assert.deepEqual(accounting(db), accounting(reference));
+      assert.deepEqual(await history(core), before);
+      await assertLinuxSample(core);
+    } finally { reference.close(); }
   } else if (command !== "history") console.log(`${command}: ok`);
 } finally { db.close(); }
