@@ -15,7 +15,8 @@ const BUCKET = rx"\A[a-z0-9][a-z0-9-]{1,62}\z"
 const NAMESPACE = rx"\A[0-9a-f]{32}\z"
 const DATABASE = rx"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z"
 
-pure registry(text: Str) -> Result[List[Project], Error] {
+pure registry(text: Str?) -> Result[List[Project], Error] {
+  fail "missing project registry" when text == null
   let projects = json.decode(text)?.require_exact(List[Project])?
   var ids = []
   for project in projects {
@@ -93,7 +94,7 @@ proc listing(db: SqliteDb, projects: List[Project], now_ms: Int) -> Result[Str, 
 }
 
 ## Return the inner response for an authenticated GET with explicit registry and clock.
-export proc response(database: Path, projects: Str, now_ms: Int) -> Result[transport.Response, Error] {
+export proc response(database: Path, projects: Str?, now_ms: Int) -> Result[transport.Response, Error] {
   fail "unsafe project list clock" if now_ms < -9007196662740991 or now_ms > 9007199254740991
   guard let parsed = registry(projects) else {
     return Ok(transport.Response(status: 503, media: "application/json", body: bytes.from_text(r"""{"error":{"code":"unavailable","message":"project configuration is invalid"}}"""), retry_after_seconds: null))

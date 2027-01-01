@@ -74,14 +74,18 @@ proc inner(db: SqliteDb, name: Str, is_deployments: Bool, has_params: Bool, now_
   Ok(reply(200, body))
 }
 
+## Match the canonical path without the query string.
+export pure matches(path: Str) -> Bool {
+  rx"\A/api/v1/services/[A-Za-z0-9:_-]+/(deployments|health/transitions)\z".matches(path)
+}
+
 ## Handle the matched full canonical GET target; the caller owns authentication and dispatch.
 export proc response(database: Path, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
+  let path = target.split("?")[0]
+  fail "unsupported service detail target" unless matches(path)
   let url = net.parse_url(f"http://127.0.0.1{target}")?
-  let parts = url.path.split("/")
-  fail "unsupported service detail target" unless parts.len() >= 6 and parts[0] == "" and parts[1] == "api" and parts[2] == "v1" and parts[3] == "services" and rx"\A[A-Za-z0-9:_-]+\z".matches(parts[4])
-  let is_deployments = parts.len() == 6 and parts[5] == "deployments"
-  let is_transitions = parts.len() == 7 and parts[5] == "health" and parts[6] == "transitions"
-  fail "unsupported service detail target" unless is_deployments or is_transitions
+  let parts = path.split("/")
+  let is_deployments = parts[5] == "deployments"
   fail "clock outside safe integer range" when now_ms < -9007199254740991 or now_ms > 9007199254740991
   with db = sqlite.open(database, mode: .ReadOnly)? {
     db.begin()
