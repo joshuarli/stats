@@ -43,7 +43,10 @@ and 4 for transport or invalid data.
 During a read, Ctrl-C or SIGTERM stops the active request and any remaining
 retries. XSH observes the signal while waiting for the network or sleeping
 between attempts. The CLI writes `interrupted` to stderr and terminates by
-the same signal. An unfinished host check emits no report.
+the same signal (shell status 130 for SIGINT or 143 for SIGTERM). A second
+signal forces termination. Before the CLI starts, the XSH runner can cancel
+preparation without output and exit 3. An interrupted host check emits no
+partial report.
 
 `check hosts` reports each requested name in order. It exits 7 when any
 expected host is not reporting. A missing name can require a second lookup

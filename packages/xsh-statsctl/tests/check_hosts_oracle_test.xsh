@@ -181,3 +181,40 @@ test check_hosts_is_interrupted_during_an_active_read { |ctx|
     assert listener.accept(timeout: 20ms) is Err(.Timeout)
   }
 }
+
+test check_hosts_interrupted_before_dispatch_never_contacts_proxy { |ctx|
+  let work = test.temp_dir(ctx, name: "check-hosts-before-dispatch")?
+  let input = work / "display.xsh"
+  fs.mkfifo(input, 0o600)
+  for item in fs.children(p".")? {
+    if item.path.name().ends_with(".xsh") and item.path.name() != "display.xsh" {
+      item.path.copy(to: work / item.path.name())
+    }
+  }
+  let listener = net.listen("127.0.0.1", 0)?
+  let origin = f"http://127.0.0.1:{listener.port}"
+  let command = process.command_argv(
+    "xsh", ["xsh", work / "statsctl.xsh", "--", "check", "hosts", "--hosts", "alpha", "--origin", origin],
+    stdout: work / "out", stderr: work / "err",
+  )
+  let child = spawn command ?
+  var reaped = false
+  defer {
+    if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) }
+  }
+  within 5s {
+    let writer = unix.open_fd(input, write: true, nonblock: true)?
+    defer unix.close_fd(writer)
+    let module = p"display.xsh".read_bytes()?
+    assert unix.write_fd(writer, module)? == module.len()
+    # XSH opens this FIFO read/write. Only a drained FIFO proves the reader started.
+    wait until unix.poll_fds([{fd: writer, events: ["readable"]}], 0ms)?.is_empty() within 3s every 1ms
+    process.kill(child.pid, signal: "INT")
+  }
+  guard let result = process.wait_timeout([child], 3s)? else { fail "command did not stop during preparation" }
+  reaped = true
+  let actual = if result.status.signaled() { f"signal {result.status.signal_number()?}" } else { f"exit {result.status.exit_code()?}" }
+  assert result.status.exited_with(3), f"{actual}: {(work / "err").read_text()?}"
+  assert (work / "out").read_text()? == "" and (work / "err").read_text()? == ""
+  assert listener.accept(timeout: 20ms) is Err(.Timeout)
+}

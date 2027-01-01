@@ -183,7 +183,9 @@ exit codes:
 
 interruption:
   Ctrl-C or SIGTERM cancels pending requests and retries. The command reports
-  "interrupted" on stderr and terminates by the same signal."""
+  "interrupted" on stderr and terminates by the same signal (shell status
+  130 for Ctrl-C, 143 for SIGTERM). A second signal forces termination.
+  Before the command starts, XSH can cancel preparation silently with status 3."""
 }
 
 pure examples(value: Topic) -> Str {
