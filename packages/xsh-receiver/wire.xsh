@@ -1,4 +1,5 @@
 ##! STB2 samples and STA2 acknowledgments.
+use frame_error
 use memory_record
 use sample_record
 use system_record
@@ -33,8 +34,6 @@ pure encoded(v: varint.U64) -> List[Int] {
   }
 }
 
-## Protocol rejections safe to return to the submitting host.
-export error FrameError = InvalidFrame(message: Str) | UnknownVersion(message: Str) | InvalidBatch(message: Str)
 
 ## A validated sample with canonical stored JSON.
 export type Sample = {seq: Str, at_ms: Int, mono_ms: Int, payload: Str}
@@ -66,11 +65,11 @@ pure fixed_load(value: Int) -> Str {
 }
 
 pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Error] {
-  let seq = varint.read(data, start)?
-  let at = varint.read(data, seq.offset)?
-  let mono = varint.read(data, at.offset)?
-  let present = varint.read(data, mono.offset)?
-  let unavailable = varint.read(data, present.offset)?
+  let seq = varint.read(data, start, "seq")?
+  let at = varint.read(data, seq.offset, "atMs")?
+  let mono = varint.read(data, at.offset, "monoMs")?
+  let present = varint.read(data, mono.offset, "present mask")?
+  let unavailable = varint.read(data, present.offset, "unavailable mask")?
   fail "unsupported groups" if present.value.hi != 0 or present.value.lo >= 32 or unavailable.value.hi != 0 or unavailable.value.lo != 0
   let has_cpu = present.value.lo % 2 == 1
   let has_load = present.value.lo % 4 >= 2
@@ -92,9 +91,9 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
     let count = 4 + shape % 2 + shape / 2
     var values: List[varint.U64] = []
     for i in range(count) {
-      let n = varint.read(data, offset)?
+      let n = varint.read(data, offset, "cpu")?
       offset = n.offset
-      let v = if delta and previous != null { varint.add(previous.values[i], n.value)? } else { n.value }
+      let v = if delta and previous != null { varint.add(previous.values[i], n.value, "cpu")? } else { n.value }
       values += [v]
     }
     decoded_cpu = Cpu(shape:, values:)
@@ -106,8 +105,8 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
   }
   let load_values: List[varint.U64] = collect {
     if has_load {
-      for _ in range(3) {
-        let value = varint.read(data, offset)?
+      for field in ["load one", "load five", "load fifteen"] {
+        let value = varint.read(data, offset, field)?
         offset = value.offset
         yield value.value
       }
@@ -127,17 +126,17 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
     let head = bytes.unpack_le(data, 1, offset:)?
     offset += 1
     fail "invalid uptime flags" if head > 1
-    let value = varint.read(data, offset)?
+    let value = varint.read(data, offset, "uptimeMs")?
     offset = value.offset
     if head == 1 {
       let previous_uptime = base.uptime
       fail "missing uptime base" if previous_uptime == null
-      uptime = varint.add(previous_uptime, value.value)?
+      uptime = varint.add(previous_uptime, value.value, "uptimeMs")?
     } else { uptime = value.value }
   }
   var count_value: varint.U64? = null
   if has_count {
-    let count = varint.read(data, offset)?
+    let count = varint.read(data, offset, "cpuCount")?
     offset = count.offset
     count_value = count.value
   }
@@ -166,13 +165,13 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
 ## Decodes a batch with optional system data, CPU, load, uptime and CPU-count samples.
 export pure decode(frame: Bytes) -> Result[Batch, Error] {
   fail "frame size" if frame.len() > 65536
-  return Err(FrameError.InvalidFrame("magic is not STB2")) if frame.len() < 5 or frame[..4] != b"STB2"
-  return Err(FrameError.UnknownVersion("unsupported ingest frame version")) if bytes.unpack_le(frame, 1, offset: 4)? != 2
-  return Err(FrameError.InvalidFrame("header is truncated")) if frame.len() < 39
+  return Err(frame_error.FrameError.InvalidFrame("magic is not STB2")) if frame.len() < 5 or frame[..4] != b"STB2"
+  return Err(frame_error.FrameError.UnknownVersion("unsupported ingest frame version")) if bytes.unpack_le(frame, 1, offset: 4)? != 2
+  return Err(frame_error.FrameError.InvalidFrame("header is truncated")) if frame.len() < 39
   let flags = bytes.unpack_le(frame, 1, offset: 5)?
-  return Err(FrameError.InvalidFrame("flags set a reserved bit")) if flags > 1
+  return Err(frame_error.FrameError.InvalidFrame("flags set a reserved bit")) if flags > 1
   let count = bytes.unpack_le(frame, 1, offset: 38)?
-  return Err(FrameError.InvalidBatch("sample count is outside 1-16")) if count < 1 or count > 16
+  return Err(frame_error.FrameError.InvalidBatch("sample count is outside 1-16")) if count < 1 or count > 16
   let host_id = "h_" + hex(frame, 6, 22)?
   let boot = hex(frame, 22, 38)?
   let boot_id = boot[..8] + "-" + boot[8..12] + "-" + boot[12..16] + "-" + boot[16..20] + "-" + boot[20..]
@@ -192,7 +191,7 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
       offset = item.offset
     }
   }
-  return Err(FrameError.InvalidFrame("bytes follow the last sample")) if offset != frame.len()
+  return Err(frame_error.FrameError.InvalidFrame("bytes follow the last sample")) if offset != frame.len()
   Ok(Batch(host_id:, boot_id:, host_system:, samples:))
 }
 

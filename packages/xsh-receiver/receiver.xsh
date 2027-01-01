@@ -1,4 +1,5 @@
 ##! One request on a disposable loopback connection backed by a Stats fixture.
+use frame_error
 use gateway
 use history
 use storage
@@ -30,9 +31,9 @@ proc ingest(request: transport.Request, database: Path, now_ms: Int) -> Result[t
   }
   let batch = match wire.decode(request.body) {
     Ok(value) => value
-    Err(wire.FrameError.UnknownVersion {message, ..}) => { return problem(400, "unknown_version", message) }
-    Err(wire.FrameError.InvalidFrame {message, ..}) => { return problem(400, "invalid_frame", message) }
-    Err(wire.FrameError.InvalidBatch {message, ..}) => { return problem(400, "invalid_batch", message) }
+    Err(frame_error.FrameError.UnknownVersion {message, ..}) => { return problem(400, "unknown_version", message) }
+    Err(frame_error.FrameError.InvalidFrame {message, ..}) => { return problem(400, "invalid_frame", message) }
+    Err(frame_error.FrameError.InvalidBatch {message, ..}) => { return problem(400, "invalid_batch", message) }
     Err(system_record.SystemError.InvalidBatch {..}) => { return problem(400, "invalid_batch", "invalid system data") }
     Err(_) => { return problem(400, "invalid_frame", "invalid or unsupported STB2 frame") }
   }
