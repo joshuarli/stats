@@ -4,14 +4,59 @@ use compare
 use deployments
 use host_use
 use hosts
+use native_series
 use projects
 use service_usage
 use services
 
 ## Supported trailing usage windows.
 export enum WindowRange { Hour, SixHours, Day, Week, Month }
+## Supported native runtime metric families.
+export enum NativeFamily: Str {
+  CpuUser = "cpu_user_us",
+  CpuSystem = "cpu_system_us",
+  Rss = "rss_bytes",
+  HeapUsed = "heap_used_bytes",
+  HeapTotal = "heap_total_bytes",
+  External = "external_bytes",
+  ArrayBuffers = "array_buffers_bytes",
+  OpenFds = "open_fds",
+  StartTime = "start_time_ms",
+  LoopP50 = "event_loop_delay_p50_ns",
+  LoopP99 = "event_loop_delay_p99_ns",
+  LoopMax = "event_loop_delay_max_ns",
+  LoopUtilization = "event_loop_utilization",
+  GcCount = "gc_count",
+  GcPause = "gc_pause_us",
+  ActiveRequests = "active_requests",
+  InflightStreams = "inflight_streams",
+  ResponseBytes = "response_bytes",
+  SqliteStatements = "sqlite_statements",
+  SqliteStatementUs = "sqlite_statement_us",
+  SqliteTransactions = "sqlite_transactions",
+  SqliteTransactionUs = "sqlite_transaction_us",
+  SqliteBusy = "sqlite_busy",
+  SqliteMainBytes = "sqlite_main_bytes",
+  SqliteWalBytes = "sqlite_wal_bytes",
+  SqliteRetention = "sqlite_retention_lateness_ms",
+  SqliteCheckpointBusy = "sqlite_checkpoint_busy",
+  SqliteCheckpointLog = "sqlite_checkpoint_log",
+  SqliteCheckpointed = "sqlite_checkpoint_checkpointed",
+  TelemetryAdmitted = "telemetry_admitted",
+  TelemetrySent = "telemetry_sent",
+  TelemetryDropped = "telemetry_dropped",
+  TelemetryRetried = "telemetry_retried",
+  TelemetryQueueHigh = "telemetry_queue_high"
+}
+
+## Resolve one catalog family at the CLI boundary.
+export pure parse_native_family(value: Str) -> NativeFamily? {
+  guard let family = value.require(NativeFamily) else { return null }
+  family
+}
+
 ## Read-only commands supported by the authenticated proxy.
-export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?) }
+export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?), NativeSeries(NativeFamily, WindowRange, Int) }
 enum Fetch { Data(Any), Failure(Str, Str, Int) }
 type Recent = {hosts: List[Map[Any]], cut: Bool}
 
@@ -34,6 +79,7 @@ pure command_name(query: Query) -> Str {
     Services => "services"
     ServicesUsage(_) => "services usage"
     CheckHosts(_, _) => "check hosts"
+    NativeSeries(_, _, _) => "native series"
   }
 }
 
@@ -63,6 +109,10 @@ export pure resource(query: Query) -> Str {
     Services => "/api/v1/services"
     ServicesUsage(_) => "/api/v1/services"
     CheckHosts(_, _) => "/api/v1/hosts"
+    NativeSeries(family, span, now) => {
+      let duration = match span { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
+      f"/api/observe/stats-infra/metrics/native?family={family}&from={now - duration}&to={now}"
+    }
     Retired(name, limit, before) => {
       let params: List[Str] = collect {
         if let value = name { yield "name=" + encode_query(value) }
@@ -81,7 +131,7 @@ proc envelope(origin: Str, command: Str) -> Map[Any] {
 }
 
 proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, Error] {
-  if cli.query is Services or cli.query is ServicesUsage(_) or cli.query is CheckHosts(_, _) or cli.query is Compare(_, _, _) {
+  if cli.query is Services or cli.query is ServicesUsage(_) or cli.query is CheckHosts(_, _) or cli.query is Compare(_, _, _) or cli.query is NativeSeries(_, _, _) {
     if cli.machine { print (json.encode(envelope(cli.origin, command_name(cli.query)).set("error", {code: code, message: message}))?) }
     eprint f"statsctl: {message}"
     return Ok(status)
@@ -129,15 +179,31 @@ export proc compare_usage(origin: Str, machine: Bool, message: Str) -> Result[In
   Ok(2)
 }
 
+## Report an invalid native-series option.
+export proc native_usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
+  if machine { print (json.encode(envelope(origin, "native series").set("error", {code: "usage", message: message}))?) }
+  eprint f"statsctl: {message}"
+  Ok(2)
+}
+
+## Reject a native-series request on an orange target before fetching.
+export proc native_wrong_target(origin: Str, machine: Bool) -> Result[Int, Error] {
+  let message = f"native series is not available on the orange target {origin}"
+  if machine { print (json.encode(envelope(origin, "native series").set("error", {code: "unsupported_on_target", message: message}))?) }
+  eprint f"statsctl: {message}"
+  Ok(2)
+}
+
 pure invalid_field(path: Str, field: Str) -> Str {
   let suffix = if field in ["disk", "filesystem", "network"] { " usage" } else { "" }
   f"{path} did not match the telemetry contract: invalid {field}{suffix}"
 }
 
-proc fetch(origin: Str, path: Str, usage_host: Str? = null) -> Result[Fetch, Error] {
+proc fetch(origin: Str, path: Str, usage_host: Str? = null, native_series_body = false) -> Result[Fetch, Error] {
+  let body_limit = if native_series_body { 8388608 } else { 1048576 }
   let url = origin + path
   let request = {url: url, method: "GET", headers: [{name: "Accept", value: "application/json"}],
-    timeout: 15s, redirects: 0, redirect_limit: "return", max_body_bytes: 1048576, truncate_body: true}
+    timeout: 15s, redirects: 0, redirect_limit: "return", max_body_bytes: body_limit, truncate_body: true}
   var result = net.request(request)
   for limit in [250, 500] {
     let retryable = match result {
@@ -154,7 +220,7 @@ proc fetch(origin: Str, path: Str, usage_host: Str? = null) -> Result[Fetch, Err
   guard let reply = result else {
     return Ok(.Failure("network", "request failed before a response", 4))
   }
-  if reply.truncated { return Ok(.Failure("body_too_large", "response is larger than 1048576 bytes", 4)) }
+  if reply.truncated { return Ok(.Failure("body_too_large", f"response is larger than {body_limit} bytes", 4)) }
   let status = reply.status
   if status >= 300 and status < 400 {
     return Ok(.Failure("redirect", f"{path} answered {status}, a redirect that is not followed; the session is not signed in to {origin}", 3))
@@ -179,6 +245,7 @@ proc fetch(origin: Str, path: Str, usage_host: Str? = null) -> Result[Fetch, Err
     }
   }
   guard let data = parsed else { return Ok(.Failure("malformed_json", f"{path} did not return valid JSON", 4)) }
+  return Ok(.Data(body)) when native_series_body
   Ok(.Data(data))
 }
 
@@ -200,12 +267,22 @@ export proc read(cli: Request) -> Result[Int, Error] {
   let command = command_name(cli.query)
   let path = resource(cli.query)
   let now = if cli.query is ServicesUsage(_) { time.now() } else { 0 }
-  let response = fetch(origin, path)?
+  let is_native = cli.query is NativeSeries(_, _, _)
+  let response = fetch(origin, path, native_series_body: is_native)?
   let data = match response {
     Data(value) => value
     Failure(code, message, status) => { return reject(cli, code, message, status) }
   }
   if let CheckHosts(names, age) = cli.query { return check_roster(cli, data, names, age) }
+  if is_native {
+    let payload = match native_series.render(data.require()?, cli.machine) {
+      Ok(value) => value
+      Err(native_series.NativeSeriesError.InvalidSeries {message: message}) | Err(native_series.NativeSeriesError.InvalidSample {message: message}) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4) }
+      Err(_) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: unsupported native series value", 4) }
+    }
+    if cli.machine { print (json.encode(envelope(origin, command).set("payload", payload))?) }
+    return Ok(0)
+  }
   if let Deployments(project) = cli.query {
     let rendered = match deployments.render(data, project, cli.machine, time.now()) {
       Ok(value) => value
@@ -238,6 +315,7 @@ export proc read(cli: Request) -> Result[Int, Error] {
     Services => { fail "unreachable services request" }
     ServicesUsage(_) => { fail "unreachable service usage request" }
     CheckHosts(_, _) => { fail "unreachable host check request" }
+    NativeSeries(_, _, _) => { fail "unreachable native series request" }
   }
   guard let payload = result_data else {
     return reject(cli, "contract", f"{path} did not match the telemetry contract", 4)

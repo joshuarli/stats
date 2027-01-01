@@ -14,6 +14,7 @@ xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:878
 xsh packages/xsh-statsctl/statsctl.xsh -- deployments --project stats --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- compare --project stats --deployment latest --window 6h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- check hosts --hosts buildbox,runner --max-age 2m --origin http://127.0.0.1:8787 --json
+STATSCTL_TARGET=node xsh packages/xsh-statsctl/statsctl.xsh -- native series --family rss_bytes --window 1h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- services --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- services usage --window 1h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --name buildbox --origin http://127.0.0.1:8787 --json
@@ -30,6 +31,11 @@ pass its `next` cursor as `--before` to read the next page. `--limit` accepts
 `1h`, `6h`, `24h`, `7d` or `30d`, includes hosts retired within that window,
 and reads usage for at most 50 hosts. A warning identifies truncated results.
 The window and retired-page options are mutually exclusive.
+`native series` reads Node runtime samples through a loopback proxy for a Node
+origin. Set `STATSCTL_TARGET=node`; the default loopback target is orange and
+is rejected for this command. It accepts the five history windows and limits
+responses to 8 MiB. The native-series renderer supports the numeric and
+identity subset described in its implementation and rejects unsupported data.
 Project discovery reads `/api/v1/projects`. `deployments --project ID` reads
 the project's recorded deployment history and reports sync status and comparison
 window cleanliness. Text shows the newest 50 deployments; JSON includes all
