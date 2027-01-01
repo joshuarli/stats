@@ -30,6 +30,16 @@ can issue different numbers of statements. XSH measures elapsed time from
 the start of request parsing through classification, before response
 delivery. These measurements do not establish performance parity.
 
+## Deferred hour rollups
+
+Ingest updates minute buckets at the host's configured sampling interval and
+queues affected hours. In a write transaction, `rollups.finalize_hours`
+rebuilds all queued hours for one host, or up to 1,000 across hosts when
+called with `null`. Each rebuild replaces the stored hour or deletes it
+when no minutes remain. The queue entry is removed in the same transaction.
+Roll back the transaction on any error. The qualification suite compares
+these writes with Node. The HTTP endpoint still serves only raw history.
+
 ## Compare with Node
 
 Run from the repository root with matching `xsh` and `xsht` on PATH and

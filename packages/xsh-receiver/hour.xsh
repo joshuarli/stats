@@ -288,8 +288,11 @@ pure services_json(values: List[Service]) -> Str {
   "{" + entries.join(",") + "}"
 }
 
+## Persisted hour and the columns indexed alongside it.
+export type Combined = {payload: Str, coverage_ms: Int, partial: Bool}
+
 ## Combine complete, supported minute payloads. Unknown or malformed data is rejected.
-export pure combine(rows: List[Str], bucket_ms: Int, interval_ms: Int?) -> Result[Str?, Error] {
+export pure combine(rows: List[Str], bucket_ms: Int, interval_ms: Int?) -> Result[Combined?, Error] {
   return Ok(null) when rows.is_empty()
   fail "invalid hour bucket" when bucket_ms < 0 or bucket_ms > 9007199254740991 or bucket_ms % 3600000 != 0
   if let interval = interval_ms { fail "invalid cadence" when interval <= 0 or interval > 9007199254740991 }
@@ -338,7 +341,8 @@ export pure combine(rows: List[Str], bucket_ms: Int, interval_ms: Int?) -> Resul
     if let next = value.block { block = merge_block(block, next)? }
     if let next = value.services { service_values = services(service_values, next, text)? }
   }
-  let partial = if collection.partial(coverage, 3600000, interval_ms) { "true" } else { "false" }
+  let incomplete = collection.partial(coverage, 3600000, interval_ms)
+  let partial = if incomplete { "true" } else { "false" }
   var out = f"{{\"v\":1,\"bucketMs\":{bucket_ms},\"samples\":{samples},\"coverageMs\":{coverage},\"partial\":{partial}"
   if let value = cpu {
     out += f",\"cpu\":{{\"user\":\"{value.user}\",\"system\":\"{value.system}\",\"idle\":\"{value.idle}\",\"total\":\"{value.total}\""
@@ -364,5 +368,5 @@ export pure combine(rows: List[Str], bucket_ms: Int, interval_ms: Int?) -> Resul
   out += ",\"gauges\":" + gauges_json(gauge_values) + ",\"psi\":" + groups_json(psi_values) + ",\"disks\":" + devices_json(disk_values) + ",\"nets\":" + devices_json(net_values) + ",\"filesystems\":" + filesystems_json(filesystem_values)
   if let value = block { out += ",\"block\":{\"buckets\":" + json.encode(value.buckets)? + f",\"count\":\"{value.count}\",\"totalUs\":\"{value.totalUs}\",\"minUs\":\"{value.minUs}\",\"maxUs\":\"{value.maxUs}\"}}" }
   if ! service_values.is_empty() { out += ",\"services\":" + services_json(service_values) }
-  Ok(out + "}")
+  Ok({payload: out + "}", coverage_ms: coverage, partial: incomplete})
 }

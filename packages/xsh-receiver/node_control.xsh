@@ -4,7 +4,7 @@ const TOKEN = "nft_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const NOW = 1793510460000
 
 ## Production operations exposed by the control.
-export enum Action { Setup, Encode, Send, History, Latest, System, Delta }
+export enum Action { Setup, Encode, Send, History, Latest, System, Delta, FinalizeHours }
 type Response = {status: Int, body: Str, contentType: Str?}
 
 proc fixture_directory(directory: Path) -> Result[Path, Error] {
@@ -60,7 +60,7 @@ export proc validate(database: Path) -> Result[Unit, Error] {
 export proc call(action: Action, database: Path, input = "", now = NOW) -> Result[Bytes, Error] {
   let path = fixture_path(database, action == .Setup)?
   let token = path.parent() / "token"
-  let operation = match action { Setup => "setup", Encode => "encode", Send => "send", History => "history", Latest => "latest", System => "system", Delta => "delta" }
+  let operation = match action { Setup => "setup", Encode => "encode", Send => "send", History => "history", Latest => "latest", System => "system", Delta => "delta", FinalizeHours => "finalize-hours" }
   let clock = f"{now}"
   let source = r"""
 import { readFileSync } from 'node:fs';
@@ -88,7 +88,12 @@ try {
     else if (operation === 'delta') { const [before, after, elapsed] = JSON.parse(input); process.stdout.write(JSON.stringify(computeDelta(before, after, elapsed))); }
     else if (operation === 'latest') process.stdout.write(JSON.stringify(await core.latest(host)));
     else if (operation === 'system') process.stdout.write(JSON.stringify(await core.system(host)));
-    else if (operation === 'history') {
+    else if (operation === 'finalize-hours') {
+      if (input !== '' && input !== host) throw new Error('unexpected host');
+      const sql = nodeSqlScopes(db).open();
+      const count = sql.transaction(() => core.finalizeHours(sql, input === '' ? null : host));
+      process.stdout.write(String(count));
+    } else if (operation === 'history') {
       const response = await core.fetch(new Request(`https://installation/hosts/${host}/history?range=1h&kind=summary`));
       const raw = Buffer.from(await response.arrayBuffer());
       process.stdout.write(JSON.stringify({ status: response.status, body: raw.toString('hex'), contentType: response.headers.get('content-type') }));

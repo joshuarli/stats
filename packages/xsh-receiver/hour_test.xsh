@@ -43,7 +43,8 @@ process.stdout.write(JSON.stringify(results));
   let output = run.text node --input-type=module -e $source
   let scenarios = json.decode(output)?.require(List[Case])?
   for scenario in scenarios {
-    let actual = hour.combine(scenario.rows, scenario.bucket, scenario.interval)?
+    let combined = hour.combine(scenario.rows, scenario.bucket, scenario.interval)?
+    let actual = if let value = combined { value.payload } else { null }
     if actual != scenario.expected { test.fail(f"Node: {scenario.expected ?? "null"}; XSH: {actual ?? "null"}") }
   }
 }
