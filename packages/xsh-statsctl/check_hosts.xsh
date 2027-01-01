@@ -13,8 +13,10 @@ export type Host = {name: Str, revoked: Bool, last: Int?, cadence: Cadence?}
 export type Roster = {hosts: List[Host], retired: Int}
 ## Result for one expected name.
 export type Report = {name: Str, state: State, last: Int?, max_age: Int?}
+## Code emitted by the host cadence check.
+export enum WarningCode: Str { CadenceMismatch = "cadence_mismatch" }
 ## One cadence warning.
-export type Warning = {code: Str, message: Str}
+export type Warning = {code: WarningCode, message: Str}
 
 pure invalid(message: Str) -> Error { CheckError.Invalid(message) }
 
@@ -210,7 +212,7 @@ export pure warnings(names: List[Str], roster: Roster) -> Result[List[Warning], 
           if ratio > 1.5 or ratio < 1.0 / 1.5 {
             let expected = seconds(cadence.sample)?
             let actual = (observed.float() / 1000.0).round()?
-            yield Warning(code: "cadence_mismatch", message: f"{host.name} is registered to sample every {expected}s but samples about every {actual}s; make its agent configuration and its registration agree")
+            yield Warning(.CadenceMismatch, f"{host.name} is registered to sample every {expected}s but samples about every {actual}s; make its agent configuration and its registration agree")
           }
         }
       }

@@ -17,6 +17,24 @@ pure check_cases() -> List[CheckCase] {
   ]
 }
 
+proc requested(connection: TcpConnection) -> Result[Str, Error] {
+  var request = b""
+  var head = net.parse_request_head(request)?
+  while head == null {
+    let part = connection.recv(4096, timeout: 5s)?
+    guard !part.is_empty() and request.len() + part.len() <= 16384 else { fail "expected a complete host request" }
+    request = bytes.concat([request, part])
+    head = net.parse_request_head(request)?
+  }
+  assert head != null
+  Ok(head.target)
+}
+
+proc respond(connection: TcpConnection, status: Int, body: Str) {
+  let response = f"HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
+  connection.send(bytes.from_text(response), timeout: 5s)
+}
+
 proc check_host_case(item: CheckCase, incumbent: Bool) -> Result[CheckResult, Error] {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
@@ -31,18 +49,9 @@ proc check_host_case(item: CheckCase, incumbent: Bool) -> Result[CheckResult, Er
   let requests: List[Str] = collect {
     for i in range(expected_requests) {
       let connection = listener.accept(timeout: 5s)?
-      var request = b""
-      var head = net.parse_request_head(request)?
-      while head == null {
-        request = bytes.concat([request, connection.recv(4096, timeout: 5s)?])
-        head = net.parse_request_head(request)?
-      }
-
-      assert head != null
-      yield head.target
+      yield requested(connection)?
       let body = if i == 0 { item.roster } else { item.retired }
-      let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-      connection.send(bytes.from_text(response), timeout: 5s)
+      respond(connection, 200, body)
       connection.close()
     }
   }
@@ -130,5 +139,45 @@ test check_hosts_malformed_responses_match_node {
     let actual = check_host_case(item, false)?
     assert_contract_failure(actual)
     assert actual == reference
+  }
+}
+
+test check_hosts_is_interrupted_during_an_active_read { |ctx|
+  let work = test.temp_dir(ctx, name: "check-hosts-signal")?
+  for signal in ["INT", "TERM"] {
+    let listener = net.listen("127.0.0.1", 0)?
+    let origin = f"http://127.0.0.1:{listener.port}"
+    let out = work / f"{signal}.out"
+    let err = work / f"{signal}.err"
+    let command = process.command_argv(
+      "xsh", ["xsh", "statsctl.xsh", "--", "check", "hosts", "--hosts", "alpha,beta", "--origin", origin, "--json"],
+      stdout: out, stderr: err,
+    )
+    let child = spawn command ?
+    var reaped = false
+    defer {
+      if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) }
+    }
+    if signal == "TERM" {
+      for status in [503, 200] {
+        let incoming = listener.accept(timeout: 5s)?
+        defer incoming.close()
+        assert requested(incoming)? == "/api/v1/hosts"
+        let body = if status == 200 { """{"hosts":[],"retiredHosts":2}""" } else { "" }
+        respond(incoming, status, body)
+      }
+    }
+    let connection = listener.accept(timeout: 5s)?
+    defer connection.close()
+    let expected = if signal == "INT" { "/api/v1/hosts" } else { "/api/v1/hosts/retired?name=alpha&limit=1" }
+    assert requested(connection)? == expected
+    process.kill(child.pid, signal:)
+    guard let result = process.wait_timeout([child], 3s)? else { fail f"still waiting after SIG{signal}" }
+    reaped = true
+    let number = if signal == "INT" { 2 } else { 15 }
+    assert result.status.signaled() and result.status.signal_number()? == number, err.read_text()?
+    assert out.read_text()? == ""
+    assert err.read_text()? == "interrupted\n"
+    assert listener.accept(timeout: 20ms) is Err(.Timeout)
   }
 }

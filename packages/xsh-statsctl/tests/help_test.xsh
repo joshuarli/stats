@@ -28,6 +28,7 @@ test check_hosts_help_and_options_use_the_shared_dispatcher {
     let expected = reference.stdout.split("\nglobal options:\n")[0].replace("targets: orange origin and Node origin; exits 2 with unsupported_on_target on another target", with: "targets: authenticated loopback proxy")
     assert actual.status.ok and actual.stderr == ""
     assert actual.stdout.split("\nglobal options:\n")[0] == expected
+    assert "Ctrl-C or SIGTERM cancels pending requests and retries" in actual.stdout
   }
   let invalid = run.capture --text xsh statsctl.xsh -- check hosts --origin http://127.0.0.1:1 --hosts a --hosts b --json
   assert invalid.status.exit_code()? == 2

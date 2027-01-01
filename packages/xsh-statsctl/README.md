@@ -40,6 +40,11 @@ network failures and 502, 503 or 504. Each prints a table or one `statsctl/1`
 document. Exit codes are 0 for success, 2 for usage, 3 for authentication
 and 4 for transport or invalid data.
 
+During a read, Ctrl-C or SIGTERM stops the active request and any remaining
+retries. XSH observes the signal while waiting for the network or sleeping
+between attempts. The CLI writes `interrupted` to stderr and terminates by
+the same signal. An unfinished host check emits no report.
+
 `check hosts` reports each requested name in order. It exits 7 when any
 expected host is not reporting. A missing name can require a second lookup
 among retired hosts. Use `--max-age` to override the two-minute default and

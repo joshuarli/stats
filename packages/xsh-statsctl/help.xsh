@@ -179,7 +179,11 @@ exit codes:
   2  usage error
   3  authentication: a login page, a redirect, 401, or 403
   4  transport or contract failure
-  7  an expected host is not reporting"""
+  7  an expected host is not reporting
+
+interruption:
+  Ctrl-C or SIGTERM cancels pending requests and retries. The command reports
+  "interrupted" on stderr and terminates by the same signal."""
 }
 
 pure examples(value: Topic) -> Str {
