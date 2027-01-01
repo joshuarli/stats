@@ -16,26 +16,26 @@ proc project_timestamp(ms: Int?) -> Result[Str, Error] {
 }
 
 pure valid(items: List[Project]) -> Bool {
-  if items.len() > 256 { return false }
-  var seen: List[Str] = []
+  return false when items.len() > 256
+  var seen = []
   for item in items {
     if item.id in seen or display.width(item.id) > 32 or display.width(item.name) > 128 or display.width(item.worker) > 63 { return false }
-    seen = seen.push(item.id)
+    seen += [item.id]
     if !(item.workerBilling in ["requests-and-cpu", "cpu-only"]) or item.probes.len() > 64 { return false }
     for probe in item.probes {
-      if display.width(probe.name) > 128 or display.width(probe.url) > 2048 { return false }
+      return false when display.width(probe.name) > 128 or display.width(probe.url) > 2048
     }
     for group in [item.buckets, item.durableObjectNamespaces, item.d1Databases] {
-      if group.len() > 256 { return false }
+      return false when group.len() > 256
       for value in group {
-        if display.width(value) > 256 { return false }
+        return false when display.width(value) > 256
       }
     }
     let state = item.collector
-    if display.width(state.lastError ?? "") > 1024 { return false }
+    return false when display.width(state.lastError ?? "") > 1024
     for stamp in [state.lastRunAtMs, state.lastSuccessAtMs] {
       if let ms = stamp {
-        if ms < 0 or ms > 9007199254740991 { return false }
+        return false when ms < 0 or ms > 9007199254740991
       }
     }
   }
@@ -77,9 +77,11 @@ export proc render(data: Any, machine: Bool) -> Result[Map[Any], Error] {
       var rows = [["project", "worker", "collector", "last success"]]
       for item in ordered {
         let state = item.collector
-        rows = rows.push([item.id, item.worker, if state.stale { "stale" } else { "fresh" }, project_timestamp(state.lastSuccessAtMs)?])
+        rows += [
+          [item.id, item.worker, if state.stale { "stale" } else { "fresh" }, project_timestamp(state.lastSuccessAtMs)?],
+        ]
       }
-      display.table(rows)?
+      display.table(rows)
     }
   }
   let output = collect {

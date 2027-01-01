@@ -28,7 +28,7 @@ export proc table(rows: List[List[Str]]) -> Result[Unit, Error] {
     for i in range(row.len() - 1) {
       line = line + row[i] + " ".repeat(widths[i] + 2 - width(row[i]))?
     }
-    print (line + row[row.len() - 1])
+    print (line + row[-1])
   }
   Ok()
 }

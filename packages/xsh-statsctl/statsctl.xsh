@@ -11,7 +11,7 @@ on SIGTERM [process, io, error] { interrupted("TERM")? }
 proc interrupted(signal: Str) [process, io, error] {
   eprint "interrupted"
   process.set_signal_action(signal, "default")
-  process.kill(process.current_pid()?, signal)?
+  process.kill(process.current_pid()?, signal)
 }
 
 proc latest(port: Int, host: Str) [net, error, io] {
@@ -22,21 +22,22 @@ proc latest(port: Int, host: Str) [net, error, io] {
   }) else { fail "Stats request failed" }
   guard reply.status == 200 else { fail f"Stats returned HTTP {reply.status}" }
   guard let value = json.decode(reply.body.utf8() ?? "") else { fail "invalid latest sample" }
-  guard let latest = value.require(Latest) else { fail "missing CPU counters" }
-  let {atMs, seq, cpu} = latest.sample
+  guard let response = value.require(Latest) else { fail "missing CPU counters" }
+  let {atMs, seq, cpu} = response.sample
   for field in [atMs, seq, cpu.user, cpu.system, cpu.idle, cpu.total] {
     guard rx"^(0|[1-9][0-9]{0,19})$".matches(field) else { fail "invalid sample counter" }
   }
   print f"{host} at_ms={atMs} seq={seq} CPU ticks user={cpu.user} system={cpu.system} idle={cpu.idle} total={cpu.total}"
 }
 
-if args.len() > 0 and args[0] in ["projects", "hosts"] {
+if ! args.is_empty() and args[0] in ["projects", "hosts"] {
   var name: Str? = null
   var machine = false
   var origin = ""
   var retired = false
   var limit: Str? = null
   var before: Str? = null
+  var window: Str? = null
   var i = 1
   while i < args.len() {
     if args[i] == "--json" and !machine {
@@ -52,6 +53,9 @@ if args.len() > 0 and args[0] in ["projects", "hosts"] {
     } else if args[0] == "hosts" and args[i] == "--before" and before == null and i + 1 < args.len() {
       i = i + 1
       before = args[i]
+    } else if args[0] == "hosts" and args[i] == "--window" and window == null and i + 1 < args.len() {
+      i = i + 1
+      window = args[i]
     } else if args[i] == "--origin" and origin == "" and i + 1 < args.len() {
       i = i + 1
       origin = args[i]
@@ -66,20 +70,26 @@ if args.len() > 0 and args[0] in ["projects", "hosts"] {
     exit 2
   }
   if !retired and (limit != null or before != null) {
-    exit (discovery.usage(origin, machine, "--limit and --before need --retired")?)
+    exit discovery.usage(origin, machine, "--limit and --before need --retired")?
+  }
+  if retired and window != null { exit discovery.usage(origin, machine, "--window and --retired cannot be used together")? }
+  var range: discovery.WindowRange? = null
+  if let value = window {
+    range = discovery.parse_window(value)
+    if range == null { exit discovery.usage(origin, machine, "--window must be one of 1h, 6h, 24h, 7d, 30d")? }
   }
   var limit_value: Int? = null
   if let value = limit {
     if !rx"^[0-9]{1,3}$".matches(value) or (value.parse_int() ?? 0) < 1 or (value.parse_int() ?? 0) > 500 {
-      exit (discovery.usage(origin, machine, "--limit must be from 1 to 500")?)
+      exit discovery.usage(origin, machine, "--limit must be from 1 to 500")?
     }
-    limit_value = value.parse_int()?
+    limit_value = value as Int
   }
-  let query: discovery.Query = if args[0] == "projects" { .Projects } else if retired { .Retired(name, limit_value, before) } else { .Hosts(name) }
-  exit (discovery.read(discovery.Request(origin: origin, query: query, machine: machine))?)
+  let query: discovery.Query = if args[0] == "projects" { .Projects } else if retired { .Retired(name, limit_value, before) } else if let span = range { .Window(name, span) } else { .Hosts(name) }
+  exit discovery.read(discovery.Request(origin, query, machine))?
 }
 if args.len() != 2 {
   eprint "usage: statsctl (projects | hosts [--name NAME] [--retired [--limit N] [--before CURSOR]]) --origin http://localhost:PORT [--json] | PORT HOST_ID"
   exit 2
 }
-latest(args[0].parse_int()?, args[1])?
+latest(args[0] as Int, args[1])

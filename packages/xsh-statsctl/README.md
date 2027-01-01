@@ -8,6 +8,7 @@ The production CLI remains the reference for all commands.
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --name buildbox --origin http://127.0.0.1:8787 --json
+xsh packages/xsh-statsctl/statsctl.xsh -- hosts --window 24h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --retired --limit 100 --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- 8787 h_0123456789abcdef0123456789abcdef
 ```
@@ -16,7 +17,10 @@ The last invocation reads the latest CPU counters for the specified host.
 Host discovery reads `/api/v1/hosts` and accepts an optional exact name,
 which can match multiple IDs. `hosts --retired` reads one historical page;
 pass its `next` cursor as `--before` to read the next page. `--limit` accepts
-1 through 500, and `--name` filters on the server. Usage windows are pending.
+1 through 500, and `--name` filters on the server. `hosts --window` accepts
+`1h`, `6h`, `24h`, `7d` or `30d`, includes hosts retired within that window,
+and reads usage for at most 50 hosts. A warning identifies truncated results.
+The window and retired-page options are mutually exclusive.
 Project discovery reads `/api/v1/projects`. Both use a 1 MiB response cap, a
 15-second timeout per attempt, no redirects and at most two retries for
 network failures and 502, 503 or 504. Each prints a table or one `statsctl/1`
