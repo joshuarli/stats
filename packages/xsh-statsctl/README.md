@@ -13,6 +13,7 @@ xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:878
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- deployments --project stats --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- services --origin http://127.0.0.1:8787 --json
+xsh packages/xsh-statsctl/statsctl.xsh -- services usage --window 1h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --name buildbox --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --window 24h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --retired --limit 100 --origin http://127.0.0.1:8787 --json
@@ -37,6 +38,16 @@ network failures and 502, 503 or 504. Each prints a table or one `statsctl/1`
 document. Exit codes are 0 for success, 2 for usage, 3 for authentication
 and 4 for transport or invalid data.
 
+`services usage` reads the assigned hosts' service resources and latest reports,
+groups them by host and ranks CPU use. It accepts the same five windows as
+`hosts --window`, defaulting to `1h`. The development client rejects requests
+with more than 200 distinct assigned hosts. It also rejects equal-CPU ties
+whose names require locale-sensitive collation beyond lowercase ASCII letters,
+digits and hyphens. A missing-cgroup explanation also requires ASCII when it
+lists multiple agent service names. Use the production client for those cases.
+Its human-readable byte values use en-US number punctuation; the production
+client uses Node's default locale.
+
 Run the differential check with the repository's pinned Node and pnpm
 and an XSH runtime on PATH.
 
@@ -50,7 +61,9 @@ The deployment command accepts project IDs beginning with a lowercase ASCII
 letter and containing up to 32 lowercase ASCII letters, digits or hyphens.
 The XSH client does not yet implement production origin selection, credential
 files, all error diagnostics, JSON usage errors or the other command families.
-An integer outside the signed 64-bit range in a JSON response can cause
-`malformed_json` even in a field that the production client ignores. Keep
-using the production client where those responses are possible.
+A number outside the XSH JSON decoder's range, including an integer outside
+signed 64-bit range or an overflowed exponent, can cause `malformed_json` where
+Node reports a contract error or ignores the field. Malformed resource bodies
+can have different diagnostics. Keep using the production client where these
+differences matter.
 See [the migration gates](../../docs/roadmap.md#campaign-xsh-displacement).

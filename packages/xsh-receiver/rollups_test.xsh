@@ -105,6 +105,67 @@ process.stdout.write(JSON.stringify(rollupFromRaw(rows, bucket, 60000, null)));
 
 type RowPayload = {coverageMs: Int, partial: Bool}
 
+type CadenceCase = {profile: Str?, rows: List[MemoryInput], expected: Str}
+
+test registered_cadence_minute_matches_node {
+  let source = r"""
+import {parseCollection} from './cloudflare/src/collection.ts';
+import {rollupFromRaw} from './cloudflare/src/aggregate.ts';
+const scenarios = [
+  [null,[47999]], [null,[48000]],
+  [{profile:'persistent'},[15000,15000,15000,2999]], [{profile:'persistent'},[15000,15000,15000,3000]],
+  [{profile:'persistent',sampleIntervalMs:20001,uploadIntervalMs:30001,maxQueueSamples:2},[20001,20001,8000]],
+  [{profile:'persistent',sampleIntervalMs:20001,uploadIntervalMs:30001,maxQueueSamples:2},[20001,20001,8001]],
+  [{profile:'economical'},[47999]], [{profile:'economical'},[48000]], [{profile:'economical'},[120000]],
+  [{profile:'economical',sampleIntervalMs:120000,uploadIntervalMs:125000,maxQueueSamples:2},[95999]],
+  [{profile:'economical',sampleIntervalMs:120000,uploadIntervalMs:125000,maxQueueSamples:2},[96000]]
+];
+const cases=scenarios.map(([profile,intervals])=>{
+  const resolved=profile===null ? null : parseCollection(profile);
+  if (resolved!==null && !resolved.ok) throw new Error(resolved.message);
+  const rows=intervals.map((elapsed,i)=>({sample:{seq:String(i+1),atMs:String(60000+i),monoMs:String(i+1),cpuCount:4},delta:{intervalMs:elapsed,disks:{},nets:{}}}));
+  return {profile:profile===null ? null : JSON.stringify(resolved.collection),rows:rows.map(row=>({payload:JSON.stringify(row.sample),delta:JSON.stringify(row.delta)})),expected:JSON.stringify(rollupFromRaw(rows,60000,60000,resolved?.collection.sampleIntervalMs ?? null))};
+});
+process.stdout.write(JSON.stringify(cases));
+"""
+  let output = run.text node --input-type=module -e $source
+  let cases = json.decode(output)?.require(List[CadenceCase])?
+  assert cases.len() == 11
+  for scenario in cases {
+    with db = sqlite.memory()? {
+      let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
+      let _ = db.execute("CREATE TABLE samples (host_id TEXT, seq TEXT, at_ms INTEGER, mono_ms INTEGER, payload TEXT, delta TEXT)")?
+      let _ = db.execute("CREATE TABLE rollups (host_id TEXT, resolution TEXT, bucket_ms INTEGER, coverage_ms INTEGER, partial INTEGER, payload TEXT, PRIMARY KEY(host_id, resolution, bucket_ms))")?
+      let _ = db.execute("CREATE TABLE rollup_pending_hours (host_id TEXT, hour_ms INTEGER, PRIMARY KEY(host_id, hour_ms))")?
+      let _ = db.execute("INSERT INTO hosts VALUES ('host', ?)", [scenario.profile])?
+      for i in range(scenario.rows.len()) { insert(db, f"{i + 1}", 60000 + i, i + 1, scenario.rows[i].payload, scenario.rows[i].delta) }
+      db.begin()
+      rollups.rebuild(db, "host", [60000])
+      let rows = sqlite.rows(db, "SELECT payload, coverage_ms, partial FROM rollups")?.require(List[Row])?
+      let expected = json.decode(scenario.expected)?.require(RowPayload)?
+      assert rows.len() == 1 and rows[0].payload == scenario.expected
+      assert rows[0].coverage_ms == expected.coverageMs and rows[0].partial == (if expected.partial { 1 } else { 0 })
+      db.rollback()
+      assert sqlite.rows(db, "SELECT payload, coverage_ms, partial FROM rollups")?.require(List[Row])?.is_empty()
+      assert sqlite.rows(db, "SELECT hour_ms FROM rollup_pending_hours")?.require(List[Pending])?.is_empty()
+    }
+  }
+}
+
+test malformed_collection_rolls_back_ingest_transaction {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let database = fixture.setup(root)?
+    let first = storage.ingest(database, fixture.TOKEN, boundary_batch([boundary_sample(1, fixture.NOW - 1000, 1000, 10)]), fixture.NOW)?
+    assert first.accepted == 1
+    with db = sqlite.open(database)? {
+      let _ = db.execute("UPDATE hosts SET collection = ? WHERE host_id = ?", ["""{"profile":"persistent","families":["cpu","cpu"]}""", fixture.HOST])?
+    }
+    let before = fixture.snapshot(database)?
+    assert storage.ingest(database, fixture.TOKEN, boundary_batch([boundary_sample(2, fixture.NOW - 500, 1500, 20)]), fixture.NOW) is Err(_)
+    assert fixture.snapshot(database)? == before
+  }
+}
+
 test boundary_rebuilds_match_node_after_late_sample_and_gap {
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = fixture.setup(root)?

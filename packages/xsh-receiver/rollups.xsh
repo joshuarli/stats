@@ -1,8 +1,10 @@
-##! CPU and gauge minute rollups within an existing ingest transaction.
+##! Transactional minute and hour rollups.
+use collection
 use counters
 use device_rollup
 use energy_metrics
 use energy_rollup
+use hour
 use linux_rollup
 use meter
 use sample_record
@@ -12,6 +14,10 @@ enum GaugeOrder { LoadGauge, MemoryGauge, PressureGauge, UptimeGauge, CpuCountGa
 type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, services: Map[Any]?, disks: Map[Any], nets: Map[Any]}
 type Raw = {payload: Str, delta: Str}
 type Host = {collection: Str?}
+type PendingHour = {host_id: Str, hour_ms: Int}
+type StoredMinute = {payload: Str}
+
+const UPSERT = "INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload"
 
 pure uptime_number(value: Str) -> Result[Float, Error] {
   fail "invalid uptime" when value.is_empty() or value.byte_len() > 20
@@ -29,7 +35,7 @@ pure sum_cpu(a: sample_record.Cpu, b: sample_record.Cpu) -> Result[sample_record
   Ok(sample_record.Cpu(user: counters.add(a.user, b.user)?, system: counters.add(a.system, b.system)?, idle: counters.add(a.idle, b.idle)?, total: counters.add(a.total, b.total)?, iowait:, steal:))
 }
 
-proc minute(db: SqliteDb, host_id: Str, bucket: Int, tally: SqliteDb?) {
+proc minute(db: SqliteDb, host_id: Str, bucket: Int, interval_ms: Int?, tally: SqliteDb?) {
   let rows = meter.rows(db, tally, "SELECT payload, delta FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms < ? ORDER BY mono_ms", [host_id, bucket, bucket + 60000])?.require(List[Raw])?
   if rows.is_empty() {
     let _ = meter.execute(db, tally, "DELETE FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms = ?", [host_id, bucket])?
@@ -115,13 +121,13 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int, tally: SqliteDb?) {
       energy = energy_rollup.advance(energy, sample, fields, delta.gpu, delta.power, delta_fields, delta.intervalMs)?
       services = service_rollup.advance(services, sample.services, fields, row.delta, delta_fields, delta.intervalMs)?
       devices = device_rollup.advance(devices, row.delta, delta.intervalMs)?
-      coverage += delta.intervalMs
+      coverage += if interval_ms != null and delta.intervalMs > interval_ms { interval_ms } else { delta.intervalMs }
       if delta.cpu != null {
         if cpu == null { cpu = delta.cpu } else { cpu = sum_cpu(cpu, delta.cpu)? }
       }
     }
   }
-  let partial = coverage < 48000
+  let partial = collection.partial(coverage, 60000, interval_ms)
   var cpu_json = ""
   if cpu != null {
     var optional = ""
@@ -160,17 +166,48 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int, tally: SqliteDb?) {
   let services_json = service_rollup.render(services)?
   let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json}{swap_json}{energy_json},\"gauges\":{gauges},\"psi\":{psi},\"disks\":{disks},\"nets\":{nets},\"filesystems\":{filesystems}{block}{services_json}}}"""
   let partial_int = if partial { 1 } else { 0 }
-  let _ = meter.execute(db, tally, "INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload", [host_id, bucket, coverage, partial_int, payload])?
+  let _ = meter.execute(db, tally, UPSERT, [host_id, "1m", bucket, coverage, partial_int, payload])?
+}
+
+proc sample_interval(db: SqliteDb, host_id: Str, tally: SqliteDb?) -> Result[Int?, Error] {
+  let hosts = meter.rows(db, tally, "SELECT collection FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
+  fail "missing collection host" if hosts.len() != 1
+  collection.interval(hosts[0].collection)
+}
+
+## Drain a host's queue for a history read, or one bounded maintenance pass for all hosts.
+export proc finalize_hours(db: SqliteDb, host_id: Str?, tally: SqliteDb? = null) -> Result[Int, Error] {
+  fail "hour finalization requires a transaction" unless db.in_transaction()
+  let rows = if let host = host_id {
+    meter.rows(db, tally, "SELECT host_id, hour_ms FROM rollup_pending_hours WHERE host_id = ?", [host])?
+  } else {
+    meter.rows(db, tally, "SELECT host_id, hour_ms FROM rollup_pending_hours LIMIT ?", [1000])?
+  }
+  let pending = rows.require(List[PendingHour])?
+  for item in pending {
+    let start = item.hour_ms
+    fail "invalid hour bucket" if start < 0 or start > 9007199254740991 or start % 3600000 != 0
+    let minutes = meter.rows(db, tally, "SELECT payload FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms >= ? AND bucket_ms < ?", [item.host_id, start, start + 3600000])?.require(List[StoredMinute])?
+    let interval = sample_interval(db, item.host_id, tally)?
+    let combined = hour.combine([row.payload for row in minutes], start, interval)?
+    if let value = combined {
+      let partial = if value.partial { 1 } else { 0 }
+      let _ = meter.execute(db, tally, UPSERT, [item.host_id, "1h", start, value.coverage_ms, partial, value.payload])?
+    } else {
+      let _ = meter.execute(db, tally, "DELETE FROM rollups WHERE host_id = ? AND resolution = '1h' AND bucket_ms = ?", [item.host_id, start])?
+    }
+    let _ = meter.execute(db, tally, "DELETE FROM rollup_pending_hours WHERE host_id = ? AND hour_ms = ?", [item.host_id, start])?
+  }
+  Ok(pending.len())
 }
 
 ## Rebuilds minute buckets and schedules hours in the caller's transaction.
 export proc rebuild(db: SqliteDb, host_id: Str, minutes: List[Int], tally: SqliteDb? = null) -> Result[Unit, Error] {
   fail "rollup rebuild requires a transaction" unless db.in_transaction()
-  let hosts = meter.rows(db, tally, "SELECT collection FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
-  fail "unsupported collection profile" if hosts.len() != 1 or hosts[0].collection != null
+  let interval = sample_interval(db, host_id, tally)?
   for bucket in minutes |> unique-by . |> sort() {
     fail "invalid minute bucket" if bucket < 0 or bucket % 60000 != 0
-    minute(db, host_id, bucket, tally)
+    minute(db, host_id, bucket, interval, tally)
     let hour = bucket / 3600000 * 3600000
     let _ = meter.execute(db, tally, "INSERT OR IGNORE INTO rollup_pending_hours (host_id, hour_ms) VALUES (?, ?)", [host_id, hour])?
   }
