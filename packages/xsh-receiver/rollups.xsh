@@ -4,6 +4,7 @@ use device_rollup
 use energy_metrics
 use energy_rollup
 use linux_rollup
+use meter
 use sample_record
 use service_rollup
 
@@ -28,10 +29,10 @@ pure sum_cpu(a: sample_record.Cpu, b: sample_record.Cpu) -> Result[sample_record
   Ok(sample_record.Cpu(user: counters.add(a.user, b.user)?, system: counters.add(a.system, b.system)?, idle: counters.add(a.idle, b.idle)?, total: counters.add(a.total, b.total)?, iowait:, steal:))
 }
 
-proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
-  let rows = sqlite.rows(db, "SELECT payload, delta FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms < ? ORDER BY mono_ms", [host_id, bucket, bucket + 60000])?.require(List[Raw])?
+proc minute(db: SqliteDb, host_id: Str, bucket: Int, tally: SqliteDb?) {
+  let rows = meter.rows(db, tally, "SELECT payload, delta FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms < ? ORDER BY mono_ms", [host_id, bucket, bucket + 60000])?.require(List[Raw])?
   if rows.is_empty() {
-    let _ = db.execute("DELETE FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms = ?", [host_id, bucket])?
+    let _ = meter.execute(db, tally, "DELETE FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms = ?", [host_id, bucket])?
     return
   }
   var coverage = 0
@@ -159,18 +160,18 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   let services_json = service_rollup.render(services)?
   let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json}{swap_json}{energy_json},\"gauges\":{gauges},\"psi\":{psi},\"disks\":{disks},\"nets\":{nets},\"filesystems\":{filesystems}{block}{services_json}}}"""
   let partial_int = if partial { 1 } else { 0 }
-  let _ = db.execute("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload", [host_id, bucket, coverage, partial_int, payload])?
+  let _ = meter.execute(db, tally, "INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload", [host_id, bucket, coverage, partial_int, payload])?
 }
 
 ## Rebuilds minute buckets and schedules hours in the caller's transaction.
-export proc rebuild(db: SqliteDb, host_id: Str, minutes: List[Int]) -> Result[Unit, Error] {
+export proc rebuild(db: SqliteDb, host_id: Str, minutes: List[Int], tally: SqliteDb? = null) -> Result[Unit, Error] {
   fail "rollup rebuild requires a transaction" unless db.in_transaction()
-  let hosts = sqlite.rows(db, "SELECT collection FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
+  let hosts = meter.rows(db, tally, "SELECT collection FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
   fail "unsupported collection profile" if hosts.len() != 1 or hosts[0].collection != null
   for bucket in minutes |> unique-by . |> sort() {
     fail "invalid minute bucket" if bucket < 0 or bucket % 60000 != 0
-    minute(db, host_id, bucket)
+    minute(db, host_id, bucket, tally)
     let hour = bucket / 3600000 * 3600000
-    let _ = db.execute("INSERT OR IGNORE INTO rollup_pending_hours (host_id, hour_ms) VALUES (?, ?)", [host_id, hour])?
+    let _ = meter.execute(db, tally, "INSERT OR IGNORE INTO rollup_pending_hours (host_id, hour_ms) VALUES (?, ?)", [host_id, hour])?
   }
 }

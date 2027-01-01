@@ -8,7 +8,7 @@ type Work = {received: Int, persisted: Int, duplicate: Int, rejected: Rejections
 type Counts = {read: Int, written: Int, statements: Int}
 type Operation = {operation: Str, work: Work, rows: Counts, durationMs: Int?}
 type OracleResult = {status: Int, body: Str, text: Str?, retryAfter: Str?, operations: List[Operation]}
-type Reply = {status: Int, body: Bytes, retry_after: Bool, work: operation.Work?}
+type Reply = {status: Int, body: Bytes, retry_after: Bool, work: operation.Work?, summary: operation.Summary}
 type ErrorDetail = {code: Str, message: Str}
 type Rejection = {seq: Str, code: Str}
 type ErrorResponse = {error: ErrorDetail, rejected: List[Rejection]?}
@@ -75,8 +75,9 @@ proc native(database: Path, frame: Bytes, now: Int, method = "POST", token = fix
   client.send(bytes.concat([bytes.from_text(headers), frame]), timeout: 2s)
   let observed = receiver.serve_observed(server, database, "synthetic-gateway", now)?
   observed.delivery?
+  guard let summary = observed.summary else { fail "missing operation summary" }
   guard let measured = observed.work else { fail "missing host.ingest work" }
-  let work = measured?
+  let work = if measured is Ok(_) { measured? } else { summary.work }
   server.close()
   var output = b""
   while true {
@@ -87,10 +88,68 @@ proc native(database: Path, frame: Bytes, now: Int, method = "POST", token = fix
   guard let end = output.find(b"\r\n\r\n") else { fail "missing response header" }
   let head = output[..end] as Str
   let status = head[9..12] as Int
-  Ok(Reply(status:, body: output[end + 4..], retry_after: head.find("\r\nRetry-After: 60\r\n") != null, work:))
+  Ok(Reply(status:, body: output[end + 4..], retry_after: head.find("\r\nRetry-After: 60\r\n") != null, work:, summary:))
 }
 
-type NodeCheck = {status: Int, work: Work}
+test writes_include_triggers_and_aborted_transactions_match_node {
+  for abort in [false, true] {
+    with native_root = fs.tempdir_in(p".work/tmp")? {
+      with node_root = fs.tempdir_in(p".work/tmp")? {
+        let native_db = fixture.setup(native_root)?
+        let node_db = fixture.setup(node_root)?
+        for path_value in [native_db, node_db] {
+          with db = sqlite.open(path_value)? {
+            let _ = db.execute("CREATE TABLE ingest_audit (seq TEXT NOT NULL)")?
+            let _ = db.execute("CREATE TRIGGER audit_sample AFTER INSERT ON samples BEGIN INSERT INTO ingest_audit VALUES (NEW.seq); END")?
+            if abort { let _ = db.execute("CREATE TRIGGER abort_rollup BEFORE INSERT ON rollups BEGIN INSERT INTO ingest_audit VALUES ('failed'); SELECT RAISE(ABORT, 'injected'); END")? }
+          }
+        }
+        let before = all_rows(native_db)?
+        let frame = node("frame", node_db, "accept", fixture.NOW)?
+        let actual = native(native_db, frame, fixture.NOW)?
+        let expected = json.decode(node("send", node_db, "accept", fixture.NOW)?.utf8()?)?.require(OracleResult)?
+        assert expected.operations.len() == 1
+        let op = expected.operations[0]
+        assert actual.status == expected.status
+        assert actual.summary.rows.read == 0 and op.rows.read == 0
+        assert actual.summary.rows.written == op.rows.written
+        assert json.encode(actual.summary.work)? == json.encode(op.work)?
+        assert actual.summary.durationMs >= 0
+        assert all_rows(native_db)? == all_rows(node_db)?
+        if abort {
+          assert actual.status == 500 and actual.summary.rows.written == 5
+          assert actual.summary.work.received == 1 and actual.summary.work.persisted == 0
+          assert all_rows(native_db)? == before
+        } else {
+          assert actual.status == 200 and actual.summary.rows.written == 6
+        }
+      }
+    }
+  }
+}
+
+test system_rows_and_multi_sample_rollup_are_metered {
+  with native_root = fs.tempdir_in(p".work/tmp")? {
+    with node_root = fs.tempdir_in(p".work/tmp")? {
+      let native_db = fixture.setup(native_root)?
+      let node_db = fixture.setup(node_root)?
+      let frame = p"fixtures/v2/frames/linux-normal-system.stb2".read_bytes()?
+      for _ in range(2) {
+        let actual = native(native_db, frame, fixture.NOW)?
+        let response = node_control.call(.Send, node_db, frame.hex(), fixture.NOW)?
+        let expected = json.decode(response as Str)?.require(OracleResult)?
+        assert expected.operations.len() == 1
+        assert actual.status == 200 and expected.status == 200
+        assert actual.summary.rows.read == 0 and expected.operations[0].rows.read == 0
+        assert actual.summary.rows.written == expected.operations[0].rows.written
+        assert json.encode(actual.summary.work)? == json.encode(expected.operations[0].work)?
+        assert all_rows(native_db)? == all_rows(node_db)?
+      }
+    }
+  }
+}
+
+type NodeCheck = {status: Int, work: Work, rows: Counts}
 
 test pre_admission_work_matches_production_node {
   with native_root = fs.tempdir_in(p".work/tmp")? {
@@ -118,7 +177,7 @@ try {
     const headers = { 'content-type': item.media, ...(item.token ? { authorization: `Bearer ${item.token}` } : {}) };
     const response = await core.fetch(new Request('https://installation/ingest', { method: item.method, headers, body: frame }));
     if (operations.length !== 1 || operations[0].operation !== 'host.ingest') throw new Error('missing host.ingest');
-    results.push({ status: response.status, work: operations[0].work });
+    results.push({ status: response.status, work: operations[0].work, rows: operations[0].rows });
   }
   process.stdout.write(JSON.stringify(results));
 } finally { db.close(); }
@@ -131,9 +190,37 @@ try {
       for i in range(actual.len()) {
         assert actual[i].status == expected[i].status
         assert json.encode(actual[i].work)? == json.encode(expected[i].work)?
+        assert actual[i].summary.rows.read == 0 and expected[i].rows.read == 0
+        assert actual[i].summary.rows.written == expected[i].rows.written
+        assert actual[i].summary.durationMs >= 0
       }
       assert all_rows(native_db)? == all_rows(node_db)?
     }
+  }
+}
+
+test committed_summary_survives_failed_response_delivery {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let database = fixture.setup(root)?
+    let frame = node("frame", database, "accept", fixture.NOW)?
+    let listener = net.listen("127.0.0.1", 0)?
+    let client = net.connect("127.0.0.1", listener.port, timeout: 2s)?
+    let server = listener.accept(timeout: 2s)?
+    let token = fixture.TOKEN
+    let length = frame.len()
+    let headers = f"POST /ingest/v2/batches HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/vnd.stats.ingest.v2\r\nContent-Length: {length}\r\n\r\n"
+    client.send(bytes.concat([bytes.from_text(headers), frame]), timeout: 2s)
+    server.shutdown()
+    let result = receiver.serve_observed(server, database, "synthetic-gateway", fixture.NOW)?
+    assert result.delivery is Err(_)
+    guard let summary = result.summary else { fail "missing operation summary" }
+    assert summary.work.persisted == 1 and summary.work.received == 1
+    assert summary.rows.written == 5 and summary.rows.read == 0
+    with db = sqlite.open(database, mode: .ReadOnly)? {
+      assert sqlite.rows(db, "SELECT seq FROM samples")?.len() == 1
+    }
+    server.close()
+    client.close()
   }
 }
 
@@ -145,6 +232,8 @@ test accounting_transitions_match_node_across_reopen [fs, process, net, time, er
       let names = ["accept", "accept", "conflict", "reject", "old", "malformed", "accept", "accept", "accept"]
       let statuses = [200, 200, 400, 400, 400, 400, 200, 429, 429]
       let counts = [1, 2, 3, 4, 5, 5, 6, 6, 6]
+      let native_statements = [12, 4, 3, 2, 2, 0, 4, 1, 1]
+      let node_statements = [14, 6, 5, 4, 4, 1, 6, 3, 3]
       for i in range(names.len()) {
         let before = all_rows(native_db)?
         let frame = node("frame", node_db, names[i], fixture.NOW)?
@@ -174,7 +263,14 @@ test accounting_transitions_match_node_across_reopen [fs, process, net, time, er
         assert expected.operations.len() == 1
         let work = expected.operations[0].work
         assert expected.operations[0].operation == "host.ingest"
+        assert actual.summary.operation == .HostIngest
         assert actual.work != null and json.encode(actual.work)? == json.encode(work)?
+        assert actual.summary.work == actual.work
+        assert actual.summary.rows.read == 0 and expected.operations[0].rows.read == 0
+        assert actual.summary.rows.written == expected.operations[0].rows.written
+        assert actual.summary.rows.statements == native_statements[i]
+        assert expected.operations[0].rows.statements == node_statements[i]
+        assert actual.summary.durationMs >= 0
         assert work.inputBytes == frame.len()
         if names[i] == "malformed" { assert work.received == 0 and expected.operations[0].rows.written == 0 }
         if names[i] == "conflict" { assert work.rejected.conflict == 1 and work.persisted == 0 }

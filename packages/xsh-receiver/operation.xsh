@@ -1,10 +1,15 @@
 ##! Typed workload counts for a single host ingest operation.
+use meter
 use storage
 
 ## Counts of sample rejections by production reason.
 export type Rejections = {invalid_sample: Int, too_old: Int, conflict: Int}
 ## The host.ingest workload, excluding SQL and duration measurements.
 export type Work = {received: Int, persisted: Int, duplicate: Int, rejected: Rejections, inputBytes: Int}
+## Operation kind represented by the receiver.
+export enum Kind: Str { HostIngest = "host.ingest" }
+## Measured work and SQLite activity for one completed host ingest attempt.
+export type Summary = {operation: Kind, work: Work, rows: meter.Rows, durationMs: Int}
 enum RejectionCode { InvalidSample, TooOld, Conflict }
 
 pure rejection_code(code: Str) -> Result[RejectionCode, Error] {

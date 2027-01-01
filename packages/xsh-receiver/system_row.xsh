@@ -1,4 +1,5 @@
 ##! Store normalized host system facts.
+use meter
 use system_record
 
 const CONTROL = rx"[\x00-\x1f\x7f-\x{9f}]"
@@ -8,7 +9,7 @@ pure valid_text(value: Str, max: Int) -> Bool {
 }
 
 ## Write one normalized system row using the caller's database and transaction.
-export proc write(db: SqliteDb, host_id: Str, received_at_ms: Int, facts: system_record.System) -> Result[Unit, Error] {
+export proc write(db: SqliteDb, host_id: Str, received_at_ms: Int, facts: system_record.System, tally: SqliteDb? = null) -> Result[Unit, Error] {
   if !valid_text(facts.agent, 32) or !valid_text(facts.hostname, 64) or !valid_text(facts.kernel, 64) or !valid_text(facts.arch, 16) { fail "invalid system text" }
   if facts.os != null and !valid_text(facts.os, 128) { fail "invalid system os" }
   if facts.model != null and !valid_text(facts.model, 128) { fail "invalid system model" }
@@ -25,5 +26,5 @@ export proc write(db: SqliteDb, host_id: Str, received_at_ms: Int, facts: system
   var payload = "{\"agent\":" + json.encode(facts.agent)? + ",\"arch\":" + json.encode(facts.arch)? + ",\"cpu\":" + cpu + ",\"hostname\":" + json.encode(facts.hostname)? + ",\"kernel\":" + json.encode(facts.kernel)?
   if facts.os != null { payload += ",\"os\":" + json.encode(facts.os)? }
   payload += "}"
-  let _ = db.execute("INSERT OR REPLACE INTO host_system (host_id, reported_at_ms, payload) VALUES (?, ?, ?)", [host_id, received_at_ms, payload])?
+  let _ = meter.execute(db, tally, "INSERT OR REPLACE INTO host_system (host_id, reported_at_ms, payload) VALUES (?, ?, ?)", [host_id, received_at_ms, payload])?
 }
