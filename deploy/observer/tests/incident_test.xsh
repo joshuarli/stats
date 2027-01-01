@@ -146,6 +146,15 @@ test incident_differential_offline {
   root.write(p"actual.json", actual.stdout)
   let compared = run.capture --text --timeout=5s node --input-type=module -e $COMPARE (dir / "oracle.json") (dir / "actual.json")
   assert compared.status.ok
+  # A broken suppression decision must be detected by the same oracle.
+  let original = p"deploy/observer/incident.xsh".read_text()?
+  assert "state == .StateUnknown" in original
+  root.write(p"incident.xsh", original.replace("state == .StateUnknown", with: "state == .Healthy"))
+  let mutant = run.capture --text --timeout=10s xsh (dir / "child.xsh") -- $input
+  assert mutant.status.ok
+  root.write(p"mutant.json", mutant.stdout)
+  let mismatch = run.capture --text --timeout=5s node --input-type=module -e $COMPARE (dir / "oracle.json") (dir / "mutant.json")
+  assert !mismatch.status.ok
 }
 
 test incident_rejects_unsafe_diagnostics_before_output {
@@ -163,6 +172,7 @@ test incident_rejects_unsafe_diagnostics_before_output {
     root.write(p"inputs.json", input)
     let result = run.capture --text --timeout=5s xsh (dir / "child.xsh") -- (dir / "inputs.json")
     assert !result.status.ok
+    assert "InvalidDiagnostics" in result.stderr
     assert result.stdout == ""
     assert "synthetic-secret" not in result.stderr
   }
