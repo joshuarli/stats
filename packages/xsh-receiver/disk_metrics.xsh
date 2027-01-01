@@ -28,6 +28,28 @@ pure list_valid(disks: List[Disk]) -> Bool {
   true
 }
 
+## Render validated disks in Node canonical JSON field order.
+export pure canonical(values: List[Disk]) -> Result[Str, Error] {
+  fail "invalid disks" unless list_valid(values)
+  let disks: List[Str] = collect {
+    for disk in values {
+      let id = json.encode(disk.id)?
+      let name = json.encode(disk.name)?
+      var fields = f"""{{"id":{id}"""
+      if disk.inFlight != null { fields += f""",\"inFlight\":\"{disk.inFlight}\"""" }
+      if disk.ioMs != null { fields += f""",\"ioMs\":\"{disk.ioMs}\"""" }
+      fields += f""",\"name\":{name}"""
+      if disk.readMs != null { fields += f""",\"readMs\":\"{disk.readMs}\"""" }
+      fields += f""",\"reads\":\"{disk.reads}\",\"readSectors\":\"{disk.readSectors}\""""
+      if disk.weightedIoMs != null { fields += f""",\"weightedIoMs\":\"{disk.weightedIoMs}\"""" }
+      if disk.writeMs != null { fields += f""",\"writeMs\":\"{disk.writeMs}\"""" }
+      fields += f""",\"writes\":\"{disk.writes}\",\"writeSectors\":\"{disk.writeSectors}\"}}"""
+      yield fields
+    }
+  }
+  Ok("[" + disks.join(",") + "]")
+}
+
 ## Check values, unique identities, and explicit nulls in the same parsed disk list.
 export pure valid(disks: List[Disk], fields: List[Record]) -> Bool {
   return false when disks.len() != fields.len() or !list_valid(disks)

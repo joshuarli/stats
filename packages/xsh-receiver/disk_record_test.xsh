@@ -1,3 +1,4 @@
+use disk_metrics
 use disk_record
 use varint
 
@@ -106,6 +107,8 @@ test disk_shapes_deltas_and_overflow {
   let max = [255, 255, 255, 255, 255, 255, 255, 255, 255, 1]
   let first = disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 97, 0, @max, 2, 3, 4])?, 0, disk_record.empty())?
   assert "18446744073709551615" in first.payload
+  let values = json.decode(first.payload)?.require_exact(List[disk_metrics.Disk])?
+  assert first.payload == disk_metrics.canonical(values)?
   assert disk_record.decode(bytes.from_ints([1, 1, 2, 1, 0, 0, 0])?, 0, first.state) is Err(disk_record.DiskError.InvalidFrame {..})
   assert disk_record.decode(bytes.from_ints([1, 1, 3, 0, 0, 0, 0, 0])?, 0, first.state) is Err(disk_record.DiskError.InvalidFrame {..})
   let reset = disk_record.decode(bytes.from_ints([1, 1, 33, 1, 2, 3, 4, 5, 7])?, 0, first.state)?
@@ -130,7 +133,10 @@ test all_disk_shapes_match_node {
     var record = [1, 0, 8, 0, 1, 97, shape]
     for i in range(count) { record += [i + 1] }
     if bits / 16 == 1 { record += [9] }
-    assert disk_record.decode(bytes.from_ints(record)?, 0, disk_record.empty())?.payload == node(record)?
+    let payload = disk_record.decode(bytes.from_ints(record)?, 0, disk_record.empty())?.payload
+    assert payload == node(record)?
+    let values = json.decode(payload)?.require_exact(List[disk_metrics.Disk])?
+    assert payload == disk_metrics.canonical(values)?
   }
 }
 

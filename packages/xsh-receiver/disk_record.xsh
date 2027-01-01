@@ -1,4 +1,5 @@
 ##! STB2 disk records and frame-local dictionary state.
+use disk_metrics
 use varint
 
 ## Disk group rejection classification.
@@ -44,7 +45,7 @@ export pure decode(data: Bytes, offset: Int, prior: State) -> Result[Decoded, Er
   var cursor = total.offset
   var entries = prior.entries
   var disks: List[Disk] = []
-  var rendered = []
+  var rendered: List[disk_metrics.Disk] = []
   for _ in range(total.value) {
     let reference = small(data, cursor, entries.len())?
     cursor = reference.offset
@@ -84,16 +85,18 @@ export pure decode(data: Bytes, offset: Int, prior: State) -> Result[Decoded, Er
       cursor = found.offset
       in_flight = found.value
     }
-    var item: Map[Str] = {id: f"{entry.major}:{entry.minor}", name: entry.name, reads: varint.decimal(counters[0]), readSectors: varint.decimal(counters[1]), writes: varint.decimal(counters[2]), writeSectors: varint.decimal(counters[3])}
+    var io_ms = null
+    var read_ms = null
+    var write_ms = null
+    var weighted_io_ms = null
     var i = 4
-    if shape % 2 == 1 { item["ioMs"] = varint.decimal(counters[i]); i += 1 }
-    if shape / 4 % 2 == 1 { item["readMs"] = varint.decimal(counters[i]); i += 1 }
-    if shape / 8 % 2 == 1 { item["writeMs"] = varint.decimal(counters[i]); i += 1 }
-    if shape / 16 % 2 == 1 { item["weightedIoMs"] = varint.decimal(counters[i]) }
-    if in_flight != null { item["inFlight"] = varint.decimal(in_flight) }
+    if shape % 2 == 1 { io_ms = varint.decimal(counters[i]); i += 1 }
+    if shape / 4 % 2 == 1 { read_ms = varint.decimal(counters[i]); i += 1 }
+    if shape / 8 % 2 == 1 { write_ms = varint.decimal(counters[i]); i += 1 }
+    if shape / 16 % 2 == 1 { weighted_io_ms = varint.decimal(counters[i]) }
+    let flight = if in_flight == null { null } else { varint.decimal(in_flight) }
     disks += [Disk(entry:, shape:, counters:, in_flight:)]
-    let fields = [json.encode(key)? + ":" + json.encode(item[key])? for key in ["id", "inFlight", "ioMs", "name", "readMs", "reads", "readSectors", "weightedIoMs", "writeMs", "writes", "writeSectors"] if key in item]
-    rendered += ["{" + fields.join(",") + "}"]
+    rendered += [disk_metrics.Disk(id: f"{entry.major}:{entry.minor}", name: entry.name, reads: varint.decimal(counters[0]), readSectors: varint.decimal(counters[1]), writes: varint.decimal(counters[2]), writeSectors: varint.decimal(counters[3]), ioMs: io_ms, readMs: read_ms, writeMs: write_ms, weightedIoMs: weighted_io_ms, inFlight: flight)]
   }
-  Ok(Decoded(cursor, State(entries:, previous: disks), "[" + rendered.join(",") + "]"))
+  Ok(Decoded(cursor, State(entries:, previous: disks), disk_metrics.canonical(rendered)?))
 }

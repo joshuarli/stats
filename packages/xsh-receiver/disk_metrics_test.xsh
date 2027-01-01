@@ -50,4 +50,20 @@ test disk_limit_and_boundary_id {
   assert disk_metrics.valid(disks[..16], fields[..16])
   assert !disk_metrics.valid(disks, fields)
   assert disk_metrics.delta(disks, disks) is Err(_)
+  assert disk_metrics.canonical(disks) is Err(_)
+}
+
+type CanonicalCase = {values: List[disk_metrics.Disk], expected: Str}
+
+test disk_canonical_matches_node_all_shapes_and_u64 {
+  let source = r"""import {canonicalJson} from './cloudflare/src/protocol.ts'; const keys=['ioMs','readMs','writeMs','weightedIoMs','inFlight']; const out=[]; for(let mask=0;mask<32;mask++){const disk={id:'4095:1048575',name:'nvme0n1',reads:'18446744073709551615',readSectors:'0',writes:'18446744073709551614',writeSectors:'1'}; for(let i=0;i<keys.length;i++) if(mask&(1<<i)) disk[keys[i]]='18446744073709551615'; const values=[disk,{id:'8:0',name:'sda',reads:'1',readSectors:'2',writes:'3',writeSectors:'4'}]; out.push({values,expected:canonicalJson(values)}); } out.push({values:[],expected:'[]'}); process.stdout.write(JSON.stringify(out));"""
+  let raw = run.text node --input-type=module -e $source
+  let cases = json.decode(raw)?.require(List[CanonicalCase])?
+  assert cases.len() == 33
+  for item in cases { assert disk_metrics.canonical(item.values)? == item.expected }
+}
+
+test disk_canonical_rejects_invalid_values {
+  let raw = json.decode("""[{"id":"8:0","name":"sda","reads":"18446744073709551616","readSectors":"1","writes":"1","writeSectors":"1"}]""")?
+  assert disk_metrics.canonical(raw.require_exact()?) is Err(_)
 }
