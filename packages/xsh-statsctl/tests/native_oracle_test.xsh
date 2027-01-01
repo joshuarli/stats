@@ -1,4 +1,5 @@
 use discovery
+use native_series
 
 type NativeResult = {out: Str, err: Str, status: Int}
 
@@ -77,13 +78,14 @@ test native_series_catalog_matches_node {
   let output = run.text node --experimental-strip-types --input-type=module -e $source
   let families = json.decode(output)?.require(List[Str])?
   assert families.len() == 34
+  assert [f"{family}" for family in native_series.families()] == families
   for name in families {
-    let selected = discovery.parse_native_family(name)
+    let selected = native_series.parse_family(name)
     assert selected != null
     let route = discovery.resource(.NativeSeries(selected, .Hour, 3600000))
     assert route == f"/api/observe/stats-infra/metrics/native?family={name}&from=0&to=3600000"
   }
-  assert discovery.parse_native_family("unknown") == null
+  assert native_series.parse_family("unknown") == null
 }
 
 test native_series_orange_target_fails_without_a_request {

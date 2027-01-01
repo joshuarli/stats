@@ -4,8 +4,34 @@ use display
 ## A native-series response is invalid or outside the supported producer subset.
 export error NativeSeriesError = InvalidSeries | InvalidSample | Unsupported
 
-type Point = {atMs: Int, identity: Any, value: Any}
-type Series = {family: Str, fromMs: Int, toMs: Int, points: List[Point]}
+## Native metric family names shared by the query, decoder, and help.
+export enum NativeFamily: Str {
+  CpuUser = "cpu_user_us", CpuSystem = "cpu_system_us", Rss = "rss_bytes", HeapUsed = "heap_used_bytes", HeapTotal = "heap_total_bytes", External = "external_bytes", ArrayBuffers = "array_buffers_bytes", OpenFds = "open_fds", StartTime = "start_time_ms", LoopP50 = "event_loop_delay_p50_ns", LoopP99 = "event_loop_delay_p99_ns", LoopMax = "event_loop_delay_max_ns", LoopUtilization = "event_loop_utilization", GcCount = "gc_count", GcPause = "gc_pause_us", ActiveRequests = "active_requests", InflightStreams = "inflight_streams", ResponseBytes = "response_bytes", SqliteStatements = "sqlite_statements", SqliteStatementUs = "sqlite_statement_us", SqliteTransactions = "sqlite_transactions", SqliteTransactionUs = "sqlite_transaction_us", SqliteBusy = "sqlite_busy", SqliteMainBytes = "sqlite_main_bytes", SqliteWalBytes = "sqlite_wal_bytes", SqliteRetention = "sqlite_retention_lateness_ms", SqliteCheckpointBusy = "sqlite_checkpoint_busy", SqliteCheckpointLog = "sqlite_checkpoint_log", SqliteCheckpointed = "sqlite_checkpoint_checkpointed", TelemetryAdmitted = "telemetry_admitted", TelemetrySent = "telemetry_sent", TelemetryDropped = "telemetry_dropped", TelemetryRetried = "telemetry_retried", TelemetryQueueHigh = "telemetry_queue_high"
+}
+
+## Families in the incumbent catalog's display order.
+export pure families() -> List[NativeFamily] {
+  [.CpuUser, .CpuSystem, .Rss, .HeapUsed, .HeapTotal, .External, .ArrayBuffers, .OpenFds, .StartTime, .LoopP50, .LoopP99, .LoopMax, .LoopUtilization, .GcCount, .GcPause, .ActiveRequests, .InflightStreams, .ResponseBytes, .SqliteStatements, .SqliteStatementUs, .SqliteTransactions, .SqliteTransactionUs, .SqliteBusy, .SqliteMainBytes, .SqliteWalBytes, .SqliteRetention, .SqliteCheckpointBusy, .SqliteCheckpointLog, .SqliteCheckpointed, .TelemetryAdmitted, .TelemetrySent, .TelemetryDropped, .TelemetryRetried, .TelemetryQueueHigh]
+}
+
+## Resolve one catalog family at the JSON or CLI boundary.
+export pure parse_family(value: Str) -> NativeFamily? {
+  guard let family = value.require(NativeFamily) else { return null }
+  family
+}
+
+enum Number { Whole(Int), Fraction(Float) }
+enum Value { NullValue, Scalar(Number), Fields(List[MetricField]) }
+enum StringField { Missing, NullString, Present(Str) }
+enum TimeField { MissingTime, NullTime, PresentTime(Int) }
+enum SchemaField: Str { Installation = "installation", ApplicationEvents = "applicationEvents", Metrics = "metrics", MetricsCatalog = "metricsCatalog", Observations = "observations" }
+enum SchemaValue { NullSchema, StringSchema(Str), NumberSchema(Number), BoolSchema(Bool) }
+enum SchemaFields { MissingSchemas, NullSchemas, PresentSchemas(List[SchemaEntry]) }
+type MetricField = {name: Str, value: Number?}
+type SchemaEntry = {name: SchemaField, value: SchemaValue}
+type Identity = {release: StringField, source_commit: StringField, node: StringField, process_start: TimeField, schemas: SchemaFields}
+type Point = {atMs: Int, identity: Identity?, value: Value}
+type Series = {family: NativeFamily, fromMs: Int, toMs: Int, points: List[Point]}
 
 pure integer(value: Any) -> Result[Int, Error] {
   if let Ok(number) = value.require(Int) {
@@ -27,26 +53,18 @@ pure numeric(value: Any) -> Result[Float, Error] {
   value.require()
 }
 
-pure normalize_number(value: Any) -> Result[Any, Error] {
-  if let Ok(integer_value) = value.require(Int) { let _ = numeric(value)?; return Ok(integer_value) }
+pure normalize_number(value: Any) -> Result[Number, Error] {
+  if let Ok(integer_value) = value.require(Int) { let _ = numeric(value)?; return Ok(.Whole(integer_value)) }
   let number = numeric(value)?
   if number >= -9007199254740991.0 and number <= 9007199254740991.0 {
     let integer_value = number.floor()?
-    return Ok(integer_value) when integer_value.float() == number
+    return Ok(.Whole(integer_value)) when integer_value.float() == number
   }
-  Ok(number)
+  Ok(.Fraction(number))
 }
 
-pure safe_json(value: Any) -> Result[Unit, Error] {
-  return Ok(()) when value == null or value is Str or value is Bool
-  if value is Int or value is Float { let _ = numeric(value)?; return Ok(()) }
-  if let Ok(items) = value.require(List[Any]) {
-    for item in items { safe_json(item) }
-    return Ok(())
-  }
-  let fields = value.require(Map[Any])?
-  for {key: _, value: item} in fields { safe_json(item) }
-  Ok(())
+pure number_json(value: Number) -> Any {
+  match value { Whole(number) => number, Fraction(number) => number }
 }
 
 # JS uses fixed notation in [1e-6, 1e21) and scientific notation outside it.
@@ -72,26 +90,53 @@ pure number_text(value: Float) -> Result[Str, Error] {
   Ok(f"{sign}{digits[0..1]}{fraction}e+{exponent}")
 }
 
-pure normalize_value(value: Any) -> Result[Any, Error] {
-  return Ok(null) when value == null
-  return normalize_number(value) when value is Int or value is Float
+pure normalize_value(value: Any, names: List[Str]?) -> Result[Value, Error] {
+  return Ok(.NullValue) when value == null
+  return Ok(.Scalar(normalize_number(value)?)) when value is Int or value is Float
   let fields = value.require(Map[Any])?
-  var result: Map[Any] = {}
-  for {key, value: item} in fields {
-    result[key] = if item == null { null } else { normalize_number(item)? }
+  let keys = if names != null { names } else { collect { for {key, value: _} in fields { yield key } } }
+  var seen = []
+  let result: List[MetricField] = collect {
+    for name in keys {
+      fail "unsupported duplicate metric key" if name in seen
+      seen += [name]
+      let item = fields.get(name)?
+      yield MetricField(name:, value: if item == null { null } else { normalize_number(item)? })
+    }
   }
-  Ok(result)
+  Ok(.Fields(result))
 }
 
-pure valid_identity(value: Any) -> Result[Unit, Error] {
-  return Ok(()) when value == null
+pure string_field(fields: Map[Any], key: Str) -> Result[StringField, Error] {
+  return Ok(.Missing) unless key in fields
+  let value = fields.get(key)?
+  return Ok(.NullString) when value == null
+  Ok(.Present(value.require()?))
+}
+
+pure decode_identity(value: Any) -> Result[Identity?, Error] {
+  return Ok(null) when value == null
   let fields = value.require(Map[Any])?
-  safe_json(value)
-  for name in ["release", "sourceCommit", "node"] {
-    if name in fields { let _ = fields.get(name)?.require(Str?)? }
+  for {key, value: _} in fields {
+    fail "unsupported native identity field" if key not in ["release", "sourceCommit", "node", "processStartMs", "schemas"]
   }
-  if "processStartMs" in fields and fields.get("processStartMs")? != null { let _ = integer(fields.get("processStartMs")?)? }
-  Ok(())
+  let started_value: TimeField = if "processStartMs" not in fields { .MissingTime } else if fields.get("processStartMs")? == null { .NullTime } else { .PresentTime(integer(fields.get("processStartMs")?)?) }
+  var schemas: SchemaFields = .MissingSchemas
+  if "schemas" in fields {
+    let raw = fields.get("schemas")?
+    if raw == null { schemas = .NullSchemas } else {
+      let values = raw.require(Map[Any])?
+      let entries: List[SchemaEntry] = collect {
+        for {key, value: item} in values {
+          let name = key.require(SchemaField)?
+          let typed: SchemaValue = if item == null { .NullSchema } else if let Ok(text) = item.require(Str) { .StringSchema(text) } else if let Ok(flag) = item.require(Bool) { .BoolSchema(flag) } else { .NumberSchema(normalize_number(item)?) }
+          yield SchemaEntry(name:, value: typed)
+        }
+      }
+      schemas = .PresentSchemas(entries)
+    }
+  }
+  Ok(Identity(release: string_field(fields, "release")?, source_commit: string_field(fields, "sourceCommit")?, node: string_field(fields, "node")?, process_start: started_value, schemas:))
 }
 
 pure decode(body: Str) -> Result[Series, Error] {
@@ -100,45 +145,49 @@ pure decode(body: Str) -> Result[Series, Error] {
     return Err(NativeSeriesError.InvalidSeries("expected a native series object"))
   }
   guard let root = input.require(Map[Any]) else { return Err(NativeSeriesError.InvalidSeries("invalid native series")) }
-  guard let family = (root.get("family") ?? null).require(Str) else { return Err(NativeSeriesError.InvalidSeries("invalid native series")) }
+  guard let raw_family = (root.get("family") ?? null).require(Str) else { return Err(NativeSeriesError.InvalidSeries("invalid native series")) }
+  guard let family = parse_family(raw_family) else { return Err(NativeSeriesError.Unsupported("unsupported native series value")) }
   guard let from = integer(root.get("fromMs") ?? null) else { return Err(NativeSeriesError.InvalidSeries("invalid native series")) }
   guard let to = integer(root.get("toMs") ?? null) else { return Err(NativeSeriesError.InvalidSeries("invalid native series")) }
   guard let identities = (root.get("identities") ?? null).require(List[Any]) else { return Err(NativeSeriesError.InvalidSeries("invalid native series")) }
   guard let values = (root.get("points") ?? null).require(List[Any]) else { return Err(NativeSeriesError.InvalidSeries("invalid native series")) }
   fail "unsupported native series size" if values.len() > 8640
+  let start = if values.len() > 50 { values.len() - 50 } else { 0 }
   let points: List[Point] = collect {
-    for value in values {
+    for i in range(values.len()) {
+      let value = values[i]
       guard let row = value.require(Map[Any]) else { return Err(NativeSeriesError.InvalidSample("invalid native sample")) }
       guard let at = integer(row.get("atMs") ?? null) else { return Err(NativeSeriesError.InvalidSample("invalid native sample")) }
       guard let index = integer(row.get("identity") ?? null) else { return Err(NativeSeriesError.InvalidSample("invalid native sample")) }
       if index < 0 or index >= identities.len() or "value" not in row { return Err(NativeSeriesError.InvalidSample("invalid native sample")) }
-      let identity = identities[index]
-      if valid_identity(identity) is Err(_) { return Err(NativeSeriesError.Unsupported("unsupported native series value")) }
-      guard let metric = normalize_value(row.get("value")?) else { return Err(NativeSeriesError.Unsupported("unsupported native series value")) }
+      guard let identity = decode_identity(identities[index]) else { return Err(NativeSeriesError.Unsupported("unsupported native series value")) }
+      let raw = row.get("value")?
+      let names = if i >= start and raw is Map[Any] { json.declared_keys(body, path: ["points", i, "value"])? } else { null }
+      guard let metric = normalize_value(raw, names) else { return Err(NativeSeriesError.Unsupported("unsupported native series value")) }
       yield Point(atMs: at, identity:, value: metric)
     }
   }
   Ok(Series(family:, fromMs: from, toMs: to, points:))
 }
 
-pure display_number(value: Any) -> Result[Str, Error] { number_text(numeric(value)?) }
+pure display_number(value: Number) -> Result[Str, Error] {
+  number_text(match value { Whole(number) => number.float(), Fraction(number) => number })
+}
 
-pure display_metric(body: Str, value: Any, index: Int) -> Result[Str, Error] {
-  return Ok("-") when value == null
-  return display_number(value) when value is Int or value is Float
-  let fields = value.require(Map[Any])?
-  let names = json.declared_keys(body, path: ["points", index, "value"])?
-  var seen = []
-  let entries: List[Str] = collect {
-    for name in names {
-      fail "unsupported duplicate metric key" if name in seen
-      seen += [name]
-      let item = fields.get(name)?
-      let text = if item == null { "null" } else { display_number(item)? }
-      yield json.encode(name)? + ":" + text
+pure display_metric(value: Value) -> Result[Str, Error] {
+  match value {
+    NullValue => Ok("-")
+    Scalar(number) => display_number(number)
+    Fields(fields) => {
+      let entries: List[Str] = collect {
+        for field in fields {
+          let text = if field.value == null { "null" } else { display_number(field.value)? }
+          yield json.encode(field.name)? + ":" + text
+        }
+      }
+      Ok("{" + entries.join(",") + "}")
     }
   }
-  Ok("{" + entries.join(",") + "}")
 }
 
 proc timestamp(value: Int) -> Result[Str, Error] {
@@ -148,19 +197,55 @@ proc timestamp(value: Int) -> Result[Str, Error] {
   Ok(text)
 }
 
-pure identity_text(value: Any, name: Str) -> Result[Str, Error] {
-  return Ok("-") when value == null
-  let fields = value.require(Map[Any])?
-  let item = fields.get(name) ?? null
-  if item == null { Ok("-") } else { item.require() }
+pure identity_text(value: StringField) -> Str {
+  match value { Missing | NullString => "-", Present(text) => text }
 }
 
-proc started(value: Any) -> Result[Str, Error] {
-  return Ok("-") when value == null
-  let fields = value.require(Map[Any])?
-  let item = fields.get("processStartMs") ?? null
-  return Ok("-") when item == null
-  timestamp(integer(item)?)
+proc started(value: TimeField) -> Result[Str, Error] {
+  match value { MissingTime | NullTime => Ok("-"), PresentTime(ms) => timestamp(ms) }
+}
+
+pure set_string(output: Map[Any], key: Str, value: StringField) -> Map[Any] {
+  match value { Missing => output, NullString => output.set(key, null), Present(text) => output.set(key, text) }
+}
+
+pure identity_json(value: Identity?) -> Any {
+  guard value != null else { return null }
+  var result: Map[Any] = {}
+  result = set_string(result, "release", value.release)
+  result = set_string(result, "sourceCommit", value.source_commit)
+  result = set_string(result, "node", value.node)
+  match value.process_start {
+    MissingTime => {}
+    NullTime => { result = result.set("processStartMs", null) }
+    PresentTime(ms) => { result = result.set("processStartMs", ms) }
+  }
+  match value.schemas {
+    MissingSchemas => {}
+    NullSchemas => { result = result.set("schemas", null) }
+    PresentSchemas(entries) => {
+      var schemas: Map[Any] = {}
+      for entry in entries {
+        let key = f"{entry.name}"
+        let item: Any = match entry.value { NullSchema => null, StringSchema(text) => text, NumberSchema(number) => number_json(number), BoolSchema(flag) => flag }
+        schemas[key] = item
+      }
+      result = result.set("schemas", schemas)
+    }
+  }
+  result
+}
+
+pure metric_json(value: Value) -> Any {
+  match value {
+    NullValue => null
+    Scalar(number) => number_json(number)
+    Fields(fields) => {
+      var result: Map[Any] = {}
+      for field in fields { result[field.name] = if field.value == null { null } else { number_json(field.value) } }
+      result
+    }
+  }
 }
 
 ## Decode a raw native series and print the reference text unless machine output is requested.
@@ -174,7 +259,8 @@ export proc render(body: Str, machine: Bool) -> Result[Map[Any], Error] {
   for i in range(series.points.len()) {
     guard i >= start else { continue }
     let point = series.points[i]
-    rows += [[timestamp(point.atMs)?, display_metric(body, point.value, i)?, identity_text(point.identity, "release")?, identity_text(point.identity, "sourceCommit")?, identity_text(point.identity, "node")?, started(point.identity)?]]
+    let identity = point.identity
+    rows += [[timestamp(point.atMs)?, display_metric(point.value)?, if identity == null { "-" } else { identity_text(identity.release) }, if identity == null { "-" } else { identity_text(identity.source_commit) }, if identity == null { "-" } else { identity_text(identity.node) }, if identity == null { "-" } else { started(identity.process_start)? }]]
   }
   if !machine {
     if series.points.is_empty() { print f"no native {series.family} samples from {from} to {to}" } else {
@@ -183,5 +269,6 @@ export proc render(body: Str, machine: Bool) -> Result[Map[Any], Error] {
       display.table(rows)
     }
   }
-  Ok({family: series.family, fromMs: series.fromMs, toMs: series.toMs, points: series.points})
+  let points: List[Map[Any]] = [{atMs: point.atMs, identity: identity_json(point.identity), value: metric_json(point.value)} for point in series.points]
+  Ok({family: series.family, fromMs: series.fromMs, toMs: series.toMs, points: points})
 }

@@ -1,4 +1,5 @@
 ##! Offline help for the read-only commands available through a loopback proxy.
+use native_series
 
 ## Supported read-only commands.
 export enum Topic { Projects, Hosts, Deployments, Compare, Services, ServicesUsage, CheckHosts, NativeSeries }
@@ -34,7 +35,7 @@ pure local(value: Topic) -> List[Option] {
     ]
     ServicesUsage => [{key: .Window, flag: "--window", alias: null, kind: .Value("RANGE"), description: "window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)"}]
     NativeSeries => [
-      {key: .Family, flag: "--family", alias: null, kind: .Value("FAMILY"), description: "one of cpu_user_us, cpu_system_us, rss_bytes, heap_used_bytes, heap_total_bytes, external_bytes, array_buffers_bytes, open_fds, start_time_ms, event_loop_delay_p50_ns, event_loop_delay_p99_ns, event_loop_delay_max_ns, event_loop_utilization, gc_count, gc_pause_us, active_requests, inflight_streams, response_bytes, sqlite_statements, sqlite_statement_us, sqlite_transactions, sqlite_transaction_us, sqlite_busy, sqlite_main_bytes, sqlite_wal_bytes, sqlite_retention_lateness_ms, sqlite_checkpoint_busy, sqlite_checkpoint_log, sqlite_checkpoint_checkpointed, telemetry_admitted, telemetry_sent, telemetry_dropped, telemetry_retried, telemetry_queue_high"},
+      {key: .Family, flag: "--family", alias: null, kind: .Value("FAMILY"), description: "one of " + [f"{family}" for family in native_series.families()].join(", ")},
       {key: .Window, flag: "--window", alias: null, kind: .Value("RANGE"), description: "trailing window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)"},
     ]
     CheckHosts => [

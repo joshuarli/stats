@@ -11,52 +11,8 @@ use services
 
 ## Supported trailing usage windows.
 export enum WindowRange { Hour, SixHours, Day, Week, Month }
-## Supported native runtime metric families.
-export enum NativeFamily: Str {
-  CpuUser = "cpu_user_us",
-  CpuSystem = "cpu_system_us",
-  Rss = "rss_bytes",
-  HeapUsed = "heap_used_bytes",
-  HeapTotal = "heap_total_bytes",
-  External = "external_bytes",
-  ArrayBuffers = "array_buffers_bytes",
-  OpenFds = "open_fds",
-  StartTime = "start_time_ms",
-  LoopP50 = "event_loop_delay_p50_ns",
-  LoopP99 = "event_loop_delay_p99_ns",
-  LoopMax = "event_loop_delay_max_ns",
-  LoopUtilization = "event_loop_utilization",
-  GcCount = "gc_count",
-  GcPause = "gc_pause_us",
-  ActiveRequests = "active_requests",
-  InflightStreams = "inflight_streams",
-  ResponseBytes = "response_bytes",
-  SqliteStatements = "sqlite_statements",
-  SqliteStatementUs = "sqlite_statement_us",
-  SqliteTransactions = "sqlite_transactions",
-  SqliteTransactionUs = "sqlite_transaction_us",
-  SqliteBusy = "sqlite_busy",
-  SqliteMainBytes = "sqlite_main_bytes",
-  SqliteWalBytes = "sqlite_wal_bytes",
-  SqliteRetention = "sqlite_retention_lateness_ms",
-  SqliteCheckpointBusy = "sqlite_checkpoint_busy",
-  SqliteCheckpointLog = "sqlite_checkpoint_log",
-  SqliteCheckpointed = "sqlite_checkpoint_checkpointed",
-  TelemetryAdmitted = "telemetry_admitted",
-  TelemetrySent = "telemetry_sent",
-  TelemetryDropped = "telemetry_dropped",
-  TelemetryRetried = "telemetry_retried",
-  TelemetryQueueHigh = "telemetry_queue_high"
-}
-
-## Resolve one catalog family at the CLI boundary.
-export pure parse_native_family(value: Str) -> NativeFamily? {
-  guard let family = value.require(NativeFamily) else { return null }
-  family
-}
-
 ## Read-only commands supported by the authenticated proxy.
-export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?), NativeSeries(NativeFamily, WindowRange, Int) }
+export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?), NativeSeries(native_series.NativeFamily, WindowRange, Int) }
 enum Fetch { Data(Any), Failure(Str, Str, Int) }
 type Recent = {hosts: List[Map[Any]], cut: Bool}
 

@@ -3,6 +3,7 @@ use check_hosts
 use compare
 use discovery
 use help
+use native_series
 
 type Counters = {user: Str, system: Str, idle: Str, total: Str}
 type Sample = {atMs: Str, seq: Str, cpu: Counters}
@@ -66,7 +67,7 @@ if let .Run(input) = decision {
     if target != "node" { exit discovery.native_wrong_target(origin, machine)? }
     let family = input.family ?? ""
     if family == "" { exit discovery.native_usage(origin, machine, "--family is required")? }
-    let selected = discovery.parse_native_family(family)
+    let selected = native_series.parse_family(family)
     if selected == null { exit discovery.native_usage(origin, machine, f"unknown family {family}")? }
     let span = discovery.parse_window(window ?? "1h")
     if span == null { exit discovery.native_usage(origin, machine, "--window must be one of 1h, 6h, 24h, 7d, 30d")? }
