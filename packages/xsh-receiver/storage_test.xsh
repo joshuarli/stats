@@ -1,6 +1,8 @@
+use sample_record
 use storage
 use wire
 type RejectedHost = {window_count: Int, last_rejected_at_ms: Int}
+type State = {hosts: Str, samples: Str, versions: Str, rollups: Str, pending: Str}
 
 proc setup(path: Path) {
   with db = sqlite.open(path)? {
@@ -75,6 +77,27 @@ pure cpu_sample(seq: Int, mono: Int, cpu: Int) -> wire.Sample {
 
 pure cpu_batch(samples: List[wire.Sample]) -> wire.Batch {
   wire.Batch(host_id: "host", boot_id: "boot", host_system: null, samples: [wire.Entry(seq: sample.seq, sample:) for sample in samples])
+}
+
+proc memory_sample(seq: Int, mono: Int, memory: sample_record.Memory) -> Result[wire.Sample, Error] {
+  var memory_fields: Map[Str] = {total: memory.total, available: memory.available, swapTotal: memory.swapTotal, swapFree: memory.swapFree}
+  if memory.swapIn != null { memory_fields["swapIn"] = memory.swapIn }
+  if memory.swapOut != null { memory_fields["swapOut"] = memory.swapOut }
+  if memory.pressure != null { memory_fields["pressure"] = memory.pressure }
+  let payload = json.encode({atMs: "1000", mem: memory_fields, monoMs: f"{mono}", seq: f"{seq}"})?
+  Ok(wire.Sample(seq: f"{seq}", at_ms: 1000, mono_ms: mono, payload:))
+}
+
+proc state(path: Path) -> Result[State, Error] {
+  with db = sqlite.open(path, mode: .ReadOnly)? {
+    State(
+      hosts: json.encode(sqlite.rows(db, "SELECT * FROM hosts ORDER BY host_id")?)?,
+      samples: json.encode(sqlite.rows(db, "SELECT * FROM samples ORDER BY host_id, boot_id, seq")?)?,
+      versions: json.encode(sqlite.rows(db, "SELECT * FROM host_history_versions ORDER BY host_id")?)?,
+      rollups: json.encode(sqlite.rows(db, "SELECT * FROM rollups ORDER BY host_id, resolution, bucket_ms")?)?,
+      pending: json.encode(sqlite.rows(db, "SELECT * FROM rollup_pending_hours ORDER BY host_id, hour_ms")?)?
+    )
+  }?
 }
 
 test test_multi_sample_out_of_order_repairs_next_and_preserves_partial_conflicts {
@@ -206,5 +229,70 @@ test invalid_uptime_and_missing_metric_roll_back {
         assert versions.rows.is_empty()
       }
     }
+  }
+}
+
+test memory_payloads_match_node_and_preserve_optional_fields_and_u64 {
+  let source = r"""
+import { validateSample } from './cloudflare/src/ingest/sample.ts';
+import { canonicalJson } from './cloudflare/src/protocol.ts';
+const maximum = 18446744073709551615n;
+const base = { available: 0n, swapTotal: maximum, swapFree: 1n };
+const cases = [
+  { seq: 1n, atMs: 1000n, monoMs: 100n, mem: { total: maximum, ...base } },
+  { seq: 2n, atMs: 1000n, monoMs: 200n, mem: { total: maximum, ...base, swap: { swapIn: 0n, swapOut: maximum }, pressure: 'normal' } },
+  { seq: 3n, atMs: 1000n, monoMs: 300n, mem: { total: maximum, ...base, pressure: 'warn' } },
+  { seq: 4n, atMs: 1000n, monoMs: 400n, mem: { total: maximum, ...base, pressure: 'critical' } }
+].map(value => {
+  const result = validateSample({ ...value, unavailable: 0 });
+  if (!result.ok) throw new Error(result.message);
+  return canonicalJson(result.sample);
+});
+process.stdout.write(JSON.stringify(cases));
+"""
+  let file = module.path()
+  assert file != null
+  let root = file.parent().parent().parent()
+  let expected = json.decode(cd (root) { run.text node --input-type=module -e $source }?)?.require(List[Str])?
+  let samples = [
+    memory_sample(1, 100, sample_record.Memory(total: "18446744073709551615", available: "0", swapTotal: "18446744073709551615", swapFree: "1", swapIn: null, swapOut: null, pressure: null))?,
+    memory_sample(2, 200, sample_record.Memory(total: "18446744073709551615", available: "0", swapTotal: "18446744073709551615", swapFree: "1", swapIn: "0", swapOut: "18446744073709551615", pressure: "normal"))?,
+    memory_sample(3, 300, sample_record.Memory(total: "18446744073709551615", available: "0", swapTotal: "18446744073709551615", swapFree: "1", swapIn: null, swapOut: null, pressure: "warn"))?,
+    memory_sample(4, 400, sample_record.Memory(total: "18446744073709551615", available: "0", swapTotal: "18446744073709551615", swapFree: "1", swapIn: null, swapOut: null, pressure: "critical"))?
+  ]
+  let payloads = [sample.payload for sample in samples]
+  assert payloads == expected
+  tempdir dir {
+    let path = dir / "stats.sqlite"
+    setup(path)
+    let outcome = storage.ingest(path, "token", cpu_batch(samples), 1000)?
+    assert outcome.accepted == samples.len() and outcome.duplicates == 0 and outcome.rejected.is_empty()
+    assert [row.payload for row in storage.history(path, "host")?] == expected
+  }
+}
+
+test invalid_memory_fields_roll_back_samples_and_host_authority {
+  let valid = memory_sample(1, 100, sample_record.Memory(total: "18446744073709551615", available: "0", swapTotal: "18446744073709551615", swapFree: "1", swapIn: null, swapOut: null, pressure: null))?
+  let invalid_payloads = [
+    """{"atMs":"1000","mem":null,"monoMs":"200","seq":"2"}""",
+    """{"atMs":"1000","mem":{"available":"0","pressure":null,"swapFree":"1","swapTotal":"0","total":"1"},"monoMs":"200","seq":"2"}""",
+    """{"atMs":"1000","mem":{"available":"0","pressure":"unknown","swapFree":"1","swapTotal":"0","total":"1"},"monoMs":"200","seq":"2"}""",
+    """{"atMs":"1000","mem":{"available":"0","swapFree":"1","swapIn":"0","swapTotal":"0","total":"1"},"monoMs":"200","seq":"2"}""",
+    """{"atMs":"1000","mem":{"available":"0","swapFree":"1","swapOut":"0","swapTotal":"0","total":"1"},"monoMs":"200","seq":"2"}""",
+    """{"atMs":"1000","mem":{"available":"0","swapFree":"1","swapIn":null,"swapOut":null,"swapTotal":"0","total":"1"},"monoMs":"200","seq":"2"}""",
+    """{"atMs":"1000","mem":{"available":"0","swapFree":"1","swapIn":"01","swapOut":"0","swapTotal":"0","total":"1"},"monoMs":"200","seq":"2"}""",
+    """{"atMs":"1000","mem":{"available":"0","swapFree":"1","swapTotal":"0","total":"18446744073709551616"},"monoMs":"200","seq":"2"}"""
+  ]
+  tempdir dir {
+    let path = dir / "stats.sqlite"
+    setup(path)
+    let before = state(path)?
+    for payload in invalid_payloads {
+      let invalid = wire.Sample(seq: "2", at_ms: 1000, mono_ms: 200, payload:)
+      assert storage.ingest(path, "token", cpu_batch([valid, invalid]), 1000) is Err(storage.StorageError.Unsupported {..})
+      assert state(path)? == before
+      assert storage.history(path, "host")?.is_empty()
+    }
+    assert storage.ingest(path, "token", cpu_batch([valid]), 1000)?.accepted == 1
   }
 }
