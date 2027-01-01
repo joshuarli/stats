@@ -109,20 +109,20 @@ export proc transition(dir: Path, condition: Str, failed: Bool, runner_delivery:
   }
   let file = dir / "alerts.jsonl"
   fail "too many records" if before.alert_count >= 10000
-  let size = (json.encode(record)? + "\n").byte_len()
+  let line = json.encode(record)? + "\n"
+  let size = line.byte_len()
   fail "outbox too large" if size > 4MiB
   if !file.exists(follow_symlinks: false) {
-    let temporary = fs.tempdir_in(dir)?
-    let temporary_dir = temporary.host_path()?
-    defer temporary_dir.remove()
-    temporary.write_atomic(p"initial", "", mode: 0o600)
-    (temporary_dir / "initial").hardlink(at: file)
+    with temporary = fs.tempdir_in(dir)? {
+      temporary.write_atomic(p"initial", "", mode: 0o600)
+      (temporary.host_path()? / "initial").hardlink(at: file)
+    }
   }
   let handle = fs.open_file(file)?
   defer handle.close()
   let old_size = handle.size()?
   fail "outbox too large" if old_size > 4MiB - size
-  handle.write_at(old_size as UInt, json.encode(record)? + "\n")
+  handle.write_at(old_size as UInt, line)
   handle.sync()
   fs.fsync(dir)
   Ok()
