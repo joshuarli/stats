@@ -4,13 +4,20 @@ use display
 ## A services response did not satisfy the telemetry contract.
 export error ServiceError = Invalid
 
-enum CheckStatus { CheckDegraded, CheckDown }
-type Check = {name: Str, status: CheckStatus}
-type Reading = {at_ms: Int, ms: Int, http_status: Int?, reason: Str?, checks: List[Check]}
-enum Health { Unprobed, Missing, Healthy(Reading), Degraded(Reading), Down(Reading) }
-type Marker = {id: Str, at_ms: Int, message: Str?, version: Str}
-enum Latest { NoDeployment, UnavailableDeployment, AvailableDeployment(Marker) }
-type Service = {name: Str, host_ids: List[Str], health_url: Str?, unit: Str?, created_at_ms: Int, expected_producers: Int?, finite: Bool, latest: Latest?, health: Health?}
+## Status of an individual health check.
+export enum CheckStatus { CheckDegraded, CheckDown }
+## Named health check result.
+export type Check = {name: Str, status: CheckStatus}
+## Recorded health probe.
+export type Reading = {at_ms: Int, ms: Int, http_status: Int?, reason: Str?, checks: List[Check]}
+## Recorded or pending health state.
+export enum Health { Unprobed, Missing, Healthy(Reading), Degraded(Reading), Down(Reading) }
+## A service marker deployment.
+export type Marker = {id: Str, at_ms: Int, message: Str?, version: Str}
+## Optional list-view deployment summary.
+export enum Latest { NoDeployment, UnavailableDeployment, AvailableDeployment(Marker) }
+## Validated service configuration and observed health.
+export type Service = {name: Str, host_ids: List[Str], health_url: Str?, unit: Str?, created_at_ms: Int, expected_producers: Int?, finite: Bool, latest: Latest?, health: Health?}
 
 pure object(value: Any) -> Result[Map[Any], Error] {
   guard let result = value.require(Map[Any]) else { fail "invalid deployment response" }
@@ -154,7 +161,7 @@ pure decode(data: Any) -> Result[List[Service], Error] {
       fail "invalid service string" unless "healthUrl" in row and "unit" in row
       let url = nullable_string(row.get("healthUrl")?, 2048)?
       let unit = nullable_string(row.get("unit")?, 128)?
-      var expected_producers: Int? = null
+      var expected_producers = null
       if "expectedProducers" in row {
         let expected = time_value(row.get("expectedProducers")?)
         fail "invalid service expected producers" if expected is Err(_)
@@ -175,6 +182,40 @@ pure decode(data: Any) -> Result[List[Service], Error] {
     }
   }
   Ok(result)
+}
+
+## Decode one registered service with the same rules as the service list.
+export pure decode_one(value: Any) -> Result[Service, Error] {
+  let items = decode({services: [value]})?
+  Ok(items[0])
+}
+
+## The marker associated with a recorded deployment.
+export type HistoryMarker = {deployment_id: Str, marker_id: Str, host_ids: List[Str]}
+## The decoded service deployment history.
+export type ServiceHistory = {deployments: List[Marker], markers: List[HistoryMarker]}
+
+## Decode service deployment history without inventing missing markers.
+export pure decode_history(value: Any, name: Str) -> Result[ServiceHistory, Error] {
+  let root = object(value)?
+  fail "service history mismatch" if (root.get("projectId") ?? null) != name
+  let rows = array(root.get("deployments") ?? null, 1000)?
+  let deployments = [marker(row)? for row in rows]
+  let ids = [item.id for item in deployments]
+  fail "duplicate deployment" if (ids |> unique-by . |> count()) != ids.len()
+  let raw_markers = array(root.get("markers") ?? null, 1000)?
+  let markers: List[HistoryMarker] = collect {
+    for raw in raw_markers {
+      let item = object(raw)?
+      let marker_id = string(item.get("markerId") ?? null, 128)?
+      fail "invalid marker id" unless rx"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$".matches(marker_id)
+      let deployment_id = string(item.get("deploymentId") ?? null, 36)?
+      yield {deployment_id: deployment_id, marker_id: marker_id, host_ids: hosts(item.get("hostIds") ?? null)?}
+    }
+  }
+  fail "service markers do not match deployments" if markers.len() != deployments.len() or ![item for item in markers if item.deployment_id not in ids].is_empty()
+  let _ = string(root.get("worker") ?? null, 63)?
+  Ok({deployments: deployments, markers: markers})
 }
 
 pure trim_table_end(line: Str) -> Str {
@@ -207,7 +248,8 @@ pure reading_json(status: Str, sample: Reading) -> Map[Any] {
   {status: status, atMs: sample.at_ms, ms: sample.ms, httpStatus: sample.http_status, reason: sample.reason, checks: checks}
 }
 
-pure health_json(value: Health) -> Map[Any] {
+## Serialize a validated health state.
+export pure health_json(value: Health) -> Map[Any] {
   match value {
     Unprobed => {status: "unprobed"}
     Missing => {status: "missing"}
