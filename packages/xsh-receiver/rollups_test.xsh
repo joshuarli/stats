@@ -181,3 +181,52 @@ test uptime_u64_and_large_sum_match_node {
   var samples = [maximum for _ in range(60)]
   uptime_case(samples)
 }
+
+test load_gauges_match_node_order_sums_and_omissions {
+  let empty = """{"seq":"0","atMs":"60000","monoMs":"0"}"""
+  let load = """{"seq":"1","atMs":"60001","monoMs":"1","load":{"one":"0.100","five":"0.001","fifteen":"999999.999"}}"""
+  let cpu = """{"seq":"2","atMs":"60002","monoMs":"2","cpuCount":8}"""
+  let uptime = """{"seq":"3","atMs":"60003","monoMs":"3","uptimeMs":"123"}"""
+  let both = """{"seq":"4","atMs":"60004","monoMs":"4","load":{"one":"0.200","five":"0.002","fifteen":"0.001"},"uptimeMs":"2","cpuCount":4}"""
+  uptime_case([empty, load, both])
+  uptime_case([cpu, load, uptime, both])
+  uptime_case([uptime, cpu, load, both])
+  uptime_case([both])
+  uptime_case([empty])
+  let values = ["0.001", "0.100", "0.200", "0.333", "1.001", "999999.999"]
+  var many: List[Str] = []
+  for i in range(60) {
+    let one = values[i % values.len()]
+    let five = values[(i * 3) % values.len()]
+    let fifteen = values[(i * 5) % values.len()]
+    many += [f"""{{"seq":"{i}","atMs":"60000","monoMs":"{i}","load":{{"one":"{one}","five":"{five}","fifteen":"{fifteen}"}}}}"""]
+  }
+  uptime_case(many)
+}
+
+test invalid_load_rows_fail_closed {
+  with db = sqlite.memory()? {
+    let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
+    let _ = db.execute("CREATE TABLE samples (host_id TEXT, seq TEXT, at_ms INTEGER, mono_ms INTEGER, payload TEXT, delta TEXT)")?
+    let _ = db.execute("CREATE TABLE rollups (host_id TEXT, resolution TEXT, bucket_ms INTEGER, coverage_ms INTEGER, partial INTEGER, payload TEXT, PRIMARY KEY(host_id, resolution, bucket_ms))")?
+    let _ = db.execute("CREATE TABLE rollup_pending_hours (host_id TEXT, hour_ms INTEGER, PRIMARY KEY(host_id, hour_ms))")?
+    let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
+    let delta = """{"intervalMs":0,"disks":{},"nets":{}}"""
+    for value in ["", "-1.000", "01.000", "1.0", "1.0000", "1000000.000", "1e3", "a.000"] {
+      let payload = f"""{{"seq":"1","atMs":"1","monoMs":"1","load":{{"one":"{value}","five":"0.000","fifteen":"0.000"}}}}"""
+      insert(db, "1", 1, 1, payload, delta)
+      db.begin()
+      assert rollups.rebuild(db, "host", [0]) is Err(_)
+      db.rollback()
+      let _ = db.execute("DELETE FROM samples")?
+    }
+    for invalid in ["null", "{}", "{\"one\":\"0.000\",\"five\":\"0.000\",\"fifteen\":\"0.000\",\"extra\":0}"] {
+      let payload = f"""{{"seq":"1","atMs":"1","monoMs":"1","load":{invalid}}}"""
+      insert(db, "1", 1, 1, payload, delta)
+      db.begin()
+      assert rollups.rebuild(db, "host", [0]) is Err(_)
+      db.rollback()
+      let _ = db.execute("DELETE FROM samples")?
+    }
+  }
+}

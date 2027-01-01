@@ -1,7 +1,9 @@
-##! CPU and uptime minute rollups within an existing ingest transaction.
+##! CPU and gauge minute rollups within an existing ingest transaction.
 
 type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
-type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?}
+type Load = {one: Str, five: Str, fifteen: Str}
+type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?, load: Load?}
+enum GaugeOrder { LoadGauge, UptimeGauge, CpuCountGauge }
 type Delta = {intervalMs: Int, cpu: Cpu?, disks: Map[Any], nets: Map[Any]}
 type Raw = {payload: Str, delta: Str}
 type Host = {collection: Str?}
@@ -11,6 +13,18 @@ pure uptime_number(value: Str) -> Result[Float, Error] {
   fail "invalid uptime" when value.byte_len() > 1 and value.starts_with("0")
   for digit in bytes.from_text(value) { fail "invalid uptime" when digit < 48 or digit > 57 }
   fail "invalid uptime" when value.byte_len() == 20 and value > "18446744073709551615"
+  Ok(value as Float)
+}
+
+pure load_number(value: Str) -> Result[Float, Error] {
+  let size = value.byte_len()
+  fail "invalid load" if size < 5 or size > 10
+  let whole = value[0..size - 4]
+  fail "invalid load" if whole.byte_len() > 1 and whole.starts_with("0")
+  fail "invalid load" unless value[size - 4..size - 3] == "."
+  for digit in bytes.from_text(whole + value[size - 3..size]) {
+    fail "invalid load" when digit < 48 or digit > 57
+  }
   Ok(value as Float)
 }
 
@@ -59,15 +73,30 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   var cpu_count_samples = 0
   var uptime_sum = 0.0
   var uptime_samples = 0
-  var uptime_first = false
+  var gauge_order: List[GaugeOrder] = []
+  var load_one = 0.0
+  var load_five = 0.0
+  var load_fifteen = 0.0
+  var load_samples = 0
   for row in rows {
-    let sample = json.decode(row.payload)?.require_exact(Sample)?
+    let decoded = json.decode(row.payload)?
+    let sample = decoded.require_exact(Sample)?
+    let fields = decoded.require(Record)?
+    fail "invalid load" if "load" in fields and sample.load == null
+    if sample.load != null {
+      if load_samples == 0 { gauge_order += [.LoadGauge] }
+      load_one += load_number(sample.load.one)?
+      load_five += load_number(sample.load.five)?
+      load_fifteen += load_number(sample.load.fifteen)?
+      load_samples += 1
+    }
     if sample.uptimeMs != null {
-      if uptime_samples == 0 and cpu_count_samples == 0 { uptime_first = true }
+      if uptime_samples == 0 { gauge_order += [.UptimeGauge] }
       uptime_sum += uptime_number(sample.uptimeMs)?
       uptime_samples += 1
     }
     if sample.cpuCount != null {
+      if cpu_count_samples == 0 { gauge_order += [.CpuCountGauge] }
       fail "invalid cpu count" if sample.cpuCount < 1 or sample.cpuCount > 4096
       fail "cpu count sum exceeds exact range" if cpu_count_sum > 9007199254740991 - sample.cpuCount
       cpu_count_sum += sample.cpuCount
@@ -94,10 +123,14 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   let uptime_value = number_json(uptime_sum)
   let uptime_gauge = f"""\"uptimeMs\":{{\"sum\":{uptime_value},\"count\":{uptime_samples}}}"""
   let cpu_gauge = f"""\"cpuCount\":{{\"sum\":{cpu_count_sum},\"count\":{cpu_count_samples}}}"""
+  let load_one_json = number_json(load_one)
+  let load_five_json = number_json(load_five)
+  let load_fifteen_json = number_json(load_fifteen)
+  let load_gauges = f"""\"load.one\":{{\"sum\":{load_one_json},\"count\":{load_samples}}},\"load.five\":{{\"sum\":{load_five_json},\"count\":{load_samples}}},\"load.fifteen\":{{\"sum\":{load_fifteen_json},\"count\":{load_samples}}}"""
   let fields: List[Str] = collect {
-    yield uptime_gauge when uptime_first and uptime_samples > 0
-    yield cpu_gauge when cpu_count_samples > 0
-    yield uptime_gauge when ! uptime_first and uptime_samples > 0
+    for item in gauge_order {
+      yield match item { LoadGauge => load_gauges, UptimeGauge => uptime_gauge, CpuCountGauge => cpu_gauge }
+    }
   }
   let gauges = f"{{{fields.join(",")}}}"
   let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json},\"gauges\":{gauges},\"psi\":{{}},\"disks\":{{}},\"nets\":{{}},\"filesystems\":{{}}}}"""
