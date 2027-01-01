@@ -30,15 +30,14 @@ test control_creates_exclusively_and_refuses_unsafe_paths {
   assert node_control.prepare_token(p"/etc") is Err(_)
 }
 
-test oracle_keeps_fixture_command_output_and_replay_checks {
+test oracle_commands_are_closed_and_reject_unsupported_facts {
   with scratch = fs.tempdir_in(p".work/tmp")? {
     let dir = scratch.host_path()?
     node_control.prepare_token(dir)
     let db = dir / "host.db"
-    assert fixture.oracle("setup", db)? == b"setup: ok\n"
-    assert fixture.oracle("seed", db)? == b"seed: ok\n"
-    assert fixture.oracle("replay", db)? == b"replay: ok\n"
-    assert fixture.oracle("not-a-command", db) is Err(_)
-    assert fixture.oracle("history", db, .Original) is Err(_)
+    assert fixture.oracle(.Setup, db)? == b"setup: ok\n"
+    assert fixture.oracle(.Seed, db)? == b"seed: ok\n"
+    assert fixture.oracle(.Replay, db)? == b"replay: ok\n"
+    assert fixture.oracle(.History, db, .Original) is Err(_)
   }
 }

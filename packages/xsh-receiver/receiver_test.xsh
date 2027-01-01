@@ -37,11 +37,11 @@ test linux_metrics_match_node_through_replay_rollups_and_history {
     with node_root = fs.tempdir_in(p".work/tmp")? {
       let native = fixture.setup(native_root)?
       let reference = fixture.setup(node_root)?
-      let frame = fixture.oracle("linux-frame", reference)?
+      let frame = fixture.oracle(.LinuxFrame, reference)?
       let request = post(frame, fixture.TOKEN, "application/vnd.stats.ingest.v2")
       let first = exchange(native, request)?
       assert first.head.starts_with(b"HTTP/1.1 200 ")
-      assert first.body == fixture.oracle("linux-ingest", reference)?
+      assert first.body == fixture.oracle(.LinuxIngest, reference)?
       let snapshot = fixture.snapshot(native)?
       assert snapshot == fixture.snapshot(reference)?
       assert "900000000" in snapshot.samples and "900015000" in snapshot.samples
@@ -49,12 +49,12 @@ test linux_metrics_match_node_through_replay_rollups_and_history {
       assert "load" in snapshot.samples and "load" in snapshot.rollups
       let replay = exchange(native, request)?
       assert replay.head.starts_with(b"HTTP/1.1 200 ")
-      assert replay.body == fixture.oracle("linux-replay", reference)?
+      assert replay.body == fixture.oracle(.LinuxReplay, reference)?
       assert fixture.snapshot(native)? == fixture.snapshot(reference)?
       assert fixture.snapshot(native)?.samples == snapshot.samples
       let history = exchange(native, history_request(f"Stats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n"))?
       assert history.head.starts_with(b"HTTP/1.1 200 ")
-      assert history.body == fixture.oracle("history", reference)?
+      assert history.body == fixture.oracle(.History, reference)?
     }
   }
 }
@@ -64,24 +64,24 @@ test duplicate_linux_samples_refresh_host_facts_without_changing_history {
     with node_root = fs.tempdir_in(p".work/tmp")? {
       let native = fixture.setup(native_root)?
       let reference = fixture.setup(node_root)?
-      let frame = fixture.oracle("linux-frame", reference, .Original)?
+      let frame = fixture.oracle(.LinuxFrame, reference, .Original)?
       let first = exchange(native, post(frame, fixture.TOKEN, "application/vnd.stats.ingest.v2"))?
       assert first.head.starts_with(b"HTTP/1.1 200 ")
-      assert first.body == fixture.oracle("linux-ingest", reference, .Original)?
+      assert first.body == fixture.oracle(.LinuxIngest, reference, .Original)?
       let snapshot = fixture.snapshot(native)?
       assert snapshot == fixture.snapshot(reference)?
       assert snapshot.systems != "[]"
-      let changed = fixture.oracle("linux-frame", reference, .Changed)?
+      let changed = fixture.oracle(.LinuxFrame, reference, .Changed)?
       assert changed != frame
       let replay = exchange(native, post(changed, fixture.TOKEN, "application/vnd.stats.ingest.v2"))?
       assert replay.head.starts_with(b"HTTP/1.1 200 ")
-      assert replay.body == fixture.oracle("linux-replay", reference, .Changed)?
+      assert replay.body == fixture.oracle(.LinuxReplay, reference, .Changed)?
       let after = fixture.snapshot(native)?
       assert after == fixture.snapshot(reference)?
       assert after.samples == snapshot.samples and after.rollups == snapshot.rollups
       assert "threadripper-replay" in after.systems
       let history = exchange(native, history_request(f"Stats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n"))?
-      assert history.body == fixture.oracle("history", reference)?
+      assert history.body == fixture.oracle(.History, reference)?
     }
   }
 }
@@ -95,19 +95,19 @@ test node_replays_native_ingest_and_native_replays_node_duplicate {
     assert reply.head.find(b"\r\nContent-Type: application/vnd.stats.ingest-ack.v2\r\n") != null
     assert reply.head.find(b"Retry-After:") == null
     assert reply.body == b"STA2\x02\x01\x00\x00"
-    let _ = fixture.oracle("replay", database)?
+    let _ = fixture.oracle(.Replay, database)?
   }
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = fixture.setup(root)?
-    let _ = fixture.oracle("seed", database)?
+    let _ = fixture.oracle(.Seed, database)?
     let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
     let reply = exchange(database, post(frame, fixture.TOKEN, "application/vnd.stats.ingest.v2"))?
     assert reply.head.starts_with(b"HTTP/1.1 200 ")
     assert reply.body == b"STA2\x02\x00\x01\x00"
     with control = fs.tempdir_in(p".work/tmp")? {
       let reference = fixture.setup(control)?
-      let _ = fixture.oracle("seed", reference)?
-      let _ = fixture.oracle("replay", reference)?
+      let _ = fixture.oracle(.Seed, reference)?
+      let _ = fixture.oracle(.Replay, reference)?
       assert fixture.snapshot(database)? == fixture.snapshot(reference)?
     }
   }
@@ -120,12 +120,12 @@ test node_replays_native_multi_and_history_matches_node_bytes {
     let reply = exchange(database, post(frame, fixture.TOKEN, "application/vnd.stats.ingest.v2"))?
     assert reply.head.starts_with(b"HTTP/1.1 200 ")
     assert reply.body.hex() == "53544132020200020101808080808080801001"
-    let expected = fixture.oracle("history", database)?
+    let expected = fixture.oracle(.History, database)?
     let headers = f"Stats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n"
     let actual = exchange(database, history_request(headers))?
     assert actual.head.starts_with(b"HTTP/1.1 200 ")
     assert actual.body == expected
-    let _ = fixture.oracle("replay-multi", database)?
+    let _ = fixture.oracle(.ReplayMulti, database)?
   }
 }
 

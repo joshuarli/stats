@@ -164,7 +164,7 @@ test oversized_framing_is_http_413 {
 test chunked_stb2_reaches_receiver_and_matches_ack {
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = fixture.setup(root)?
-    let frame = fixture.oracle("linux-frame", database)?
+    let frame = fixture.oracle(.LinuxFrame, database)?
     let sockets = pair()?
     let header = f"POST /ingest/v2/batches HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {fixture.TOKEN}\r\nContent-Type: application/vnd.stats.ingest.v2\r\nTransfer-Encoding: chunked\r\n\r\n"
     var pieces = [bytes.from_text(header), b"4\r\n", frame[..4], b"\r\n"]
@@ -183,7 +183,7 @@ test chunked_stb2_reaches_receiver_and_matches_ack {
     assert output.starts_with(b"HTTP/1.1 200 ")
     with reference_root = fs.tempdir_in(p".work/tmp")? {
       let reference = fixture.setup(reference_root)?
-      assert output[end + 4..] == fixture.oracle("linux-ingest", reference)?
+      assert output[end + 4..] == fixture.oracle(.LinuxIngest, reference)?
     }
   }
 }

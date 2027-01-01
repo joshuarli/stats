@@ -11,6 +11,8 @@ export const TOKEN = "nft_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 ## Rows that either writer may change in the shared database.
 export type Snapshot = {hosts: Str, samples: Str, versions: Str, rollups: Str, pending: Str, systems: Str}
 
+## Closed set of operations provided by the Node fixture oracle.
+export enum OracleCommand { Setup, History, Seed, Replay, SeedMulti, ReplayMulti, LinuxFrame, LinuxIngest, LinuxReplay }
 ## Optional system facts encoded by the production Linux fixture.
 export enum Facts { Absent, Original, Changed }
 
@@ -94,26 +96,26 @@ proc replay(database: Path, frame: Bytes, first_ack: Str, duplicate_ack: Str, fa
 }
 
 ## Run the existing Node receiver against a private fixture database.
-export proc oracle(command: Str, database: Path, facts: Facts = .Absent) -> Result[Bytes, Error] {
-  if facts != .Absent and !(command in ["linux-frame", "linux-ingest", "linux-replay"]) { fail "system facts unsupported for oracle command" }
+export proc oracle(command: OracleCommand, database: Path, facts: Facts = .Absent) -> Result[Bytes, Error] {
+  let linux_command = command == .LinuxFrame or command == .LinuxIngest or command == .LinuxReplay
+  if facts != .Absent and !linux_command { fail "system facts unsupported for oracle command" }
   match command {
-    "setup" => { let _ = node_control.call(.Setup, database)?; b"setup: ok\n" },
-    "history" => node_control.history(database)?,
-    "seed" => { let _ = ingest(database, p"fixtures/v2/frames/minimal.stb2".read_bytes()?, "5354413202010000")?; b"seed: ok\n" },
-    "replay" => { let _ = replay(database, p"fixtures/v2/frames/minimal.stb2".read_bytes()?, "5354413202010000", "5354413202000100", .Absent, false)?; b"replay: ok\n" },
-    "seed-multi" => { let _ = ingest(database, p"fixtures/v2/frames/partial-acceptance.stb2".read_bytes()?, "53544132020200020101808080808080801001")?; b"seed-multi: ok\n" },
-    "replay-multi" => { let _ = replay(database, p"fixtures/v2/frames/partial-acceptance.stb2".read_bytes()?, "53544132020200020101808080808080801001", "53544132020002020101808080808080801001", .Absent, false)?; b"replay-multi: ok\n" },
-    "linux-frame" => linux_frame(database, facts)?,
-    "linux-ingest" => {
+    Setup => { let _ = node_control.call(.Setup, database)?; b"setup: ok\n" },
+    History => node_control.history(database)?,
+    Seed => { let _ = ingest(database, p"fixtures/v2/frames/minimal.stb2".read_bytes()?, "5354413202010000")?; b"seed: ok\n" },
+    Replay => { let _ = replay(database, p"fixtures/v2/frames/minimal.stb2".read_bytes()?, "5354413202010000", "5354413202000100", .Absent, false)?; b"replay: ok\n" },
+    SeedMulti => { let _ = ingest(database, p"fixtures/v2/frames/partial-acceptance.stb2".read_bytes()?, "53544132020200020101808080808080801001")?; b"seed-multi: ok\n" },
+    ReplayMulti => { let _ = replay(database, p"fixtures/v2/frames/partial-acceptance.stb2".read_bytes()?, "53544132020200020101808080808080801001", "53544132020002020101808080808080801001", .Absent, false)?; b"replay-multi: ok\n" },
+    LinuxFrame => linux_frame(database, facts)?,
+    LinuxIngest => {
       let ack = linux_frame(database, facts)? |> ingest(database, _, "5354413202020000")?
       linux_sample(database)
       ack
     },
-    "linux-replay" => {
+    LinuxReplay => {
       let mode: Facts = if facts == .Absent { .Absent } else { .Changed }
       linux_frame(database, mode)? |> replay(database, _, "5354413202020000", "5354413202000200", mode, true)?
     },
-    else => fail "invalid oracle command",
   }
 }
 
@@ -122,7 +124,7 @@ export proc setup(root: FsRoot) -> Result[Path, Error] {
   let dir = root.host_path()?
   node_control.prepare_token(dir)
   let database = dir / "host.db"
-  let _ = oracle("setup", database)?
+  let _ = oracle(.Setup, database)?
   database
 }
 
