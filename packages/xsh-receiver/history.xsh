@@ -1,15 +1,22 @@
-##! Binary summary history for CPU-only synthetic samples.
+##! Binary summary history for supported synthetic samples.
 type Host = {collection: Str?}
 type Collection = {sampleIntervalMs: Int}
 type Row = {at_ms: Int, delta: Str, payload: Str}
 type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
-type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?}
+type Load = {one: Str, five: Str, fifteen: Str}
+type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?, load: Load?}
 type Delta = {intervalMs: Int, cpu: Cpu?}
 type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 
 pure number(value: Str, total: Float) -> Result[Float, Error] {
   let share = value as Float / total * 100.0
   Ok((share * 1000.0 + 0.5).floor().float() / 1000.0)
+}
+
+pure load_number(value: Str) -> Result[Float, Error] {
+  fail "invalid load" unless rx"^(0|[1-9][0-9]{0,5})\.[0-9]{3}$".matches(value)
+  let parsed = value as Float
+  Ok((parsed * 1000.0 + 0.5).floor().float() / 1000.0)
 }
 
 pure column(name: Str, is_byte: Bool, values: List[Float?]) -> Column {
@@ -42,7 +49,7 @@ pure encode_column(item: Column) -> Result[Bytes, Error] {
   Ok(bytes.concat(chunks))
 }
 
-## Reads a one-hour CPU-only summary frame from a migrated disposable database.
+## Reads a one-hour summary frame for supported fields from a migrated disposable database.
 export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, Error] {
   fail "invalid clock" if now_ms < 3600000
   let to_ms = now_ms / 15000 * 15000
@@ -73,11 +80,18 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
   var idles = []
   var waits = []
   var steals = []
+  var loads: List[Float?] = []
+  var load_one: List[Float?] = []
+  var load_five: List[Float?] = []
+  var load_fifteen: List[Float?] = []
   for i in range(loaded.rows.len()) {
     guard i % stride == 0 else { continue }
     let row = loaded.rows[i]
     let delta = json.decode(row.delta)?.require(Delta)?
-    let sample = json.decode(row.payload)?.require_exact(Sample)?
+    let raw = json.decode(row.payload)?
+    let sample = raw.require_exact(Sample)?
+    let fields = raw.require(Record)?
+    fail "invalid load" if "load" in fields and sample.load == null
     ats += [row.at_ms.float()]
     let covered = if has_collection and delta.intervalMs > interval { interval } else { delta.intervalMs }
     coverage += [covered.float()]
@@ -102,6 +116,15 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
     }
     presence += [if user == null { null } else { 1.0 }]
     users += [user]; systems += [system]; idles += [idle]; waits += [wait_value]; steals += [steal]
+    if sample.load == null {
+      loads += [null]; load_one += [null]; load_five += [null]; load_fifteen += [null]
+    } else {
+      let load = sample.load
+      loads += [1.0]
+      load_one += [load_number(load.one)?]
+      load_five += [load_number(load.five)?]
+      load_fifteen += [load_number(load.fifteen)?]
+    }
   }
   let columns: List[Column] = collect {
     if ! ats.is_empty() {
@@ -115,6 +138,10 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
         column("cpu.idle", false, idles),
         column("cpu.iowait", false, waits),
         column("cpu.steal", false, steals),
+        column("load", true, loads),
+        column("load.one", false, load_one),
+        column("load.five", false, load_five),
+        column("load.fifteen", false, load_fifteen),
       ] {
         var found = false
         for value in item.values { if value != null { found = true } }
