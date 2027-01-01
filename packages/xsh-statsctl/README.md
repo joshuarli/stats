@@ -3,7 +3,9 @@
 This is the read-only development CLI. Use an authenticated HTTP proxy on
 loopback. The proxy owns credentials. Pass only its origin to this program.
 The production CLI remains the reference for all commands. Run `--help` or
-`help COMMAND` offline to see the subset available here.
+`help COMMAND` offline to see the subset available here. Bare invocation,
+`-h` and `--help` also work offline. Specify each option once. Repeated
+options exit with code 2 before any request, even where Node tolerates them.
 
 ```sh
 xsh packages/xsh-statsctl/statsctl.xsh -- help services
