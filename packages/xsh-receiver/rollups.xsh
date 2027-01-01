@@ -1,6 +1,7 @@
 ##! CPU and gauge minute rollups within an existing ingest transaction.
 use counters
 use device_rollup
+use linux_rollup
 use sample_record
 
 enum GaugeOrder { LoadGauge, MemoryGauge, PressureGauge, UptimeGauge, CpuCountGauge }
@@ -14,19 +15,6 @@ pure uptime_number(value: Str) -> Result[Float, Error] {
   for digit in bytes.from_text(value) { fail "invalid uptime" when digit < 48 or digit > 57 }
   fail "invalid uptime" when value.byte_len() == 20 and value > "18446744073709551615"
   Ok(value as Float)
-}
-
-pure number_json(value: Float) -> Str {
-  let negative = value < 0.0
-  let magnitude = if negative { -value } else { value }
-  let sign = if negative { "-" } else { "" }
-  let digits = f"{magnitude}"
-  return sign + digits when digits.byte_len() <= 21
-  var end = digits.byte_len()
-  while end > 1 and digits[end - 1..end] == "0" { end -= 1 }
-  let exponent = digits.byte_len() - 1
-  return f"{sign}{digits[0..1]}e+{exponent}" when end == 1
-  f"{sign}{digits[0..1]}.{digits[1..end]}e+{exponent}"
 }
 
 pure sum_cpu(a: sample_record.Cpu, b: sample_record.Cpu) -> Result[sample_record.Cpu, Error] {
@@ -63,11 +51,13 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   var swap: sample_record.Swap? = null
   var swap_covered = 0
   var devices = device_rollup.Devices(disks: [], nets: [])
+  var linux = linux_rollup.empty()
   let gauge_order: List[GaugeOrder] = collect {
     for row in rows {
       let decoded = json.decode(row.payload)?
       let sample = decoded.require_exact(sample_record.Sample)?
       let fields = decoded.require(Record)?
+      linux = linux_rollup.advance(linux, sample, fields)?
       fail "invalid load" if "load" in fields and sample.load == null
       if sample.load != null {
         yield .LoadGauge when load_samples == 0
@@ -135,16 +125,16 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   if swap != null { swap_json = f""",\"swap\":{{\"swapIn\":\"{swap.swapIn}\",\"swapOut\":\"{swap.swapOut}\",\"coveredMs\":{swap_covered}}}""" }
   let partial_json = if partial { "true" } else { "false" }
   let count = rows.len()
-  let uptime_value = number_json(uptime_sum)
+  let uptime_value = linux_rollup.number_json(uptime_sum)
   let uptime_gauge = f"""\"uptimeMs\":{{\"sum\":{uptime_value},\"count\":{uptime_samples}}}"""
   let cpu_gauge = f"""\"cpuCount\":{{\"sum\":{cpu_count_sum},\"count\":{cpu_count_samples}}}"""
-  let load_one_json = number_json(load_one)
-  let load_five_json = number_json(load_five)
-  let load_fifteen_json = number_json(load_fifteen)
+  let load_one_json = linux_rollup.number_json(load_one)
+  let load_five_json = linux_rollup.number_json(load_five)
+  let load_fifteen_json = linux_rollup.number_json(load_fifteen)
   let load_gauges = f"""\"load.one\":{{\"sum\":{load_one_json},\"count\":{load_samples}}},\"load.five\":{{\"sum\":{load_five_json},\"count\":{load_samples}}},\"load.fifteen\":{{\"sum\":{load_fifteen_json},\"count\":{load_samples}}}"""
-  let memory_total_json = number_json(memory_total)
-  let memory_available_json = number_json(memory_available)
-  let memory_swap_json = number_json(memory_swap_used)
+  let memory_total_json = linux_rollup.number_json(memory_total)
+  let memory_available_json = linux_rollup.number_json(memory_available)
+  let memory_swap_json = linux_rollup.number_json(memory_swap_used)
   let memory_gauges = f"""\"mem.total\":{{\"sum\":{memory_total_json},\"count\":{memory_samples}}},\"mem.available\":{{\"sum\":{memory_available_json},\"count\":{memory_samples}}},\"mem.swapUsed\":{{\"sum\":{memory_swap_json},\"count\":{memory_samples}}}"""
   let pressure_gauges = f"""\"mem.pressureWarnPct\":{{\"sum\":{pressure_warn},\"count\":{pressure_samples}}},\"mem.pressureCriticalPct\":{{\"sum\":{pressure_critical},\"count\":{pressure_samples}}}"""
   let fields: List[Str] = collect {
@@ -155,7 +145,10 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   let gauges = f"{{{fields.join(",")}}}"
   let disks = device_rollup.render(devices.disks)?
   let nets = device_rollup.render(devices.nets)?
-  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json}{swap_json},\"gauges\":{gauges},\"psi\":{{}},\"disks\":{disks},\"nets\":{nets},\"filesystems\":{{}}}}"""
+  let psi = linux_rollup.psi(linux)?
+  let filesystems = linux_rollup.filesystems(linux)?
+  let block = linux_rollup.block(linux)?
+  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json}{swap_json},\"gauges\":{gauges},\"psi\":{psi},\"disks\":{disks},\"nets\":{nets},\"filesystems\":{filesystems}{block}}}"""
   let partial_int = if partial { 1 } else { 0 }
   let _ = db.execute("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload", [host_id, bucket, coverage, partial_int, payload])?
 }
