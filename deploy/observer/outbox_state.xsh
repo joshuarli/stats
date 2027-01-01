@@ -11,6 +11,7 @@ type Alert = {condition: Str, transition: Transition, delivery: Delivery}
 type DeliveryRecord = {id: Str, at: Str}
 type PendingAlert = {id: Str, at: Str, condition: Runner, transition: Transition}
 type Snapshot = {open: List[Str], pending: List[PendingAlert]}
+type Reconstruction = {snapshot: Snapshot, used_ids: Set[Str], alert_count: Int}
 
 proc valid_at(value: Str) -> Result[Bool, Error] {
   return false unless rx"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$".matches(value)
@@ -43,7 +44,7 @@ proc journal(file: Path) -> Result[List[Any], Error] {
   }?
 }
 
-proc reconstruct_inner(dir: Path) -> Result[Snapshot, Error] {
+proc reconstruct_inner(dir: Path) -> Result[Reconstruction, Error] {
   var delivered: Set[Str] = set.empty()
   for raw in journal(dir / "runner-delivered.jsonl")? {
     let receipt = raw.require_exact(DeliveryRecord)?
@@ -52,7 +53,9 @@ proc reconstruct_inner(dir: Path) -> Result[Snapshot, Error] {
   }
   var opened = []
   var pending: List[PendingAlert] = []
-  for raw in journal(dir / "alerts.jsonl")? {
+  var used_ids = delivered
+  let alerts = journal(dir / "alerts.jsonl")?
+  for raw in alerts {
     let alert = raw.require(Alert)?
     if alert.transition == .Open {
       if !(alert.condition in opened) { opened += [alert.condition] }
@@ -63,21 +66,26 @@ proc reconstruct_inner(dir: Path) -> Result[Snapshot, Error] {
       let runner: Runner = alert.condition.require()?
       let detail = raw.require(DeliveryRecord)?
       validate_delivery(detail)
+      used_ids = used_ids.add(detail.id)
       if !(detail.id in delivered) {
         pending += [PendingAlert(...detail, condition: runner, transition: alert.transition)]
       }
     }
   }
-  Snapshot(open: opened, pending:)
+  Reconstruction(snapshot: Snapshot(open: opened, pending:), used_ids:, alert_count: alerts.len())
+}
+
+proc read_state(dir: Path) -> Result[Reconstruction, Error] {
+  if let Ok(state) = reconstruct_inner(dir) {
+    Ok(state)
+  } else {
+    fail "invalid or unreadable outbox"
+  }
 }
 
 ## Reconstruct a snapshot without writing journals or exposing invalid input in errors.
 export proc reconstruct(dir: Path) -> Result[Snapshot, Error] {
-  if let Ok(snapshot) = reconstruct_inner(dir) {
-    Ok(snapshot)
-  } else {
-    fail "invalid or unreadable outbox"
-  }
+  Ok(read_state(dir)?.snapshot)
 }
 
 ## Append a change to the local outbox.
@@ -86,8 +94,8 @@ export proc transition(dir: Path, condition: Str, failed: Bool, runner_delivery:
   guard dir.exists(follow_symlinks: false)? and dir.metadata()?.kind == "dir" else { fail "invalid outbox directory" }
   let lock = fs.lock(dir)?
   defer fs.unlock(lock)
-  let before = reconstruct(dir)?
-  return Ok() when (condition in before.open) == failed
+  let before = read_state(dir)?
+  return Ok() when (condition in before.snapshot.open) == failed
   fail "invalid alert time" unless valid_at(at)?
   let runner: Result[Runner, Error] = condition.require()
   let pending = runner_delivery and runner is Ok(_)
@@ -97,12 +105,12 @@ export proc transition(dir: Path, condition: Str, failed: Bool, runner_delivery:
   if pending {
     guard let value = id else { fail "missing alert id" }
     validate_delivery(DeliveryRecord(id: value, at:))?
+    fail "alert id already used" if value in before.used_ids
     delivery = .Pending
     record = {at, condition, transition: action, delivery, id: value}
   }
   let file = dir / "alerts.jsonl"
-  let rows = journal(file)?
-  fail "too many records" if rows.len() >= 10000
+  fail "too many records" if before.alert_count >= 10000
   let old_size = if file.exists(follow_symlinks: false)? { file.metadata()?.size } else { 0 }
   let size = (json.encode(record)? + "\n").byte_len()
   fail "outbox too large" if old_size > 4MiB - size

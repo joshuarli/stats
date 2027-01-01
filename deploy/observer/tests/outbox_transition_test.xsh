@@ -14,17 +14,26 @@ const RealDate = Date;
 globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : ['2024-01-01T00:00:00.123Z'])); } };
 const events = [['health',true],['health',true],['smolrunners',true],['smolrunners',true],['smolrunners-worker',true],['health',false],['smolrunners',false],['smolrunners',false],['health',true]];
 const out = [];
+const ids = ['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','cccccccc-cccc-cccc-cccc-cccccccccccc'];
+const seen = new Map();
+const stable = id => { if (!seen.has(id)) seen.set(id, ids[seen.size]); return seen.get(id); };
 for (const [name,failed] of events) {
   const box = new Outbox(dir, enabled);
   box.transition(name,failed);
   const fresh = new Outbox(dir, enabled);
-  const rows = readFileSync(dir + '/alerts.jsonl','utf8').trim().split('\n').map(JSON.parse).map(x => x.id ? {...x,id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'} : x);
-  out.push({open:[...fresh.open], pending:fresh.pending.map(x=>({id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',at:x.at,condition:x.condition,transition:x.transition})), rows});
+  const rows = readFileSync(dir + '/alerts.jsonl','utf8').trim().split('\n').map(JSON.parse).map(x => x.id ? {...x,id:stable(x.id)} : x);
+  out.push({open:[...fresh.open], pending:fresh.pending.map(x=>({id:stable(x.id),at:x.at,condition:x.condition,transition:x.transition})), rows});
 }
 console.log(JSON.stringify(out));
 """
 
 type Event = {condition: Str, failed: Bool}
+const CHILD = r"""
+use outbox_state as outbox
+cli main(dir: Path, condition: Str) {
+  outbox.transition(dir, condition, true, true, "2024-01-01T00:00:00.123Z", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")?
+}
+"""
 
 proc replay(ctx: TestContext, enabled: Bool) {
   let root = test.temp_dir(ctx, name: if enabled { "outbox-pending" } else { "outbox-local" })?
@@ -33,9 +42,12 @@ proc replay(ctx: TestContext, enabled: Bool) {
   node_dir.mkdir()?
   xsh_dir.mkdir()?
   let flag = if enabled { "true" } else { "false" }
-  let reference = run.capture --text --timeout=10s node --input-type=module -e $NODE $node_dir $flag
-  assert reference.status.ok, reference.stderr
-  let expected = json.decode(reference.stdout)?.require(List[Any])?
+  let node = process.which("node")?
+  let xsh = process.which("xsh")?
+  let clean_env = {PATH: env.get("PATH")?}
+  let reference = process.capture(process.command_argv(node, [node.display(), "--input-type=module", "-e", NODE, node_dir.display(), flag], env: clean_env, env_clear: true, timeout: 10s))?
+  assert reference.status.ok, (reference.stderr as Str)
+  let expected = json.decode(reference.stdout.utf8()?)?.require(List[Any])?
   let events: List[Event] = [
     {condition: "health", failed: true}, {condition: "health", failed: true},
     {condition: "smolrunners", failed: true}, {condition: "smolrunners", failed: true},
@@ -43,12 +55,14 @@ proc replay(ctx: TestContext, enabled: Bool) {
     {condition: "smolrunners", failed: false}, {condition: "smolrunners", failed: false},
     {condition: "health", failed: true},
   ]
+  let ids = [ID, ID, ID, ID, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", ID, "cccccccc-cccc-cccc-cccc-cccccccccccc", ID, ID]
   var actual: List[Any] = []
-  for event in events {
-    outbox.transition(xsh_dir, event.condition, event.failed, enabled, DATE, ID)?
-    let readback = run.capture --text --timeout=5s xsh deploy/observer/outbox.xsh -- $xsh_dir
+  for i in range(events.len()) {
+    let event = events[i]
+    outbox.transition(xsh_dir, event.condition, event.failed, enabled, DATE, ids[i])?
+    let readback = process.capture(process.command_argv(xsh, [xsh.display(), "deploy/observer/outbox.xsh", "--", xsh_dir.display()], env: clean_env, env_clear: true, timeout: 5s))?
     assert readback.status.ok
-    let snapshot = json.decode(readback.stdout)?.require(Snapshot)?
+    let snapshot = json.decode(readback.stdout.utf8()?)?.require(Snapshot)?
     let lines = (xsh_dir / "alerts.jsonl").read_text()?.split("\n")
     let rows: List[Any] = collect { for line in lines { if !line.is_empty() { yield json.decode(line)? } } }
     actual += [{open: snapshot.open, pending: snapshot.pending, rows}]
@@ -56,7 +70,7 @@ proc replay(ctx: TestContext, enabled: Bool) {
   assert json.encode(actual)? == json.encode(expected)?
 }
 
-test transitions_match_node_and_restart [fs, process, net, time, error] { |ctx|
+test transitions_match_node_and_restart [fs, process, env, net, time, error] { |ctx|
   replay(ctx, false)?
   replay(ctx, true)?
 }
@@ -92,4 +106,40 @@ test delivered_alerts_stay_cleared_after_new_transition [fs, process, net, time,
   assert snapshot.open.is_empty()
   assert snapshot.pending.len() == 1
   assert snapshot.pending[0].id == "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+}
+
+test reused_pending_or_delivered_ids_never_append [fs, process, net, time, error] { |ctx|
+  let root = test.temp_dir(ctx, name: "outbox-duplicate-id")?
+  let alerts = root / "alerts.jsonl"
+  let receipts = root / "runner-delivered.jsonl"
+  let receipt_only = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+  outbox.transition(root, "smolrunners", true, true, DATE, ID)?
+  let original = alerts.read_text()?
+  let original_state = outbox.reconstruct(root)?
+  outbox.transition(root, "smolrunners", true, true, "invalid", ID)?
+  assert outbox.transition(root, "smolrunners-worker", true, true, DATE, ID) is Err(_)
+  assert alerts.read_text()? == original and outbox.reconstruct(root)? == original_state
+  let delivered = json.encode({id: ID, at: DATE})? + "\n" + json.encode({id: receipt_only, at: DATE})? + "\n"
+  receipts.write(delivered)?
+  let delivered_state = outbox.reconstruct(root)?
+  assert outbox.transition(root, "smolrunners-worker", true, true, DATE, ID) is Err(_)
+  assert outbox.transition(root, "smolrunners-worker", true, true, DATE, receipt_only) is Err(_)
+  assert alerts.read_text()? == original and receipts.read_text()? == delivered
+  assert outbox.reconstruct(root)? == delivered_state
+}
+
+test simultaneous_reuse_appends_only_once [fs, process, env, net, time, error] { |ctx|
+  let root = test.temp_dir(ctx, name: "outbox-concurrent-id")?
+  let script = root / "child.xsh"
+  script.write(CHILD)?
+  let xsh = process.which("xsh")?
+  let clean_env = {PATH: env.get("PATH")?}
+  let first = process.spawn_duplex(process.command_argv(xsh, [xsh.display(), script.display(), "--", root.display(), "smolrunners"], env: clean_env, env_clear: true), lifetime: 10s)?
+  let second = process.spawn_duplex(process.command_argv(xsh, [xsh.display(), script.display(), "--", root.display(), "smolrunners-worker"], env: clean_env, env_clear: true), lifetime: 10s)?
+  let a = wait first?
+  let b = wait second?
+  assert a.ok != b.ok
+  let result = outbox.reconstruct(root)?
+  assert result.open.len() == 1 and result.pending.len() == 1
+  assert result.pending[0].id == ID
 }
