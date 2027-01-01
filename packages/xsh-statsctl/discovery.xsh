@@ -1,5 +1,6 @@
 ##! Bounded, read-only project and host discovery through the local proxy.
 use deployments
+use check_hosts
 use host_use
 use hosts
 use projects
@@ -9,7 +10,7 @@ use services
 ## Supported trailing usage windows.
 export enum WindowRange { Hour, SixHours, Day, Week, Month }
 ## Read-only commands supported by the authenticated proxy.
-export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Services, ServicesUsage(WindowRange) }
+export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?) }
 enum Fetch { Data(Any), Failure(Str, Str, Int) }
 type Recent = {hosts: List[Map[Any]], cut: Bool}
 
@@ -30,6 +31,7 @@ pure command_name(query: Query) -> Str {
     Deployments(_) => "deployments"
     Services => "services"
     ServicesUsage(_) => "services usage"
+    CheckHosts(_, _) => "check hosts"
   }
 }
 
@@ -57,6 +59,7 @@ export pure resource(query: Query) -> Str {
     Deployments(project) => f"/api/v1/projects/{project}/deployments"
     Services => "/api/v1/services"
     ServicesUsage(_) => "/api/v1/services"
+    CheckHosts(_, _) => "/api/v1/hosts"
     Retired(name, limit, before) => {
       let params: List[Str] = collect {
         if let value = name { yield "name=" + encode_query(value) }
@@ -75,7 +78,7 @@ proc envelope(origin: Str, command: Str) -> Map[Any] {
 }
 
 proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, Error] {
-  if cli.query is Services or cli.query is ServicesUsage(_) {
+  if cli.query is Services or cli.query is ServicesUsage(_) or cli.query is CheckHosts(_, _) {
     if cli.machine { print (json.encode(envelope(cli.origin, command_name(cli.query)).set("error", {code: code, message: message}))?) }
     eprint f"statsctl: {message}"
     return Ok(status)
@@ -86,6 +89,13 @@ proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, E
     eprint $message
   }
   Ok(status)
+}
+
+## Report an invalid check hosts option.
+export proc check_usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
+  if machine { print (json.encode(envelope(origin, "check hosts").set("error", {code: "usage", message: message}))?) }
+  eprint f"statsctl: {message}"
+  Ok(2)
 }
 
 ## Report a command option error in the statsctl output format.
@@ -184,6 +194,7 @@ export proc read(cli: Request) -> Result[Int, Error] {
     Data(value) => value
     Failure(code, message, status) => { return reject(cli, code, message, status) }
   }
+  if let CheckHosts(names, age) = cli.query { return check_roster(cli, data, names, age) }
   if let Deployments(project) = cli.query {
     let rendered = match deployments.render(data, project, cli.machine, time.now()) {
       Ok(value) => value
@@ -214,6 +225,7 @@ export proc read(cli: Request) -> Result[Int, Error] {
     Deployments(_) => { fail "unreachable deployment request" }
     Services => { fail "unreachable services request" }
     ServicesUsage(_) => { fail "unreachable service usage request" }
+    CheckHosts(_, _) => { fail "unreachable host check request" }
   }
   guard let payload = result_data else {
     return reject(cli, "contract", f"{path} did not match the telemetry contract", 4)
@@ -221,6 +233,51 @@ export proc read(cli: Request) -> Result[Int, Error] {
   return window(cli, payload) when cli.query is Window(_, _)
   if cli.machine { print (json.encode(envelope(origin, command).set("payload", payload))?) }
   Ok(0)
+}
+
+proc check_roster(cli: Request, data: Any, names: List[Str], age: Int?) -> Result[Int, Error] {
+  let roster = match check_hosts.decode(data) {
+    Ok(value) => value
+    Err(check_hosts.CheckError.Invalid {message: message}) => { return reject(cli, "contract", f"/api/v1/hosts did not match the telemetry contract: {message}", 4) }
+    Err(problem) => { return Err(problem) }
+  }
+  let now = time.now()
+  var reports: List[check_hosts.Report] = []
+  for name in names {
+    var report = check_hosts.judge(name, roster, age, now)
+    if report.state is .Missing and roster.retired > 0 {
+      let path = resource(.Retired(name, 1, null))
+      let response = fetch(cli.origin, path)?
+      let raw = match response {
+        Data(value) => value
+        Failure(code, message, status) => { return reject(cli, code, message, status) }
+      }
+      let items = match check_hosts.retired_page(raw) {
+        Ok(value) => value
+        Err(check_hosts.CheckError.Invalid {message: message}) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4) }
+        Err(problem) => { return Err(problem) }
+      }
+      if !items.is_empty() {
+        report = check_hosts.Report(name:, state: .Retired, last: items[0], max_age: null)
+      }
+    }
+    reports += [report]
+  }
+  let warnings = check_hosts.warnings(names, roster)?
+  let entries: List[Map[Any]] = collect {
+    for report in reports {
+      var row: Map[Any] = {name: report.name, state: check_hosts.state_text(report.state), lastReceivedAtMs: report.last}
+      if let maximum = report.max_age { row = row.set("maxAgeMs", maximum) }
+      yield row
+    }
+  }
+  if cli.machine {
+    print (json.encode(envelope(cli.origin, "check hosts").set("warnings", warnings).set("payload", {maxAgeMs: age ?? 120000, hosts: entries}))?)
+  } else {
+    check_hosts.render(reports)?
+    for warning in warnings { eprint f"statsctl: warning {warning.code}: {warning.message}" }
+  }
+  Ok(if [report for report in reports if report.state != .Reporting].is_empty() { 0 } else { 7 })
 }
 
 proc service_window(cli: Request, data: Any, range: WindowRange, now: Int) -> Result[Int, Error] {
