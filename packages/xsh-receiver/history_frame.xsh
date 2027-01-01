@@ -1,12 +1,17 @@
 ##! STC1 host history frames in the order expected by the Stats client.
 
-## Numeric values with an optional validity mask.
+## Values are pre-rounded; columns follow the production schema order.
 export type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 
 ## One device's sampled columns.
 export type Series = {id: Str, name: Str?, columns: List[Column]}
 ## The longest series determines the sampling step for the whole family.
 export type Group = {step_ms: Int, series: List[Series]}
+## Device families included after summary in a dashboard bundle.
+export type Fleet = {disks: Group, nets: Group, filesystems: Group}
+
+type Axis = {values: Bytes, index: Int}
+type Family = {kind: Str, step_ms: Int, series: List[Series]}
 
 pure encode_column(item: Column) -> Result[Bytes, Error] {
   var chunks = []
@@ -34,8 +39,83 @@ pure encode_column(item: Column) -> Result[Bytes, Error] {
   Ok(bytes.concat(chunks))
 }
 
-## Encode the summary columns for one host and time window.
-export pure summary(host_id: Str, range: Str, from_ms: Int, to_ms: Int, resolution_text: Str, step: Int, columns: List[Column]) -> Result[Bytes, Error] {
+pure bundle(host_id: Str, range: Str, from_ms: Int, to_ms: Int, resolution_text: Str, step: Int, columns: List[Column], fleet: Fleet) -> Result[Bytes, Error] {
+  let families = [Family("summary", step, [Series(id: "", name: null, columns:)]), Family("disks", fleet.disks.step_ms, fleet.disks.series), Family("nets", fleet.nets.step_ms, fleet.nets.series), Family("filesystems", fleet.filesystems.step_ms, fleet.filesystems.series)]
+  let host_json = json.encode(host_id)?
+  var entries = []
+  var tables = []
+  var payload = []
+  var payload_size = 0
+  var axes: List[Axis] = []
+  var column_index = 0
+  for family in families {
+    var series = []
+    for item in family.series {
+      let table_index = tables.len()
+      fail "too many tables" when table_index >= 16384
+      let series_meta = if family.kind == "summary" { "{}" } else {
+        let id = json.encode(item.id)?
+        if let name = item.name { f"""{{"id":{id},"name":{json.encode(name)?}}}""" } else { f"""{{"id":{id}}}""" }
+      }
+      series += [f"""{{"metadata":{series_meta},"table":"{table_index}"}}"""]
+      let count = if item.columns.is_empty() { 0 } else { item.columns[0].values.len() }
+      fail "too many rows" when count > 16384
+      var descriptors = []
+      var names = []
+      for column in item.columns {
+        fail "mismatched column length" when column.values.len() != count
+        var found = false
+        var nullable = false
+        for value in column.values {
+          if value == null { nullable = true } else { found = true }
+        }
+        continue unless found
+        fail "invalid column name" when column.name == "" or column.name in names
+        names += [column.name]
+        fail "too many columns" when column_index >= 131072
+        let name = json.encode(column.name)?
+        let wire_type = if column.is_byte { "u8" } else { "f64" }
+        var reference = null
+        if column.name == "atMs" and !column.is_byte {
+          let values = bytes.concat(collect { for value in column.values { yield bytes.pack_float(value ?? 0.0, "binary64", "little")? } })
+          for axis in axes { if axis.values == values { reference = axis.index; break } }
+          if reference == null { axes += [Axis(values:, index: column_index)] }
+        }
+        if let previous = reference {
+          descriptors += [f"""{{"name":{name},"type":"{wire_type}","ref":{previous}}}"""]
+        } else {
+          let null_text = if nullable { "true" } else { "false" }
+          descriptors += [f"""{{"name":{name},"type":"{wire_type}","nullable":{null_text}}}"""]
+          let data = encode_column(column)?
+          payload_size += data.len()
+          fail "frame too large" when payload_size > 33554432
+          payload += [data]
+        }
+        column_index += 1
+      }
+      let fields = descriptors.join(",")
+      tables += [f"""{{"name":"{table_index}","rows":{count},"columns":[{fields}]}}"""]
+    }
+    let kind = family.kind
+    let form = if kind == "summary" { "points" } else { "series" }
+    let series_json = series.join(",")
+    let family_step = family.step_ms
+    entries += [f"""{{"name":"{kind}","node":{{"form":"{form}","metadata":{{"hostId":{host_json},"range":"{range}","kind":"{kind}","fromMs":{from_ms},"toMs":{to_ms},"resolution":"{resolution_text}","stepMs":{family_step}}},"series":[{series_json}]}}}}"""]
+  }
+  let entry_json = entries.join(",")
+  let table_json = tables.join(",")
+  let meta = f"""{{"metadata":{{"format":"stats-history","node":{{"form":"bundle","metadata":{{"hostId":{host_json}}},"entries":[{entry_json}]}}}},"tables":[{table_json}]}}"""
+  let metadata = bytes.from_text(meta)
+  let padding = (8 - (16 + metadata.len()) % 8) % 8
+  let body = bytes.concat(payload)
+  let length = 16 + metadata.len() + padding + body.len()
+  fail "frame too large" if length > 33554432 or metadata.len() > 4194304
+  bytes.concat([b"STC1", bytes.pack_le(1, 2)?, bytes.zero(2)?, bytes.pack_le(metadata.len(), 4)?, bytes.pack_le(length, 4)?, metadata, bytes.zero(padding)?, body])
+}
+
+## Encode a summary, or a summary and three device families as one bundle.
+export pure summary(host_id: Str, range: Str, from_ms: Int, to_ms: Int, resolution_text: Str, step: Int, columns: List[Column], fleet: Fleet? = null) -> Result[Bytes, Error] {
+  if let devices = fleet { return bundle(host_id, range, from_ms, to_ms, resolution_text, step, columns, devices) }
   var descriptors = []
   var payload = []
   for item in columns {
