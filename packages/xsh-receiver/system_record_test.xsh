@@ -46,7 +46,7 @@ test malformed_records_match_node_rejection [fs, process, error] { |ctx|
     bytes.from_ints([0, 129, 0, 97])?,
   ]
   let valid = bytes.from_ints([0, 1, 97, 1, 98, 1, 107, 1, 120, 1])?
-  path_value.write(bytes.concat([original[..39], valid, original[140..]]))?
+  path_value.write(bytes.concat([original[..39], valid, original[140..]]))
   let actual = system_record.decode(valid, 0)?
   let node_text = run.text node --input-type=module -e $NODE $path_value
   let node = json.decode(node_text)?.require(NodeSystem)?
@@ -55,7 +55,7 @@ test malformed_records_match_node_rejection [fs, process, error] { |ctx|
   for i in range(invalid.len()) {
     let record = invalid[i]
     assert system_record.decode(record, 0) is Err(_)
-    path_value.write(bytes.concat([original[..39], record, original[140..]]))?
+    path_value.write(bytes.concat([original[..39], record, original[140..]]))
     let result = run.text node --input-type=module -e $NODE_CODE $path_value
     assert result == codes[i]
   }
