@@ -18,6 +18,8 @@ enum Pressure { Normal, Warn, Critical }
 type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?, psi: psi_metrics.Psi?, filesystems: List[filesystem_metrics.Filesystem]?, block: block_metrics.Block?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, services: List[service_metrics.Service]?, unavailable: List[group_mask.Group]?}
 type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?}
 type Column = {name: Str, is_byte: Bool, values: List[Float?]}
+## Raw history ranges supported by the receiver.
+export enum Range { Hour, SixHours }
 
 pure number(value: Str, total: Float) -> Result[Float, Error] {
   let share = value as Float / total * 100.0
@@ -73,11 +75,13 @@ pure encode_column(item: Column) -> Result[Bytes, Error] {
   Ok(bytes.concat(chunks))
 }
 
-## Reads a one-hour summary frame for supported fields from a migrated disposable database.
-export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, Error] {
-  fail "invalid clock" if now_ms < 3600000
+## Reads a raw summary frame for supported fields from a migrated disposable database.
+export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .Hour) -> Result[Bytes, Error] {
+  let span = match range { Hour => 3600000, SixHours => 21600000 }
+  let label = match range { Hour => "1h", SixHours => "6h" }
+  fail "invalid clock" if now_ms < span
   let to_ms = now_ms / 15000 * 15000
-  let from_ms = to_ms - 3600000
+  let from_ms = to_ms - span
   let loaded = with db = sqlite.open(database, mode: .ReadOnly)? {
     let hosts = sqlite.rows(db, "SELECT collection FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
     fail "host not found" if hosts.len() != 1
@@ -294,7 +298,7 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
   let fields = descriptors.join(",")
   let count = ats.len()
   let step = interval * stride
-  let meta = f"""{{"metadata":{{"format":"stats-history","node":{{"form":"points","metadata":{{"hostId":{host_json},"range":"1h","kind":"summary","fromMs":{from_ms},"toMs":{to_ms},"resolution":"raw","stepMs":{step}}},"series":[{{"metadata":{{}},"table":"0"}}]}}}},"tables":[{{"name":"0","rows":{count},"columns":[{fields}]}}]}}"""
+  let meta = f"""{{"metadata":{{"format":"stats-history","node":{{"form":"points","metadata":{{"hostId":{host_json},"range":"{label}","kind":"summary","fromMs":{from_ms},"toMs":{to_ms},"resolution":"raw","stepMs":{step}}},"series":[{{"metadata":{{}},"table":"0"}}]}}}},"tables":[{{"name":"0","rows":{count},"columns":[{fields}]}}]}}"""
   let metadata = bytes.from_text(meta)
   let padding = (8 - (16 + metadata.len()) % 8) % 8
   let body = bytes.concat(payload)
