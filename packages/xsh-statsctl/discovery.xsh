@@ -1,5 +1,6 @@
 ##! Bounded, read-only project and host discovery through the local proxy.
 use deployments
+use compare
 use check_hosts
 use host_use
 use hosts
@@ -10,7 +11,7 @@ use services
 ## Supported trailing usage windows.
 export enum WindowRange { Hour, SixHours, Day, Week, Month }
 ## Read-only commands supported by the authenticated proxy.
-export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?) }
+export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?) }
 enum Fetch { Data(Any), Failure(Str, Str, Int) }
 type Recent = {hosts: List[Map[Any]], cut: Bool}
 
@@ -29,6 +30,7 @@ pure command_name(query: Query) -> Str {
     Retired(_, _, _) => "hosts"
     Window(_, _) => "hosts"
     Deployments(_) => "deployments"
+    Compare(_, _, _) => "compare"
     Services => "services"
     ServicesUsage(_) => "services usage"
     CheckHosts(_, _) => "check hosts"
@@ -57,6 +59,7 @@ export pure resource(query: Query) -> Str {
     Hosts(_) => "/api/v1/hosts"
     Window(_, _) => "/api/v1/hosts"
     Deployments(project) => f"/api/v1/projects/{project}/deployments"
+    Compare(project, id, window) => f"/api/v1/projects/{project}/deployments/{id}/comparison?window={compare.window_text(window)}"
     Services => "/api/v1/services"
     ServicesUsage(_) => "/api/v1/services"
     CheckHosts(_, _) => "/api/v1/hosts"
@@ -78,7 +81,7 @@ proc envelope(origin: Str, command: Str) -> Map[Any] {
 }
 
 proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, Error] {
-  if cli.query is Services or cli.query is ServicesUsage(_) or cli.query is CheckHosts(_, _) {
+  if cli.query is Services or cli.query is ServicesUsage(_) or cli.query is CheckHosts(_, _) or cli.query is Compare(_, _, _) {
     if cli.machine { print (json.encode(envelope(cli.origin, command_name(cli.query)).set("error", {code: code, message: message}))?) }
     eprint f"statsctl: {message}"
     return Ok(status)
@@ -115,6 +118,13 @@ export proc services_usage_error(origin: Str, machine: Bool, message: Str) -> Re
 ## Report a deployment option error in the statsctl output format.
 export proc deployment_usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
   if machine { print (json.encode(envelope(origin, "deployments").set("error", {code: "usage", message: message}))?) }
+  eprint f"statsctl: {message}"
+  Ok(2)
+}
+
+## Report an invalid comparison option.
+export proc compare_usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
+  if machine { print (json.encode(envelope(origin, "compare").set("error", {code: "usage", message: message}))?) }
   eprint f"statsctl: {message}"
   Ok(2)
 }
@@ -185,6 +195,7 @@ pure recent_hosts(page: Map[Any], start: Int) -> Result[Recent, Error] {
 
 ## Read one discovery resource, preserving the statsctl exit and output conventions.
 export proc read(cli: Request) -> Result[Int, Error] {
+  if let Compare(project, requested, span) = cli.query { return read_compare(cli, project, requested, span) }
   let origin = cli.origin
   let command = command_name(cli.query)
   let path = resource(cli.query)
@@ -223,6 +234,7 @@ export proc read(cli: Request) -> Result[Int, Error] {
     Retired(_, _, _) => hosts.render(data, cli.machine, null, true)
     Window(name, _) => hosts.render(data, true, name, false)
     Deployments(_) => { fail "unreachable deployment request" }
+    Compare(_, _, _) => { fail "unreachable comparison request" }
     Services => { fail "unreachable services request" }
     ServicesUsage(_) => { fail "unreachable service usage request" }
     CheckHosts(_, _) => { fail "unreachable host check request" }
@@ -232,6 +244,39 @@ export proc read(cli: Request) -> Result[Int, Error] {
   }
   return window(cli, payload) when cli.query is Window(_, _)
   if cli.machine { print (json.encode(envelope(origin, command).set("payload", payload))?) }
+  Ok(0)
+}
+
+proc read_compare(cli: Request, project: Str, requested: Str, span: compare.Window) -> Result[Int, Error] {
+  var id = requested
+  var versions: List[Str] = []
+  if requested == "latest" {
+    let path = resource(.Deployments(project))
+    let fetched = fetch(cli.origin, path)?
+    let data = match fetched { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
+    let history = match deployments.render(data, project, true, time.now()) {
+      Ok(value) => value
+      Err(deployments.DeploymentError.Invalid {message: message}) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4) }
+      Err(error) => { return Err(error) }
+    }
+    let entries = history.payload.get("deployments")?.require(List[Map[Any]])?
+    if entries.is_empty() { return reject(cli, "no_deployments", f"no deployments are recorded for {project}", 4) }
+    id = entries[0].get("id")?.require(Str)?
+    let selected = entries[0].get("versions")?.require(List[Map[Any]])?
+    versions = [item.get("id")?.require(Str)? for item in selected]
+  }
+  let path = resource(.Compare(project, id, span))
+  let fetched = fetch(cli.origin, path)?
+  let data = match fetched { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
+  let rendered = match compare.render(data, requested, id, compare.window_text(span), versions) {
+    Ok(value) => value
+    Err(compare.CompareError.Invalid {message: message}) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4) }
+    Err(error) => { return Err(error) }
+  }
+  if cli.machine {
+    let result = envelope(cli.origin, "compare").set("project", project).set("windows", rendered.windows).set("identities", rendered.identities).set("payload", rendered.payload)
+    print (json.encode(result)?)
+  } else { for line in rendered.text { print $line } }
   Ok(0)
 }
 
