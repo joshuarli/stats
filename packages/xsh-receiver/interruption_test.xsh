@@ -46,7 +46,7 @@ proc interrupted(database: Path, xsh: Path) {
   let listener = net.listen("127.0.0.1", 0)?
   let journal = fp"{database}-journal"
   assert !journal.exists()?
-  let argv = [xsh.display(), "packages/xsh-receiver/fixtures/interrupted_writer.xsh", "--", database.display(), f"{listener.port}"]
+  let argv = [xsh.display(), "fixtures/v2/receiver/interrupted_writer.xsh", "--", database.display(), f"{listener.port}"]
   let command = process.command_argv(xsh, argv, env: {XSH_MODULE_PATH: "packages/xsh-receiver"})
   with probe = fs.open_file(database, writable: false)? {
     with reader = sqlite.open(database, mode: .ReadOnly)? {

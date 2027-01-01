@@ -24,18 +24,24 @@ pure problem(status: Int, code: ProblemCode, message: Str, retry_after_seconds: 
   Ok(transport.Response(status:, retry_after_seconds:, media: "application/json", body: bytes.from_text(body)))
 }
 
-proc ingest(request: transport.Request, database: Path, now_ms: Int, tally: SqliteDb?) -> Result[Handled, Error] {
-  let media = (request.content_type ?? "").split(";")[0].trim().lower()
-  let encoding = (request.encoding ?? "identity").trim().lower()
-  let input_bytes = if request.method == "POST" and media == "application/vnd.stats.ingest.v2" and encoding == "identity" { request.body.len() } else { 0 }
+enum IngestBody { WrongMethod, WrongMedia, Encoded, Identity }
+
+pure classify(request: transport.Request) -> IngestBody {
+  return WrongMethod when request.method != "POST"
+  return WrongMedia when (request.content_type ?? "").split(";")[0].trim().lower() != "application/vnd.stats.ingest.v2"
+  return Encoded when (request.encoding ?? "identity").trim().lower() != "identity"
+  Identity
+}
+
+proc ingest(request: transport.Request, database: Path, now_ms: Int, tally: SqliteDb, content: IngestBody, input_bytes: Int) -> Result[Handled, Error] {
   let work: Result[operation.Work, Error] = Ok(operation.empty(input_bytes))
-  guard request.method == "POST" else { return Handled(response: problem(405, .InvalidRequest, "POST required")?, work:) }
+  if content == .WrongMethod { return Handled(response: problem(405, .InvalidRequest, "POST required")?, work:) }
   let header = request.authorization ?? ""
   if !HOST_TOKEN.matches(header) { return Handled(response: problem(401, .Unauthorized, "a host bearer token is required")?, work:) }
-  if media != "application/vnd.stats.ingest.v2" {
+  if content == .WrongMedia {
     return Handled(response: problem(415, .InvalidRequest, "application/vnd.stats.ingest.v2 required")?, work:)
   }
-  if encoding != "identity" {
+  if content == .Encoded {
     return Handled(response: problem(415, .InvalidRequest, "content encodings are not accepted")?, work:)
   }
   let batch = match wire.decode(request.body) {
@@ -64,9 +70,8 @@ proc ingest(request: transport.Request, database: Path, now_ms: Int, tally: Sqli
   Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.ingest-ack.v2", body:), work: Ok(completed))
 }
 
-proc handle(request: transport.Request, database: Path, secret: Str, now_ms: Int, tally: SqliteDb?) -> Result[Handled, Error] {
-  return ingest(request, database, now_ms, tally) when request.target == INGEST
-  if !gateway.authorized(request, secret) {
+proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int) -> Result[Handled, Error] {
+  guard gateway.authorized(request, secret) else {
     return Handled(response: problem(401, .Unauthorized, "gateway identity is required")?, work: null)
   }
   if request.method == "GET" and request.target.starts_with(HOSTS) and request.target.ends_with(SUMMARY) {
@@ -93,14 +98,13 @@ export proc serve_observed(connection: TcpConnection, database: Path, gateway_se
     let operation_started = started?
     with tally = sqlite.memory()? {
       meter.initialize(tally)
-      let result = handle(request?, database, gateway_secret, now_ms, tally)
+      let content = classify(request?)
+      let input_bytes = if content == .Identity { request?.body.len() } else { 0 }
+      let result = ingest(request?, database, now_ms, tally, content, input_bytes)
       let handled = if let Err(error) = result {
         let work: Result[operation.Work, Error]? = Err(error)
         Handled(response: problem(500, .Internal, "receiver failed")?, work:)
       } else { result? }
-      let media = (request?.content_type ?? "").split(";")[0].trim().lower()
-      let encoding = (request?.encoding ?? "identity").trim().lower()
-      let input_bytes = if request?.method == "POST" and media == "application/vnd.stats.ingest.v2" and encoding == "identity" { request?.body.len() } else { 0 }
       let measured = handled.work
       let work = if measured != null and measured is Ok(_) { measured? } else { {...operation.empty(input_bytes), received: meter.received(tally)?} }
       let rows = meter.snapshot(tally)?
@@ -115,7 +119,7 @@ export proc serve_observed(connection: TcpConnection, database: Path, gateway_se
   } else if request is Err(_) {
     Handled(response: problem(400, .InvalidRequest, "invalid request framing")?, work: null)
   } else {
-    let result = handle(request?, database, gateway_secret, now_ms, null)
+    let result = query(request?, database, gateway_secret, now_ms)
     if result is Err(_) {
       Handled(response: problem(500, .Internal, "receiver failed")?, work: null)
     } else { result? }

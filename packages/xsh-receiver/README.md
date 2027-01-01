@@ -22,6 +22,14 @@ all reads. `receiver.serve_observed` reports ingest work separately from
 response delivery. A client disconnect after commit can therefore leave
 a sample in the database. A retry must recognize the same sample.
 
+The `host.ingest` summary counts application SQL statements, including
+failed attempts. It counts changed rows including triggers and reports
+reads as zero, following the Node counter convention. A separate in-memory
+SQLite connection keeps those counts through rollback. The two receivers
+can issue different numbers of statements. XSH measures elapsed time from
+the start of request parsing through classification, before response
+delivery. These measurements do not establish performance parity.
+
 ## Compare with Node
 
 Run from the repository root with matching `xsh` and `xsht` on PATH and
@@ -41,8 +49,10 @@ synthetic hosts, loopback sockets and temporary databases. The Node control
 invokes the production installation core and codecs directly. It reads
 XSH writes and vice versa. The tests compare all checked-in STB2 frames,
 acknowledgements, rejection codes, stored rows, rollups, retries and
-summary frames. Separate cases abort writes and reopen the database.
+summary frames. On Linux a separate writer is stopped while a reader
+blocks its commit in rollback journal mode. Both receivers reopen the
+database and retry the interrupted batch. This does not cover WAL mode.
 
-Full service parity still needs SQL workload and timing observations, more
+Full service parity still needs equivalent workload measurements, more
 history queries, lifecycle coverage and a private shadow run before any
 change in routing. These tests require no deployed host tokens.

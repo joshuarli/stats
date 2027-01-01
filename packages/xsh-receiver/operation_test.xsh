@@ -45,7 +45,7 @@ test rejected_sample_response_keeps_json_codes {
       let reference = fixture.setup(node_root)?
       let reply = json.decode(node_control.call(.Send, reference, body.hex())?.utf8()?)?.require(NodeReply)?
       assert reply.status == 400
-      assert json.encode(json.decode(reply.text)?)? == json.encode(json.decode(response[end + 4..].utf8()?)?)?
+      assert json.encode(json.decode(reply.text)?)? == json.encode(json.decode(response[end + 4..] as Str)?)?
     }
   }
 }
