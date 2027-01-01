@@ -31,20 +31,20 @@ pure local(value: Topic) -> List[Option] {
   }
 }
 
-pure option_lines(options: List[Option]) -> Str {
+pure option_lines(specs: List[Option]) -> Str {
   var width = 0
   let labels = collect {
-    for option in options {
-      let suffix = match option.kind { Flag => "", Value(label) => " " + label, Required(label, _) => " " + label }
+    for option in specs {
+      let suffix = match option.kind { Flag => "", Value(label) | Required(label, _) => " " + label }
       yield option.flag + suffix
     }
   }
   for label in labels { if label.byte_len() > width { width = label.byte_len() } }
   let lines: List[Str] = collect {
-    for i in range(options.len()) {
+    for i in range(specs.len()) {
       let label = labels[i]
       let padding = "                                "[..width + 2 - label.byte_len()]
-      yield "  " + label + padding + options[i].description
+      yield "  " + label + padding + specs[i].description
     }
   }
   lines.join("\n")
@@ -52,7 +52,7 @@ pure option_lines(options: List[Option]) -> Str {
 
 pure topic(value: Str) -> Topic? {
   let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services]
-  for selected in topics { if descriptor(selected).name == value { return selected } }
+  for selected in topics { return selected when descriptor(selected).name == value }
   null
 }
 
@@ -60,7 +60,7 @@ pure topic_name(value: Topic) -> Str {
   match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Services => "services" }
 }
 
-pure descriptor(value: Topic) -> CommandSpec { CommandSpec(topic: value, name: topic_name(value), options: local(value)) }
+pure descriptor(value: Topic) -> CommandSpec { CommandSpec(value, topic_name(value), local(value)) }
 
 pure section_base(value: Topic) -> Str {
   match value {
@@ -97,12 +97,12 @@ targets: authenticated loopback proxy"""
 }
 
 pure section(value: Topic) -> Str {
-  let command = descriptor(value)
-  let options = command.options
-  let required: List[Str] = collect { for option in options { if let Required(label, _) = option.kind { yield option.flag + " " + label } } }
-  let suffix = if !required.is_empty() { " " + required.join(" ") } else if !options.is_empty() { " [options]" } else { "" }
-  var output = "usage: statsctl " + command.name + suffix + "\n\n" + section_base(command.topic)
-  if !options.is_empty() { output += "\n\noptions:\n" + option_lines(options) }
+  let spec = descriptor(value)
+  let option_specs = spec.options
+  let required: List[Str] = collect { for option in option_specs { if let Required(label, _) = option.kind { yield option.flag + " " + label } } }
+  let suffix = if !required.is_empty() { " " + required.join(" ") } else if !option_specs.is_empty() { " [options]" } else { "" }
+  var output = "usage: statsctl " + spec.name + suffix + "\n\n" + section_base(spec.topic)
+  if !option_specs.is_empty() { output += "\n\noptions:\n" + option_lines(option_specs) }
   if value is Hosts { output += "\n\noption rules (violations exit 2):\n  choose at most one of --window, --retired" }
   output
 }
@@ -147,9 +147,9 @@ exit codes:
 }
 
 pure examples(value: Topic) -> Str {
-  let command = descriptor(value)
-  let name = command.name
-  let arguments: List[Str] = collect { for option in command.options + common() { if let Required(_, example) = option.kind { yield option.flag + " " + example } } }
+  let spec = descriptor(value)
+  let name = spec.name
+  let arguments: List[Str] = collect { for option in spec.options + common() { if let Required(_, example) = option.kind { yield option.flag + " " + example } } }
   f"examples:\n  statsctl {name} {arguments.join(" ")}"
 }
 
@@ -174,7 +174,7 @@ pure constraints(value: Topic) -> Str {
 
 pure command_text(value: Topic) -> Str { section(value) + "\n\n" + options() + constraints(value) + "\n\n" + examples(value) + "\n\nRun `statsctl --help` for all supported commands.\n\n" + limitations(value) }
 
-proc invalid(command: Str, message: Str, machine: Bool, help_only: Bool = true) -> Result[Int, Error] {
+proc invalid(command: Str, message: Str, machine: Bool, help_only = true) -> Result[Int, Error] {
   eprint f"statsctl: {message}"
   if machine {
     let origin = if help_only { null } else { "https://stats.17166969.xyz" }
@@ -201,7 +201,7 @@ export proc legacy_error(arguments: List[Str]) -> Result[Int, Error] {
   invalid(first, f"unknown command {first}\nrun `statsctl --help` for the command list", machine, help_only: false)
 }
 
-proc command(selected: Topic, arguments: List[Str], global_only: Bool = false) -> Result[Decision, Error] {
+proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -> Result[Decision, Error] {
   let declaration = descriptor(selected)
   let command = if global_only { "help" } else { declaration.name }
   let machine_requested = "--json" in arguments
@@ -214,14 +214,14 @@ proc command(selected: Topic, arguments: List[Str], global_only: Bool = false) -
     if argument in help_flags or argument in help_aliases { help_requested = true }
   }
   var seen: List[Key] = []
-  var name: Str? = null
-  var project: Str? = null
-  var origin: Str? = null
+  var name = null
+  var project = null
+  var origin = null
   var machine = false
   var retired = false
-  var limit: Str? = null
-  var before: Str? = null
-  var window: Str? = null
+  var limit = null
+  var before = null
+  var window = null
   var positional = false
   var i = 1
   while i < arguments.len() {
@@ -241,7 +241,7 @@ proc command(selected: Topic, arguments: List[Str], global_only: Bool = false) -
     let flag = option.flag
     if option.key in seen { return Ok(.Handled(invalid(command, f"Option '{option.flag}' cannot be repeated", machine_requested, help_only: help_requested)?)) }
     seen += [option.key]
-    var value: Str? = null
+    var value = null
     if option.kind is Flag {
       if parts.len() > 1 { return Ok(.Handled(invalid(command, f"Option '{parts[0]}' does not take an argument\nrun `statsctl help {command}` for the options of this command", machine_requested, help_only: help_requested)?)) }
     } else if parts.len() > 1 {
@@ -274,14 +274,14 @@ proc command(selected: Topic, arguments: List[Str], global_only: Bool = false) -
       return Ok(.Handled(invalid(command, f"missing required option {option.flag}", machine_requested, help_only: false)?))
     }
   }
-  Ok(.Run(Input(topic: selected, name: name, project: project, origin: origin, machine: machine, retired: retired, limit: limit, before: before, window: window)))
+  Ok(.Run(Input(topic: selected, name:, project:, origin:, machine:, retired:, limit:, before:, window:)))
 }
 
 ## Parse supported commands and handle help before connecting.
 export proc dispatch(arguments: List[Str]) -> Result[Decision, Error] {
   if arguments.is_empty() or arguments == ["-h"] or arguments == ["--help"] or arguments == ["help"] { print (global()); return Ok(.Handled(0)) }
   if arguments[0].starts_with("-") and ("--help" in arguments or "-h" in arguments) {
-    return command(.Projects, ["projects", @arguments], global_only: true)
+    return parse_command(.Projects, ["projects", @arguments], global_only: true)
   }
   if !arguments.is_empty() and arguments[0] == "help" {
     let name = arguments[1..].join(" ")
@@ -290,6 +290,6 @@ export proc dispatch(arguments: List[Str]) -> Result[Decision, Error] {
     print (command_text(selected))
     return Ok(.Handled(0))
   }
-  if let selected = topic(arguments[0]) { return command(selected, arguments) }
+  if let selected = topic(arguments[0]) { return parse_command(selected, arguments) }
   Ok(.Legacy)
 }
