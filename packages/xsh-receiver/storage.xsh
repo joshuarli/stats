@@ -3,12 +3,14 @@ use block_metrics
 use counters
 use delta
 use disk_metrics
+use energy_metrics
 use filesystem_metrics
 use limits
 use net_metrics
 use psi_metrics
 use rollups
 use sample_record
+use service_metrics
 use system_row
 use wire
 
@@ -43,9 +45,32 @@ proc check_payload(payload: Str) -> Result[sample_record.Sample, Error] {
   if !counters.valid_decimal(value.seq) or !counters.valid_decimal(value.atMs) or !counters.valid_decimal(value.monoMs) {
     return Err(StorageError.Unsupported("unsupported sample values"))
   }
-  if value.cpu == null and value.uptimeMs == null and value.load == null and value.mem == null and value.disks == null and value.nets == null and value.psi == null and value.filesystems == null and value.block == null { return Err(StorageError.Unsupported("sample has no supported metric group")) }
   if value.uptimeMs != null and !counters.valid_decimal(value.uptimeMs) { return Err(StorageError.Unsupported("unsupported sample values")) }
   let fields = decoded?.require(Record)?
+  guard sample_record.valid_groups(value, fields) else {
+    return Err(StorageError.Unsupported("invalid sample groups"))
+  }
+  if value.gpu != null {
+    guard energy_metrics.valid_gpu(value.gpu, fields.get("gpu")?.require(Record)?) else {
+      return Err(StorageError.Unsupported("unsupported gpu values"))
+    }
+  } else if "gpu" in fields {
+    return Err(StorageError.Unsupported("null gpu"))
+  }
+  if value.power != null {
+    guard energy_metrics.valid_power(value.power, fields.get("power")?.require(Record)?) else {
+      return Err(StorageError.Unsupported("unsupported power values"))
+    }
+  } else if "power" in fields {
+    return Err(StorageError.Unsupported("null power"))
+  }
+  if value.services != null {
+    guard service_metrics.valid(value.services, fields.get("services")?.require()?) else {
+      return Err(StorageError.Unsupported("unsupported services values"))
+    }
+  } else if "services" in fields {
+    return Err(StorageError.Unsupported("null services"))
+  }
   if value.disks != null {
     guard disk_metrics.valid(value.disks, fields.get("disks")?.require()?) else {
       return Err(StorageError.Unsupported("unsupported disk values"))

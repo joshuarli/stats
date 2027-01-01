@@ -12,8 +12,8 @@ pure gpu_values_valid(value: Gpu) -> Bool {
 }
 
 pure power_values_valid(value: Power) -> Bool {
-  return false when (value.batteryMwSum == null) != (value.batteryReadings == null)
-  return false when (value.systemMwSum == null) != (value.systemReadings == null)
+  return false when value.batteryMwSum == null != (value.batteryReadings == null)
+  return false when value.systemMwSum == null != (value.systemReadings == null)
   let values = [value.cpuNj, value.batteryMwSum, value.batteryReadings, value.gpuNj, value.systemMwSum, value.systemReadings]
   var present = false
   for item in values {
@@ -37,7 +37,7 @@ export pure valid_power(value: Power, fields: Record) -> Bool {
   let values = [value.cpuNj, value.batteryMwSum, value.batteryReadings, value.gpuNj, value.systemMwSum, value.systemReadings]
   for key in fields.keys() { return false when key not in names }
   for index in range(names.len()) {
-    return false when (names[index] in fields) != (values[index] != null)
+    return false when names[index] in fields != (values[index] != null)
   }
   true
 }

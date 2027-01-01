@@ -17,15 +17,13 @@ process.stdout.write(JSON.stringify(results));
     let raw = json.decode(item.input)?
     let fields = raw.require(Record)?
     let actual = if item.kind == "gpu" {
-      match raw.require_exact(energy_metrics.Gpu) {
-        Ok(value) => if energy_metrics.valid_gpu(value, fields) { energy_metrics.gpu_json(value)? } else { "invalid" }
-        Err(_) => "invalid"
-      }
+      if let Ok(value) = raw.require_exact(energy_metrics.Gpu) {
+        if energy_metrics.valid_gpu(value, fields) { energy_metrics.gpu_json(value)? } else { "invalid" }
+      } else { "invalid" }
     } else {
-      match raw.require_exact(energy_metrics.Power) {
-        Ok(value) => if energy_metrics.valid_power(value, fields) { energy_metrics.power_json(value)? } else { "invalid" }
-        Err(_) => "invalid"
-      }
+      if let Ok(value) = raw.require_exact(energy_metrics.Power) {
+        if energy_metrics.valid_power(value, fields) { energy_metrics.power_json(value)? } else { "invalid" }
+      } else { "invalid" }
     }
     assert actual == item.expected
   }
