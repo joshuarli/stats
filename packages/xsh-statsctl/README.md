@@ -1,5 +1,10 @@
 # XSH statsctl
 
+Two library entry points run against offline captures. `health.assess`
+combines validated collector, deployment and observation results.
+`snapshot.read` checks a bounded cost snapshot without live observation.
+The command dispatcher does not invoke these helpers yet.
+
 This is the read-only development CLI. Use an authenticated HTTP proxy on
 loopback. The proxy owns credentials. Pass only its origin to this program.
 The production CLI remains the reference for all commands. Run `--help` or

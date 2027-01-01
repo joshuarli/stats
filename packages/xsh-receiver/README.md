@@ -1,9 +1,9 @@
 # XSH receiver qualification
 
-This package handles one HTTP/1.1 request on a loopback connection in the
-test suite. It uses a disposable database migrated by the existing Stats
-application. Node still runs the production service. Keep the Rust resource
-collector and production write authority unchanged.
+The test listener binds an ephemeral port on `127.0.0.1`. It serves a fixed
+number of connections in order, one HTTP/1.1 request per connection, under
+one deadline. The existing Stats application migrates its disposable database.
+Node retains production write authority and the resource collector stays in Rust.
 
 ## Supported requests
 
@@ -31,8 +31,9 @@ collector and production write authority unchanged.
   boundary coverage. Each family shares a step based on its longest series.
   Equal timestamp columns share one encoded axis.
 - The receiver supports printable ASCII device IDs in Node's default en-US
-  order. Other comparisons and unknown query keys are rejected. The receiver
-  also rejects corrupt stored deltas where Node can recover a standalone gauge.
+  order. Other comparisons are rejected; unknown history query keys are
+  ignored. The receiver also rejects corrupt stored deltas where Node can
+  recover a standalone gauge.
 
 The transport accepts a bounded content length or chunked transfer and
 limits the decoded request body to 65,536 bytes. The request deadline spans
@@ -74,7 +75,11 @@ xsht lint packages/xsh-receiver
 xsht test
 ```
 
-The root suite also discovers the observer tests. The receiver tests create
+The root suite also discovers the observer tests. The listener tests cover
+interrupted requests, restart, duplicate acknowledgement and history on a
+fresh connection. Requests at 65,535, 65,536 and 65,537 bytes exercise the
+body limit. On Linux two receivers contend for a SQLite writer lock and
+retry after release. The receiver tests create
 synthetic hosts, loopback sockets and temporary databases. The Node control
 invokes the production installation core and codecs directly. It reads
 XSH writes and vice versa. The tests compare all checked-in STB2 frames,

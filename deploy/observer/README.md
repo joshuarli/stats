@@ -50,6 +50,12 @@ links, incomplete lines, duplicate keys and noncanonical delivery times.
 Use UTC with milliseconds, for example `2024-02-29T23:59:59.999Z`.
 Reconstruction leaves the journals unchanged.
 
+`cycle.run_round` replays captured checks, space status and incidents with
+a supplied clock. It writes local evidence and transitions. In tests,
+`outbox_state.flush` accepts a sequence of delivery outcomes and writes a
+receipt for each success up to the first failure. Reopening the directory
+reconstructs the undelivered suffix. Neither helper sends alerts.
+
 `evidence.xsh` appends a JSON line to a local journal and syncs both the file
 and its containing directory. `append_rotating` checks free space before
 modifying the journal, retains up to 12 rotated files by default and records
