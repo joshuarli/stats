@@ -1,11 +1,16 @@
-##! CPU, swap and device deltas for canonical stored payloads.
+##! Interval deltas for canonical stored payloads.
 use counters
 use disk_metrics
+use energy_metrics
 use net_metrics
 use sample_record
+use service_metrics
 
 type Memory = {swapIn: Str?, swapOut: Str?}
-type Sample = {cpu: sample_record.Cpu?, mem: Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?}
+type Sample = {
+  cpu: sample_record.Cpu?, mem: Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?,
+  gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, services: List[service_metrics.Service]?,
+}
 
 proc cpu_delta(old: sample_record.Cpu?, new: sample_record.Cpu?) -> Result[Str?] {
   return null when old == null or new == null
@@ -45,9 +50,15 @@ export proc compute(previous_json: Str, current_json: Str, previous_mono_ms: Int
   let after = json.decode(current_json)?.require(Sample)?
   let cpu = cpu_delta(before.cpu, after.cpu)?
   let swap = swap_delta(before.mem, after.mem)?
+  let gpu = energy_metrics.gpu_delta(before.gpu, after.gpu)?
+  let power = energy_metrics.power_delta(before.power, after.power)?
   let disks = disk_metrics.delta(before.disks, after.disks)?
   let nets = net_metrics.compute(before.nets, after.nets)?
+  let services = service_metrics.compute(before.services, after.services)?
   let cpu_text = if cpu == null { "" } else { f""",\"cpu\":{cpu}""" }
   let swap_text = if swap == null { "" } else { f""",\"swap\":{swap}""" }
-  f"""{{"intervalMs":{elapsed}{cpu_text}{swap_text},"disks":{disks},"nets":{nets}}}"""
+  let gpu_text = if gpu == null { "" } else { f""",\"gpu\":{energy_metrics.gpu_json(gpu)?}""" }
+  let power_text = if power == null { "" } else { f""",\"power\":{energy_metrics.power_delta_json(power)?}""" }
+  let services_text = if services == null { "" } else { f""",\"services\":{services}""" }
+  f"""{{"intervalMs":{elapsed}{cpu_text}{swap_text}{gpu_text}{power_text},"disks":{disks},"nets":{nets}{services_text}}}"""
 }

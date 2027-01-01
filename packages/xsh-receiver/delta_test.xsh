@@ -5,6 +5,53 @@ use wire
 
 type ReferenceCase = {previous: Str, current: Str, previous_mono_ms: Int, current_mono_ms: Int, expected: Str}
 
+test all_interval_groups_match_node_for_golden_sources_and_shapes {
+  let source = r"""
+import { readdirSync, readFileSync } from 'node:fs';
+import { computeDelta } from './cloudflare/src/delta.ts';
+const cases=[];
+const add=(previous,current,previous_mono_ms=10,current_mono_ms=20)=>cases.push({previous:JSON.stringify(previous),current:JSON.stringify(current),previous_mono_ms,current_mono_ms,expected:JSON.stringify(computeDelta(previous,current,current_mono_ms-previous_mono_ms))});
+const names=readdirSync('fixtures/v2/sources').filter(name=>name.endsWith('.json'));
+if(names.length===0) throw new Error('no fixture sources');
+for(const name of names) {
+  const samples=JSON.parse(readFileSync(`fixtures/v2/sources/${name}`)).samples??[];
+  if(samples.length===0) throw new Error(`empty fixture ${name}`);
+  for(const sample of samples) add(sample,sample,0,1);
+  for(let i=1;i<samples.length;i++) for(const [a,b] of [[samples[i-1],samples[i]],[samples[i],samples[i-1]]]) add(a,b,Number(a.monoMs),Number(b.monoMs));
+}
+const groups=[['cpuNj'],['batteryMwSum','batteryReadings'],['gpuNj'],['systemMwSum','systemReadings']];
+const power=(mask,n)=>Object.fromEntries(groups.flatMap((g,i)=>mask&(1<<i)?g.map(k=>[k,String(n)]):[]));
+const cpu={user:'1',system:'2',idle:'3',total:'6'};
+const mem={total:'10',available:'4',swapTotal:'3',swapFree:'1',swapIn:'4',swapOut:'6'};
+const gpu={active:'10',total:'20'};
+const services=[{name:'beta',cpuUsec:'10'},{name:'alpha',cpuUsec:'20',ioReadBytes:'1',ioWriteBytes:'2',ioReads:'3',ioWrites:'4'}];
+for(let a=1;a<16;a++) for(let b=1;b<16;b++) add({cpu,mem,gpu,power:power(a,10),services},{cpu:{user:'2',system:'3',idle:'4',total:'9'},mem:{...mem,swapIn:'5',swapOut:'8'},gpu:{active:'12',total:'23'},power:power(b,12),services:[{...services[1],cpuUsec:'21',ioReadBytes:'2',ioWriteBytes:'4'}, {...services[0],cpuUsec:'13'}]});
+for(const group of groups) for(const key of group) { const before=power(15,10), after=power(15,12); after[key]='0'; add({gpu,power:before,services},{gpu:{active:'12',total:'23'},power:after,services}); }
+for(const key of ['gpu','power','services']) { const a={gpu,power:power(15,10),services}, b={gpu:{active:'12',total:'23'},power:power(15,12),services}; const absentA={...a}, absentB={...b}; delete absentA[key]; delete absentB[key]; add(absentA,b); add(a,absentB); }
+add({gpu,power:power(15,10),services},{gpu:{active:'0',total:'23'},power:power(15,12),services:[{name:'beta',unavailable:true},services[1]]});
+add({gpu,power:power(15,10),services},{gpu:{active:'12',total:'0'},power:power(15,12),services:[{name:'beta',unavailable:true},{name:'alpha',unavailable:true}]});
+add({services},{services:[{...services[0],cpuUsec:'0'},{...services[1],cpuUsec:'21',ioReadBytes:'0'}]});
+add({gpu,power:power(15,10),services},{gpu:{active:'12',total:'23'},power:power(15,12),services},20,20);
+add({gpu:{active:'0',total:'0'},power:{cpuNj:'0'},services:[{name:'alpha',cpuUsec:'0'}]},{gpu:{active:'18446744073709551615',total:'18446744073709551615'},power:{cpuNj:'18446744073709551615'},services:[{name:'alpha',cpuUsec:'18446744073709551615'}]});
+process.stdout.write(JSON.stringify(cases));
+"""
+  let file = module.path()
+  assert file != null
+  let root = file.parent().parent().parent()
+  let output = cd (root) { run.text node --input-type=module -e $source }?
+  let cases = json.decode(output)?.require(List[ReferenceCase])?
+  assert cases.len() > 225
+  for item in cases {
+    assert delta.compute(item.previous, item.current, item.previous_mono_ms, item.current_mono_ms)? == item.expected
+  }
+}
+
+test invalid_interval_groups_fail_closed {
+  assert delta.compute("""{"gpu":{"active":"01","total":"1"}}""", "{}", 1, 2) is Err(_)
+  assert delta.compute("{}", """{"power":{"cpuNj":"18446744073709551616"}}""", 1, 2) is Err(_)
+  assert delta.compute("""{"services":[{"name":"alpha","cpuUsec":"0","ioReadBytes":"1"}]}""", "{}", 1, 2) is Err(_)
+}
+
 pure memory_sample(seq: Int, mono: Int, swap_in: Int, swap_out: Int) -> wire.Sample {
   let at = fixture.NOW - 1000 + mono
   let payload = f"""{{"atMs":"{at}","mem":{{"available":"10","swapFree":"4","swapIn":"{swap_in}","swapOut":"{swap_out}","swapTotal":"8","total":"20"}},"monoMs":"{mono}","seq":"{seq}"}}"""
