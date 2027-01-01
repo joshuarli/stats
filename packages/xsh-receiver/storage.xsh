@@ -1,7 +1,9 @@
 ##! Synthetic receiver storage prototype for an already migrated Stats database.
 use counters
 use delta
+use disk_metrics
 use limits
+use net_metrics
 use rollups
 use sample_record
 use system_row
@@ -17,19 +19,45 @@ type Host = {token_hash: Str, revoked_at_ms: Int?, retired_at_ms: Int?, window_s
 type Payload = {payload: Str}
 type Neighbor = {seq: Str, at_ms: Int, mono_ms: Int, payload: Str}
 
+proc canonical_payload(fields: Record, value: sample_record.Sample) -> Result[Str, Error] {
+  guard value.disks != null else { return json.encode(fields)? }
+  let names = fields.keys() |> sort()
+  let parts: List[Str] = collect {
+    for key in names {
+      let text = if key == "disks" { disk_metrics.canonical(value.disks)? } else { json.encode(fields.get(key)?)? }
+      yield json.encode(key)? + ":" + text
+    }
+  }
+  "{" + parts.join(",") + "}"
+}
+
 proc check_payload(payload: Str) -> Result[sample_record.Sample, Error] {
   let decoded = json.decode(payload)
   if decoded is Err(_) { return Err(StorageError.Unsupported("unsupported sample payload")) }
-  if json.encode(decoded?)? != payload { return Err(StorageError.Unsupported("noncanonical sample payload")) }
   let sample = decoded?.require_exact(sample_record.Sample)
   return Err(StorageError.Unsupported("unsupported sample groups")) when sample is Err(_)
   let value = sample?
   if !counters.valid_decimal(value.seq) or !counters.valid_decimal(value.atMs) or !counters.valid_decimal(value.monoMs) {
     return Err(StorageError.Unsupported("unsupported sample values"))
   }
-  if value.cpu == null and value.uptimeMs == null and value.load == null and value.mem == null { return Err(StorageError.Unsupported("sample has no supported metric group")) }
+  if value.cpu == null and value.uptimeMs == null and value.load == null and value.mem == null and value.disks == null and value.nets == null { return Err(StorageError.Unsupported("sample has no supported metric group")) }
   if value.uptimeMs != null and !counters.valid_decimal(value.uptimeMs) { return Err(StorageError.Unsupported("unsupported sample values")) }
   let fields = decoded?.require(Record)?
+  if value.disks != null {
+    guard disk_metrics.valid(value.disks, fields.get("disks")?.require()?) else {
+      return Err(StorageError.Unsupported("unsupported disk values"))
+    }
+  } else if "disks" in fields {
+    return Err(StorageError.Unsupported("null disks"))
+  }
+  if value.nets != null {
+    guard net_metrics.valid(value.nets, fields.get("nets")?.require()?) else {
+      return Err(StorageError.Unsupported("unsupported network values"))
+    }
+  } else if "nets" in fields {
+    return Err(StorageError.Unsupported("null nets"))
+  }
+  if canonical_payload(fields, value)? != payload { return Err(StorageError.Unsupported("noncanonical sample payload")) }
   if value.mem != null {
     guard sample_record.valid_memory(value.mem, fields.get("mem")?.require(Record)?) else {
       return Err(StorageError.Unsupported("unsupported memory values"))

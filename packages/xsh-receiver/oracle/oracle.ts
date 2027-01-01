@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import linuxNormal from "../../../fixtures/v2/sources/linux-normal.json" with { type: "json" };
 import linuxNormalSystem from "../../../fixtures/v2/sources/linux-normal-system.json" with { type: "json" };
 import { encodeFrame } from "../../../cloudflare/src/ingest/encode.ts";
+import { computeDelta } from "../../../cloudflare/src/delta.ts";
 import { tokenHash } from "../../../cloudflare/src/auth.ts";
 import { InstallationCore } from "../../../cloudflare/src/core/installation/installation.ts";
 import { nodeSqlScopes } from "../../../cloudflare/src/node/sql.ts";
@@ -58,8 +59,8 @@ async function ingest(core: InstallationCore, body: Buffer, expected: Buffer) {
   return actual;
 }
 function linuxFrame(system?: "original" | "changed") {
-  const samples = linuxNormal.samples.map(({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs, load, mem }) =>
-    ({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs, load, mem }));
+  const samples = linuxNormal.samples.map(({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs, load, mem, disks, nets }) =>
+    ({ seq, atMs, monoMs, cpu, cpuCount, uptimeMs, load, mem, disks, nets }));
   const systemInfo = system === "changed" ? { ...linuxNormalSystem.system, hostname: "threadripper-replay" } : linuxNormalSystem.system;
   return Buffer.from(encodeFrame({ hostId: linuxNormal.hostId, bootId: linuxNormal.bootId, ...(system === undefined ? {} : { system: systemInfo }), samples }));
 }
@@ -76,11 +77,18 @@ function accounting(db: DatabaseSync) {
 }
 async function assertLinuxSample(core: InstallationCore) {
   const expected = linuxNormal.samples[linuxNormal.samples.length - 1];
+  const previous = linuxNormal.samples[linuxNormal.samples.length - 2];
   assert.ok(expected);
+  assert.ok(previous);
   const latest = await core.latest(HOST);
   assert.ok(latest);
   assert.deepEqual(latest.sample.load, expected.load);
   assert.deepEqual(latest.sample.mem, expected.mem);
+  assert.deepEqual(latest.sample.disks, expected.disks);
+  assert.deepEqual(latest.sample.nets, expected.nets);
+  const stored = db.prepare("SELECT delta FROM samples WHERE host_id = ? AND seq = ?").get(HOST, expected.seq) as { delta: string } | undefined;
+  assert.ok(stored);
+  assert.deepEqual(JSON.parse(stored.delta), computeDelta(previous, expected, Number(BigInt(expected.monoMs) - BigInt(previous.monoMs))));
 }
 const db = new DatabaseSync(path);
 try {

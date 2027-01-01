@@ -1,9 +1,11 @@
-##! CPU and swap deltas for canonical stored payloads.
+##! CPU, swap and device deltas for canonical stored payloads.
 use counters
+use disk_metrics
+use net_metrics
 use sample_record
 
 type Memory = {swapIn: Str?, swapOut: Str?}
-type Sample = {cpu: sample_record.Cpu?, mem: Memory?}
+type Sample = {cpu: sample_record.Cpu?, mem: Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?}
 
 proc cpu_delta(old: sample_record.Cpu?, new: sample_record.Cpu?) -> Result[Str?] {
   return null when old == null or new == null
@@ -35,7 +37,7 @@ proc swap_delta(old: Memory?, new: Memory?) -> Result[Str?] {
   f"""{{"swapIn":"{swap_in}","swapOut":"{swap_out}"}}"""
 }
 
-## Compute Node-compatible delta JSON for validated CPU and memory payloads and monotonic milliseconds.
+## Compute Node-compatible delta JSON for validated samples and monotonic milliseconds.
 export proc compute(previous_json: Str, current_json: Str, previous_mono_ms: Int, current_mono_ms: Int) -> Result[Str, Error] {
   guard current_mono_ms > previous_mono_ms else { return """{"intervalMs":0,"disks":{},"nets":{}}""" }
   let elapsed = current_mono_ms - previous_mono_ms
@@ -43,7 +45,9 @@ export proc compute(previous_json: Str, current_json: Str, previous_mono_ms: Int
   let after = json.decode(current_json)?.require(Sample)?
   let cpu = cpu_delta(before.cpu, after.cpu)?
   let swap = swap_delta(before.mem, after.mem)?
+  let disks = disk_metrics.delta(before.disks, after.disks)?
+  let nets = net_metrics.compute(before.nets, after.nets)?
   let cpu_text = if cpu == null { "" } else { f""",\"cpu\":{cpu}""" }
   let swap_text = if swap == null { "" } else { f""",\"swap\":{swap}""" }
-  f"""{{"intervalMs":{elapsed}{cpu_text}{swap_text},"disks":{{}},"nets":{{}}}}"""
+  f"""{{"intervalMs":{elapsed}{cpu_text}{swap_text},"disks":{disks},"nets":{nets}}}"""
 }

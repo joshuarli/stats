@@ -1,4 +1,5 @@
 ##! CPU and gauge minute rollups within an existing ingest transaction.
+use counters
 use device_rollup
 use sample_record
 
@@ -28,27 +29,12 @@ pure number_json(value: Float) -> Str {
   f"{sign}{digits[0..1]}.{digits[1..end]}e+{exponent}"
 }
 
-pure add(a: Str, b: Str) -> Result[Str, Error] {
-  var result = ""
-  var carry = 0
-  let size = if a.byte_len() > b.byte_len() { a.byte_len() } else { b.byte_len() }
-  for i in range(size) {
-    var value = carry
-    if i < a.byte_len() { value += a[a.byte_len() - i - 1..a.byte_len() - i] as Int }
-    if i < b.byte_len() { value += b[b.byte_len() - i - 1..b.byte_len() - i] as Int }
-    result = f"{value % 10}{result}"
-    carry = value / 10
-  }
-  if carry > 0 { result = f"{carry}{result}" }
-  Ok(result)
-}
-
 pure sum_cpu(a: sample_record.Cpu, b: sample_record.Cpu) -> Result[sample_record.Cpu, Error] {
   var iowait = null
   var steal = null
-  if a.iowait != null and b.iowait != null { iowait = add(a.iowait, b.iowait)? }
-  if a.steal != null and b.steal != null { steal = add(a.steal, b.steal)? }
-  Ok(sample_record.Cpu(user: add(a.user, b.user)?, system: add(a.system, b.system)?, idle: add(a.idle, b.idle)?, total: add(a.total, b.total)?, iowait:, steal:))
+  if a.iowait != null and b.iowait != null { iowait = counters.add(a.iowait, b.iowait)? }
+  if a.steal != null and b.steal != null { steal = counters.add(a.steal, b.steal)? }
+  Ok(sample_record.Cpu(user: counters.add(a.user, b.user)?, system: counters.add(a.system, b.system)?, idle: counters.add(a.idle, b.idle)?, total: counters.add(a.total, b.total)?, iowait:, steal:))
 }
 
 proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
@@ -126,7 +112,7 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
       if delta.swap != null {
         let difference = delta.swap
         fail "invalid swap delta" unless sample_record.valid_swap(difference)
-        if swap == null { swap = difference } else { swap = sample_record.Swap(swapIn: add(swap.swapIn, difference.swapIn)?, swapOut: add(swap.swapOut, difference.swapOut)?) }
+        if swap == null { swap = difference } else { swap = sample_record.Swap(swapIn: counters.add(swap.swapIn, difference.swapIn)?, swapOut: counters.add(swap.swapOut, difference.swapOut)?) }
         swap_covered += delta.intervalMs
       }
       fail "negative interval" if delta.intervalMs < 0

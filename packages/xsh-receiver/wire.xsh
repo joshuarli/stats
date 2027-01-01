@@ -1,6 +1,8 @@
 ##! STB2 samples and STA2 acknowledgments.
+use disk_record
 use frame_error
 use memory_record
+use net_record
 use sample_record
 use system_record
 use varint
@@ -44,7 +46,7 @@ export type Rejection = {seq: Str, code: Str}
 ## A host boot and its samples in wire order.
 export type Batch = {host_id: Str, boot_id: Str, host_system: system_record.System?, samples: List[Entry]}
 type Cpu = {shape: Int, values: List[varint.U64]}
-type Previous = {cpu: Cpu?, uptime: varint.U64?, swap: memory_record.Swap?}
+type Previous = {cpu: Cpu?, uptime: varint.U64?, swap: memory_record.Swap?, disks: disk_record.State, nets: net_record.State}
 type DecodedSample = {entry: Entry, state: Previous, offset: Int}
 enum RejectionCode { InvalidSample, TooOld, Conflict }
 
@@ -70,12 +72,14 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
   let mono = varint.read(data, at.offset, "monoMs")?
   let present = varint.read(data, mono.offset, "present mask")?
   let unavailable = varint.read(data, present.offset, "unavailable mask")?
-  fail "unsupported groups" if present.value.hi != 0 or present.value.lo >= 32 or unavailable.value.hi != 0 or unavailable.value.lo != 0
+  fail "unsupported groups" if present.value.hi != 0 or present.value.lo >= 128 or unavailable.value.hi != 0 or unavailable.value.lo != 0
   let has_cpu = present.value.lo % 2 == 1
   let has_load = present.value.lo % 4 >= 2
   let has_memory = present.value.lo % 8 >= 4
   let has_uptime = present.value.lo % 16 >= 8
-  let has_count = present.value.lo >= 16
+  let has_count = present.value.lo % 32 >= 16
+  let has_disks = present.value.lo % 64 >= 32
+  let has_nets = present.value.lo % 128 >= 64
   var offset = unavailable.offset
   var decoded_cpu: Cpu? = null
   var cpu: Map[Str] = {}
@@ -140,8 +144,24 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
     offset = count.offset
     count_value = count.value
   }
+  var disks = disk_record.State(entries: base.disks.entries, previous: null)
+  var disk_text = ""
+  if has_disks {
+    let group = disk_record.decode(data, offset, base.disks)?
+    disks = group.state
+    offset = group.offset
+    disk_text = f",\"disks\":{group.payload}"
+  }
+  var nets = net_record.State(dictionary: base.nets.dictionary, previous: null)
+  var net_text = ""
+  if has_nets {
+    let group = net_record.decode(data, offset, base.nets)?
+    nets = group.state
+    offset = group.offset
+    net_text = f",\"nets\":{group.payload}"
+  }
   let seq_text = varint.decimal(seq.value)
-  var valid = (has_cpu or has_load or has_memory or has_uptime) and seq.value.hi <= 2097151 and at.value.hi <= 2097151 and mono.value.hi <= 2097151
+  var valid = (has_cpu or has_load or has_memory or has_uptime or has_disks or has_nets) and seq.value.hi <= 2097151 and at.value.hi <= 2097151 and mono.value.hi <= 2097151
   for value in load_values { if value.hi != 0 or value.lo > 999999999 { valid = false } }
   if count_value != null and (count_value.hi != 0 or count_value.lo < 1 or count_value.lo > 4096) { valid = false }
   var item: Sample? = null
@@ -156,10 +176,10 @@ pure sample(data: Bytes, start: Int, base: Previous) -> Result[DecodedSample, Er
       load_text = f",\"load\":{json.encode(load)?}"
     }
     let uptime_text = if uptime == null { "" } else { f",\"uptimeMs\":\"{varint.decimal(uptime)}\"" }
-    let payload = f"{{\"atMs\":\"{at_text}\"{cpu_text}{count_text}{load_text}{memory_text},\"monoMs\":\"{mono_text}\",\"seq\":\"{seq_text}\"{uptime_text}}}"
+    let payload = f"{{\"atMs\":\"{at_text}\"{cpu_text}{count_text}{disk_text}{load_text}{memory_text},\"monoMs\":\"{mono_text}\"{net_text},\"seq\":\"{seq_text}\"{uptime_text}}}"
     item = Sample(seq: seq_text, at_ms: at.value.hi * 4294967296 + at.value.lo, mono_ms: mono.value.hi * 4294967296 + mono.value.lo, payload:)
   }
-  Ok(DecodedSample(entry: Entry(seq_text, item), state: Previous(cpu: decoded_cpu, uptime:, swap:), offset:))
+  Ok(DecodedSample(entry: Entry(seq_text, item), state: Previous(cpu: decoded_cpu, uptime:, swap:, disks:, nets:), offset:))
 }
 
 ## Decodes a batch with optional system data, CPU, load, uptime and CPU-count samples.
@@ -175,7 +195,7 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
   let host_id = "h_" + hex(frame, 6, 22)?
   let boot = hex(frame, 22, 38)?
   let boot_id = boot[..8] + "-" + boot[8..12] + "-" + boot[12..16] + "-" + boot[16..20] + "-" + boot[20..]
-  var previous = Previous(cpu: null, uptime: null, swap: null)
+  var previous = Previous(cpu: null, uptime: null, swap: null, disks: disk_record.empty(), nets: net_record.empty())
   var offset = 39
   var host_system: system_record.System? = null
   if flags == 1 {

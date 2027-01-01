@@ -1,4 +1,5 @@
 ##! Accumulate exact device deltas in Node's property order.
+use counters
 use disk_metrics
 use net_metrics
 
@@ -12,26 +13,11 @@ export type Device = {id: Str, fields: List[Field]}
 export type Devices = {disks: List[Device], nets: List[Device]}
 type Index = {number: Int, device: Device}
 
-pure add(a: Str, b: Str) -> Result[Str, Error] {
-  var result = ""
-  var carry = 0
-  let size = if a.byte_len() > b.byte_len() { a.byte_len() } else { b.byte_len() }
-  for i in range(size) {
-    var value = carry
-    if i < a.byte_len() { value += a[a.byte_len() - i - 1..a.byte_len() - i] as Int }
-    if i < b.byte_len() { value += b[b.byte_len() - i - 1..b.byte_len() - i] as Int }
-    result = f"{value % 10}{result}"
-    carry = value / 10
-  }
-  if carry > 0 { result = f"{carry}{result}" }
-  Ok(result)
-}
-
 pure accumulate(fields: List[Field], name: FieldName, value: Str) -> Result[List[Field], Error] {
   var found = false
   let next: List[Field] = collect {
     for field in fields {
-      if field.name == name { yield Field(name:, value: add(field.value, value)?); found = true } else { yield field }
+      if field.name == name { yield Field(name:, value: counters.add(field.value, value)?); found = true } else { yield field }
     }
   }
   if found { Ok(next) } else { Ok([@next, Field(name:, value:)]) }
