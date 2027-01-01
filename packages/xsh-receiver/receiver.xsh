@@ -3,6 +3,7 @@ use frame_error
 use gateway
 use history
 use history_frame
+use history_window
 use meter
 use operation
 use storage
@@ -12,9 +13,8 @@ use wire
 
 const INGEST = "/ingest/v2/batches"
 const SUMMARY_PATH = rx"\A/api/v1/hosts/(h_[0-9a-f]{32})/history\z"
-const WINDOW_NUMBER = rx"\A[0-9]{1,15}\z"
 enum HistoryQuery { InvalidWindow, Host(Str, Selection) }
-enum Selection { Summary(history.Range), Dashboard(history.Range), Reject(QueryError) }
+enum Selection { Read(history_window.Window, history.Selection), Reject(QueryError) }
 enum QueryError: Str {
   InvalidKind = "range, from and to, or kind is not supported",
   Combined = "kind and kinds cannot be combined",
@@ -79,11 +79,7 @@ proc ingest(request: transport.Request, database: Path, now_ms: Int, tally: Sqli
   Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.ingest-ack.v2", body:), work: Ok(completed))
 }
 
-pure supported_kind(value: Str) -> Bool {
-  value == "block" or value.require(history_frame.Kind) is Ok(_)
-}
-
-pure history_query(request: transport.Request) -> HistoryQuery? {
+pure history_query(request: transport.Request, now_ms: Int) -> HistoryQuery? {
   return null when request.method != "GET"
   let target = request.target.split("?")
   return null when target.len() > 2
@@ -117,36 +113,28 @@ pure history_query(request: transport.Request) -> HistoryQuery? {
       } else { return null }
     }
   }
-  if from != null or to != null {
-    return .InvalidWindow when range_value != null or from == null or to == null
-    return .InvalidWindow when !WINDOW_NUMBER.matches(from) or !WINDOW_NUMBER.matches(to)
-    let first = from as Int
-    let last = to as Int
-    return .InvalidWindow when first >= last or last - first > 2592000000
-    return null
-  }
-  guard let range = (range_value ?? "1h").require(history.Range) else { return .InvalidWindow }
+  guard let window = history_window.select(range_value, from, to, now_ms) else { return .InvalidWindow }
   let host = parts[1]
   if kinds != null {
     return .Host(host, .Reject(.Combined)) when kind != null
+    var requested: List[history_frame.Kind] = []
     for name in kinds.split(",") {
-      return .Host(host, .Reject(.InvalidKinds)) unless supported_kind(name)
+      let value = name.require(history_frame.Kind) ?? { |_| return .Host(host, .Reject(.InvalidKinds)) }
+      if !(value in requested) { requested += [value] }
     }
     return .Host(host, .Reject(.InvalidVolume)) when volume != null and volume != "1"
-    return .Host(host, .Dashboard(range)) when kinds == "summary,disks,nets,filesystems" and volume == null
-    return null
+    return .Host(host, .Read(window, .Bundle(requested, volume != null)))
   }
-  return .Host(host, .Reject(.InvalidKind)) when kind != null and !supported_kind(kind)
+  let value = (kind ?? "summary").require(history_frame.Kind) ?? { |_| return .Host(host, .Reject(.InvalidKind)) }
   return .Host(host, .Reject(.InvalidVolume)) when volume != null
-  return null when kind != null and kind != "summary"
-  (.Host(host, .Summary(range)))
+  (.Host(host, .Read(window, .Single(value))))
 }
 
 proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int) -> Result[Handled, Error] {
   guard gateway.authorized(request, secret) else {
     return Handled(response: problem(401, .Unauthorized, "gateway identity is required")?, work: null)
   }
-  guard let selected = history_query(request) else {
+  guard let selected = history_query(request, now_ms) else {
     return Handled(response: problem(404, .NotFound, "unsupported receiver route")?, work: null)
   }
   let selected_host = match selected {
@@ -160,8 +148,7 @@ proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int)
   guard !hosts.is_empty() else { return Handled(problem(404, .NotFound, "host not found")?, null) }
   let frame = match selected_host.selection {
     Reject(reason) => { return Handled(problem(400, .InvalidRequest, f"{reason}")?, null) }
-    Summary(range) => history.summary(database, host_id, now_ms, range:)?
-    Dashboard(range) => history.summary(database, host_id, now_ms, range:, with_devices: true)?
+    Read(window, families) => history.read(database, host_id, now_ms, window, families)?
   }
   Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.history.v1", body: frame), work: null)
 }

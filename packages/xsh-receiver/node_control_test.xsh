@@ -1,5 +1,5 @@
 use fixture
-use history
+use history_window
 use node_control
 
 test control_creates_exclusively_and_refuses_unsafe_paths {

@@ -1,5 +1,5 @@
 ##! Narrow Node adapter for synthetic receiver fixtures.
-use history
+use history_window
 
 const TOKEN = "nft_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const NOW = 1793510460000
@@ -148,7 +148,7 @@ export proc history(database: Path) -> Result[Bytes, Error] {
   response_bytes(response)?
 }
 
-proc read_history(action: Action, database: Path, range: history.Range, now: Int, host: HistoryHost) -> Result[HistoryResponse, Error] {
+proc read_history(action: Action, database: Path, range: history_window.Range, now: Int, host: HistoryHost) -> Result[HistoryResponse, Error] {
   let label = if range == .Hour { "1h" } else if range == .SixHours { "6h" } else if range == .Day { "24h" } else if range == .Week { "7d" } else if range == .Month { "30d" } else { fail "unsupported history range" }
   let host_id = match host { Present => "h_0123456789abcdef0123456789abcdef", Missing => "h_ffffffffffffffffffffffffffffffff" }
   let input = json.encode({range: label, host: host_id})?
@@ -158,11 +158,11 @@ proc read_history(action: Action, database: Path, range: history.Range, now: Int
 }
 
 ## Read the full production response for a supported synthetic history query.
-export proc history_response(database: Path, range: history.Range, now = NOW, host: HistoryHost = .Present) -> Result[HistoryResponse, Error] {
+export proc history_response(database: Path, range: history_window.Range, now = NOW, host: HistoryHost = .Present) -> Result[HistoryResponse, Error] {
   read_history(.History, database, range, now, host)
 }
 
 ## Read the dashboard's fleet history bundle from the production handler.
-export proc fleet_response(database: Path, range: history.Range, now = NOW) -> Result[HistoryResponse, Error] {
+export proc fleet_response(database: Path, range: history_window.Range, now = NOW) -> Result[HistoryResponse, Error] {
   read_history(.FleetHistory, database, range, now, .Present)
 }

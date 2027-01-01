@@ -1,4 +1,5 @@
 ##! Binary summary and dashboard history for supported synthetic samples.
+use block_history
 use block_metrics
 use disk_history
 use disk_metrics
@@ -9,24 +10,22 @@ use filesystem_metrics
 use group_mask
 use history_data
 use history_frame
+use history_rows
+use history_window
 use net_history
 use net_metrics
 use pressure_history
 use psi_metrics
-use rolled_rows
 use rolled_summary
 use sample_record
 use service_metrics
 
-type Host = {collection: Str?}
 type Collection = {sampleIntervalMs: Int}
-type Loaded = {host: Host, source: history_data.Source}
-enum Resolution { Raw, Minute, Hourly }
 enum Pressure { Normal, Warn, Critical }
 type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?, psi: psi_metrics.Psi?, filesystems: List[filesystem_metrics.Filesystem]?, block: block_metrics.Block?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, services: List[service_metrics.Service]?, unavailable: List[group_mask.Group]?}
 type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?}
-## History ranges supported by the receiver.
-export enum Range: Str { Hour = "1h", SixHours = "6h", Day = "24h", Week = "7d", Month = "30d" }
+## A single family, or a bundle in request order with optional host totals.
+export enum Selection { Single(history_frame.Kind), Bundle(List[history_frame.Kind], Bool) }
 
 pure rolled_resource(group: rolled_summary.PsiGroup?) -> List[Float?] {
   return [null, null, null, null, null, null, null] when group == null
@@ -64,46 +63,45 @@ pure column(name: Str, is_byte: Bool, values: List[Float?]) -> history_frame.Col
   history_frame.Column(name:, is_byte:, values:)
 }
 
-## Read the summary and optional dashboard devices from the same database window.
-export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .Hour, with_devices = false) -> Result[Bytes, Error] {
-  let span = match range { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
-  fail "invalid clock" if now_ms < 0
-  let to_ms = now_ms / 15000 * 15000
-  let from_ms = to_ms - span
-  let resolution: Resolution = if span <= 21600000 { .Raw } else if from_ms >= now_ms - 604800000 { .Minute } else { .Hourly }
-  let loaded = if resolution == .Raw {
-    with db = sqlite.open(database, mode: .ReadOnly)? {
-      let hosts = sqlite.rows(db, "SELECT collection FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
-      fail "host not found" if hosts.len() != 1
-      let rows = sqlite.rows(db, "SELECT at_ms, delta, payload FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms <= ? ORDER BY at_ms ASC, mono_ms ASC", [host_id, from_ms, to_ms])?.require(List[history_data.Row])?
-      Loaded(host: hosts[0], source: .Raw(rows))
-    }?
-  } else {
-    let kind: rolled_rows.Resolution = if resolution == .Minute { .Minute } else { .Hour }
-    if from_ms < 0 {
-      let bucket_resolution = if resolution == .Minute { "1m" } else { "1h" }
-      with db = sqlite.open(database, mode: .ReadOnly)? {
-        let invalid = sqlite.rows(db, "SELECT bucket_ms FROM rollups WHERE host_id = ? AND resolution = ? AND bucket_ms >= ? AND bucket_ms < 0 LIMIT 1", [host_id, bucket_resolution, from_ms])?
-        fail "invalid negative rollup bucket" unless invalid.is_empty()
-      }
-    }
-    # Valid persisted bucket timestamps are nonnegative even across the epoch.
-    let load_from = if from_ms < 0 { 0 } else { from_ms }
-    let window = rolled_rows.load(database, host_id, load_from, to_ms, kind)?
-    Loaded(host: Host(window.collection), source: .Rolled(window.payloads))
-  }
-  let unit = match resolution { Raw => 15000, Minute => 60000, Hourly => 3600000 }
+## Build all requested series and totals from the same unsampled read.
+export proc read(database: Path, host_id: Str, now_ms: Int, window: history_window.Window, selection: Selection) -> Result[Bytes, Error] {
+  let with_volume = match selection { Single(_) => false, Bundle(_, include) => include }
+  let loaded = history_rows.load(database, host_id, window, now_ms, with_volume)?
+  let resolution = window.resolution
+  let unit = match resolution { history_window.Raw => 15000, history_window.Minute => 60000, history_window.Hourly => 3600000 }
   var interval = unit
   var has_collection = false
-  if loaded.host.collection != null {
-    let configured = json.decode(loaded.host.collection)?.require(Collection)?.sampleIntervalMs
+  if loaded.collection != null {
+    let configured = json.decode(loaded.collection)?.require(Collection)?.sampleIntervalMs
     fail "invalid collection interval" if configured <= 0 or configured > 3600000
     if resolution == .Raw { interval = configured } else { interval = ((if configured > unit { configured } else { unit }) + unit - 1) / unit * unit }
     has_collection = true
   }
   fail "invalid collection interval" if interval <= 0
-  let samples: List[history_data.Row] = match loaded.source { history_data.Raw(rows) => rows, history_data.Rolled(_) => [] }
-  let roll_points: List[rolled_summary.Point] = match loaded.source {
+  let content: history_frame.Content = match selection {
+    Single(kind) => .Single(project(kind, loaded.source, interval, has_collection)?)
+    Bundle(kinds, _) => {
+      let groups = collect { for kind in kinds { yield project(kind, loaded.source, interval, has_collection)? } }
+      (.Bundle(groups, loaded.volume))
+    }
+  }
+  history_frame.encode(host_id, window, content)
+}
+
+pure project(kind: history_frame.Kind, source: history_data.Source, interval: Int, has_collection: Bool) -> Result[history_frame.Family, Error] {
+  let group = match kind {
+    history_frame.Summary => summary(source, interval, has_collection)?
+    history_frame.Disks => disk_history.project(source, interval)?
+    history_frame.Nets => net_history.project(source, interval)?
+    history_frame.Filesystems => filesystem_history.project(source, interval)?
+    history_frame.Block => block_history.project(source, interval)?
+  }
+  history_frame.Family(kind:, group:)
+}
+
+pure summary(source: history_data.Source, interval: Int, has_collection: Bool) -> Result[history_frame.Group, Error] {
+  let samples: List[history_data.Row] = match source { history_data.Raw(rows) => rows, history_data.Rolled(_) => [] }
+  let roll_points: List[rolled_summary.Point] = match source {
     history_data.Raw(_) => []
     history_data.Rolled(payloads) => collect { for value in payloads { yield rolled_summary.point(value)? } }
   }
@@ -330,13 +328,6 @@ export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .H
       }
     }
   }
-  let resolution_text = match resolution { Raw => "raw", Minute => "1m", Hourly => "1h" }
-  let fleet = if with_devices {
-    history_frame.Fleet(
-      disks: disk_history.project(loaded.source, interval)?,
-      nets: net_history.project(loaded.source, interval)?,
-      filesystems: filesystem_history.project(loaded.source, interval)?,
-    )
-  } else { null }
-  history_frame.summary(host_id, f"{range}", from_ms, to_ms, resolution_text, interval * stride, columns, fleet:)
+  let series = history_frame.Series(id: "", name: null, columns:)
+  history_frame.Group(step_ms: interval * stride, series: [series])
 }

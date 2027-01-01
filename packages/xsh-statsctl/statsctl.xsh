@@ -63,6 +63,11 @@ if let .Run(input) = decision {
     exit discovery.read(discovery.Request(origin, .Compare(selected, requested, span), machine))?
   }
   if input.topic is .Services { exit discovery.read(discovery.Request(origin, .Services, machine))? }
+  if input.topic is .ServiceCheck {
+    let selected = name ?? ""
+    if !rx"^[a-z][a-z0-9-]{0,31}$".matches(selected) { exit discovery.service_check_usage(origin, machine, "--service must be a service name such as stats-node")? }
+    exit discovery.read(discovery.Request(origin, .ServiceCheck(selected), machine))?
+  }
   if input.topic is .NativeSeries {
     let raw_target = e"STATSCTL_TARGET" ?? ""
     guard let target = (if raw_target == "" { "orange" } else { raw_target }).require(StatsTarget) else {

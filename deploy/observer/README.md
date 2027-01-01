@@ -16,6 +16,11 @@ probe closes the stream without reading the body or following a redirect.
 The caller can shorten the 15-second deadline. The production observer
 still handles external URLs.
 
+`tcp-check.xsh` connects only to an explicit port at `127.0.0.1` and
+closes the connection without exchanging data. Its maximum deadline is ten
+seconds. Tests compare silent, immediately closed and refused connections
+with the Node observer on a caller-owned listener.
+
 `runner-health.xsh` takes a monotonic timestamp `now` in milliseconds and a
 `sample`. The sample can be null or an object with `at` and `result`.
 The result requires `ok`. The optional fields include `reason`, `pending`,

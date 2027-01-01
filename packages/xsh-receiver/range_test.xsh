@@ -1,5 +1,5 @@
 use fixture
-use history
+use history_window
 use node_control
 use receiver
 
@@ -59,7 +59,7 @@ test six_hour_history_matches_node_for_empty_sparse_and_dense {
         let reference = node_control.history_response(database, .SixHours, fixture.NOW + 1234)?
         assert reference.status == 200
         assert reference.media == "application/vnd.stats.history.v1"
-        let actual = history.summary(database, fixture.HOST, fixture.NOW + 1234, range: .SixHours)?
+        let actual = fixture.read_history(database, fixture.HOST, fixture.NOW + 1234, range: .SixHours)?
         assert actual == reference.body
         let target = f"/api/v1/hosts/{fixture.HOST}/history?range=6h&kind=summary"
         let reply = exchange(database, target)?
@@ -78,16 +78,17 @@ test six_hour_rejects_bad_paths_methods_and_unauthorized {
     assert exchange(database, valid, authenticated: false)?.head.starts_with(b"HTTP/1.1 401 ")
     assert exchange(database, valid, method: "POST")?.head.starts_with(b"HTTP/1.1 404 ")
     assert exchange(database, f"/api/v1/hosts/{fixture.HOST}/history?range=12h&kind=summary")?.head.starts_with(b"HTTP/1.1 400 ")
-    for target in [f"/api/v1/hosts/{fixture.HOST}/history?range=6h&kind=disks", f"/api/v1/hosts/{fixture.HOST}/extra/history?range=6h&kind=summary", f"/api/v1/hosts/{fixture.HOST}/history?range=6h&kind=summary&extra=1", "/api/v1/hosts/invalid/history?range=6h&kind=summary"] {
+    assert exchange(database, f"/api/v1/hosts/{fixture.HOST}/history?range=6h&kind=disks")?.head.starts_with(b"HTTP/1.1 200 ")
+    for target in [f"/api/v1/hosts/{fixture.HOST}/extra/history?range=6h&kind=summary", f"/api/v1/hosts/{fixture.HOST}/history?range=6h&kind=summary&extra=1", "/api/v1/hosts/invalid/history?range=6h&kind=summary"] {
       assert exchange(database, target)?.head.starts_with(b"HTTP/1.1 404 ")
     }
     let near_epoch = node_control.history_response(database, .SixHours, 21599999)?
-    let frame = history.summary(database, fixture.HOST, 21599999, range: .SixHours)?
+    let frame = fixture.read_history(database, fixture.HOST, 21599999, range: .SixHours)?
     assert near_epoch.status == 200 and near_epoch.media == "application/vnd.stats.history.v1"
     assert frame == near_epoch.body
     assert frame.find(b"\"fromMs\":-15000,\"toMs\":21585000") != null
-    assert history.summary(database, fixture.HOST, -1, range: .SixHours) is Err(_)
-    assert history.summary(database, "missing", fixture.NOW, range: .SixHours) is Err(_)
+    assert fixture.read_history(database, fixture.HOST, -1, range: .SixHours) is Err(_)
+    assert fixture.read_history(database, "missing", fixture.NOW, range: .SixHours) is Err(_)
   }
 }
 
@@ -95,16 +96,16 @@ test six_hour_linux_metrics_and_existing_hour_match_node {
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = fixture.setup(root)?
     let _ = fixture.oracle(.LinuxIngest, database)?
-    let ranges: List[history.Range] = [.Hour, .SixHours]
+    let ranges: List[history_window.Range] = [.Hour, .SixHours]
     for range in ranges {
       let reference = node_control.history_response(database, range, fixture.NOW + 1234)?
-      let actual = history.summary(database, fixture.HOST, fixture.NOW + 1234, range:)?
+      let actual = fixture.read_history(database, fixture.HOST, fixture.NOW + 1234, range:)?
       assert reference.status == 200 and actual == reference.body
     }
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let _ = db.execute("UPDATE samples SET payload = ? WHERE host_id = ?", ["{\"gpu\":null}", fixture.HOST])?
     }
-    assert history.summary(database, fixture.HOST, fixture.NOW + 1234, range: .SixHours) is Err(_)
+    assert fixture.read_history(database, fixture.HOST, fixture.NOW + 1234, range: .SixHours) is Err(_)
     let target = f"/api/v1/hosts/{fixture.HOST}/history?range=6h&kind=summary"
     assert exchange(database, target)?.head.starts_with(b"HTTP/1.1 500 ")
   }

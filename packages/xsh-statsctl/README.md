@@ -16,6 +16,7 @@ xsh packages/xsh-statsctl/statsctl.xsh -- compare --project stats --deployment l
 xsh packages/xsh-statsctl/statsctl.xsh -- check hosts --hosts buildbox,runner --max-age 2m --origin http://127.0.0.1:8787 --json
 STATSCTL_TARGET=node xsh packages/xsh-statsctl/statsctl.xsh -- native series --family rss_bytes --window 1h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- services --origin http://127.0.0.1:8787 --json
+xsh packages/xsh-statsctl/statsctl.xsh -- service check --service stats-node --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- services usage --window 1h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --name buildbox --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --window 24h --origin http://127.0.0.1:8787 --json
@@ -58,6 +59,16 @@ partial report.
 expected host is not reporting. A missing name can require a second lookup
 among retired hosts. Use `--max-age` to override the two-minute default and
 the registered sampling cadence.
+
+`service check` reads service configuration, deployment markers, probe changes
+and incident evidence concurrently. Probe changes and incident evidence are
+best effort; unavailable evidence is null. Exit 7 reports down health or an
+incident, 5 reports pending or insufficient evidence, and 0 reports neither.
+Read the incident state and coverage even on exit 0.
+When a required read fails while another read is still pending, this client
+waits for the outstanding reads before emitting the error. The Node client
+emits the error immediately, although its process can remain alive while the
+other reads finish. Each attempt still has the 15-second deadline.
 
 `compare` reads an exact deployment or `latest` over a `1h`, `6h` or `24h`
 window. A successful read exits 0 regardless of the server verdict. The

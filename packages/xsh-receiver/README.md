@@ -12,23 +12,27 @@ collector and production write authority unchanged.
   The receiver checks the frame and the host, applies admission and
   deduplication, writes samples and rollups in SQLite and returns an STA2
   acknowledgement. Wide counters retain their exact integer values.
-- `GET /api/v1/hosts/<id>/history?range=1h&kind=summary` checks the
-  gateway identity and returns a binary STC1 summary. The same route
-  defaults to a one-hour summary and accepts `1h`, `6h`, `24h`, `7d` and
-  `30d`. The first value of a repeated parameter wins. Tests compare URL
-  decoding and the 400 responses for invalid ranges, kinds and volume
-  parameters directly against Node. The first two windows read raw samples. Longer windows use minute buckets when
-  the rounded start is within seven days of the request clock and hour
-  buckets otherwise. The end rounds down to a 15-second boundary. A
-  seven-day window can therefore use either resolution.
-- The dashboard requests `kinds=summary,disks,nets,filesystems` on that route.
-  All four families use one SQLite window. Each family samples at a common
-  step based on its longest series. Equal timestamp columns share one encoded
-  axis. The receiver matches Node's default en-US ordering for printable ASCII
-  device IDs. It rejects comparisons involving other characters until their
-  ordering is qualified. Other bundles, volume data and explicit start/end
-  windows remain outside this path. The receiver also rejects corrupt stored
-  deltas even where Node can recover a standalone gauge.
+- `GET /api/v1/hosts/<id>/history` checks the gateway identity and returns
+  a binary STC1 frame. The default is a one-hour summary. The first value
+  of a repeated parameter wins. The supported values for `kind` are
+  `summary`, `disks`, `nets`, `filesystems` and `block`. Use `kinds` for
+  a bundle. Repeated kinds appear once, in first-requested order.
+- Choose `range=1h`, `6h`, `24h`, `7d` or `30d` for a window ending at
+  the last 15-second boundary. Alternatively supply inclusive `from` and
+  `to` timestamps in milliseconds, at most 30 days apart. Only a named
+  window carries a range in its response. Windows up to 12 hours long
+  starting within the past two days use raw samples. Other windows use
+  minute buckets if the start falls within seven days, hourly buckets
+  otherwise. Rounding can move a seven-day window across that boundary.
+- The dashboard uses `kinds=summary,disks,nets,filesystems,block&volume=1`.
+  The receiver reads all requested series, byte totals and latest uptime
+  from one SQLite snapshot. It computes totals before downsampling,
+  resolves partial buckets from finer retained rows and reports limited
+  boundary coverage. Each family shares a step based on its longest series.
+  Equal timestamp columns share one encoded axis.
+- The receiver supports printable ASCII device IDs in Node's default en-US
+  order. Other comparisons and unknown query keys are rejected. The receiver
+  also rejects corrupt stored deltas where Node can recover a standalone gauge.
 
 The transport accepts a bounded content length or chunked transfer and
 limits the decoded request body to 65,536 bytes. The request deadline spans
@@ -75,7 +79,9 @@ synthetic hosts, loopback sockets and temporary databases. The Node control
 invokes the production installation core and codecs directly. It reads
 XSH writes and vice versa. The tests compare all checked-in STB2 frames,
 acknowledgements, rejection codes, stored rows, rollups, retries and
-summary and dashboard frames. On Linux a separate writer is stopped while a reader
+single-kind and bundled history frames. Tests compare the dashboard's
+five-family request with volume, explicit timestamps, retained rollups,
+empty responses and error precedence against the Node application. On Linux a separate writer is stopped while a reader
 blocks its commit in rollback journal mode. Both receivers reopen the
 database and retry the interrupted batch.
 

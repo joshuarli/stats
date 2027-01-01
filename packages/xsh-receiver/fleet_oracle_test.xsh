@@ -1,5 +1,5 @@
 use fixture
-use history
+use history_window
 use node_control
 
 enum Resolution: Str { Raw = "raw", Minute = "1m" }
@@ -30,11 +30,11 @@ const hasValues=t=>t.names().some(n=>n!=='atMs' && t.cells(n).some(v=>v!==null))
 const hasSeries=h=>h.series.some(s=>hasValues(s.table));
 process.stdout.write(JSON.stringify({resolution:h.summary.resolution,rows:h.summary.table.rows,summary:hasValues(h.summary.table),disks:hasSeries(h.disks),nets:hasSeries(h.nets),filesystems:hasSeries(h.filesystems)}));
 """
-    let ranges: List[history.Range] = [.Hour, .Day]
+    let ranges: List[history_window.Range] = [.Hour, .Day]
     for range in ranges {
       let response = node_control.fleet_response(database, range, fixture.NOW)?
       assert response.status == 200 and response.media == "application/vnd.stats.history.v1"
-      let candidate = history.summary(database, fixture.HOST, fixture.NOW, range:, with_devices: true)?
+      let candidate = fixture.read_history(database, fixture.HOST, fixture.NOW, range:, with_devices: true)?
       assert candidate == response.body
       let path = scratch.host_path()? / "history.stc"
       path.write(response.body)

@@ -6,13 +6,15 @@ use host_use
 use hosts
 use native_series
 use projects
+use service_check
+use service_incident
 use service_usage
 use services
 
 ## Supported trailing usage windows.
 export enum WindowRange { Hour, SixHours, Day, Week, Month }
 ## Read-only commands supported by the authenticated proxy.
-export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?), NativeSeries(native_series.NativeFamily, WindowRange, Int) }
+export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?), NativeSeries(native_series.NativeFamily, WindowRange, Int), ServiceCheck(Str) }
 enum Fetch { Data(Any), Failure(Str, Str, Int) }
 type Recent = {hosts: List[Map[Any]], cut: Bool}
 
@@ -36,6 +38,7 @@ pure command_name(query: Query) -> Str {
     ServicesUsage(_) => "services usage"
     CheckHosts(_, _) => "check hosts"
     NativeSeries(_, _, _) => "native series"
+    ServiceCheck(_) => "service check"
   }
 }
 
@@ -64,6 +67,7 @@ export pure resource(query: Query) -> Str {
     Compare(project, id, span) => f"/api/v1/projects/{project}/deployments/{id}/comparison?window={compare.window_text(span)}"
     Services => "/api/v1/services"
     ServicesUsage(_) => "/api/v1/services"
+    ServiceCheck(name) => f"/api/v1/services/{name}"
     CheckHosts(_, _) => "/api/v1/hosts"
     NativeSeries(family, span, now) => {
       let duration = match span { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
@@ -87,7 +91,7 @@ proc envelope(origin: Str, command: Str) -> Map[Any] {
 }
 
 proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, Error] {
-  if cli.query is Services or cli.query is ServicesUsage(_) or cli.query is CheckHosts(_, _) or cli.query is Compare(_, _, _) or cli.query is NativeSeries(_, _, _) {
+  if cli.query is Services or cli.query is ServicesUsage(_) or cli.query is CheckHosts(_, _) or cli.query is Compare(_, _, _) or cli.query is NativeSeries(_, _, _) or cli.query is ServiceCheck(_) {
     if cli.machine { print (json.encode(envelope(cli.origin, command_name(cli.query)).set("error", {code: code, message: message}))?) }
     eprint f"statsctl: {message}"
     return Ok(status)
@@ -131,6 +135,13 @@ export proc deployment_usage(origin: Str, machine: Bool, message: Str) -> Result
 ## Report an invalid comparison option.
 export proc compare_usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
   if machine { print (json.encode(envelope(origin, "compare").set("error", {code: "usage", message: message}))?) }
+  eprint f"statsctl: {message}"
+  Ok(2)
+}
+
+## Report an invalid service check option.
+export proc service_check_usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
+  if machine { print (json.encode(envelope(origin, "service check").set("error", {code: "usage", message: message}))?) }
   eprint f"statsctl: {message}"
   Ok(2)
 }
@@ -219,6 +230,7 @@ pure recent_hosts(page: Map[Any], start: Int) -> Result[Recent, Error] {
 ## Read one discovery resource, preserving the statsctl exit and output conventions.
 export proc read(cli: Request) -> Result[Int, Error] {
   if let Compare(project, requested, span) = cli.query { return read_compare(cli, project, requested, span) }
+  if let ServiceCheck(name) = cli.query { return read_service_check(cli, name) }
   let origin = cli.origin
   let command = command_name(cli.query)
   let path = resource(cli.query)
@@ -272,6 +284,7 @@ export proc read(cli: Request) -> Result[Int, Error] {
     ServicesUsage(_) => { fail "unreachable service usage request" }
     CheckHosts(_, _) => { fail "unreachable host check request" }
     NativeSeries(_, _, _) => { fail "unreachable native series request" }
+    ServiceCheck(_) => { fail "unreachable service check request" }
   }
   guard let payload = result_data else {
     return reject(cli, "contract", f"{path} did not match the telemetry contract", 4)
@@ -279,6 +292,27 @@ export proc read(cli: Request) -> Result[Int, Error] {
   return window(cli, payload) when cli.query is Window(_, _)
   if cli.machine { print (json.encode(envelope(origin, command).set("payload", payload))?) }
   Ok(0)
+}
+
+proc read_service_check(cli: Request, name: Str) -> Result[Int, Error] {
+  let base = resource(.ServiceCheck(name))
+  let paths = [base, base + "/deployments", base + "/health/transitions", f"/api/observe/{name}/external/incident"]
+  let responses = paths |> par-map(jobs: 4) { |path| fetch(cli.origin, path) } |> collect()
+  let config_response = responses[0]?
+  let history_response = responses[1]?
+  let config_data = match config_response { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
+  let history_data = match history_response { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
+  let config = services.decode_one(config_data) ?? { return reject(cli, "contract", f"{base} did not match the telemetry contract: {.message}", 4) }
+  if config.name != name { return reject(cli, "contract", f"{base} described service {config.name}", 4) }
+  let history_path = paths[1]
+  let history = services.decode_history(history_data, name) ?? { return reject(cli, "contract", f"{history_path} did not match the telemetry contract: {.message}", 4) }
+  let history_result = responses[2]?
+  let incident_result = responses[3]?
+  let changes = match history_result { Data(value) => service_check.transitions(value, name) ?? null, Failure(_, _, _) => null }
+  let incident = match incident_result { Data(value) => service_incident.decode(value) ?? null, Failure(_, _, _) => null }
+  let rendered = service_check.build(config, history, changes, incident) ?? { return reject(cli, "contract", .message, 4) }
+  if cli.machine { print (json.encode(envelope(cli.origin, "service check").set("payload", rendered.payload))?) } else { for line in rendered.lines { print $line } }
+  Ok(rendered.status)
 }
 
 proc read_compare(cli: Request, project: Str, requested: Str, span: compare.Window) -> Result[Int, Error] {
