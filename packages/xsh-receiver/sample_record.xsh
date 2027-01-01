@@ -1,7 +1,10 @@
 ##! Canonical metric fields shared by SQLite writers and readers.
+use block_metrics
 use counters
 use disk_metrics
+use filesystem_metrics
 use net_metrics
+use psi_metrics
 
 ## Unsigned cumulative CPU times as decimal strings.
 export type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
@@ -18,7 +21,7 @@ export pure valid_swap(value: Swap) -> Bool {
 }
 
 ## Sample data as stored by the receiver.
-export type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?, load: Load?, mem: Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?}
+export type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?, load: Load?, mem: Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?, psi: psi_metrics.Psi?, filesystems: List[filesystem_metrics.Filesystem]?, block: block_metrics.Block?}
 
 ## Validate raw optional keys alongside the decoded memory record.
 export pure valid_memory(value: Memory, fields: Record) -> Bool {

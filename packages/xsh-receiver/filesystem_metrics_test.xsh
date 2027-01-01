@@ -47,17 +47,17 @@ test canonical_sample_matches_node [process, fs, error] {
 }
 
 test reject_malformed_and_excess_samples [error] {
-  let valid = filesystem_metrics.Filesystem(id: "/", kind: .Ext4, total: "18446744073709551615", available: "0")
+  let valid = filesystem_metrics.Filesystem(id: "/", type: .Ext4, total: "18446744073709551615", available: "0")
   assert filesystem_metrics.decode(filesystem_metrics.canonical([valid])?) is Ok(_)
   assert filesystem_metrics.gauges([null, [valid], null])?.len() == 1
   assert filesystem_metrics.gauges([[valid, valid]]) is Err(_)
-  let bad = filesystem_metrics.Filesystem(id: "/", kind: .Ext4, total: "18446744073709551616", available: "0")
+  let bad = filesystem_metrics.Filesystem(id: "/", type: .Ext4, total: "18446744073709551616", available: "0")
   assert filesystem_metrics.canonical([bad]) is Err(_)
   assert filesystem_metrics.gauges([[bad]]) is Err(_)
   assert filesystem_metrics.decode("""[{"id":"/","type":"ext4","total":"1"}]""") is Err(_)
   assert filesystem_metrics.decode("""[{"id":"/","type":"ext4","total":"1","available":null}]""") is Err(_)
   assert filesystem_metrics.decode("""[{"id":"/","type":"ext4","total":"1","available":"0","unknown":1}]""") is Err(_)
-  let many = [filesystem_metrics.Filesystem(id: f"/{i}", kind: .Xfs, total: "0", available: "0") for i in range(17)]
+  let many = [filesystem_metrics.Filesystem(id: f"/{i}", type: .Xfs, total: "0", available: "0") for i in range(17)]
   assert filesystem_metrics.canonical(many[..16]) is Ok(_)
   assert filesystem_metrics.canonical(many) is Err(_)
 }

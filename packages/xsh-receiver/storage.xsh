@@ -1,9 +1,12 @@
 ##! Synthetic receiver storage prototype for an already migrated Stats database.
+use block_metrics
 use counters
 use delta
 use disk_metrics
+use filesystem_metrics
 use limits
 use net_metrics
+use psi_metrics
 use rollups
 use sample_record
 use system_row
@@ -40,7 +43,7 @@ proc check_payload(payload: Str) -> Result[sample_record.Sample, Error] {
   if !counters.valid_decimal(value.seq) or !counters.valid_decimal(value.atMs) or !counters.valid_decimal(value.monoMs) {
     return Err(StorageError.Unsupported("unsupported sample values"))
   }
-  if value.cpu == null and value.uptimeMs == null and value.load == null and value.mem == null and value.disks == null and value.nets == null { return Err(StorageError.Unsupported("sample has no supported metric group")) }
+  if value.cpu == null and value.uptimeMs == null and value.load == null and value.mem == null and value.disks == null and value.nets == null and value.psi == null and value.filesystems == null and value.block == null { return Err(StorageError.Unsupported("sample has no supported metric group")) }
   if value.uptimeMs != null and !counters.valid_decimal(value.uptimeMs) { return Err(StorageError.Unsupported("unsupported sample values")) }
   let fields = decoded?.require(Record)?
   if value.disks != null {
@@ -56,6 +59,27 @@ proc check_payload(payload: Str) -> Result[sample_record.Sample, Error] {
     }
   } else if "nets" in fields {
     return Err(StorageError.Unsupported("null nets"))
+  }
+  if value.psi != null {
+    guard psi_metrics.valid(value.psi, fields.get("psi")?.require(Record)?) else {
+      return Err(StorageError.Unsupported("unsupported pressure values"))
+    }
+  } else if "psi" in fields {
+    return Err(StorageError.Unsupported("null pressure"))
+  }
+  if value.filesystems != null {
+    guard filesystem_metrics.valid(value.filesystems) else {
+      return Err(StorageError.Unsupported("unsupported filesystem values"))
+    }
+  } else if "filesystems" in fields {
+    return Err(StorageError.Unsupported("null filesystems"))
+  }
+  if value.block != null {
+    guard block_metrics.valid(value.block) else {
+      return Err(StorageError.Unsupported("unsupported block values"))
+    }
+  } else if "block" in fields {
+    return Err(StorageError.Unsupported("null block"))
   }
   if canonical_payload(fields, value)? != payload { return Err(StorageError.Unsupported("noncanonical sample payload")) }
   if value.mem != null {
