@@ -2,13 +2,13 @@
 type Case = {config: Str, history: Str, incident: Str, changes: Str, status: Int}
 
 proc command(node: Bool, origin: Str, options: List[Str]) -> Result[Command, Error] {
-  fail "fixture origin must be loopback" unless rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}$".matches(origin)
+  fail "fixture origin must be loopback" unless rx"\Ahttp://127\.0\.0\.1:[1-9][0-9]{0,4}\z".matches(origin)
   let origins = [options[index + 1] for index in range(options.len()) if options[index] == "--origin" and index + 1 < options.len()]
   fail "explicit fixture origin required" unless origins == [origin] and [option for option in options if option.starts_with("--origin=")].is_empty() and "--" not in options
   let scratch = f"{fs.cwd()?}/../../.work/tmp"
-  let clean_env = {PATH: "/home/josh/repos/stats/.work/tmp/xsh-6b34db54:/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin:/usr/bin:/bin", HOME: scratch, XDG_CONFIG_HOME: scratch, XDG_STATE_HOME: scratch, XDG_CACHE_HOME: scratch, TMPDIR: scratch, STATS_URL: origin, STATSCTL_TARGET: "orange", NO_COLOR: "1"}
-  if node { return Ok(process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options], env_clear: true, env: clean_env)) }
-  Ok(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], env_clear: true, env: clean_env))
+  let clean_env = {HOME: scratch, XDG_CONFIG_HOME: scratch, XDG_STATE_HOME: scratch, XDG_CACHE_HOME: scratch, TMPDIR: scratch, STATS_URL: origin, STATSCTL_TARGET: "orange", NO_COLOR: "1"}
+  if node { return Ok(process.command_argv(process.which("node")?, ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options], env_clear: true, env: clean_env)) }
+  Ok(process.command_argv(process.which("xsh")?, ["xsh", "statsctl.xsh", "--", @options], env_clear: true, env: clean_env))
 }
 
 proc compare(fixture: Case, machine: Bool, statuses: Map[Int] = {}) {
@@ -153,4 +153,3 @@ test stalled_parallel_reads_share_the_15_second_bound {
     assert "request exceeded 15000 ms" in errors as Str
   }
 }
-
