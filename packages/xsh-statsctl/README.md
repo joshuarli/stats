@@ -12,6 +12,8 @@ xsh packages/xsh-statsctl/statsctl.xsh -- help services
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787
 xsh packages/xsh-statsctl/statsctl.xsh -- projects --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- deployments --project stats --origin http://127.0.0.1:8787 --json
+xsh packages/xsh-statsctl/statsctl.xsh -- compare --project stats --deployment latest --window 6h --origin http://127.0.0.1:8787 --json
+xsh packages/xsh-statsctl/statsctl.xsh -- check hosts --hosts buildbox,runner --max-age 2m --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- services --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- services usage --window 1h --origin http://127.0.0.1:8787 --json
 xsh packages/xsh-statsctl/statsctl.xsh -- hosts --name buildbox --origin http://127.0.0.1:8787 --json
@@ -37,6 +39,26 @@ response cap, a 15-second timeout per attempt, no redirects and at most two retr
 network failures and 502, 503 or 504. Each prints a table or one `statsctl/1`
 document. Exit codes are 0 for success, 2 for usage, 3 for authentication
 and 4 for transport or invalid data.
+
+During a read, Ctrl-C or SIGTERM stops the active request and any remaining
+retries. XSH observes the signal while waiting for the network or sleeping
+between attempts. The CLI writes `interrupted` to stderr and terminates by
+the same signal (shell status 130 for SIGINT or 143 for SIGTERM). A second
+signal forces termination. Before the CLI starts, the XSH runner can cancel
+preparation without output and exit 3. An interrupted host check emits no
+partial report.
+
+`check hosts` reports each requested name in order. It exits 7 when any
+expected host is not reporting. A missing name can require a second lookup
+among retired hosts. Use `--max-age` to override the two-minute default and
+the registered sampling cadence.
+
+`compare` reads an exact deployment or `latest` over a `1h`, `6h` or `24h`
+window. A successful read exits 0 regardless of the server verdict. The
+development client rejects integers outside JavaScript's safe range,
+floating-point display values with a magnitude of at least 100,000,000,
+and values too close to rounding ties. The same limits apply to JSON
+and text output.
 
 `services usage` reads the assigned hosts' service resources and latest reports,
 groups them by host and ranks CPU use. It accepts the same five windows as

@@ -3,6 +3,13 @@
 Use synthetic data in a scratch directory. These XSH modules can replay
 observations without contacting GitHub or reading credentials.
 
+`hosts-check.xsh` invokes `statsctl check hosts` with JSON output and a
+60-second default deadline. In the XSH pairing tests, `check_xsh` takes
+the runtime, CLI script and an explicit loopback HTTP origin. The check
+requires a successful child exit and a JSON response containing a host
+list. A readable report from a failing child remains available as evidence.
+The replay limits the response to 65,536 UTF-16 code units.
+
 `runner-health.xsh` takes a monotonic timestamp `now` in milliseconds and a
 `sample`. The sample can be null or an object with `at` and `result`.
 The result requires `ok`. The optional fields include `reason`, `pending`,
@@ -49,6 +56,11 @@ because XSH and Node normalize them differently. `health.xsh` interprets
 a captured Stats response. Supply a complete UTF-8 body of at most 4,096
 bytes and use `null` if reading failed. Details use the same 256 UTF-16
 code unit limit as Node. Duplicate JSON keys fail validation in XSH.
+
+Use `content.xsh` to replay a captured response in order. Bound the capture
+to 16 MiB and 65,536 chunks. Preserve the completion event, any read error,
+the declared length and the ETag. Never truncate a response to fit the limit.
+The replay checks the byte count and SHA-256 against the configured target.
 
 Run the comparisons from the repository root with the pinned Node and XSH
 executables on the path.

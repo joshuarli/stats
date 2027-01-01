@@ -1,4 +1,5 @@
 ##! Narrow Node adapter for synthetic receiver fixtures.
+use history
 
 const TOKEN = "nft_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const NOW = 1793510460000
@@ -6,6 +7,10 @@ const NOW = 1793510460000
 ## Production operations exposed by the control.
 export enum Action { Setup, Encode, Send, History, Latest, System, Delta, FinalizeHours }
 type Response = {status: Int, body: Str, contentType: Str?}
+## A known fixture host or a deliberately missing valid host ID.
+export enum HistoryHost { Present, Missing }
+## Node's complete response for a history request.
+export type HistoryResponse = {status: Int, body: Bytes, media: Str?}
 
 proc fixture_directory(directory: Path) -> Result[Path, Error] {
   with scratch = fs.open_root(p".work/tmp")? {
@@ -94,7 +99,9 @@ try {
       const count = sql.transaction(() => core.finalizeHours(sql, input === '' ? null : host));
       process.stdout.write(String(count));
     } else if (operation === 'history') {
-      const response = await core.fetch(new Request(`https://installation/hosts/${host}/history?range=1h&kind=summary`));
+      const query = input === '' ? { range: '1h', host } : JSON.parse(input);
+      if (!['1h','6h','24h','7d','30d'].includes(query.range) || ![host,'h_ffffffffffffffffffffffffffffffff'].includes(query.host) || Object.keys(query).length !== 2) throw new Error('unsupported history fixture');
+      const response = await core.fetch(new Request(`https://installation/hosts/${query.host}/history?range=${query.range}&kind=summary`));
       const raw = Buffer.from(await response.arrayBuffer());
       process.stdout.write(JSON.stringify({ status: response.status, body: raw.toString('hex'), contentType: response.headers.get('content-type') }));
     } else if (operation === 'send') {
@@ -138,4 +145,14 @@ export proc history(database: Path) -> Result[Bytes, Error] {
   let response = json.decode(result)?.require(Response)?
   fail "Node history failed" unless response.status == 200
   response_bytes(response)?
+}
+
+## Read the full production response for a supported synthetic history query.
+export proc history_response(database: Path, range: history.Range, now = NOW, host: HistoryHost = .Present) -> Result[HistoryResponse, Error] {
+  let label = if range == .Hour { "1h" } else if range == .SixHours { "6h" } else if range == .Day { "24h" } else if range == .Week { "7d" } else if range == .Month { "30d" } else { fail "unsupported history range" }
+  let host_id = match host { Present => "h_0123456789abcdef0123456789abcdef", Missing => "h_ffffffffffffffffffffffffffffffff" }
+  let input = json.encode({range: label, host: host_id})?
+  let output = call(.History, database, input, now)?.utf8()?
+  let response = json.decode(output)?.require(Response)?
+  Ok(HistoryResponse(response.status, response_bytes(response)?, response.contentType))
 }

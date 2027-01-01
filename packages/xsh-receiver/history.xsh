@@ -8,16 +8,40 @@ use group_mask
 use net_metrics
 use pressure_history
 use psi_metrics
+use rolled_rows
+use rolled_summary
 use sample_record
 use service_metrics
 
 type Host = {collection: Str?}
 type Collection = {sampleIntervalMs: Int}
 type Row = {at_ms: Int, delta: Str, payload: Str}
+type Loaded = {host: Host, rows: List[Row], payloads: List[Str]}
+enum Resolution { Raw, Minute, Hourly }
 enum Pressure { Normal, Warn, Critical }
 type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?, psi: psi_metrics.Psi?, filesystems: List[filesystem_metrics.Filesystem]?, block: block_metrics.Block?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, services: List[service_metrics.Service]?, unavailable: List[group_mask.Group]?}
 type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?}
 type Column = {name: Str, is_byte: Bool, values: List[Float?]}
+## History ranges supported by the receiver.
+export enum Range: Str { Hour = "1h", SixHours = "6h", Day = "24h", Week = "7d", Month = "30d" }
+
+pure rolled_resource(group: rolled_summary.PsiGroup?) -> List[Float?] {
+  return [null, null, null, null, null, null, null] when group == null
+  [1.0, rounded_optional(group.some10), rounded_optional(group.some60), rounded_optional(group.some300), rounded_optional(group.full10), rounded_optional(group.full60), rounded_optional(group.full300)]
+}
+
+pure rolled_psi(value: rolled_summary.Psi?) -> List[Float?] {
+  return [null] + rolled_resource(null) + rolled_resource(null) + rolled_resource(null) when value == null
+  [1.0] + rolled_resource(value.cpu) + rolled_resource(value.memory) + rolled_resource(value.io)
+}
+
+pure rolled_energy(gpu: rolled_summary.Gpu?, power: rolled_summary.Power?) -> List[Float?] {
+  let present_gpu = if gpu == null { null } else { 1.0 }
+  let busy = gpu?.busyPct
+  let present_power = if power == null { null } else { 1.0 }
+  return [present_gpu, busy, present_power, null, null, null, null] when power == null
+  [present_gpu, busy, present_power, power.gpuWatts, power.systemWatts, power.cpuWatts, power.batteryWatts]
+}
 
 pure number(value: Str, total: Float) -> Result[Float, Error] {
   let share = value as Float / total * 100.0
@@ -73,25 +97,38 @@ pure encode_column(item: Column) -> Result[Bytes, Error] {
   Ok(bytes.concat(chunks))
 }
 
-## Reads a one-hour summary frame for supported fields from a migrated disposable database.
-export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, Error] {
-  fail "invalid clock" if now_ms < 3600000
+## Reads a summary frame for supported fields from a migrated disposable database.
+export proc summary(database: Path, host_id: Str, now_ms: Int, range: Range = .Hour) -> Result[Bytes, Error] {
+  let span = match range { Hour => 3600000, SixHours => 21600000, Day => 86400000, Week => 604800000, Month => 2592000000 }
+  fail "invalid clock" if now_ms < span
   let to_ms = now_ms / 15000 * 15000
-  let from_ms = to_ms - 3600000
-  let loaded = with db = sqlite.open(database, mode: .ReadOnly)? {
-    let hosts = sqlite.rows(db, "SELECT collection FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
-    fail "host not found" if hosts.len() != 1
-    let rows = sqlite.rows(db, "SELECT at_ms, delta, payload FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms <= ? ORDER BY at_ms ASC, mono_ms ASC", [host_id, from_ms, to_ms])?.require(List[Row])?
-    {host: hosts[0], rows}
-  }?
-  var interval = 15000
+  let from_ms = to_ms - span
+  let resolution: Resolution = if span <= 21600000 { .Raw } else if from_ms >= now_ms - 604800000 { .Minute } else { .Hourly }
+  let loaded = if resolution == .Raw {
+    with db = sqlite.open(database, mode: .ReadOnly)? {
+      let hosts = sqlite.rows(db, "SELECT collection FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
+      fail "host not found" if hosts.len() != 1
+      let rows = sqlite.rows(db, "SELECT at_ms, delta, payload FROM samples WHERE host_id = ? AND at_ms >= ? AND at_ms <= ? ORDER BY at_ms ASC, mono_ms ASC", [host_id, from_ms, to_ms])?.require(List[Row])?
+      Loaded(host: hosts[0], rows:, payloads: [])
+    }?
+  } else {
+    let kind: rolled_rows.Resolution = if resolution == .Minute { .Minute } else { .Hour }
+    let window = rolled_rows.load(database, host_id, from_ms, to_ms, kind)?
+    Loaded(host: Host(window.collection), rows: [], payloads: window.payloads)
+  }
+  let unit = match resolution { Raw => 15000, Minute => 60000, Hourly => 3600000 }
+  var interval = unit
   var has_collection = false
   if loaded.host.collection != null {
-    interval = json.decode(loaded.host.collection)?.require(Collection)?.sampleIntervalMs
+    let configured = json.decode(loaded.host.collection)?.require(Collection)?.sampleIntervalMs
+    fail "invalid collection interval" if configured <= 0 or configured > 3600000
+    if resolution == .Raw { interval = configured } else { interval = ((if configured > unit { configured } else { unit }) + unit - 1) / unit * unit }
     has_collection = true
   }
   fail "invalid collection interval" if interval <= 0
-  let needed_stride = (loaded.rows.len() + 899) / 900
+  let roll_points: List[rolled_summary.Point] = collect { for value in loaded.payloads { yield rolled_summary.point(value)? } }
+  let row_count = if resolution == .Raw { loaded.rows.len() } else { roll_points.len() }
+  let needed_stride = (row_count + 899) / 900
   let stride = if needed_stride < 1 { 1 } else { needed_stride }
   var ats: List[Float?] = []
   var coverage: List[Float?] = []
@@ -233,6 +270,40 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
       }
     }
   }
+  for i in range(roll_points.len()) {
+    guard i % stride == 0 else { continue }
+    let point = roll_points[i]
+    ats += [point.atMs.float()]
+    coverage += [point.coverageMs.float()]
+    partial += [if point.partial { 1.0 } else { 0.0 }]
+    counts += [if point.cpuCount == null { null } else { point.cpuCount.float() }]
+    uptimes += [rounded_optional(point.uptimeMs)]
+    let cpu = point.cpu
+    presence += [if cpu == null { null } else { 1.0 }]
+    users += [if cpu == null { null } else { rounded(cpu.user) }]
+    systems += [if cpu == null { null } else { rounded(cpu.system) }]
+    idles += [if cpu == null { null } else { rounded(cpu.idle) }]
+    waits += [if cpu == null { null } else { rounded_optional(cpu.iowait) }]
+    steals += [if cpu == null { null } else { rounded_optional(cpu.steal) }]
+    let load = point.load
+    loads += [if load == null { null } else { 1.0 }]
+    load_one += [if load == null { null } else { rounded(load.one) }]
+    load_five += [if load == null { null } else { rounded_optional(load.five) }]
+    load_fifteen += [if load == null { null } else { rounded_optional(load.fifteen) }]
+    let memory = point.mem
+    memories += [if memory == null { null } else { 1.0 }]
+    mem_total += [if memory == null { null } else { rounded(memory.total) }]
+    mem_available += [if memory == null { null } else { rounded_optional(memory.available) }]
+    mem_swap_used += [if memory == null { null } else { rounded_optional(memory.swapUsed) }]
+    mem_swap_in += [if memory == null { null } else { rounded_optional(memory.swapInBytesPerSec) }]
+    mem_swap_out += [if memory == null { null } else { rounded_optional(memory.swapOutBytesPerSec) }]
+    let pressure = memory?.pressure
+    pressures += [if pressure == null { null } else { 1.0 }]
+    pressure_warn += [if pressure == null { null } else { rounded(pressure.warnPct) }]
+    pressure_critical += [if pressure == null { null } else { rounded_optional(pressure.criticalPct) }]
+    psi_rows += [rolled_psi(point.psi)]
+    energy_rows += [rolled_energy(point.gpu, point.power)]
+  }
   let columns: List[Column] = collect {
     if ! ats.is_empty() {
       yield @[column("atMs", false, ats), column("coverageMs", false, coverage), column("partial", true, partial)]
@@ -294,7 +365,8 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
   let fields = descriptors.join(",")
   let count = ats.len()
   let step = interval * stride
-  let meta = f"""{{"metadata":{{"format":"stats-history","node":{{"form":"points","metadata":{{"hostId":{host_json},"range":"1h","kind":"summary","fromMs":{from_ms},"toMs":{to_ms},"resolution":"raw","stepMs":{step}}},"series":[{{"metadata":{{}},"table":"0"}}]}}}},"tables":[{{"name":"0","rows":{count},"columns":[{fields}]}}]}}"""
+  let resolution_text = match resolution { Raw => "raw", Minute => "1m", Hourly => "1h" }
+  let meta = f"""{{"metadata":{{"format":"stats-history","node":{{"form":"points","metadata":{{"hostId":{host_json},"range":"{range}","kind":"summary","fromMs":{from_ms},"toMs":{to_ms},"resolution":"{resolution_text}","stepMs":{step}}},"series":[{{"metadata":{{}},"table":"0"}}]}}}},"tables":[{{"name":"0","rows":{count},"columns":[{fields}]}}]}}"""
   let metadata = bytes.from_text(meta)
   let padding = (8 - (16 + metadata.len()) % 8) % 8
   let body = bytes.concat(payload)

@@ -10,11 +10,11 @@ use transport
 use wire
 
 const INGEST = "/ingest/v2/batches"
-const HOSTS = "/api/v1/hosts/"
-const SUMMARY = "/history?range=1h&kind=summary"
+const SUMMARY_TARGET = rx"\A/api/v1/hosts/(h_[0-9a-f]{32})/history\?range=([0-9]+[hd])&kind=summary\z"
+type SummaryQuery = {host_id: Str, range: history.Range}
 const HOST_TOKEN = rx"\ABearer nft_[A-Za-z0-9_-]{43}\z"
-const HOST_ID = rx"\Ah_[0-9a-f]{32}\z"
 type Handled = {response: transport.Response, work: Result[operation.Work, Error]?}
+type HostMatch = {present: Int}
 enum ProblemCode: Str { InvalidRequest = "invalid_request", Unauthorized = "unauthorized", UnknownVersion = "unknown_version", InvalidFrame = "invalid_frame", InvalidBatch = "invalid_batch", RateLimited = "rate_limited", NotFound = "not_found", Internal = "internal", TooLarge = "too_large" }
 ## Classified ingest work or its failure, alongside response delivery.
 export type Observed = {work: Result[operation.Work, Error]?, summary: operation.Summary?, delivery: Result[Unit, Error]}
@@ -70,18 +70,27 @@ proc ingest(request: transport.Request, database: Path, now_ms: Int, tally: Sqli
   Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.ingest-ack.v2", body:), work: Ok(completed))
 }
 
+pure summary_query(request: transport.Request) -> SummaryQuery? {
+  return null when request.method != "GET"
+  let parts = SUMMARY_TARGET.captures(request.target)
+  return null when parts.is_empty()
+  guard let range = parts[2].require(history.Range) else { return null }
+  {host_id: parts[1], range}
+}
+
 proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int) -> Result[Handled, Error] {
   guard gateway.authorized(request, secret) else {
     return Handled(response: problem(401, .Unauthorized, "gateway identity is required")?, work: null)
   }
-  if request.method == "GET" and request.target.starts_with(HOSTS) and request.target.ends_with(SUMMARY) {
-    let host_id = request.target[HOSTS.byte_len()..request.target.byte_len() - SUMMARY.byte_len()]
-    if HOST_ID.matches(host_id) {
-      let frame = history.summary(database, host_id, now_ms)?
-      return Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.history.v1", body: frame), work: null)
-    }
+  guard let selected = summary_query(request) else {
+    return Handled(response: problem(404, .NotFound, "unsupported receiver route")?, work: null)
   }
-  Handled(response: problem(404, .NotFound, "unsupported receiver route")?, work: null)
+  let hosts = with db = sqlite.open(database, mode: .ReadOnly)? {
+    sqlite.rows(db, "SELECT 1 AS present FROM hosts WHERE host_id = ?", [selected.host_id])?.require(List[HostMatch])?
+  }?
+  guard !hosts.is_empty() else { return Handled(problem(404, .NotFound, "host not found")?, null) }
+  let frame = history.summary(database, selected.host_id, now_ms, range: selected.range)?
+  Handled(response: transport.Response(status: 200, retry_after_seconds: null, media: "application/vnd.stats.history.v1", body: frame), work: null)
 }
 
 ## Handles one synthetic request. The test owns the socket and disposable database.
@@ -121,7 +130,7 @@ export proc serve_observed(connection: TcpConnection, database: Path, gateway_se
   } else {
     let result = query(request?, database, gateway_secret, now_ms)
     if result is Err(_) {
-      Handled(response: problem(500, .Internal, "receiver failed")?, work: null)
+      Handled(response: problem(500, .Internal, "internal error")?, work: null)
     } else { result? }
   }
   let delivery = transport.respond(connection, handled.response)
