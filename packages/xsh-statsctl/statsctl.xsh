@@ -1,6 +1,8 @@
 ##! Read project and CPU data through a local authenticated Stats proxy.
 use discovery
 use help
+use check_hosts
+use compare
 
 type Counters = {user: Str, system: Str, idle: Str, total: Str}
 type Sample = {atMs: Str, seq: Str, cpu: Counters}
@@ -47,7 +49,32 @@ if let .Run(input) = decision {
     }
     exit discovery.read(discovery.Request(origin, .Deployments(selected), machine))?
   }
+  if input.topic is .Compare {
+    let selected = project ?? ""
+    if !rx"^[a-z][a-z0-9-]{0,31}$".matches(selected) { exit discovery.compare_usage(origin, machine, "--project must be a project id such as stats")? }
+    guard let span = compare.window_parse(window ?? "1h") else { exit discovery.compare_usage(origin, machine, "--window must be 1h, 6h, or 24h")? }
+    let requested = input.deployment ?? ""
+    if requested != "latest" and !rx"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$".matches(requested) {
+      exit discovery.compare_usage(origin, machine, "--deployment must be a deployment id or latest")?
+    }
+    exit discovery.read(discovery.Request(origin, .Compare(selected, requested, span), machine))?
+  }
   if input.topic is .Services { exit discovery.read(discovery.Request(origin, .Services, machine))? }
+  if input.topic is .CheckHosts {
+    let names = [host.trim() for host in (input.host_names ?? "").split(",")]
+    if "" in names or (names |> unique-by . |> count()) != names.len() {
+      exit discovery.check_usage(origin, machine, "--hosts must list distinct, nonempty names")?
+    }
+    var age: Int? = null
+    if let raw = input.max_age {
+      match check_hosts.duration(raw) {
+        Ok(value) => { age = value }
+        Err(check_hosts.CheckError.Invalid {message: message}) => { exit discovery.check_usage(origin, machine, message)? }
+        Err(problem) => { eprint (problem.message); exit 2 }
+      }
+    }
+    exit discovery.read(discovery.Request(origin, .CheckHosts(names, age), machine))?
+  }
   if input.topic is .ServicesUsage {
     let span = discovery.parse_window(window ?? "1h")
     if span == null { exit discovery.services_usage_error(origin, machine, "--window must be one of 1h, 6h, 24h, 7d, 30d")? }

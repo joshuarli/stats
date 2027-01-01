@@ -21,6 +21,19 @@ test command_help_matches_node_with_loopback_qualification {
   }
 }
 
+test check_hosts_help_and_options_use_the_shared_dispatcher {
+  for arguments in [["help", "check", "hosts"], ["check", "hosts", "--help"]] {
+    let actual = run.capture --text xsh statsctl.xsh -- @arguments
+    let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
+    let expected = reference.stdout.split("\nglobal options:\n")[0].replace("targets: orange origin and Node origin; exits 2 with unsupported_on_target on another target", with: "targets: authenticated loopback proxy")
+    assert actual.status.ok and actual.stderr == ""
+    assert actual.stdout.split("\nglobal options:\n")[0] == expected
+  }
+  let invalid = run.capture --text xsh statsctl.xsh -- check hosts --origin http://127.0.0.1:1 --hosts a --hosts b --json
+  assert invalid.status.exit_code()? == 2
+  assert "cannot be repeated" in invalid.stderr
+}
+
 test help_does_not_contact_the_proxy {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
