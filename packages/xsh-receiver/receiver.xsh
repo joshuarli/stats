@@ -82,7 +82,6 @@ proc ingest(request: transport.Request, database: Path, now_ms: Int, tally: Sqli
 pure history_query(request: transport.Request, now_ms: Int) -> HistoryQuery? {
   return null when request.method != "GET"
   let target = request.target.split("?")
-  return null when target.len() > 2
   let parts = SUMMARY_PATH.captures(target[0])
   return null when parts.is_empty()
   var range_value = null
@@ -91,11 +90,11 @@ pure history_query(request: transport.Request, now_ms: Int) -> HistoryQuery? {
   var volume = null
   var from = null
   var to = null
-  if target.len() == 2 {
-    for item in target[1].split("&") {
+  if target.len() > 1 {
+    for item in target[1..].join("?").split("&") {
       continue when item == ""
       let pair = item.split("=")
-      guard let key = pair[0].percent_decode(plus_as_space: true) else { return null }
+      guard let key = pair[0].percent_decode(plus_as_space: true) else { continue }
       let raw = pair[1..].join("=")
       let value = raw.percent_decode(plus_as_space: true) ?? raw
       if key == "range" {
@@ -110,7 +109,7 @@ pure history_query(request: transport.Request, now_ms: Int) -> HistoryQuery? {
         if from == null { from = value }
       } else if key == "to" {
         if to == null { to = value }
-      } else { return null }
+      }
     }
   }
   guard let window = history_window.select(range_value, from, to, now_ms) else { return .InvalidWindow }
