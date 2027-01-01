@@ -9,7 +9,7 @@ import type { PsiWindow } from "../../psi";
 import { TimeChart, type ChartEvent, type VizColor } from "../../components/TimeChart";
 import { Widget } from "../../components/ui";
 import { PressureChart } from "./Psi";
-import { AXIS_WIDTH, PanelLabel, PanelChart } from "./shared";
+import { AXIS_WIDTH, PanelChart } from "./shared";
 
 interface SeriesExtra {
   readonly dashed?: boolean;
@@ -49,7 +49,7 @@ export function CpuWidget(props: {
         label="CPU"
         legend
         area
-        timeAxis={!reportsGpu(props.table) && !reportsPressure(props.table)}
+        timeAxis={!reportsPressure(props.table)}
         series={chartSeries}
         format={percent}
         min={0}
@@ -59,12 +59,24 @@ export function CpuWidget(props: {
         events={props.events}
         stepMs={props.stepMs}
       />
-      <Show when={reportsGpu(props.table)}>
-        <PanelLabel>GPU busy</PanelLabel>
+      <Show when={reportsPressure(props.table)}>
+        <PressureChart label="CPU pressure" table={props.table} group="cpu" window={props.psiWindow} stepMs={props.stepMs} events={props.events} />
+      </Show>
+    </Widget>
+  );
+}
+
+export function GpuWidget(props: {
+  readonly table: SummaryTable;
+  readonly stepMs: number;
+  readonly events: readonly ChartEvent[];
+}): JSX.Element {
+  return (
+    <Widget id="gpu" title="GPU" expandable>
+      <Show when={reportsGpu(props.table)} fallback={<p class="host-foot">GPU utilization is not reported in this range.</p>}>
         <PanelChart
           label="GPU busy"
           area
-          timeAxis={!reportsPressure(props.table)}
           series={[{ label: "busy", color: "magenta", scored: false, track: props.table.track("gpu.busyPct") }]}
           format={percent}
           min={0}
@@ -72,9 +84,6 @@ export function CpuWidget(props: {
           events={props.events}
           stepMs={props.stepMs}
         />
-      </Show>
-      <Show when={reportsPressure(props.table)}>
-        <PressureChart label="CPU pressure" table={props.table} group="cpu" window={props.psiWindow} stepMs={props.stepMs} events={props.events} />
       </Show>
     </Widget>
   );

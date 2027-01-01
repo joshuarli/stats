@@ -373,7 +373,8 @@ test("fleet and host views render charts, ranges, and keyboard controls", { tag:
   await expect(page.getByRole("heading", { name: "Block latency" })).toBeVisible();
   await expect(page.getByRole("img", { name: /Block latency;/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Power" })).toHaveCount(0);
-  await expect(page.getByText("GPU busy")).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /GPU busy;/ })).toHaveCount(0);
+  await expect(page.locator("#gpu")).toContainText("GPU utilization is not reported in this range.");
   await page.screenshot({ path: testInfo.outputPath("host.png"), fullPage: true });
 });
 
@@ -417,14 +418,16 @@ test("a host without disk latency shows no latency or queue panels", async ({ pa
   await expect(page.getByRole("columnheader", { name: "Queue" })).toHaveCount(0);
 });
 
-test("a host that reports gpu and power shows GPU busy beside CPU and a Power widget", async ({ page }) => {
+test("a host that reports gpu and power shows a dedicated GPU widget, status tile and Power widget", async ({ page }) => {
   await mock(page, { accelerator: true });
   await page.goto("/");
   await page.getByRole("table", { name: "Fleet hosts" }).getByRole("link", { name: "alpha" }).click();
   await expect(page.getByRole("heading", { name: "Power" })).toBeVisible();
   await expect(page.getByRole("img", { name: /Power;/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /GPU busy;/ })).toBeVisible();
-  await expect(page.locator("#cpu").getByText("GPU busy").first()).toBeVisible();
+  await expect(page.locator("#gpu").getByRole("img", { name: /GPU busy;/ })).toBeVisible();
+  await expect(page.locator("#cpu").getByRole("img", { name: /GPU busy;/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^GPU: .*Jump to chart/ })).toBeVisible();
 });
 
 test("the host page reads every history kind in one request", async ({ page }) => {
@@ -488,6 +491,7 @@ test("metrics the host never sends are not offered a wider range", async ({ page
   await expect(absent.getByText("Not reported")).toBeVisible();
   await expect(absent.getByRole("button", { name: "Pressure" })).toBeVisible();
   await expect(absent.getByRole("button", { name: "Disk busy" })).toBeVisible();
+  await expect(absent.getByRole("button", { name: "GPU", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Show 24h" })).toHaveCount(0);
   await expect(page.getByText("does not report disk busy time")).toBeVisible();
 });

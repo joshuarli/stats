@@ -18,7 +18,7 @@ import { Badge, EmptyState, PageHeader, Skeleton } from "@laputa-systems/ui-dash
 import { ChartFrame } from "../components/TimeChart";
 import { ErrorState, Notice, Widget } from "../components/ui";
 import { BlockCompletionsWidget, BlockWidget } from "./host/Block";
-import { CpuWidget, LoadWidget, reportsPressure } from "./host/Compute";
+import { CpuWidget, GpuWidget, LoadWidget, reportsPressure } from "./host/Compute";
 import { DiskWidget } from "./host/Disk";
 import { FilesystemsWidget } from "./host/Filesystems";
 import { MemoryWidget } from "./host/Memory";
@@ -195,6 +195,7 @@ function HostView(props: { readonly host: Host; readonly queries: ReturnType<typ
             </Show>
             <section class="charts host host-rows" aria-label="Charts">
               <CpuWidget table={table()} stepMs={summary().stepMs} events={events()} psiWindow={psiWindow()} />
+              <GpuWidget table={table()} stepMs={summary().stepMs} events={events()} />
               <LoadWidget table={table()} stepMs={summary().stepMs} events={events()} />
               <MemoryWidget table={table()} stepMs={summary().stepMs} events={events()} psiWindow={psiWindow()} />
               <Show when={reportsPower(table())}>

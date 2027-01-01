@@ -66,6 +66,7 @@ export function buildCells(data: HostData, view: TimeWindow | null, psiWindow: P
   const cpuCount = last >= first ? table.at("cpuCount", last) : undefined;
   const cpu = [{ times: table.times, values: cpuUsed(table) }];
   const memory = [{ times: table.times, values: memoryUsed(table) }];
+  const gpu = [table.track("gpu.busyPct")];
   const load = [table.track("load.one")];
   const pressure = [table.track(psiField("cpu", "some", psiWindow)), table.track(psiField("memory", "some", psiWindow)), table.track(psiField("io", "some", psiWindow))];
   const swap = [table.track("mem.swapInBytesPerSec"), table.track("mem.swapOutBytesPerSec")];
@@ -75,6 +76,7 @@ export function buildCells(data: HostData, view: TimeWindow | null, psiWindow: P
   const seen = (tracks: readonly Track[]) => windowTracks(tracks, view);
   const specs: Spec[] = [
     { id: "cpu", label: "CPU", anchor: "cpu", limits: LIMITS.cpuPercent, series: seen(cpu), reported: reportedTrack(cpu), stepMs, format: percent },
+    { id: "gpu", label: "GPU", anchor: "gpu", limits: undefined, series: seen(gpu), reported: table.has("gpu") || reportedTrack(gpu), stepMs, format: percent },
     { id: "memory", label: "Memory", anchor: "memory", limits: LIMITS.memoryUsedPercent, series: seen(memory), reported: reportedTrack(memory), stepMs, format: percent },
     { id: "load", label: "Load 1m", anchor: "load", limits: loadLimits(cpuCount), series: seen(load), reported: reportedTrack(load), stepMs, format: count },
     {
