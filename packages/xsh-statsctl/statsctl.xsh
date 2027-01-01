@@ -1,5 +1,6 @@
 ##! Read project and CPU data through a local authenticated Stats proxy.
 use discovery
+use help
 
 type Counters = {user: Str, system: Str, idle: Str, total: Str}
 type Sample = {atMs: Str, seq: Str, cpu: Counters}
@@ -30,45 +31,23 @@ proc latest(port: Int, host: Str) [net, error, io] {
   print f"{host} at_ms={atMs} seq={seq} CPU ticks user={cpu.user} system={cpu.system} idle={cpu.idle} total={cpu.total}"
 }
 
-if ! args.is_empty() and args[0] in ["projects", "hosts"] {
-  var name: Str? = null
-  var machine = false
-  var origin = ""
-  var retired = false
-  var limit: Str? = null
-  var before: Str? = null
-  var window: Str? = null
-  var i = 1
-  while i < args.len() {
-    if args[i] == "--json" and !machine {
-      machine = true
-    } else if args[0] == "hosts" and args[i] == "--name" and name == null and i + 1 < args.len() {
-      i = i + 1
-      name = args[i]
-    } else if args[0] == "hosts" and args[i] == "--retired" and !retired {
-      retired = true
-    } else if args[0] == "hosts" and args[i] == "--limit" and limit == null and i + 1 < args.len() {
-      i = i + 1
-      limit = args[i]
-    } else if args[0] == "hosts" and args[i] == "--before" and before == null and i + 1 < args.len() {
-      i = i + 1
-      before = args[i]
-    } else if args[0] == "hosts" and args[i] == "--window" and window == null and i + 1 < args.len() {
-      i = i + 1
-      window = args[i]
-    } else if args[i] == "--origin" and origin == "" and i + 1 < args.len() {
-      i = i + 1
-      origin = args[i]
-    } else {
-      eprint "usage: statsctl (projects | hosts [--name NAME] [--retired [--limit N] [--before CURSOR]]) --origin http://localhost:PORT [--json]"
-      exit 2
-    }
-    i = i + 1
-  }
+let decision = help.dispatch(args)?
+if let .Handled(status) = decision { exit status }
+
+if let .Run(input) = decision {
+  let {name, project, machine, retired, limit, before, window, ..} = input
+  let origin = input.origin ?? ""
   if !rx"^http://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$".matches(origin) or (origin.split(":")[2].parse_int() ?? 0) > 65535 {
-    eprint "expected an authenticated loopback proxy with an explicit port"
-    exit 2
+    exit help.origin_error(input.topic, machine)?
   }
+  if input.topic is .Deployments {
+    let selected = project ?? ""
+    if !rx"^[a-z][a-z0-9-]{0,31}$".matches(selected) {
+      exit discovery.deployment_usage(origin, machine, "--project must be a project id such as stats")?
+    }
+    exit discovery.read(discovery.Request(origin, .Deployments(selected), machine))?
+  }
+  if input.topic is .Services { exit discovery.read(discovery.Request(origin, .Services, machine))? }
   if !retired and (limit != null or before != null) {
     exit discovery.usage(origin, machine, "--limit and --before need --retired")?
   }
@@ -85,11 +64,16 @@ if ! args.is_empty() and args[0] in ["projects", "hosts"] {
     }
     limit_value = value as Int
   }
-  let query: discovery.Query = if args[0] == "projects" { .Projects } else if retired { .Retired(name, limit_value, before) } else if let span = range { .Window(name, span) } else { .Hosts(name) }
+  let query: discovery.Query = if input.topic is .Projects { .Projects } else if retired { .Retired(name, limit_value, before) } else if let span = range { .Window(name, span) } else { .Hosts(name) }
   exit discovery.read(discovery.Request(origin, query, machine))?
 }
-if args.len() != 2 {
-  eprint "usage: statsctl (projects | hosts [--name NAME] [--retired [--limit N] [--before CURSOR]]) --origin http://localhost:PORT [--json] | PORT HOST_ID"
-  exit 2
+if args.len() == 2 {
+  let port = args[0].parse_int()
+  if let Ok(value) = port {
+    if value > 0 and value <= 65535 and rx"^h_[0-9a-f]{32}$".matches(args[1]) {
+      latest(value, args[1])
+      exit 0
+    }
+  }
 }
-latest(args[0] as Int, args[1])
+exit help.legacy_error(args)?

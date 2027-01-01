@@ -1,7 +1,7 @@
 # Replay runner observations offline
 
-Run the XSH programs on synthetic JSON files. Neither program contacts GitHub,
-reads credentials or changes the production observer.
+Use synthetic data in a scratch directory. These XSH modules can replay
+observations without contacting GitHub or reading credentials.
 
 `runner-health.xsh` takes a monotonic timestamp `now` in milliseconds and a
 `sample`. The sample can be null or an object with `at` and `result`.
@@ -20,13 +20,37 @@ timestamps ending in `Z`. It rejects other date forms accepted by JavaScript,
 duplicate JSON keys, files over 4 MiB, more than 2,000 pages or more than
 100 repositories.
 
-Run both comparisons from the repository root with the pinned Node and XSH
+`incident.xsh` validates service names and interprets a captured incident
+response. It returns ordered transitions for the existing outbox. An
+unknown state leaves open conditions alone. The module never sends alerts.
+
+Run `xsh deploy/observer/outbox.xsh -- DIR` to reconstruct open conditions
+and pending runner deliveries from `alerts.jsonl` and
+`runner-delivered.jsonl`. Missing journals count as empty. Each file must
+be a regular file with at most 10,000 records and 4 MiB. The reader rejects
+links, incomplete lines, duplicate keys and noncanonical delivery times.
+Use UTC with milliseconds, for example `2024-02-29T23:59:59.999Z`.
+Reconstruction leaves the journals unchanged.
+
+`evidence.xsh` appends a JSON line to a local journal and syncs both the file
+and its containing directory. `append_rotating` checks free space before
+modifying the journal, retains up to 12 rotated files by default and records
+the preceding file's size and SHA-256 in the new journal. The tests use a
+fixed clock to exercise repeated rotations in the same millisecond.
+
+XSH sorts object keys and Node preserves insertion order. The rotation tests
+compare checkpoint bytes and digests for records that serialize identically.
+A separate test covers the case where the same values produce different
+bytes. Keep Node as the production writer pending a shared record encoding.
+
+Run the comparisons from the repository root with the pinned Node and XSH
 executables on the path.
 
 ```sh
 xsht test deploy/observer/tests
 ```
 
-The tests use the JavaScript health server, runner checks and queue reader as
-independent controls. Live collection, scan timing, webhook delivery,
-provisioning and rollback still require qualification before retiring Node.
+The tests use the JavaScript health server, runner checks, queue reader and
+incident handler, outbox and journal writer as independent controls. Live
+collection, scan timing, webhook delivery, provisioning and rollback still
+require qualification before retiring Node.

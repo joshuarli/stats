@@ -1,12 +1,14 @@
 ##! Bounded, read-only project and host discovery through the local proxy.
+use deployments
 use host_use
 use hosts
 use projects
+use services
 
 ## Supported trailing usage windows.
 export enum WindowRange { Hour, SixHours, Day, Week, Month }
 ## Read-only commands supported by the authenticated proxy.
-export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange) }
+export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Services }
 enum Fetch { Data(Any), Failure(Str, Str, Int) }
 type Recent = {hosts: List[Map[Any]], cut: Bool}
 
@@ -24,6 +26,8 @@ pure command_name(query: Query) -> Str {
     Hosts(_) => "hosts"
     Retired(_, _, _) => "hosts"
     Window(_, _) => "hosts"
+    Deployments(_) => "deployments"
+    Services => "services"
   }
 }
 
@@ -48,6 +52,8 @@ export pure resource(query: Query) -> Str {
     Projects => "/api/v1/projects"
     Hosts(_) => "/api/v1/hosts"
     Window(_, _) => "/api/v1/hosts"
+    Deployments(project) => f"/api/v1/projects/{project}/deployments"
+    Services => "/api/v1/services"
     Retired(name, limit, before) => {
       let params: List[Str] = collect {
         if let value = name { yield "name=" + encode_query(value) }
@@ -66,6 +72,11 @@ proc envelope(origin: Str, command: Str) -> Map[Any] {
 }
 
 proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, Error] {
+  if cli.query is Services {
+    if cli.machine { print (json.encode(envelope(cli.origin, command_name(cli.query)).set("error", {code: code, message: message}))?) }
+    eprint f"statsctl: {message}"
+    return Ok(status)
+  }
   if cli.machine {
     print (json.encode(envelope(cli.origin, command_name(cli.query)).set("error", {code: code, message: message}))?)
   } else {
@@ -77,6 +88,13 @@ proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, E
 ## Report a command option error in the statsctl output format.
 export proc usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
   if machine { print (json.encode(envelope(origin, "hosts").set("error", {code: "usage", message: message}))?) }
+  eprint f"statsctl: {message}"
+  Ok(2)
+}
+
+## Report a deployment option error in the statsctl output format.
+export proc deployment_usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
+  if machine { print (json.encode(envelope(origin, "deployments").set("error", {code: "usage", message: message}))?) }
   eprint f"statsctl: {message}"
   Ok(2)
 }
@@ -155,11 +173,34 @@ export proc read(cli: Request) -> Result[Int, Error] {
     Data(value) => value
     Failure(code, message, status) => { return reject(cli, code, message, status) }
   }
+  if let Deployments(project) = cli.query {
+    let rendered = match deployments.render(data, project, cli.machine, time.now()) {
+      Ok(value) => value
+      Err(deployments.DeploymentError.Invalid {message: message}) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4) }
+      Err(error) => { return Err(error) }
+    }
+    if cli.machine {
+      let base = envelope(origin, command).set("project", project).set("warnings", rendered.warnings).set("identities", rendered.identities)
+      print (json.encode(base.set("payload", rendered.payload))?)
+    }
+    return Ok(0)
+  }
+  if cli.query is Services {
+    let payload = match services.render(data, cli.machine) {
+      Ok(value) => value
+      Err(services.ServiceError.Invalid {message: message}) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4) }
+      Err(error) => { return Err(error) }
+    }
+    if cli.machine { print (json.encode(envelope(origin, command).set("payload", payload))?) }
+    return Ok(0)
+  }
   let result_data = match cli.query {
     Projects => projects.render(data, cli.machine)
     Hosts(name) => hosts.render(data, cli.machine, name, false)
     Retired(_, _, _) => hosts.render(data, cli.machine, null, true)
     Window(name, _) => hosts.render(data, true, name, false)
+    Deployments(_) => { fail "unreachable deployment request" }
+    Services => { fail "unreachable services request" }
   }
   guard let payload = result_data else {
     return reject(cli, "contract", f"{path} did not match the telemetry contract", 4)
