@@ -1,13 +1,15 @@
 ##! Binary summary history for supported synthetic samples.
 use disk_metrics
 use net_metrics
+use pressure_history
+use psi_metrics
 use sample_record
 
 type Host = {collection: Str?}
 type Collection = {sampleIntervalMs: Int}
 type Row = {at_ms: Int, delta: Str, payload: Str}
 enum Pressure { Normal, Warn, Critical }
-type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?}
+type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?, mem: sample_record.Memory?, disks: List[disk_metrics.Disk]?, nets: List[net_metrics.Net]?, psi: psi_metrics.Psi?}
 type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?}
 type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 
@@ -105,6 +107,7 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
   var pressures: List[Float?] = []
   var pressure_warn: List[Float?] = []
   var pressure_critical: List[Float?] = []
+  var psi_rows = []
   for i in range(loaded.rows.len()) {
     guard i % stride == 0 else { continue }
     let row = loaded.rows[i]
@@ -121,6 +124,11 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
     let fields = raw.require(Record)?
     fail "invalid load" if "load" in fields and sample.load == null
     fail "invalid memory" if "mem" in fields and sample.mem == null
+    fail "invalid psi" if "psi" in fields and sample.psi == null
+    if sample.psi != null {
+      fail "invalid psi" unless psi_metrics.valid(sample.psi, fields.get("psi")?.require(Record)?)
+    }
+    psi_rows += [pressure_history.point(sample.psi)]
     ats += [row.at_ms.float()]
     let covered = if has_collection and delta.intervalMs > interval { interval } else { delta.intervalMs }
     coverage += [covered.float()]
@@ -212,6 +220,13 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
         var found = false
         for value in item.values { if value != null { found = true } }
         yield item when found
+      }
+      let names = pressure_history.names()
+      for index in range(names.len()) {
+        let values = [row[index] for row in psi_rows]
+        var found = false
+        for value in values { if value != null { found = true } }
+        yield column(names[index], index in [0, 1, 8, 15], values) when found
       }
     }
   }

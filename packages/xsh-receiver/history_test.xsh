@@ -1,5 +1,45 @@
 use history
 
+test psi_history_matches_node_from_sql {
+  tempdir dir {
+    let database = dir / "psi.sqlite"
+    let fixture_source = r"""import {readFileSync} from 'node:fs'; process.stdout.write(JSON.stringify(['linux-normal','linux-normal-system'].map((name,i)=>JSON.stringify({atMs:String(3605000+i*1000),psi:JSON.parse(readFileSync(`fixtures/v2/sources/${name}.json`)).samples[0].psi}))));"""
+    let fixture_json = run.text node --input-type=module -e $fixture_source
+    let fixtures = json.decode(fixture_json)?.require(List[Str])?
+    with db = sqlite.open(database)? {
+      let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
+      let _ = db.execute("CREATE TABLE samples (host_id TEXT, at_ms INTEGER, mono_ms INTEGER, delta TEXT, payload TEXT)")?
+      let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
+      let values = [
+        """{"atMs":"3601000","psi":{"cpu":{"some10":"0.01","some60":"2.50","some300":"999999.99","total":"18446744073709551615"}}}""",
+        """{"atMs":"3602000"}""",
+        """{"atMs":"3603000","psi":{"memory":{"some10":"1.23","some60":"0.00","some300":"10.10","total":"2","full10":"0.01","full60":"0.02","full300":"0.03","fullTotal":"3"},"io":{"some10":"0.00","some60":"1.00","some300":"2.00","total":"4"}}}""",
+        """{"atMs":"3604000","psi":{"cpu":{"some10":"9.99","some60":"8.88","some300":"7.77","total":"0","full10":"3.00","full60":"2.00","full300":"1.00","fullTotal":"0"},"io":{"some10":"3.00","some60":"2.00","some300":"1.00","total":"1"}}}""",
+      ]
+      for i in range(values.len()) {
+        let _ = db.execute("INSERT INTO samples VALUES (?, ?, ?, ?, ?)", ["host", 3601000 + i * 1000, i, """{"intervalMs":1000,"disks":{},"nets":{}}""", values[i]])?
+      }
+      for i in range(fixtures.len()) {
+        let _ = db.execute("INSERT INTO samples VALUES (?, ?, ?, ?, ?)", ["host", 3605000 + i * 1000, 4 + i, """{"intervalMs":1000,"disks":{},"nets":{}}""", fixtures[i]])?
+      }
+    }
+    let source = r"""
+import {DatabaseSync} from 'node:sqlite'; import {rowPoints} from './cloudflare/src/aggregate.ts'; import {hostHistoryColumns,encodeHostHistory} from './cloudflare/src/history-frame.ts';
+const db=new DatabaseSync(process.argv[1],{readOnly:true}); const rows=db.prepare('SELECT payload,delta FROM samples WHERE host_id=? ORDER BY at_ms,mono_ms').all('host');
+const points=rows.map(row=>rowPoints({sample:JSON.parse(row.payload),delta:JSON.parse(row.delta)}).summary);
+process.stdout.write(Buffer.from(encodeHostHistory(hostHistoryColumns({hostId:'host',range:'1h',kind:'summary',fromMs:15000,toMs:3615000,resolution:'raw',stepMs:15000,points}))).toString('hex'));
+"""
+    let expected = run.text node --input-type=module -e $source $database
+    assert history.summary(database, "host", 3615000)?.hex() == expected
+    with db = sqlite.open(database)? {
+      for invalid in ["""{"psi":null}""", """{"psi":{}}""", """{"psi":{"cpu":null}}""", """{"psi":{"cpu":{"some10":"1.00","some60":"0.00","some300":"0.00","total":"0","full10":"0.00"}}}"""] {
+        let _ = db.execute("UPDATE samples SET payload = ? WHERE mono_ms = 0", [invalid])?
+        assert history.summary(database, "host", 3615000) is Err(_)
+      }
+    }
+  }
+}
+
 proc setup(database: Path) {
   with db = sqlite.open(database)? {
     let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
