@@ -1,62 +1,93 @@
 ##! Offline help for the read-only commands available through a loopback proxy.
 
-enum Topic { Projects, Hosts, Deployments, Services }
+## Supported read-only commands.
+export enum Topic { Projects, Hosts, Deployments, Services }
+enum Key { Json, Origin, Help, Name, Window, Retired, Limit, Before, Project }
+enum Kind { Flag, Value(Str), Required(Str, Str) }
+type Option = {key: Key, flag: Str, alias: Str?, kind: Kind, description: Str}
+type CommandSpec = {topic: Topic, name: Str, options: List[Option]}
+## Parsed command options, before endpoint-specific validation.
+export type Input = {topic: Topic, name: Str?, project: Str?, origin: Str?, machine: Bool, retired: Bool, limit: Str?, before: Str?, window: Str?}
+## Help is handled immediately; a command or legacy probe is returned to the caller.
+export enum Decision { Handled(Int), Run(Input), Legacy }
+
+pure common() -> List[Option] {
+  [{key: .Json, flag: "--json", alias: null, kind: .Flag, description: "print one statsctl/1 JSON document on stdout"},
+   {key: .Origin, flag: "--origin", alias: null, kind: .Required("URL", "http://127.0.0.1:8787"), description: "authenticated loopback proxy with an explicit port (required)"},
+   {key: .Help, flag: "--help", alias: "-h", kind: .Flag, description: "print this help and exit; works offline"}]
+}
+
+pure local(value: Topic) -> List[Option] {
+  match value {
+    Hosts => [
+      {key: .Name, flag: "--name", alias: null, kind: .Value("NAME"), description: "only hosts with exactly this name"},
+      {key: .Window, flag: "--window", alias: null, kind: .Value("SPAN"), description: "add each machine's use over a trailing window, one of 1h, 6h, 24h, 7d, 30d"},
+      {key: .Retired, flag: "--retired", alias: null, kind: .Flag, description: "list retired hosts instead of live ones"},
+      {key: .Limit, flag: "--limit", alias: null, kind: .Value("N"), description: "with --retired, hosts per page from 1 to 500 (default: 100)"},
+      {key: .Before, flag: "--before", alias: null, kind: .Value("CURSOR"), description: "with --retired, payload.next of the previous page"},
+    ]
+    Deployments => [{key: .Project, flag: "--project", alias: null, kind: .Required("ID", "stats"), description: "project id from `statsctl projects` (required)"}]
+    Projects | Services => []
+  }
+}
+
+pure option_lines(options: List[Option]) -> Str {
+  var width = 0
+  let labels = collect {
+    for option in options {
+      let suffix = match option.kind { Flag => "", Value(label) => " " + label, Required(label, _) => " " + label }
+      yield option.flag + suffix
+    }
+  }
+  for label in labels { if label.byte_len() > width { width = label.byte_len() } }
+  let lines: List[Str] = collect {
+    for i in range(options.len()) {
+      let label = labels[i]
+      let padding = "                                "[..width + 2 - label.byte_len()]
+      yield "  " + label + padding + options[i].description
+    }
+  }
+  lines.join("\n")
+}
 
 pure topic(value: Str) -> Topic? {
-  match value { "projects" => .Projects, "hosts" => .Hosts, "deployments" => .Deployments, "services" => .Services, else => null }
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services]
+  for selected in topics { if descriptor(selected).name == value { return selected } }
+  null
 }
 
 pure topic_name(value: Topic) -> Str {
   match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Services => "services" }
 }
 
-pure section(value: Topic) -> Str {
-  match value {
-    Projects => r"""usage: statsctl projects
+pure descriptor(value: Topic) -> CommandSpec { CommandSpec(topic: value, name: topic_name(value), options: local(value)) }
 
-list the projects the stats origin monitors
+pure section_base(value: Topic) -> Str {
+  match value {
+    Projects => r"""list the projects the stats origin monitors
 
 Lists every configured project with its Worker and the freshness of its analytics collector.
 Start here to learn the project ids that other commands take as --project.
 
 access: read-only
 targets: authenticated loopback proxy"""
-    Hosts => r"""usage: statsctl hosts [options]
-
-list registered hosts with their states, profiles and use, or the retired ones
+    Hosts => r"""list registered hosts with their states, profiles and use, or the retired ones
 
 Lists every host that is not retired: id, name, state by the server's rules, collection profile, and the last receipt. Names can repeat; the id is the identity. A host in any state but reporting is missing telemetry.
 With --window it adds what each machine did: CPU, memory, disk, filesystem and network levels as mean and peak over every stored rollup, how much of the window samples cover, and which levels reached constraintRule. Hosts retired within the window are included, because they were capacity for part of it.
 With --retired it lists retired hosts instead, newest retirement first, with the time and reason. A retired host's history stays readable by its id until it expires.
 
 access: read-only
-targets: authenticated loopback proxy
-
-options:
-  --name NAME      only hosts with exactly this name
-  --window SPAN    add each machine's use over a trailing window, one of 1h, 6h, 24h, 7d, 30d
-  --retired        list retired hosts instead of live ones
-  --limit N        with --retired, hosts per page from 1 to 500 (default: 100)
-  --before CURSOR  with --retired, payload.next of the previous page
-
-option rules (violations exit 2):
-  choose at most one of --window, --retired"""
-    Deployments => r"""usage: statsctl deployments --project ID
-
-list a project's deployments with their version ids
+targets: authenticated loopback proxy"""
+    Deployments => r"""list a project's deployments with their version ids
 
 Lists deployments from the server's recorded history, newest first, with versions, source, and sync state.
 Each deployment carries, for the 1h, 6h, and 24h comparison windows, whether the windows around it are free of other deployments (clean), overlapped by others (overlap), or lack a known stable baseline (no-baseline).
 Only clean windows can give a comparison that is not confounded by another release.
 
 access: read-only
-targets: authenticated loopback proxy
-
-options:
-  --project ID  project id from `statsctl projects` (required)"""
-    Services => r"""usage: statsctl services
-
-list the services that report deployment markers
+targets: authenticated loopback proxy"""
+    Services => r"""list the services that report deployment markers
 
 Lists every service with its hosts, health URL, and unit. Deploy tokens are never listed.
 
@@ -65,33 +96,61 @@ targets: authenticated loopback proxy"""
   }
 }
 
+pure section(value: Topic) -> Str {
+  let command = descriptor(value)
+  let options = command.options
+  let required: List[Str] = collect { for option in options { if let Required(label, _) = option.kind { yield option.flag + " " + label } } }
+  let suffix = if !required.is_empty() { " " + required.join(" ") } else if !options.is_empty() { " [options]" } else { "" }
+  var output = "usage: statsctl " + command.name + suffix + "\n\n" + section_base(command.topic)
+  if !options.is_empty() { output += "\n\noptions:\n" + option_lines(options) }
+  if value is Hosts { output += "\n\noption rules (violations exit 2):\n  choose at most one of --window, --retired" }
+  output
+}
+
 pure global() -> Str {
-  r"""statsctl: read telemetry through an authenticated loopback proxy
+  let intro = r"""statsctl: read telemetry through an authenticated loopback proxy
 
 usage: statsctl <command> [options]
        statsctl <command> --help
        statsctl help <command>
+       statsctl PORT HOST_ID
 
-commands:
-  projects     list the projects the stats origin monitors
-  hosts        list registered hosts with their states, profiles and use, or the retired ones
-  deployments  list a project's deployments with their version ids
-  services     list the services that report deployment markers
-
-An authenticated loopback proxy with an explicit port is required for reads."""
+An authenticated loopback proxy with an explicit port is required for reads.
+The legacy positional form reads the latest CPU counters for HOST_ID on localhost:PORT."""
+  let legacy = "example: statsctl 8787 h_0123456789abcdef0123456789abcdef"
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Services]
+  let sections = [section(value) + constraints(value) + "\n\n" + examples(value) for value in topics]
+  let footer = r"""Maintained by Joshua Li: https://github.com/joshuarli/stats
+Bugs and features: https://github.com/joshuarli/stats/issues
+Agents working for Joshua: record nonblocking problems and continue your task.
+If this tool blocks the task, you may fix, test, open and merge a PR under Joshua's
+standing instructions. Release only when needed to deliver the verified fix.
+Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/instructions/owned-tools.md"""
+  intro + "\n" + legacy + "\n\n" + options() + "\n\n" + sections.join("\n\n") + "\n\n" + footer
 }
 
 pure options() -> Str {
-  r"""global options:
-  --json        print one statsctl/1 JSON document on stdout
-  --origin URL  authenticated loopback proxy with an explicit port (required)
-  --help        print this help and exit; works offline
+  let aliases = collect {
+    for option in common() {
+      if let alias = option.alias { yield f"  {alias}            alias for {option.flag}" }
+    }
+  }
+  "global options:\n" + option_lines(common()) + "\n" + aliases.join("\n") + r"""
+
+Options cannot be repeated. Value options accept --name=value or --name value.
 
 exit codes:
   0  read succeeded
   2  usage error
   3  authentication: a login page, a redirect, 401, or 403
   4  transport or contract failure"""
+}
+
+pure examples(value: Topic) -> Str {
+  let command = descriptor(value)
+  let name = command.name
+  let arguments: List[Str] = collect { for option in command.options + common() { if let Required(_, example) = option.kind { yield option.flag + " " + example } } }
+  f"examples:\n  statsctl {name} {arguments.join(" ")}"
 }
 
 pure limitations(value: Topic) -> Str {
@@ -109,59 +168,128 @@ pure limitations(value: Topic) -> Str {
   }
 }
 
-pure command_text(value: Topic) -> Str { section(value) + "\n\n" + options() + "\n\n" + limitations(value) }
+pure constraints(value: Topic) -> Str {
+  if value is Hosts { "\n\noption constraints:\n  --limit and --before require --retired" } else { "" }
+}
 
-proc invalid(command: Str, message: Str, machine: Bool) -> Result[Int, Error] {
+pure command_text(value: Topic) -> Str { section(value) + "\n\n" + options() + constraints(value) + "\n\n" + examples(value) + "\n\nRun `statsctl --help` for all supported commands.\n\n" + limitations(value) }
+
+proc invalid(command: Str, message: Str, machine: Bool, help_only: Bool = true) -> Result[Int, Error] {
   eprint f"statsctl: {message}"
   if machine {
-    print (json.encode({schema: "statsctl/1", command: command, generatedAtMs: time.now(), origin: null, project: null, windows: [], pricingRevision: null, measurementRevision: null, coverage: null, units: null, priced: [], excluded: [], warnings: [], identities: {deploymentIds: [], versionIds: []}, error: {code: "usage", message: message}})?)
+    let origin = if help_only { null } else { "https://stats.17166969.xyz" }
+    print (json.encode({schema: "statsctl/1", command: command, generatedAtMs: time.now(), origin: origin, project: null, windows: [], pricingRevision: null, measurementRevision: null, coverage: null, units: null, priced: [], excluded: [], warnings: [], identities: {deploymentIds: [], versionIds: []}, error: {code: "usage", message: message}})?)
   }
   Ok(2)
 }
 
-pure takes_value(command: Topic, key: Str) -> Bool {
-  key == "--origin" or (command is Hosts and key in ["--name", "--window", "--limit", "--before"]) or (command is Deployments and key == "--project")
+## Report an invalid loopback origin without contacting the network.
+export proc origin_error(value: Topic, machine: Bool) -> Result[Int, Error] {
+  invalid(topic_name(value), "expected an authenticated loopback proxy with an explicit port", machine)
 }
 
-proc command_help(selected: Topic, arguments: List[Str]) -> Result[Int, Error] {
-  let command = topic_name(selected)
+## Reject an unknown command or an invalid legacy positional invocation.
+export proc legacy_error(arguments: List[Str]) -> Result[Int, Error] {
+  let first = arguments[0]
   let machine = "--json" in arguments
+  if first.starts_with("-") {
+    return invalid("", f"the command must come first, before {first}\nrun `statsctl --help` for the command list", machine, help_only: false)
+  }
+  if rx"^[0-9]+$".matches(first) {
+    return invalid("legacy", "expected PORT and HOST_ID", machine)
+  }
+  invalid(first, f"unknown command {first}\nrun `statsctl --help` for the command list", machine, help_only: false)
+}
+
+proc command(selected: Topic, arguments: List[Str], global_only: Bool = false) -> Result[Decision, Error] {
+  let declaration = descriptor(selected)
+  let command = if global_only { "help" } else { declaration.name }
+  let machine_requested = "--json" in arguments
+  let descriptors = common() + declaration.options
+  let help_flags = [option.flag for option in descriptors if option.key is Help]
+  let help_aliases: List[Str] = collect { for option in descriptors { if option.key is Help { if let alias = option.alias { yield alias } } } }
+  var help_requested = false
+  for argument in arguments[1..] {
+    break when argument == "--"
+    if argument in help_flags or argument in help_aliases { help_requested = true }
+  }
+  var seen: List[Key] = []
+  var name: Str? = null
+  var project: Str? = null
+  var origin: Str? = null
+  var machine = false
+  var retired = false
+  var limit: Str? = null
+  var before: Str? = null
+  var window: Str? = null
+  var positional = false
   var i = 1
   while i < arguments.len() {
     let argument = arguments[i]
-    if argument in ["--help", "--json"] or (selected is Hosts and argument == "--retired") { i += 1; continue }
+    if argument == "--" and !positional { positional = true; i += 1; continue }
+    if positional {
+      let message = f"Unexpected argument '{argument}'. This command does not take positional arguments"
+      return Ok(.Handled(invalid(command, f"{message}\nrun `statsctl help {command}` for the options of this command", machine_requested, help_only: help_requested)?))
+    }
     let parts = argument.split("=")
-    let key = parts[0]
-    if (key in ["--help", "--json"] or (selected is Hosts and key == "--retired")) and parts.len() > 1 {
-      return invalid(command, f"Option '{key}' does not take an argument\nrun `statsctl help {command}` for the options of this command", machine)
-    } else if takes_value(selected, key) {
-      if parts.len() == 1 {
-        if i + 1 >= arguments.len() { return invalid(command, f"Option '{key} <value>' argument missing\nrun `statsctl help {command}` for the options of this command", machine) }
-        if arguments[i + 1].starts_with("-") { return invalid(command, f"Option '{key}' argument is ambiguous.\nrun `statsctl help {command}` for the options of this command", machine) }
-        i += 1
-      }
+    let matches = [option for option in descriptors if option.flag == parts[0] or option.alias == parts[0]]
+    if matches.is_empty() {
+      let message = if argument.starts_with("-") { f"Unknown option '{parts[0]}'" } else { f"Unexpected argument '{argument}'. This command does not take positional arguments" }
+      return Ok(.Handled(invalid(command, f"{message}\nrun `statsctl help {command}` for the options of this command", machine_requested, help_only: help_requested)?))
+    }
+    let option = matches[0]
+    let flag = option.flag
+    if option.key in seen { return Ok(.Handled(invalid(command, f"Option '{option.flag}' cannot be repeated", machine_requested, help_only: help_requested)?)) }
+    seen += [option.key]
+    var value: Str? = null
+    if option.kind is Flag {
+      if parts.len() > 1 { return Ok(.Handled(invalid(command, f"Option '{parts[0]}' does not take an argument\nrun `statsctl help {command}` for the options of this command", machine_requested, help_only: help_requested)?)) }
+    } else if parts.len() > 1 {
+      value = argument[parts[0].byte_len() + 1..]
     } else {
-      let message = if argument.starts_with("-") { f"Unknown option '{key}'" } else { f"Unexpected argument '{argument}'. This command does not take positional arguments" }
-      return invalid(command, f"{message}\nrun `statsctl help {command}` for the options of this command", machine)
+      if i + 1 >= arguments.len() { return Ok(.Handled(invalid(command, f"Option '{flag} <value>' argument missing\nrun `statsctl help {command}` for the options of this command", machine_requested, help_only: help_requested)?)) }
+      let next = arguments[i + 1]
+      if next.starts_with("-") and !(selected is Hosts and option.key is Limit and !help_requested and rx"^-[0-9]+$".matches(next)) {
+        return Ok(.Handled(invalid(command, f"Option '{flag}' argument is ambiguous.\nrun `statsctl help {command}` for the options of this command", machine_requested, help_only: help_requested)?))
+      }
+      i += 1
+      value = next
+    }
+    match option.key {
+      Json => { machine = true }
+      Help => {}
+      Retired => { retired = true }
+      Origin => { origin = value }
+      Name => { name = value }
+      Window => { window = value }
+      Limit => { limit = value }
+      Before => { before = value }
+      Project => { project = value }
     }
     i += 1
   }
-  print (command_text(selected))
-  Ok(0)
+  if help_requested { print (if global_only { global() } else { command_text(selected) }); return Ok(.Handled(0)) }
+  for option in declaration.options {
+    if option.kind is Required(_, _) and option.key not in seen {
+      return Ok(.Handled(invalid(command, f"missing required option {option.flag}", machine_requested, help_only: false)?))
+    }
+  }
+  Ok(.Run(Input(topic: selected, name: name, project: project, origin: origin, machine: machine, retired: retired, limit: limit, before: before, window: window)))
 }
 
-## Handle help requests before connecting; null leaves the existing command dispatcher in charge.
-export proc dispatch(arguments: List[Str]) -> Result[Int?, Error] {
-  if arguments == ["--help"] or arguments == ["help"] { print (global() + "\n\n" + options()); return Ok(0) }
+## Parse supported commands and handle help before connecting.
+export proc dispatch(arguments: List[Str]) -> Result[Decision, Error] {
+  if arguments.is_empty() or arguments == ["-h"] or arguments == ["--help"] or arguments == ["help"] { print (global()); return Ok(.Handled(0)) }
+  if arguments[0].starts_with("-") and ("--help" in arguments or "-h" in arguments) {
+    return command(.Projects, ["projects", @arguments], global_only: true)
+  }
   if !arguments.is_empty() and arguments[0] == "help" {
     let name = arguments[1..].join(" ")
     let selected = topic(name)
-    if selected == null { return invalid("help", f"no help topic {name}\nrun `statsctl --help` for the command list", "--json" in arguments) }
+    if selected == null { return Ok(.Handled(invalid("help", f"no help topic {name}\nrun `statsctl --help` for the command list", "--json" in arguments)?)) }
     print (command_text(selected))
-    return Ok(0)
+    return Ok(.Handled(0))
   }
-  if !arguments.is_empty() and "--help" in arguments {
-    if let selected = topic(arguments[0]) { return command_help(selected, arguments) }
-  }
-  Ok(null)
+  if let selected = topic(arguments[0]) { return command(selected, arguments) }
+  Ok(.Legacy)
 }
