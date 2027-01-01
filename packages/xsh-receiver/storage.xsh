@@ -16,16 +16,6 @@ type Host = {token_hash: Str, revoked_at_ms: Int?, retired_at_ms: Int?, window_s
 type Payload = {payload: Str}
 type Neighbor = {seq: Str, at_ms: Int, mono_ms: Int, payload: Str}
 
-pure valid_decimal(value: Str) -> Bool {
-  return false when value.is_empty() or value.byte_len() > 20
-  return false when value.byte_len() > 1 and value.starts_with("0")
-  for c in bytes.from_text(value) {
-    return false when c < 48 or c > 57
-  }
-  return false when value.byte_len() == 20 and value > "18446744073709551615"
-  true
-}
-
 proc check_payload(payload: Str) -> Result[sample_record.Sample, Error] {
   let decoded = json.decode(payload)
   if decoded is Err(_) { return Err(StorageError.Unsupported("unsupported sample payload")) }
@@ -33,24 +23,32 @@ proc check_payload(payload: Str) -> Result[sample_record.Sample, Error] {
   let sample = decoded?.require_exact(sample_record.Sample)
   return Err(StorageError.Unsupported("unsupported sample groups")) when sample is Err(_)
   let value = sample?
-  if !valid_decimal(value.seq) or !valid_decimal(value.atMs) or !valid_decimal(value.monoMs) {
+  if !sample_record.valid_decimal(value.seq) or !sample_record.valid_decimal(value.atMs) or !sample_record.valid_decimal(value.monoMs) {
     return Err(StorageError.Unsupported("unsupported sample values"))
   }
-  if value.cpu == null and value.uptimeMs == null and value.load == null { return Err(StorageError.Unsupported("sample has no supported metric group")) }
-  if value.uptimeMs != null and !valid_decimal(value.uptimeMs) { return Err(StorageError.Unsupported("unsupported sample values")) }
+  if value.cpu == null and value.uptimeMs == null and value.load == null and value.mem == null { return Err(StorageError.Unsupported("sample has no supported metric group")) }
+  if value.uptimeMs != null and !sample_record.valid_decimal(value.uptimeMs) { return Err(StorageError.Unsupported("unsupported sample values")) }
+  let fields = decoded?.require(Record)?
+  if value.mem != null {
+    guard sample_record.valid_memory(value.mem, fields.get("mem")?.require(Record)?) else {
+      return Err(StorageError.Unsupported("unsupported memory values"))
+    }
+  } else if "mem" in fields {
+    return Err(StorageError.Unsupported("null memory"))
+  }
   if value.load != null {
     let load = value.load
     if !sample_record.valid_load(load.one) or !sample_record.valid_load(load.five) or !sample_record.valid_load(load.fifteen) {
       return Err(StorageError.Unsupported("unsupported load values"))
     }
-  } else if "load" in decoded?.require(Record)? {
+  } else if "load" in fields {
     return Err(StorageError.Unsupported("null load"))
   }
   if value.cpu != null {
     let cpu = value.cpu
-    if !valid_decimal(cpu.user) or !valid_decimal(cpu.system) or !valid_decimal(cpu.idle) or !valid_decimal(cpu.total) { return Err(StorageError.Unsupported("unsupported sample values")) }
-    if cpu.iowait != null and !valid_decimal(cpu.iowait) { return Err(StorageError.Unsupported("unsupported sample values")) }
-    if cpu.steal != null and !valid_decimal(cpu.steal) { return Err(StorageError.Unsupported("unsupported sample values")) }
+    if !sample_record.valid_decimal(cpu.user) or !sample_record.valid_decimal(cpu.system) or !sample_record.valid_decimal(cpu.idle) or !sample_record.valid_decimal(cpu.total) { return Err(StorageError.Unsupported("unsupported sample values")) }
+    if cpu.iowait != null and !sample_record.valid_decimal(cpu.iowait) { return Err(StorageError.Unsupported("unsupported sample values")) }
+    if cpu.steal != null and !sample_record.valid_decimal(cpu.steal) { return Err(StorageError.Unsupported("unsupported sample values")) }
   }
   if value.cpuCount != null and (value.cpuCount < 1 or value.cpuCount > 4096) { return Err(StorageError.Unsupported("unsupported sample values")) }
   value
