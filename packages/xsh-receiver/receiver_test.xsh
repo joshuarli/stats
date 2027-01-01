@@ -32,7 +32,7 @@ pure history_request(extra: Str) -> Bytes {
   bytes.from_text(f"GET /api/v1/hosts/{fixture.HOST}/history?range=1h&kind=summary HTTP/1.1\r\nHost: localhost\r\n{extra}\r\n")
 }
 
-test linux_cpu_and_uptime_match_node_through_replay_rollups_and_history {
+test linux_metrics_match_node_through_replay_rollups_and_history {
   with native_root = fs.tempdir_in(p".work/tmp")? {
     with node_root = fs.tempdir_in(p".work/tmp")? {
       let native = fixture.setup(native_root)?
@@ -46,6 +46,7 @@ test linux_cpu_and_uptime_match_node_through_replay_rollups_and_history {
       assert snapshot == fixture.snapshot(reference)?
       assert "900000000" in snapshot.samples and "900015000" in snapshot.samples
       assert "uptimeMs" in snapshot.rollups and "cpuCount" in snapshot.rollups
+      assert "load" in snapshot.samples and "load" in snapshot.rollups
       let replay = exchange(native, request)?
       assert replay.head.starts_with(b"HTTP/1.1 200 ")
       assert replay.body == fixture.oracle("linux-replay", reference)?

@@ -1,10 +1,8 @@
 ##! CPU and gauge minute rollups within an existing ingest transaction.
+use sample_record
 
-type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
-type Load = {one: Str, five: Str, fifteen: Str}
-type Sample = {seq: Str, atMs: Str, monoMs: Str, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?, load: Load?}
 enum GaugeOrder { LoadGauge, UptimeGauge, CpuCountGauge }
-type Delta = {intervalMs: Int, cpu: Cpu?, disks: Map[Any], nets: Map[Any]}
+type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, disks: Map[Any], nets: Map[Any]}
 type Raw = {payload: Str, delta: Str}
 type Host = {collection: Str?}
 
@@ -13,18 +11,6 @@ pure uptime_number(value: Str) -> Result[Float, Error] {
   fail "invalid uptime" when value.byte_len() > 1 and value.starts_with("0")
   for digit in bytes.from_text(value) { fail "invalid uptime" when digit < 48 or digit > 57 }
   fail "invalid uptime" when value.byte_len() == 20 and value > "18446744073709551615"
-  Ok(value as Float)
-}
-
-pure load_number(value: Str) -> Result[Float, Error] {
-  let size = value.byte_len()
-  fail "invalid load" if size < 5 or size > 10
-  let whole = value[0..size - 4]
-  fail "invalid load" if whole.byte_len() > 1 and whole.starts_with("0")
-  fail "invalid load" unless value[size - 4..size - 3] == "."
-  for digit in bytes.from_text(whole + value[size - 3..size]) {
-    fail "invalid load" when digit < 48 or digit > 57
-  }
   Ok(value as Float)
 }
 
@@ -53,12 +39,12 @@ pure add(a: Str, b: Str) -> Result[Str, Error] {
   Ok(result)
 }
 
-pure sum_cpu(a: Cpu, b: Cpu) -> Result[Cpu, Error] {
+pure sum_cpu(a: sample_record.Cpu, b: sample_record.Cpu) -> Result[sample_record.Cpu, Error] {
   var iowait = null
   var steal = null
   if a.iowait != null and b.iowait != null { iowait = add(a.iowait, b.iowait)? }
   if a.steal != null and b.steal != null { steal = add(a.steal, b.steal)? }
-  Ok(Cpu(user: add(a.user, b.user)?, system: add(a.system, b.system)?, idle: add(a.idle, b.idle)?, total: add(a.total, b.total)?, iowait:, steal:))
+  Ok(sample_record.Cpu(user: add(a.user, b.user)?, system: add(a.system, b.system)?, idle: add(a.idle, b.idle)?, total: add(a.total, b.total)?, iowait:, steal:))
 }
 
 proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
@@ -68,46 +54,47 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
     return
   }
   var coverage = 0
-  var cpu: Cpu? = null
+  var cpu: sample_record.Cpu? = null
   var cpu_count_sum = 0
   var cpu_count_samples = 0
   var uptime_sum = 0.0
   var uptime_samples = 0
-  var gauge_order: List[GaugeOrder] = []
   var load_one = 0.0
   var load_five = 0.0
   var load_fifteen = 0.0
   var load_samples = 0
-  for row in rows {
-    let decoded = json.decode(row.payload)?
-    let sample = decoded.require_exact(Sample)?
-    let fields = decoded.require(Record)?
-    fail "invalid load" if "load" in fields and sample.load == null
-    if sample.load != null {
-      if load_samples == 0 { gauge_order += [.LoadGauge] }
-      load_one += load_number(sample.load.one)?
-      load_five += load_number(sample.load.five)?
-      load_fifteen += load_number(sample.load.fifteen)?
-      load_samples += 1
-    }
-    if sample.uptimeMs != null {
-      if uptime_samples == 0 { gauge_order += [.UptimeGauge] }
-      uptime_sum += uptime_number(sample.uptimeMs)?
-      uptime_samples += 1
-    }
-    if sample.cpuCount != null {
-      if cpu_count_samples == 0 { gauge_order += [.CpuCountGauge] }
-      fail "invalid cpu count" if sample.cpuCount < 1 or sample.cpuCount > 4096
-      fail "cpu count sum exceeds exact range" if cpu_count_sum > 9007199254740991 - sample.cpuCount
-      cpu_count_sum += sample.cpuCount
-      cpu_count_samples += 1
-    }
-    let delta = json.decode(row.delta)?.require_exact(Delta)?
-    fail "unsupported device delta" unless delta.disks.is_empty() and delta.nets.is_empty()
-    fail "negative interval" if delta.intervalMs < 0
-    coverage += delta.intervalMs
-    if delta.cpu != null {
-      if cpu == null { cpu = delta.cpu } else { cpu = sum_cpu(cpu, delta.cpu)? }
+  let gauge_order: List[GaugeOrder] = collect {
+    for row in rows {
+      let decoded = json.decode(row.payload)?
+      let sample = decoded.require_exact(sample_record.Sample)?
+      let fields = decoded.require(Record)?
+      fail "invalid load" if "load" in fields and sample.load == null
+      if sample.load != null {
+        yield .LoadGauge when load_samples == 0
+        load_one += sample_record.load_number(sample.load.one)?
+        load_five += sample_record.load_number(sample.load.five)?
+        load_fifteen += sample_record.load_number(sample.load.fifteen)?
+        load_samples += 1
+      }
+      if sample.uptimeMs != null {
+        yield .UptimeGauge when uptime_samples == 0
+        uptime_sum += uptime_number(sample.uptimeMs)?
+        uptime_samples += 1
+      }
+      if sample.cpuCount != null {
+        yield .CpuCountGauge when cpu_count_samples == 0
+        fail "invalid cpu count" if sample.cpuCount < 1 or sample.cpuCount > 4096
+        fail "cpu count sum exceeds exact range" if cpu_count_sum > 9007199254740991 - sample.cpuCount
+        cpu_count_sum += sample.cpuCount
+        cpu_count_samples += 1
+      }
+      let delta = json.decode(row.delta)?.require_exact(Delta)?
+      fail "unsupported device delta" unless delta.disks.is_empty() and delta.nets.is_empty()
+      fail "negative interval" if delta.intervalMs < 0
+      coverage += delta.intervalMs
+      if delta.cpu != null {
+        if cpu == null { cpu = delta.cpu } else { cpu = sum_cpu(cpu, delta.cpu)? }
+      }
     }
   }
   let partial = coverage < 48000

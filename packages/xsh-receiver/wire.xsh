@@ -1,4 +1,5 @@
 ##! STB2 samples and STA2 acknowledgments.
+use sample_record
 use system_record
 use varint
 
@@ -40,7 +41,6 @@ export type Rejection = {seq: Str, code: Str}
 ## A host boot and its samples in wire order.
 export type Batch = {host_id: Str, boot_id: Str, host_system: system_record.System?, samples: List[Entry]}
 type Cpu = {shape: Int, values: List[varint.U64]}
-type Load = {one: Str, five: Str, fifteen: Str}
 type DecodedSample = {entry: Entry, cpu: Cpu?, uptime: varint.U64?, offset: Int}
 enum RejectionCode { InvalidSample, TooOld, Conflict }
 
@@ -66,7 +66,7 @@ pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: varint.U64
   let mono = varint.read(data, at.offset)?
   let present = varint.read(data, mono.offset)?
   let unavailable = varint.read(data, present.offset)?
-  fail "unsupported groups" if present.value.hi != 0 or present.value.lo not in [0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27] or unavailable.value.hi != 0 or unavailable.value.lo != 0
+  fail "unsupported groups" if present.value.hi != 0 or present.value.lo >= 32 or present.value.lo % 8 >= 4 or unavailable.value.hi != 0 or unavailable.value.lo != 0
   let has_cpu = present.value.lo % 2 == 1
   let has_load = present.value.lo % 4 >= 2
   let has_uptime = present.value.lo % 16 >= 8
@@ -137,7 +137,7 @@ pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: varint.U64
     let count_text = if count_value == null { "" } else { f",\"cpuCount\":{count_value.lo}" }
     var load_text = ""
     if has_load {
-      let load = Load(one: fixed_load(load_values[0].lo), five: fixed_load(load_values[1].lo), fifteen: fixed_load(load_values[2].lo))
+      let load = sample_record.Load(one: fixed_load(load_values[0].lo), five: fixed_load(load_values[1].lo), fifteen: fixed_load(load_values[2].lo))
       load_text = f",\"load\":{json.encode(load)?}"
     }
     let uptime_text = if uptime == null { "" } else { f",\"uptimeMs\":\"{varint.decimal(uptime)}\"" }

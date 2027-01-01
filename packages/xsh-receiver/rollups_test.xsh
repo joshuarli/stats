@@ -194,11 +194,11 @@ test load_gauges_match_node_order_sums_and_omissions {
   uptime_case([both])
   uptime_case([empty])
   let values = ["0.001", "0.100", "0.200", "0.333", "1.001", "999999.999"]
-  var many: List[Str] = []
+  var many = []
   for i in range(60) {
     let one = values[i % values.len()]
-    let five = values[(i * 3) % values.len()]
-    let fifteen = values[(i * 5) % values.len()]
+    let five = values[i * 3 % values.len()]
+    let fifteen = values[i * 5 % values.len()]
     many += [f"""{{"seq":"{i}","atMs":"60000","monoMs":"{i}","load":{{"one":"{one}","five":"{five}","fifteen":"{fifteen}"}}}}"""]
   }
   uptime_case(many)

@@ -1,7 +1,7 @@
 ##! CPU sample delta for canonical stored payloads.
+use sample_record
 
-type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
-type Sample = {cpu: Cpu?}
+type Sample = {cpu: sample_record.Cpu?}
 
 proc decimal_difference(current: Str, previous: Str) -> Result[Str?] {
   guard current.byte_len() >= previous.byte_len() else { return null }

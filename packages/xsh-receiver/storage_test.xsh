@@ -38,6 +38,24 @@ test test_storage_commit_reopen_duplicate_conflict_and_auth {
   }
 }
 
+test load_only_samples_preserve_fixed_point_and_invalid_batches_roll_back {
+  tempdir dir {
+    let path = dir / "stats.sqlite"
+    setup(path)
+    let payload = """{"atMs":"1000","load":{"fifteen":"999999.999","five":"0.000","one":"0.001"},"monoMs":"100","seq":"1"}"""
+    for bad in ["0.0", "00.000", "-0.001", "1000000.000", "0.00a", "5.000\n"] {
+      let invalid = wire.Sample(seq: "2", at_ms: 1000, mono_ms: 200, payload: f"""{{"atMs":"1000","load":{{"fifteen":"0.000","five":"0.000","one":{json.encode(bad)?}}},"monoMs":"200","seq":"2"}}""")
+      assert storage.ingest(path, "token", cpu_batch([cpu_sample(1, 100, 10), invalid]), 1000) is Err(storage.StorageError.Unsupported {..})
+      assert storage.history(path, "host")?.is_empty()
+    }
+    let null_load = """{"atMs":"1000","load":null,"monoMs":"100","seq":"1","uptimeMs":"5"}"""
+    assert storage.ingest(path, "token", batch(null_load), 1000) is Err(storage.StorageError.Unsupported {..})
+    assert storage.ingest(path, "token", batch(payload), 1000)?.accepted == 1
+    assert storage.history(path, "host")?[0].payload == payload
+    assert storage.ingest(path, "token", batch(payload), 1000)?.duplicates == 1
+  }
+}
+
 test test_storage_failure_rolls_back {
   tempdir dir {
     let path = dir / "stats.sqlite"

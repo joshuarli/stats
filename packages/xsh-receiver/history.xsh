@@ -1,22 +1,16 @@
 ##! Binary summary history for supported synthetic samples.
+use sample_record
+
 type Host = {collection: Str?}
 type Collection = {sampleIntervalMs: Int}
 type Row = {at_ms: Int, delta: Str, payload: Str}
-type Cpu = {user: Str, system: Str, idle: Str, total: Str, iowait: Str?, steal: Str?}
-type Load = {one: Str, five: Str, fifteen: Str}
-type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: Cpu?, cpuCount: Int?, uptimeMs: Str?, load: Load?}
-type Delta = {intervalMs: Int, cpu: Cpu?}
+type Sample = {seq: Str?, atMs: Str?, monoMs: Str?, cpu: sample_record.Cpu?, cpuCount: Int?, uptimeMs: Str?, load: sample_record.Load?}
+type Delta = {intervalMs: Int, cpu: sample_record.Cpu?}
 type Column = {name: Str, is_byte: Bool, values: List[Float?]}
 
 pure number(value: Str, total: Float) -> Result[Float, Error] {
   let share = value as Float / total * 100.0
   Ok((share * 1000.0 + 0.5).floor().float() / 1000.0)
-}
-
-pure load_number(value: Str) -> Result[Float, Error] {
-  fail "invalid load" unless rx"^(0|[1-9][0-9]{0,5})\.[0-9]{3}$".matches(value)
-  let parsed = value as Float
-  Ok((parsed * 1000.0 + 0.5).floor().float() / 1000.0)
 }
 
 pure column(name: Str, is_byte: Bool, values: List[Float?]) -> Column {
@@ -121,9 +115,9 @@ export proc summary(database: Path, host_id: Str, now_ms: Int) -> Result[Bytes, 
     } else {
       let load = sample.load
       loads += [1.0]
-      load_one += [load_number(load.one)?]
-      load_five += [load_number(load.five)?]
-      load_fifteen += [load_number(load.fifteen)?]
+      load_one += [sample_record.load_number(load.one)?]
+      load_five += [sample_record.load_number(load.five)?]
+      load_fifteen += [sample_record.load_number(load.fifteen)?]
     }
   }
   let columns: List[Column] = collect {
