@@ -2,6 +2,7 @@
 use delta
 use limits
 use rollups
+use system_row
 use wire
 
 ## Refuses unauthorized hosts and data outside the supported prototype slice.
@@ -113,6 +114,9 @@ export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms
     }
     limits.charge(db, batch.host_id, charge, outcome.accepted + outcome.duplicates > 0)
     if outcome.accepted + outcome.duplicates > 0 {
+      if let facts = batch.host_system {
+        system_row.write(db, batch.host_id, received_at_ms, facts)
+      }
       let _ = db.execute("INSERT INTO host_history_versions (host_id, version) VALUES (?, 1) ON CONFLICT(host_id) DO UPDATE SET version = version + 1", [batch.host_id])?
     }
     if !minutes.is_empty() { rollups.rebuild(db, batch.host_id, minutes) }

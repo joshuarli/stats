@@ -15,7 +15,7 @@ proc setup(path: Path) {
 
 pure batch(payload: Str) -> wire.Batch {
   let sample = wire.Sample(seq: "1", at_ms: 1000, mono_ms: 100, payload:)
-  wire.Batch(host_id: "host", boot_id: "boot", samples: [wire.Entry(seq: "1", sample:)])
+  wire.Batch(host_id: "host", boot_id: "boot", host_system: null, samples: [wire.Entry(seq: "1", sample:)])
 }
 
 test test_storage_commit_reopen_duplicate_conflict_and_auth {
@@ -56,7 +56,7 @@ pure cpu_sample(seq: Int, mono: Int, cpu: Int) -> wire.Sample {
 }
 
 pure cpu_batch(samples: List[wire.Sample]) -> wire.Batch {
-  wire.Batch(host_id: "host", boot_id: "boot", samples: [wire.Entry(seq: sample.seq, sample:) for sample in samples])
+  wire.Batch(host_id: "host", boot_id: "boot", host_system: null, samples: [wire.Entry(seq: sample.seq, sample:) for sample in samples])
 }
 
 test test_multi_sample_out_of_order_repairs_next_and_preserves_partial_conflicts {
@@ -104,7 +104,7 @@ test test_rejected_frames_charge_and_rate_limit {
   tempdir dir {
     let path = dir / "stats.sqlite"
     setup(path)
-    let invalid = wire.Batch(host_id: "host", boot_id: "boot", samples: [wire.Entry("9", null)])
+    let invalid = wire.Batch(host_id: "host", boot_id: "boot", host_system: null, samples: [wire.Entry("9", null)])
     for _ in range(6) {
       let outcome = storage.ingest(path, "token", invalid, 1000)?
       assert outcome.rejected == [wire.Rejection(seq: "9", code: "invalid_sample")]
@@ -123,7 +123,7 @@ test test_rejections_keep_validation_order_before_conflicts {
     setup(path)
     let old = cpu_sample(1, 100, 10)
     let invalid = wire.Entry("99", null)
-    let input = wire.Batch(host_id: "host", boot_id: "boot", samples: [wire.Entry(old.seq, old), invalid])
+    let input = wire.Batch(host_id: "host", boot_id: "boot", host_system: null, samples: [wire.Entry(old.seq, old), invalid])
     let result = storage.ingest(path, "token", input, 200000000)?
     assert result.rejected == [wire.Rejection(seq: "1", code: "too_old"), wire.Rejection(seq: "99", code: "invalid_sample")]
     assert storage.history(path, "host")?.is_empty()

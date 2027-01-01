@@ -1,4 +1,5 @@
 ##! STB2 CPU batches and STA2 acknowledgments.
+use system_record
 use varint
 
 pure decimal(v: varint.U64) -> Str {
@@ -53,7 +54,7 @@ export type Entry = {seq: Str, sample: Sample?}
 ## A sample rejection and its wire protocol code.
 export type Rejection = {seq: Str, code: Str}
 ## A host boot and its samples in wire order.
-export type Batch = {host_id: Str, boot_id: Str, samples: List[Entry]}
+export type Batch = {host_id: Str, boot_id: Str, host_system: system_record.System?, samples: List[Entry]}
 type Cpu = {shape: Int, values: List[varint.U64]}
 type DecodedSample = {entry: Entry, cpu: Cpu?, uptime: varint.U64?, offset: Int}
 enum RejectionCode { InvalidSample, TooOld, Conflict }
@@ -146,12 +147,13 @@ pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: varint.U64
   Ok(DecodedSample(entry: Entry(seq_text, item), cpu: decoded_cpu, uptime:, offset:))
 }
 
-## Decodes CPU, uptime and CPU-count frames, rejecting unsupported groups and system records.
+## Decodes a batch with optional system data, CPU, uptime and CPU-count samples.
 export pure decode(frame: Bytes) -> Result[Batch, Error] {
   fail "frame size" if frame.len() < 39 or frame.len() > 65536
   fail "magic" if frame[..4] != b"STB2"
   fail "version" if bytes.unpack_le(frame, 1, offset: 4)? != 2
-  fail "unsupported system" if bytes.unpack_le(frame, 1, offset: 5)? != 0
+  let flags = bytes.unpack_le(frame, 1, offset: 5)?
+  fail "reserved flags" if flags > 1
   let count = bytes.unpack_le(frame, 1, offset: 38)?
   fail "sample count" if count < 1 or count > 16
   let host_id = "h_" + hex(frame, 6, 22)?
@@ -160,6 +162,12 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
   var previous: Cpu? = null
   var previous_uptime: varint.U64? = null
   var offset = 39
+  var host_system: system_record.System? = null
+  if flags == 1 {
+    let record = system_record.decode(frame, offset)?
+    host_system = record.system
+    offset = record.offset
+  }
   let samples: List[Entry] = collect {
     for _ in range(count) {
       let item = sample(frame, offset, previous, previous_uptime)?
@@ -170,7 +178,7 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
     }
   }
   fail "trailing bytes" if offset != frame.len()
-  Ok(Batch(host_id:, boot_id:, samples:))
+  Ok(Batch(host_id:, boot_id:, host_system:, samples:))
 }
 
 ## Encodes counts and rejected sequences as an STA2 acknowledgment.

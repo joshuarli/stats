@@ -58,6 +58,33 @@ test linux_cpu_and_uptime_match_node_through_replay_rollups_and_history {
   }
 }
 
+test duplicate_linux_samples_refresh_host_facts_without_changing_history {
+  with native_root = fs.tempdir_in(p".work/tmp")? {
+    with node_root = fs.tempdir_in(p".work/tmp")? {
+      let native = fixture.setup(native_root)?
+      let reference = fixture.setup(node_root)?
+      let frame = fixture.oracle("linux-frame", reference, .Original)?
+      let first = exchange(native, post(frame, fixture.TOKEN, "application/vnd.stats.ingest.v2"))?
+      assert first.head.starts_with(b"HTTP/1.1 200 ")
+      assert first.body == fixture.oracle("linux-ingest", reference, .Original)?
+      let snapshot = fixture.snapshot(native)?
+      assert snapshot == fixture.snapshot(reference)?
+      assert snapshot.systems != "[]"
+      let changed = fixture.oracle("linux-frame", reference, .Changed)?
+      assert changed != frame
+      let replay = exchange(native, post(changed, fixture.TOKEN, "application/vnd.stats.ingest.v2"))?
+      assert replay.head.starts_with(b"HTTP/1.1 200 ")
+      assert replay.body == fixture.oracle("linux-replay", reference, .Changed)?
+      let after = fixture.snapshot(native)?
+      assert after == fixture.snapshot(reference)?
+      assert after.samples == snapshot.samples and after.rollups == snapshot.rollups
+      assert "threadripper-replay" in after.systems
+      let history = exchange(native, history_request(f"Stats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n"))?
+      assert history.body == fixture.oracle("history", reference)?
+    }
+  }
+}
+
 test node_replays_native_ingest_and_native_replays_node_duplicate {
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = fixture.setup(root)?

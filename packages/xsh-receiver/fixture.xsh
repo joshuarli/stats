@@ -10,10 +10,14 @@ export const TOKEN = "nft_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 ## Rows that either writer may change in the shared database.
 export type Snapshot = {hosts: Str, samples: Str, versions: Str, rollups: Str, pending: Str, systems: Str}
 
+## Optional system facts encoded by the production Linux fixture.
+export enum Facts { Absent, Original, Changed }
+
 ## Run the existing Node receiver against a private fixture database.
-export proc oracle(command: Str, database: Path) -> Result[Bytes, Error] {
+export proc oracle(command: Str, database: Path, facts: Facts = .Absent) -> Result[Bytes, Error] {
   let token_file = database.parent() / "token"
-  let result = run.capture --bytes node packages/xsh-receiver/oracle/oracle.ts $command $database $token_file
+  let args = match facts { Absent => [], Original => ["--system"], Changed => ["--changed-system"] }
+  let result = run.capture --bytes node packages/xsh-receiver/oracle/oracle.ts $command $database $token_file @args
   if !result.status.ok { fail "Node oracle failed" }
   Ok(result.stdout)
 }

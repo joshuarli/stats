@@ -76,7 +76,7 @@ pure boundary_sample(seq: Int, at: Int, mono: Int, counter: Int) -> wire.Sample 
 }
 
 pure boundary_batch(samples: List[wire.Sample]) -> wire.Batch {
-  wire.Batch(host_id: fixture.HOST, boot_id: "boot", samples: [wire.Entry(seq: sample.seq, sample:) for sample in samples])
+  wire.Batch(host_id: fixture.HOST, boot_id: "boot", host_system: null, samples: [wire.Entry(seq: sample.seq, sample:) for sample in samples])
 }
 
 proc compare_boundary(db: SqliteDb, bucket: Int, phase: Int) {
