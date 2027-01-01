@@ -181,13 +181,21 @@ test acknowledgment_matches_corpus_and_preserves_u64 {
   let root = p"fixtures/v2/frames/acks"
   assert wire.ack(2, 0, [])? == (root / "all-accepted.sta2").read_bytes()?
   assert wire.ack(0, 2, [])? == (root / "all-duplicates.sta2").read_bytes()?
-  assert wire.ack(8, 4, [wire.Rejection(seq: s, code: "conflict") for s in ["12", "13", "14", "15"]])? == (root / "sixteen.sta2").read_bytes()?
-  assert wire.ack(0, 1, [wire.Rejection(seq: "10", code: "invalid_sample"), wire.Rejection(seq: "11", code: "too_old"), wire.Rejection(seq: "12", code: "conflict")])? == (root / "every-code.sta2").read_bytes()?
-  assert wire.ack(1, 0, [wire.Rejection(seq: "18446744073709551615", code: "conflict")])? == bytes.from_ints([83,84,65,50,2,1,0,1,255,255,255,255,255,255,255,255,255,1,3])?
-  assert wire.ack(1, 0, [wire.Rejection(seq: "7", code: "conflict"), wire.Rejection(seq: "7", code: "conflict")])? == bytes.from_ints([83,84,65,50,2,1,0,2,7,3,7,3])?
-  assert wire.ack(1, 0, [wire.Rejection(seq: "18446744073709551616", code: "conflict")]) is Err(_)
-  assert wire.ack(1, 0, [wire.Rejection(seq: "01", code: "conflict")]) is Err(_)
-  assert wire.ack(1, 0, [wire.Rejection(seq: "1", code: "unknown")]) is Err(_)
-  assert wire.ack(0, 0, [wire.Rejection(seq: "1", code: "conflict")]) is Err(_)
+  assert wire.ack(8, 4, [wire.Rejection(s, .Conflict) for s in ["12", "13", "14", "15"]])? == (root / "sixteen.sta2").read_bytes()?
+  assert wire.ack(0, 1, [wire.Rejection("10", .InvalidSample), wire.Rejection("11", .TooOld), wire.Rejection("12", .Conflict)])? == (root / "every-code.sta2").read_bytes()?
+  assert wire.ack(1, 0, [wire.Rejection("18446744073709551615", .Conflict)])? == bytes.from_ints([83,84,65,50,2,1,0,1,255,255,255,255,255,255,255,255,255,1,3])?
+  assert wire.ack(1, 0, [wire.Rejection("7", .Conflict), wire.Rejection("7", .Conflict)])? == bytes.from_ints([83,84,65,50,2,1,0,2,7,3,7,3])?
+  assert wire.ack(1, 0, [wire.Rejection("18446744073709551616", .Conflict)]) is Err(_)
+  assert wire.ack(1, 0, [wire.Rejection("01", .Conflict)]) is Err(_)
+  assert json.decode("""{"seq":"1","code":"unknown"}""")?.require(wire.Rejection) is Err(_)
+  assert wire.ack(0, 0, [wire.Rejection("1", .Conflict)]) is Err(_)
   assert wire.ack(16, 1, []) is Err(_)
+}
+
+test rejection_json_preserves_protocol_codes {
+  for value in ["invalid_sample", "too_old", "conflict"] {
+    let json_text = f"""{{"code":"{value}","seq":"42"}}"""
+    let rejection = json.decode(json_text)?.require(wire.Rejection)?
+    assert json.encode(rejection)? == json_text
+  }
 }

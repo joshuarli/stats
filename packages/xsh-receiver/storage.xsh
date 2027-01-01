@@ -158,24 +158,24 @@ export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms
     var valid: List[wire.Sample] = []
     var minutes = []
     for entry in batch.samples {
-      guard let sample = entry.sample else { outcome.rejected += [wire.Rejection(seq: entry.seq, code: "invalid_sample")]; continue }
+      guard let sample = entry.sample else { outcome.rejected += [wire.Rejection(entry.seq, .InvalidSample)]; continue }
       if entry.seq != sample.seq { return Err(StorageError.Unsupported("inconsistent sample identity")) }
       let payload = check_payload(sample.payload)?
       if payload.seq != sample.seq or payload.atMs != f"{sample.at_ms}" or payload.monoMs != f"{sample.mono_ms}" { return Err(StorageError.Unsupported("inconsistent sample identity")) }
       if sample.at_ms > received_at_ms + 300000 {
-        outcome.rejected += [wire.Rejection(seq: sample.seq, code: "invalid_sample")]
+        outcome.rejected += [wire.Rejection(sample.seq, .InvalidSample)]
       } else if sample.at_ms < received_at_ms - 172800000 {
-        outcome.rejected += [wire.Rejection(seq: sample.seq, code: "too_old")]
+        outcome.rejected += [wire.Rejection(sample.seq, .TooOld)]
       } else { valid += [sample] }
     }
     for sample in valid |> sort-by .mono_ms {
       let existing = meter.rows(db, tally, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? AND seq = ?", [batch.host_id, batch.boot_id, sample.seq])?.require(List[Payload])?
       if ! existing.is_empty() {
-        if existing[0].payload == sample.payload { outcome.duplicates += 1 } else { outcome.rejected += [wire.Rejection(seq: sample.seq, code: "conflict")] }
+        if existing[0].payload == sample.payload { outcome.duplicates += 1 } else { outcome.rejected += [wire.Rejection(sample.seq, .Conflict)] }
         continue
       }
       let same = meter.rows(db, tally, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms = ? LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Payload])?
-      if !same.is_empty() { outcome.rejected += [wire.Rejection(seq: sample.seq, code: "invalid_sample")]; continue }
+      if !same.is_empty() { outcome.rejected += [wire.Rejection(sample.seq, .InvalidSample)]; continue }
       let previous = meter.rows(db, tally, "SELECT seq, at_ms, mono_ms, payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms < ? ORDER BY mono_ms DESC LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Neighbor])?
       let next = meter.rows(db, tally, "SELECT seq, at_ms, mono_ms, payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms > ? ORDER BY mono_ms ASC LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Neighbor])?
       var elapsed = 0

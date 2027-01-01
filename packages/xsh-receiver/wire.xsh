@@ -47,14 +47,15 @@ pure encoded(v: varint.U64) -> List[Int] {
 export type Sample = {seq: Str, at_ms: Int, mono_ms: Int, payload: Str}
 ## A wire sample with its validated value, absent when semantically invalid.
 export type Entry = {seq: Str, sample: Sample?}
+## Rejection codes in the STA2 and JSON protocols.
+export enum RejectionCode: Str { InvalidSample = "invalid_sample", TooOld = "too_old", Conflict = "conflict" }
 ## A sample rejection and its wire protocol code.
-export type Rejection = {seq: Str, code: Str}
+export type Rejection = {seq: Str, code: RejectionCode}
 ## A host boot and its samples in wire order.
 export type Batch = {host_id: Str, boot_id: Str, host_system: system_record.System?, samples: List[Entry]}
 type Cpu = {shape: Int, values: List[varint.U64]}
 type Previous = {cpu: Cpu?, uptime: varint.U64?, swap: memory_record.Swap?, disks: disk_record.State, nets: net_record.State, psi: psi_record.State?, filesystems: filesystem_record.State, gpu: energy_record.Gpu?, power: energy_record.Power?, services: service_record.State}
 type DecodedSample = {entry: Entry, state: Previous, offset: Int}
-enum RejectionCode { InvalidSample, TooOld, Conflict }
 
 pure hex(data: Bytes, start: Int, end: Int) -> Result[Str, Error] {
   let digits = "0123456789abcdef"
@@ -285,13 +286,7 @@ export pure ack(accepted: Int, duplicates: Int, rejected: List[Rejection]) -> Re
   fail "invalid total" if accepted + duplicates + rejected.len() > 16 or accepted + duplicates == 0
   var out = [83, 84, 65, 50, 2, @encoded(varint.U64(hi: 0, lo: accepted)), @encoded(varint.U64(hi: 0, lo: duplicates)), @encoded(varint.U64(hi: 0, lo: rejected.len()))]
   for rejection in rejected {
-    let code: RejectionCode = match rejection.code {
-      "invalid_sample" => .InvalidSample
-      "too_old" => .TooOld
-      "conflict" => .Conflict
-      else => { fail "invalid rejection code" }
-    }
-    let value = match code { InvalidSample => 1, TooOld => 2, Conflict => 3 }
+    let value = match rejection.code { InvalidSample => 1, TooOld => 2, Conflict => 3 }
     out += [@encoded(parse_decimal(rejection.seq)?), value]
   }
   bytes.from_ints(out)
