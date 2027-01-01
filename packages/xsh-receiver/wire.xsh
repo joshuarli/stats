@@ -32,6 +32,9 @@ pure encoded(v: varint.U64) -> List[Int] {
   }
 }
 
+## Protocol rejections safe to return to the submitting host.
+export error FrameError = InvalidFrame(message: Str) | UnknownVersion(message: Str) | InvalidBatch(message: Str)
+
 ## A validated sample with canonical stored JSON.
 export type Sample = {seq: Str, at_ms: Int, mono_ms: Int, payload: Str}
 ## A wire sample with its validated value, absent when semantically invalid.
@@ -149,13 +152,14 @@ pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: varint.U64
 
 ## Decodes a batch with optional system data, CPU, load, uptime and CPU-count samples.
 export pure decode(frame: Bytes) -> Result[Batch, Error] {
-  fail "frame size" if frame.len() < 39 or frame.len() > 65536
-  fail "magic" if frame[..4] != b"STB2"
-  fail "version" if bytes.unpack_le(frame, 1, offset: 4)? != 2
+  fail "frame size" if frame.len() > 65536
+  return Err(FrameError.InvalidFrame("magic is not STB2")) if frame.len() < 5 or frame[..4] != b"STB2"
+  return Err(FrameError.UnknownVersion("unsupported ingest frame version")) if bytes.unpack_le(frame, 1, offset: 4)? != 2
+  return Err(FrameError.InvalidFrame("header is truncated")) if frame.len() < 39
   let flags = bytes.unpack_le(frame, 1, offset: 5)?
-  fail "reserved flags" if flags > 1
+  return Err(FrameError.InvalidFrame("flags set a reserved bit")) if flags > 1
   let count = bytes.unpack_le(frame, 1, offset: 38)?
-  fail "sample count" if count < 1 or count > 16
+  return Err(FrameError.InvalidBatch("sample count is outside 1-16")) if count < 1 or count > 16
   let host_id = "h_" + hex(frame, 6, 22)?
   let boot = hex(frame, 22, 38)?
   let boot_id = boot[..8] + "-" + boot[8..12] + "-" + boot[12..16] + "-" + boot[16..20] + "-" + boot[20..]
@@ -177,7 +181,7 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
       offset = item.offset
     }
   }
-  fail "trailing bytes" if offset != frame.len()
+  return Err(FrameError.InvalidFrame("bytes follow the last sample")) if offset != frame.len()
   Ok(Batch(host_id:, boot_id:, host_system:, samples:))
 }
 

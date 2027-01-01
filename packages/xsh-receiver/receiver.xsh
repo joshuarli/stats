@@ -28,10 +28,15 @@ proc ingest(request: transport.Request, database: Path, now_ms: Int) -> Result[t
   if (request.encoding ?? "identity").trim().lower() != "identity" {
     return problem(415, "invalid_request", "content encodings are not accepted")
   }
-  let batch = wire.decode(request.body)
-  if batch is Err(system_record.SystemError.InvalidBatch {..}) { return problem(400, "invalid_batch", "invalid system data") }
-  if batch is Err(_) { return problem(400, "invalid_frame", "invalid or unsupported STB2 frame") }
-  let result = storage.ingest(database, header[7..], batch?, now_ms)
+  let batch = match wire.decode(request.body) {
+    Ok(value) => value
+    Err(wire.FrameError.UnknownVersion {message, ..}) => { return problem(400, "unknown_version", message) }
+    Err(wire.FrameError.InvalidFrame {message, ..}) => { return problem(400, "invalid_frame", message) }
+    Err(wire.FrameError.InvalidBatch {message, ..}) => { return problem(400, "invalid_batch", message) }
+    Err(system_record.SystemError.InvalidBatch {..}) => { return problem(400, "invalid_batch", "invalid system data") }
+    Err(_) => { return problem(400, "invalid_frame", "invalid or unsupported STB2 frame") }
+  }
+  let result = storage.ingest(database, header[7..], batch, now_ms)
   if result is Err(storage.StorageError.Unauthorized {..}) {
     return problem(401, "unauthorized", "host credential rejected")
   }
