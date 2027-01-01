@@ -153,3 +153,33 @@ test stalled_parallel_reads_share_the_15_second_bound {
     assert "request exceeded 15000 ms" in errors as Str
   }
 }
+
+test required_failure_is_reported_before_other_reads_complete {
+  for failed_path in ["/api/v1/services/worker", "/api/v1/services/worker/deployments"] {
+    for node in [false, true] {
+      let listener = net.listen("127.0.0.1", 0)?
+      let origin = f"http://127.0.0.1:{listener.port}"
+      let options = ["service", "check", "--service", "worker", "--origin", origin, "--json"]
+      let child = process.spawn_duplex(command(node, origin, options)?, lifetime: 20s)?
+      let connections = [listener.accept(timeout: 5s)? for _ in range(4)]
+      let pending = collect { for connection in connections {
+        var request = b""
+        var head = net.parse_request_head(request)?
+        while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
+        assert head != null
+        if head.target == failed_path { connection.send(b"HTTP/1.1 401 fixture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", timeout: 5s) } else { yield connection }
+      } }
+      let output = child.read_stdout(65536, timeout: 3s)?
+      assert output != null
+      let response = json.decode(output as Str)?.require(Map[Any])?
+      assert response.get("error")?.require(Map[Any])?.get("code")? == "unauthorized"
+      if node { for connection in pending { connection.send(b"HTTP/1.1 200 fixture\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}", timeout: 5s) } }
+      for connection in connections { connection.close() }
+      while let _ = child.read_stdout(65536, timeout: 5s)? {}
+      while let _ = child.read_stderr(65536, timeout: 5s)? {}
+      let status = wait child?
+      assert status.exit_code()? == 3
+      listener.close()
+    }
+  }
+}
