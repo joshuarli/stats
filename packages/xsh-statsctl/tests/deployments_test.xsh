@@ -1,6 +1,6 @@
 use deployments
 
-proc deployments_pair(body: Str, machine: Bool, expected_status: Int = 0, http_status: Int = 200) {
+proc deployments_pair(body: Str, machine: Bool, expected_status = 0, http_status = 200) {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
   let options = ["deployments", "--project", "stats", "--origin", origin, @if machine { ["--json"] } else { [] }]
@@ -73,7 +73,7 @@ test tied_deployments_and_split_versions_match_node {
 }
 
 test text_truncates_only_the_presentation {
-  var entries: List[Str] = []
+  var entries = []
   for i in range(51) {
     let suffix = f"{i}"
     let padded = "0".repeat(12 - suffix.byte_len())? + suffix
@@ -86,8 +86,8 @@ test text_truncates_only_the_presentation {
 test deployment_option_errors_match_node {
   for options in [["deployments", "--json"], ["deployments", "--origin", "http://127.0.0.1:1", "--project", "BAD", "--json"], ["deployments", "--wat", "--json"], ["deployments", "--project", "--json"], ["deployments", "--project", "stats", "--origin", "--json"]] {
     let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options])]
-    var outputs: List[Str] = []
-    var errors: List[Str] = []
+    var outputs = []
+    var errors = []
     for command in commands {
       let child = process.spawn_duplex(command, lifetime: 10s)?
       var output = b""
@@ -107,7 +107,7 @@ test deployment_retries_transient_responses {
   let origin = f"http://127.0.0.1:{listener.port}"
   let options = ["deployments", "--project", "stats", "--origin", origin, "--json"]
   let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options])]
-  var outputs: List[Str] = []
+  var outputs = []
   for command in commands {
     let child = process.spawn_duplex(command, lifetime: 10s)?
     for i in range(3) {
