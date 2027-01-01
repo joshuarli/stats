@@ -7,36 +7,46 @@ pure comparison() -> Str {
 
 type Outcome = {out: Str, err: Str, code: Int}
 
-proc compare_pair(body: Str, latest: Bool, machine: Bool, expected: Int = 0, http_status: Int = 200, span: Str = "1h") {
+proc compare_pair(body: Str, latest: Bool, machine: Bool, expected = 0, http_status = 200, span = "1h") {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
   let selected = if latest { "latest" } else { deployment_id }
   let options = ["compare", "--project", "stats", "--deployment", selected, "--window", span, "--origin", origin, @if machine { ["--json"] } else { [] }]
   let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options])]
-  var outputs: List[Outcome] = []
-  for command in commands {
-    let child = process.spawn_duplex(command, lifetime: 10s)?
-    for step in range(if latest { 2 } else { 1 }) {
-      let connection = listener.accept(timeout: 5s)?
-      var request = b""
-      var head = net.parse_request_head(request)?
-      while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
-      assert head != null
-      let is_history = latest and step == 0
-      assert head.target == (if is_history { "/api/v1/projects/stats/deployments" } else { f"/api/v1/projects/stats/deployments/{deployment_id}/comparison?window={span}" })
-      let value = if is_history { history } else { body }
-      let code = if is_history { 200 } else { http_status }
-      let response = f"HTTP/1.1 {code} fixture\r\nContent-Type: application/json\r\nContent-Length: {value.byte_len()}\r\nConnection: close\r\n\r\n{value}"
-      connection.send(bytes.from_text(response), timeout: 5s)
-      connection.close()
+  let outputs: List[Outcome] = collect {
+    for command in commands {
+      let child = process.spawn_duplex(command, lifetime: 10s)?
+      for step in range(if latest { 2 } else { 1 }) {
+        let connection = listener.accept(timeout: 5s)?
+        var request = b""
+        var head = net.parse_request_head(request)?
+        while head == null {
+          request = bytes.concat([request, connection.recv(4096, timeout: 5s)?])
+          head = net.parse_request_head(request)?
+        }
+
+        assert head != null
+        let is_history = latest and step == 0
+        assert head.target == (if is_history { "/api/v1/projects/stats/deployments" } else { f"/api/v1/projects/stats/deployments/{deployment_id}/comparison?window={span}" })
+        let value = if is_history { history } else { body }
+        let code = if is_history { 200 } else { http_status }
+        let response = f"HTTP/1.1 {code} fixture\r\nContent-Type: application/json\r\nContent-Length: {value.byte_len()}\r\nConnection: close\r\n\r\n{value}"
+        connection.send(bytes.from_text(response), timeout: 5s)
+        connection.close()
+      }
+
+      var output = b""
+      while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+      var errors = b""
+      while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+      let text = output as Str
+      let normalized = if machine {
+        json.encode(json.decode(text)?.require(Map[Any])?.set("generatedAtMs", 0))?
+      } else {
+        text
+      }
+      yield Outcome(out: normalized, err: errors as Str, code: (wait child?).exit_code()?)
     }
-    var output = b""
-    while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
-    var errors = b""
-    while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
-    let text = output as Str
-    let normalized = if machine { json.encode(json.decode(text)?.require(Map[Any])?.set("generatedAtMs", 0))? } else { text }
-    outputs += [Outcome(out: normalized, err: errors as Str, code: (wait child?).exit_code()?)]
   }
   if outputs[0] != outputs[1] { print f"xsh: {outputs[0].out}\nnode: {outputs[1].out}\nxsh stderr: {outputs[0].err}\nnode stderr: {outputs[1].err}" }
   assert outputs[0].code == expected and outputs[1].code == expected

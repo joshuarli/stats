@@ -4,7 +4,7 @@
 export type Observation = {ok: Bool, wire: Map[Any]}
 
 pure units(data: Bytes) -> Result[Int, Error] {
-  let text = data.utf8()?
+  let text = data as Str
   var extra = 0
   for i in range(data.len()) {
     let byte = bytes.unpack_le(data, 1, offset: i)?
@@ -18,7 +18,7 @@ export pure interpret(code_ok: Bool, data: Bytes) -> Result[Observation, Error] 
   var wire: Map[Any] = {ok: false}
   let length = units(data) ?? -1
   return Ok(Observation(ok: false, wire:)) when length < 0 or length > 65536
-  let decoded = json.decode(data.utf8()?)
+  let decoded = json.decode(data as Str)
   return Ok(Observation(ok: false, wire:)) when decoded is Err(_)
   let value = decoded?
   let envelope = value.require(Map[Any]) ?? {}
@@ -34,19 +34,19 @@ proc capture(command: Command) -> Result[Observation, Error] {
   let captured = process.capture(command, max_output: 262144)
   if let Err(problem) = captured {
     return Err(problem) when problem is Canceled
-    return Ok(Observation(ok: false, wire: {ok: false}))
+    return Ok(Observation(false, {ok: false}))
   }
   let result = captured?
   interpret(result.status.ok, result.stdout)
 }
 
 ## Invoke the owned statsctl executable with fixed arguments and a bounded deadline.
-export proc check(executable: Path, hosts: Str, timeout: Duration = 60s) [process, error] -> Result[Observation, Error] {
-  capture(process.command_argv(executable, [executable.display(), "check", "hosts", "--hosts", hosts, "--json"], stderr: p"/dev/null", timeout:))
+export proc check(executable: Path, hosts: Str, timeout = 60s) [process, error] -> Result[Observation, Error] {
+  capture(process.command_argv(executable, [executable, "check", "hosts", "--hosts", hosts, "--json"], stderr: p"/dev/null", timeout:))
 }
 
 ## Invoke the XSH statsctl source against an explicitly selected loopback origin.
-export proc check_xsh(runtime: Path, script: Path, origin: Str, hosts: Str, timeout: Duration = 60s) [process, error] -> Result[Observation, Error] {
+export proc check_xsh(runtime: Path, script: Path, origin: Str, hosts: Str, timeout = 60s) [process, error] -> Result[Observation, Error] {
   guard rx"\Ahttp://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}\z".matches(origin) and (origin.split(":")[2].parse_int() ?? 0) <= 65535 else { fail "invalid loopback origin" }
   let args = [runtime.display(), script.display(), "--", "check", "hosts", "--hosts", hosts, "--json", "--origin", origin]
   capture(process.command_argv(runtime, args, stderr: p"/dev/null", timeout:))

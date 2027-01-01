@@ -18,15 +18,15 @@ test check_host_age_and_cadence_boundaries {
   assert check_hosts.warnings(["x"], boundary)?.is_empty()
 }
 
-proc compare_roster(body: Str, machine: Bool, retired: Str? = null, names: Str = "paced,duplicate,disabled") {
+proc compare_roster(body: Str, machine: Bool, retired: Str? = null, names = "paced,duplicate,disabled") {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
-  let options = ["check", "hosts", "--hosts", names, "--origin", origin] + (if machine { ["--json"] } else { [] })
+  let options = ["check", "hosts", "--hosts", names, "--origin", origin, @if machine { ["--json"] } else { [] }]
   let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]),
     process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options])]
-  var outputs: List[Str] = []
-  var errors: List[Str] = []
-  var exits: List[Int] = []
+  var outputs = []
+  var errors = []
+  var exits = []
   for command in commands {
     let child = process.spawn_duplex(command, lifetime: 10s)?
     for index in range(if retired == null { 1 } else { 2 }) {
@@ -82,7 +82,7 @@ test host_check_retired_lookup_matches_node {
 test host_check_rejects_invalid_options_before_fetch {
   for local in [["--hosts", ""], ["--hosts", "a,a"], ["--hosts", "a, "], ["--hosts", "a", "--max-age", "8d"], ["--hosts", "a", "--max-age", "0s"]] {
     for machine in [false, true] {
-      let options = ["check", "hosts", @local, "--origin", "http://127.0.0.1:1"] + (if machine { ["--json"] } else { [] })
+      let options = ["check", "hosts", @local, "--origin", "http://127.0.0.1:1", @if machine { ["--json"] } else { [] }]
       let actual = run.capture --text xsh statsctl.xsh -- @options
       let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @options
       assert actual.status.exit_code()? == 2 and reference.status.exit_code()? == 2

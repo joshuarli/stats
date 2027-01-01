@@ -1,7 +1,7 @@
 ##! Bounded, read-only project and host discovery through the local proxy.
-use deployments
-use compare
 use check_hosts
+use compare
+use deployments
 use host_use
 use hosts
 use projects
@@ -249,7 +249,7 @@ export proc read(cli: Request) -> Result[Int, Error] {
 
 proc read_compare(cli: Request, project: Str, requested: Str, span: compare.Window) -> Result[Int, Error] {
   var id = requested
-  var versions: List[Str] = []
+  var versions = []
   if requested == "latest" {
     let path = resource(.Deployments(project))
     let fetched = fetch(cli.origin, path)?
@@ -287,26 +287,30 @@ proc check_roster(cli: Request, data: Any, names: List[Str], age: Int?) -> Resul
     Err(problem) => { return Err(problem) }
   }
   let now = time.now()
-  var reports: List[check_hosts.Report] = []
-  for name in names {
-    var report = check_hosts.judge(name, roster, age, now)
-    if report.state is .Missing and roster.retired > 0 {
-      let path = resource(.Retired(name, 1, null))
-      let response = fetch(cli.origin, path)?
-      let raw = match response {
-        Data(value) => value
-        Failure(code, message, status) => { return reject(cli, code, message, status) }
+  let reports: List[check_hosts.Report] = collect {
+    for name in names {
+      var report = check_hosts.judge(name, roster, age, now)
+      if report.state is .Missing and roster.retired > 0 {
+        let path = resource(.Retired(name, 1, null))
+        let response = fetch(cli.origin, path)?
+        let raw = match response {
+          Data(value) => value,
+          Failure(code, message, status) => { return reject(cli, code, message, status) },
+        }
+        let items = match check_hosts.retired_page(raw) {
+          Ok(value) => value,
+          Err(check_hosts.CheckError.Invalid {message: message}) => {
+            return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4)
+          },
+          Err(problem) => { return Err(problem) },
+        }
+        if ! items.is_empty() {
+          report = check_hosts.Report(name:, state: .Retired, last: items[0], max_age: null)
+        }
       }
-      let items = match check_hosts.retired_page(raw) {
-        Ok(value) => value
-        Err(check_hosts.CheckError.Invalid {message: message}) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4) }
-        Err(problem) => { return Err(problem) }
-      }
-      if !items.is_empty() {
-        report = check_hosts.Report(name:, state: .Retired, last: items[0], max_age: null)
-      }
+
+      yield report
     }
-    reports += [report]
   }
   let warnings = check_hosts.warnings(names, roster)?
   let entries: List[Map[Any]] = collect {
@@ -319,7 +323,7 @@ proc check_roster(cli: Request, data: Any, names: List[Str], age: Int?) -> Resul
   if cli.machine {
     print (json.encode(envelope(cli.origin, "check hosts").set("warnings", warnings).set("payload", {maxAgeMs: age ?? 120000, hosts: entries}))?)
   } else {
-    check_hosts.render(reports)?
+    check_hosts.render(reports)
     for warning in warnings { eprint f"statsctl: warning {warning.code}: {warning.message}" }
   }
   Ok(if [report for report in reports if report.state != .Reporting].is_empty() { 0 } else { 7 })
@@ -369,7 +373,7 @@ proc service_window(cli: Request, data: Any, range: WindowRange, now: Int) -> Re
       let latest_path = f"/api/v1/hosts/{id}/latest"
       let fetched = fetch(cli.origin, latest_path)?
       let value = match fetched { Data(raw) => service_usage.report(raw) ?? null, Failure(_, _, _) => null }
-      yield service_usage.HostReport(host_id: id, report: value)
+      yield service_usage.HostReport(id, value)
     }
   }
   guard let payload = service_usage.build(items, hosts, resources, reports, span, from, now, cli.machine) else { return reject(cli, "contract", "service usage could not be represented", 4) }

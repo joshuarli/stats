@@ -19,7 +19,7 @@ export type Warning = {code: Str, message: Str}
 pure invalid(message: Str) -> Error { CheckError.Invalid(message) }
 
 pure number(value: Any) -> Result[Int, Error] {
-  if value is Int { return Ok(value) }
+  return Ok(value) when value is Int
   if value is Float {
     fail "invalid number" if value < 0.0 or value > 9007199254740991.0
     let integer = value.floor()?
@@ -63,10 +63,12 @@ pure decode_cadence(row: Map[Any]) -> Result[Cadence?, Error] {
     let fresh = row.get("freshness")?.require(Map[Any])?
     let collection = row.get("collection")?.require(Map[Any])?
     let observed = row.get("observedSampleIntervalMs") ?? null
-    let value: Cadence = {
-      state: state(fresh.get("state")?.require(Str)?)?, stale_after: interval(fresh.get("staleAfterMs")?)?,
-      sample: interval(collection.get("sampleIntervalMs")?)?, observed: if observed == null { null } else { interval(observed)? },
-    }
+    let value: Cadence = Cadence(
+      state: state(fresh.get("state")?.require()?)?,
+      stale_after: interval(fresh.get("staleAfterMs")?)?,
+      sample: interval(collection.get("sampleIntervalMs")?)?,
+      observed: if observed == null { null } else { interval(observed)? },
+    )
     value
   }
   guard let cadence = parsed else { return Err(invalid("invalid host freshness")) }
@@ -93,11 +95,11 @@ export pure decode(data: Any) -> Result[Roster, Error] {
       guard let disabled = revoked else { return Err(invalid("invalid host identity")) }
       guard "lastReceivedAtMs" in row else { return Err(invalid("invalid host reporting data")) }
       let received = row.get("lastReceivedAtMs")?
-      var last: Int? = null
+      var last = null
       if received != null {
         let checked = time_number(received)
         guard let stamp = checked else { return Err(invalid("invalid host reporting data")) }
-        if stamp > 8640000000000000 { return Err(invalid("invalid host reporting data")) }
+        return Err(invalid("invalid host reporting data")) when stamp > 8640000000000000
         last = stamp
       }
       yield Host(name: host_name, revoked: disabled, last:, cadence: decode_cadence(row)?)
@@ -111,7 +113,7 @@ export pure retired_page(data: Any) -> Result[List[Int?], Error] {
   let obj = data.require(Map[Any]) ?? {}
   let next = obj.get("next")
   guard let cursor = next else { return Err(invalid("invalid next page")) }
-  if cursor != null and !(cursor is Str) { return Err(invalid("invalid next page")) }
+  return Err(invalid("invalid next page")) when cursor != null and ! (cursor is Str)
   let raw = obj.get("hosts")
   guard let list = raw else { return Err(invalid("expected a hosts array")) }
   let items = list.require(List[Any])
@@ -140,7 +142,7 @@ export pure retired_page(data: Any) -> Result[List[Int?], Error] {
           let _ = time_number(collection.get("sampleIntervalMs")?)?
           let _ = time_number(collection.get("uploadIntervalMs")?)?
         }
-        if profile is Err(_) { return Err(invalid("invalid host collection profile")) }
+        return Err(invalid("invalid host collection profile")) when profile is Err(_)
       }
       if "retired" in row {
         let retirement = try {
@@ -148,13 +150,13 @@ export pure retired_page(data: Any) -> Result[List[Int?], Error] {
           let _ = time_number(fields.get("atMs")?)?
           let _ = fields.get("reason")?.require(Str)?
         }
-        if retirement is Err(_) { return Err(invalid("invalid host retirement")) }
+        return Err(invalid("invalid host retirement")) when retirement is Err(_)
       } else if !host.revoked {
         if let Ok(freshness) = row.get("freshness") {
           if let Ok(fields) = freshness.require(Map[Any]) {
             if let Ok(raw_state) = fields.get("state") {
-              let parsed = try { state(raw_state.require(Str)?)? }
-              if parsed is Err(_) { return Err(invalid("invalid host freshness")) }
+              let parsed = try { state(raw_state.require()?)? }
+              return Err(invalid("invalid host freshness")) when parsed is Err(_)
             }
           }
         }
@@ -169,7 +171,7 @@ export pure duration(value: Str) -> Result[Int, Error] {
   guard rx"^[1-9][0-9]{0,5}[smhd]$".matches(value) else {
     return Err(invalid("--timeout must be a number of seconds, minutes, hours, or days such as 90s, 30m, 2h, or 1d"))
   }
-  let amount = value[..value.byte_len() - 1].parse_int()?
+  let amount = value[..value.byte_len() - 1] as Int
   let unit = value[value.byte_len() - 1..]
   let factor = match unit { "s" => 1000, "m" => 60000, "h" => 3600000, else => 86400000 }
   let result = amount * factor
@@ -180,10 +182,10 @@ export pure duration(value: Str) -> Result[Int, Error] {
 ## Judge one name at a caller-supplied clock instant.
 export pure judge(name: Str, roster: Roster, age: Int?, now: Int) -> Report {
   let matches = [host for host in roster.hosts if host.name == name]
-  if matches.is_empty() { return Report(name:, state: .Missing, last: null, max_age: null) }
+  return Report(name:, state: .Missing, last: null, max_age: null) when matches.is_empty()
   if matches.len() != 1 { return Report(name:, state: .Ambiguous, last: null, max_age: null) }
   let item = matches[0]
-  if item.revoked { return Report(name:, state: .Revoked, last: item.last, max_age: null) }
+  return Report(name:, state: .Revoked, last: item.last, max_age: null) when item.revoked
   if age == null {
     if let cadence = item.cadence { return Report(name:, state: cadence.state, last: item.last, max_age: cadence.stale_after) }
   }

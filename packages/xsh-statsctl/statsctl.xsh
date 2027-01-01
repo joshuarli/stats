@@ -1,8 +1,8 @@
 ##! Read project and CPU data through a local authenticated Stats proxy.
-use discovery
-use help
 use check_hosts
 use compare
+use discovery
+use help
 
 type Counters = {user: Str, system: Str, idle: Str, total: Str}
 type Sample = {atMs: Str, seq: Str, cpu: Counters}
@@ -70,7 +70,7 @@ if let .Run(input) = decision {
       match check_hosts.duration(raw) {
         Ok(value) => { age = value }
         Err(check_hosts.CheckError.Invalid {message: message}) => { exit discovery.check_usage(origin, machine, message)? }
-        Err(problem) => { eprint (problem.message); exit 2 }
+        Err(problem) => { eprint $problem.message; exit 2 }
       }
     }
     exit discovery.read(discovery.Request(origin, .CheckHosts(names, age), machine))?

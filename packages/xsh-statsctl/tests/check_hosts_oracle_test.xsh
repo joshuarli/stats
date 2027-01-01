@@ -28,21 +28,23 @@ proc check_host_case(item: CheckCase, incumbent: Bool) -> Result[CheckResult, Er
   }
   let child = process.spawn_duplex(command, lifetime: 12s)?
   let expected_requests = if item.retired == "" { 1 } else { 2 }
-  var requests: List[Str] = []
-  for i in range(expected_requests) {
-    let connection = listener.accept(timeout: 5s)?
-    var request = b""
-    var head = net.parse_request_head(request)?
-    while head == null {
-      request = bytes.concat([request, connection.recv(4096, timeout: 5s)?])
-      head = net.parse_request_head(request)?
+  let requests: List[Str] = collect {
+    for i in range(expected_requests) {
+      let connection = listener.accept(timeout: 5s)?
+      var request = b""
+      var head = net.parse_request_head(request)?
+      while head == null {
+        request = bytes.concat([request, connection.recv(4096, timeout: 5s)?])
+        head = net.parse_request_head(request)?
+      }
+
+      assert head != null
+      yield head.target
+      let body = if i == 0 { item.roster } else { item.retired }
+      let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
+      connection.send(bytes.from_text(response), timeout: 5s)
+      connection.close()
     }
-    assert head != null
-    requests += [head.target]
-    let body = if i == 0 { item.roster } else { item.retired }
-    let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-    connection.send(bytes.from_text(response), timeout: 5s)
-    connection.close()
   }
   assert requests[0] == "/api/v1/hosts"
   if expected_requests == 2 { assert requests[1] == f"/api/v1/hosts/retired?name={item.name}&limit=1" }
@@ -82,11 +84,15 @@ test check_hosts_matches_node_through_loopback {
 }
 
 test check_hosts_multiple_names_match_node {
-  let item: CheckCase = {
+  let item: CheckCase = CheckCase(
     name: "fresh,missing",
     roster: """{"hosts":[{"name":"fresh","revoked":false,"lastReceivedAtMs":1,"collection":{"sampleIntervalMs":1000},"freshness":{"state":"reporting","staleAfterMs":900000},"observedSampleIntervalMs":2000},{"name":"unselected","revoked":false,"lastReceivedAtMs":1,"collection":{"sampleIntervalMs":1000},"freshness":{"state":"reporting","staleAfterMs":900000},"observedSampleIntervalMs":2000}]}""",
-    retired: "", max_age: "", expected: "", exit: 7, warnings: 1,
-  }
+    retired: "",
+    max_age: "",
+    expected: "",
+    exit: 7,
+    warnings: 1,
+  )
   let reference = check_host_case(item, true)?
   let envelope = json.decode(reference.envelope)?.require(Map[Any])?
   let reports = envelope.get("payload")?.require(Map[Any])?.get("hosts")?.require(List[Map[Any]])?

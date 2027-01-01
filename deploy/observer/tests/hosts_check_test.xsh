@@ -38,24 +38,24 @@ test compare_hosts_check_with_node [fs, process, env, time, error] {
   let dir = root.host_path()?
   let prepared = run.capture --text --timeout=10s node --input-type=module -e $ORACLE $dir
   assert prepared.status.ok
-  let expected = json.read(dir / "expected.json")?.require(List[Any])?
+  let expected = json.read(dir / "expected.json")?.require(List[Map[Any]])?
   var actual: List[Map[Any]] = []
   env ({CASES: (dir / "cases.json").display(), MARKER: (dir / "marker").display()}) {
-    let probe = process.capture(process.command_argv(dir / "child", [(dir / "child").display(), "check", "hosts", "--hosts", "0", "--json"], timeout: 5s))?
-    assert probe.status.ok, (probe.stderr as Str)
+    let probe = process.capture(process.command_argv(dir / "child", [dir / "child", "check", "hosts", "--hosts", "0", "--json"], timeout: 5s))?
+    assert probe.status.ok, probe.stderr as Str
     for i in range(expected.len()) {
       let item = hosts_check.check(dir / "child", f"{i}", 5s)?
       actual += [item.wire]
     }
     let control = hosts_check.check(dir / "child", "hang", 1s)?
     assert !control.ok and (dir / "marker").read_text()? == "survived"
-    (dir / "marker").remove()?
+    (dir / "marker").remove()
     let timed = hosts_check.check(dir / "child", "hang", 150ms)?
     assert !timed.ok and timed.wire.len() == 1
     time.sleep(1s)
     assert ! (dir / "marker").exists()?
   }
-  assert json.decode(json.encode(actual)?)? == json.decode(json.encode(expected)?)?
+  assert actual == expected
   let absent = hosts_check.check(dir / "missing", "x", 1s)?
   assert !absent.ok and absent.wire.len() == 1
 }
