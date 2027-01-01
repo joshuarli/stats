@@ -1,5 +1,6 @@
 use fixture
 use node_control
+use operation
 use receiver
 
 type Rejections = {invalid_sample: Int, too_old: Int, conflict: Int}
@@ -7,7 +8,7 @@ type Work = {received: Int, persisted: Int, duplicate: Int, rejected: Rejections
 type Counts = {read: Int, written: Int, statements: Int}
 type Operation = {operation: Str, work: Work, rows: Counts, durationMs: Int?}
 type OracleResult = {status: Int, body: Str, text: Str?, retryAfter: Str?, operations: List[Operation]}
-type Reply = {status: Int, body: Bytes, retry_after: Bool}
+type Reply = {status: Int, body: Bytes, retry_after: Bool, work: operation.Work?}
 type ErrorDetail = {code: Str, message: Str}
 type Rejection = {seq: Str, code: Str}
 type ErrorResponse = {error: ErrorDetail, rejected: List[Rejection]?}
@@ -64,15 +65,18 @@ proc node(command: Str, database: Path, scenario: Str, now: Int) -> Result[Bytes
   }
 }
 
-proc native(database: Path, frame: Bytes, now: Int) -> Result[Reply, Error] {
+proc native(database: Path, frame: Bytes, now: Int, method = "POST", token = fixture.TOKEN, media = "application/vnd.stats.ingest.v2") -> Result[Reply, Error] {
   let listener = net.listen("127.0.0.1", 0)?
   let client = net.connect("127.0.0.1", listener.port, timeout: 2s)?
   let server = listener.accept(timeout: 2s)?
   let length = frame.len()
-  let token = fixture.TOKEN
-  let headers = f"POST /ingest/v2/batches HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/vnd.stats.ingest.v2\r\nContent-Length: {length}\r\n\r\n"
+  let authorization = if token.is_empty() { "" } else { f"Authorization: Bearer {token}\r\n" }
+  let headers = f"{method} /ingest/v2/batches HTTP/1.1\r\nHost: localhost\r\n{authorization}Content-Type: {media}\r\nContent-Length: {length}\r\n\r\n"
   client.send(bytes.concat([bytes.from_text(headers), frame]), timeout: 2s)
-  receiver.serve(server, database, "synthetic-gateway", now)
+  let observed = receiver.serve_observed(server, database, "synthetic-gateway", now)?
+  observed.delivery?
+  guard let measured = observed.work else { fail "missing host.ingest work" }
+  let work = measured?
   server.close()
   var output = b""
   while true {
@@ -83,7 +87,54 @@ proc native(database: Path, frame: Bytes, now: Int) -> Result[Reply, Error] {
   guard let end = output.find(b"\r\n\r\n") else { fail "missing response header" }
   let head = output[..end] as Str
   let status = head[9..12] as Int
-  Ok(Reply(status:, body: output[end + 4..], retry_after: head.find("\r\nRetry-After: 60\r\n") != null))
+  Ok(Reply(status:, body: output[end + 4..], retry_after: head.find("\r\nRetry-After: 60\r\n") != null, work:))
+}
+
+type NodeCheck = {status: Int, work: Work}
+
+test pre_admission_work_matches_production_node {
+  with native_root = fs.tempdir_in(p".work/tmp")? {
+    with node_root = fs.tempdir_in(p".work/tmp")? {
+      let native_db = fixture.setup(native_root)?
+      let node_db = fixture.setup(node_root)?
+      let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
+      let source = r"""
+import { DatabaseSync } from 'node:sqlite';
+import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
+import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
+const db = new DatabaseSync(process.argv[1]);
+const frame = Buffer.from(process.argv[2], 'hex');
+const cases = [
+  { method: 'POST', media: 'application/vnd.stats.ingest.v2', token: '' },
+  { method: 'POST', media: 'application/vnd.stats.ingest.v2', token: 'nft_' + 'b'.repeat(43) },
+  { method: 'POST', media: 'application/json', token: 'nft_' + 'a'.repeat(43) },
+  { method: 'PUT', media: 'application/vnd.stats.ingest.v2', token: 'nft_' + 'a'.repeat(43) }
+];
+try {
+  const results = [];
+  for (const item of cases) {
+    const operations = [];
+    const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: value => operations.push(value) }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+    const headers = { 'content-type': item.media, ...(item.token ? { authorization: `Bearer ${item.token}` } : {}) };
+    const response = await core.fetch(new Request('https://installation/ingest', { method: item.method, headers, body: frame }));
+    if (operations.length !== 1 || operations[0].operation !== 'host.ingest') throw new Error('missing host.ingest');
+    results.push({ status: response.status, work: operations[0].work });
+  }
+  process.stdout.write(JSON.stringify(results));
+} finally { db.close(); }
+"""
+      let encoded = frame.hex()
+      let output = run.text node --input-type=module -e $source $node_db $encoded
+      let expected = json.decode(output)?.require(List[NodeCheck])?
+      let actual = [native(native_db, frame, fixture.NOW, token: "")?, native(native_db, frame, fixture.NOW, token: "nft_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")?, native(native_db, frame, fixture.NOW, media: "application/json")?, native(native_db, frame, fixture.NOW, method: "PUT")?]
+      assert actual.len() == expected.len()
+      for i in range(actual.len()) {
+        assert actual[i].status == expected[i].status
+        assert json.encode(actual[i].work)? == json.encode(expected[i].work)?
+      }
+      assert all_rows(native_db)? == all_rows(node_db)?
+    }
+  }
 }
 
 test accounting_transitions_match_node_across_reopen [fs, process, net, time, error] {
@@ -122,6 +173,8 @@ test accounting_transitions_match_node_across_reopen [fs, process, net, time, er
         if i >= 2 and i <= 4 { assert changed(before, after) == ["hosts"] }
         assert expected.operations.len() == 1
         let work = expected.operations[0].work
+        assert expected.operations[0].operation == "host.ingest"
+        assert actual.work != null and json.encode(actual.work)? == json.encode(work)?
         assert work.inputBytes == frame.len()
         if names[i] == "malformed" { assert work.received == 0 and expected.operations[0].rows.written == 0 }
         if names[i] == "conflict" { assert work.rejected.conflict == 1 and work.persisted == 0 }
@@ -139,6 +192,8 @@ test accounting_transitions_match_node_across_reopen [fs, process, net, time, er
       let actual = native(native_db, frame, later)?
       let response = node("send", node_db, "accept", later)?.utf8()?
       let expected = json.decode(response)?.require(OracleResult)?
+      assert expected.operations.len() == 1
+      assert actual.work != null and json.encode(actual.work)? == json.encode(expected.operations[0].work)?
       assert actual.status == 200 and expected.status == 200
       assert actual.body.hex() == expected.body
       assert all_rows(native_db)? == all_rows(node_db)?
@@ -147,6 +202,8 @@ test accounting_transitions_match_node_across_reopen [fs, process, net, time, er
       let mixed = node("frame", node_db, "mixed", later)?
       let partial = native(native_db, mixed, later)?
       let result = json.decode(node("send", node_db, "mixed", later)?.utf8()?)?.require(OracleResult)?
+      assert result.operations.len() == 1
+      assert partial.work != null and json.encode(partial.work)? == json.encode(result.operations[0].work)?
       assert partial.status == 200 and result.status == 200
       assert partial.body.hex() == result.body
       assert result.operations[0].work.received == 2
