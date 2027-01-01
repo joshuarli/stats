@@ -24,7 +24,7 @@ pure string(value: Any, limit: Int) -> Result[Str, Error] {
 }
 
 pure nullable_string(value: Any, limit: Int) -> Result[Str?, Error] {
-  if value == null { return Ok(null) }
+  guard value != null else { return Ok(null) }
   Ok(string(value, limit)?)
 }
 
@@ -55,7 +55,7 @@ pure hosts(value: Any) -> Result[List[Str], Error] {
 pure health(value: Any) -> Result[Map[Any], Error] {
   let item = object(value)?
   let status = (item.get("status") ?? null).require(Str) ?? ""
-  if status in ["unprobed", "missing"] { return Ok({status: status}) }
+  return Ok({status: status}) when status in ["unprobed", "missing"]
   fail "invalid service health" unless status in ["ok", "degraded", "down"]
   let ms = time_value(item.get("ms") ?? null)?
   fail "invalid service time" unless "httpStatus" in item
@@ -76,7 +76,7 @@ pure health(value: Any) -> Result[Map[Any], Error] {
 }
 
 pure annotation(value: Str?) -> Str? {
-  if value == null { return null }
+  guard value != null else { return null }
   var result = ""
   for char in value {
     let first = bytes.from_text(char).byte_at(0) ?? 0
@@ -90,15 +90,16 @@ pure marker(value: Any) -> Result[Map[Any], Error] {
   let id = string(item.get("id") ?? null, 36)?
   fail "invalid marker deployment id" unless rx"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$".matches(id)
   let raw_versions = array(item.get("versions") ?? null, 1)?
-  var versions: List[Map[Any]] = []
-  for value in raw_versions {
-    let entry = object(value)?
-    let version = string(entry.get("id") ?? null, 128)?
-    let percentage = entry.get("percentage") ?? null
-    let integer = percentage.require(Int) ?? -1
-    let decimal = percentage.require(Float) ?? -1.0
-    fail "invalid marker version" unless rx"^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$".matches(version) and (integer == 100 or decimal == 100.0)
-    versions += [{id: version, percentage: 100}]
+  let versions: List[Map[Any]] = collect {
+    for raw_version in raw_versions {
+      let entry = object(raw_version)?
+      let version = string(entry.get("id") ?? null, 128)?
+      let percentage = entry.get("percentage") ?? null
+      let integer = percentage.require(Int) ?? -1
+      let decimal = percentage.require(Float) ?? -1.0
+      fail "invalid marker version" unless rx"^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$".matches(version) and (integer == 100 or decimal == 100.0)
+      yield {id: version, percentage: 100}
+    }
   }
   fail "invalid marker deployment" if versions.len() != 1
   let source = (item.get("source") ?? null).require(Str) ?? ""
@@ -113,7 +114,7 @@ pure marker(value: Any) -> Result[Map[Any], Error] {
 pure latest(value: Any) -> Result[Map[Any], Error] {
   let item = object(value)?
   let status = (item.get("status") ?? null).require(Str) ?? ""
-  if status in ["none", "unavailable"] { return Ok({status: status}) }
+  return Ok({status: status}) when status in ["none", "unavailable"]
   fail "invalid service deployment summary" if status != "available"
   let versions = array(item.get("versions") ?? null, 0)?
   fail "invalid service deployment summary" unless versions.is_empty()
@@ -144,7 +145,7 @@ pure decode(data: Any) -> Result[List[Map[Any]], Error] {
       entry = entry.set("createdAtMs", time_value(row.get("createdAtMs") ?? null)?)
       if "latestDeployment" in row {
         let deployment = latest(row.get("latestDeployment")?)
-        let normalized = if let Ok(value) = deployment { value } else { {status: "unavailable"} }
+        let normalized = if let Ok(deployment_value) = deployment { deployment_value } else { {status: "unavailable"} }
         entry = entry.set("latestDeployment", normalized)
       }
       if "health" in row { entry = entry.set("health", health(row.get("health")?)?) }
