@@ -1,5 +1,10 @@
 ##! Arithmetic on canonical unsigned telemetry counters.
 
+## Check the canonical unsigned decimal counters used by the Node receiver.
+export pure valid_decimal(value: Str) -> Bool {
+  rx"\A(0|[1-9][0-9]{0,19})\z".matches(value) and (value.byte_len() < 20 or value <= "18446744073709551615")
+}
+
 ## Return the exact increment, or null for a counter reset.
 export pure decimal_difference(current: Str, previous: Str) -> Result[Str?, Error] {
   guard current.byte_len() >= previous.byte_len() else { return null }

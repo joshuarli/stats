@@ -1,4 +1,5 @@
 ##! Synthetic receiver storage prototype for an already migrated Stats database.
+use counters
 use delta
 use limits
 use rollups
@@ -23,11 +24,11 @@ proc check_payload(payload: Str) -> Result[sample_record.Sample, Error] {
   let sample = decoded?.require_exact(sample_record.Sample)
   return Err(StorageError.Unsupported("unsupported sample groups")) when sample is Err(_)
   let value = sample?
-  if !sample_record.valid_decimal(value.seq) or !sample_record.valid_decimal(value.atMs) or !sample_record.valid_decimal(value.monoMs) {
+  if !counters.valid_decimal(value.seq) or !counters.valid_decimal(value.atMs) or !counters.valid_decimal(value.monoMs) {
     return Err(StorageError.Unsupported("unsupported sample values"))
   }
   if value.cpu == null and value.uptimeMs == null and value.load == null and value.mem == null { return Err(StorageError.Unsupported("sample has no supported metric group")) }
-  if value.uptimeMs != null and !sample_record.valid_decimal(value.uptimeMs) { return Err(StorageError.Unsupported("unsupported sample values")) }
+  if value.uptimeMs != null and !counters.valid_decimal(value.uptimeMs) { return Err(StorageError.Unsupported("unsupported sample values")) }
   let fields = decoded?.require(Record)?
   if value.mem != null {
     guard sample_record.valid_memory(value.mem, fields.get("mem")?.require(Record)?) else {
@@ -46,9 +47,9 @@ proc check_payload(payload: Str) -> Result[sample_record.Sample, Error] {
   }
   if value.cpu != null {
     let cpu = value.cpu
-    if !sample_record.valid_decimal(cpu.user) or !sample_record.valid_decimal(cpu.system) or !sample_record.valid_decimal(cpu.idle) or !sample_record.valid_decimal(cpu.total) { return Err(StorageError.Unsupported("unsupported sample values")) }
-    if cpu.iowait != null and !sample_record.valid_decimal(cpu.iowait) { return Err(StorageError.Unsupported("unsupported sample values")) }
-    if cpu.steal != null and !sample_record.valid_decimal(cpu.steal) { return Err(StorageError.Unsupported("unsupported sample values")) }
+    if !counters.valid_decimal(cpu.user) or !counters.valid_decimal(cpu.system) or !counters.valid_decimal(cpu.idle) or !counters.valid_decimal(cpu.total) { return Err(StorageError.Unsupported("unsupported sample values")) }
+    if cpu.iowait != null and !counters.valid_decimal(cpu.iowait) { return Err(StorageError.Unsupported("unsupported sample values")) }
+    if cpu.steal != null and !counters.valid_decimal(cpu.steal) { return Err(StorageError.Unsupported("unsupported sample values")) }
   }
   if value.cpuCount != null and (value.cpuCount < 1 or value.cpuCount > 4096) { return Err(StorageError.Unsupported("unsupported sample values")) }
   value
