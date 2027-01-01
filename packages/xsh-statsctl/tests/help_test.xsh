@@ -83,12 +83,12 @@ test option_names_are_unique_in_each_command {
   for name in ["projects", "hosts", "deployments", "services"] {
     let output = run.text xsh statsctl.xsh -- $name --help
     let blocks = output.split("\n\n")
-    var seen: List[Str] = []
+    var seen = []
     for block in blocks {
       if block.starts_with("options:\n") or block.starts_with("global options:\n") {
         for line in block.split("\n")[1..] {
           let parts = line.fields()
-          if parts.is_empty() { continue }
+          continue when parts.is_empty()
           let flag = parts[0]
           assert flag not in seen
           seen += [flag]
@@ -180,23 +180,24 @@ test equals_option_forms_match_node {
   ] {
     let options = item.arguments
     let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options])]
-    var outputs: List[Str] = []
-    for command in commands {
-      let child = process.spawn_duplex(command, lifetime: 10s)?
-      let connection = listener.accept(timeout: 5s)?
-      var request = b""
-      var head = net.parse_request_head(request)?
-      while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
-      assert head != null and head.target == item.path
-      let body = item.body
-      let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-      connection.send(bytes.from_text(response), timeout: 5s)
-      connection.close()
-      var output = b""
-      while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
-      while let _ = child.read_stderr(65536, timeout: 5s)? {}
-      assert (wait child?).ok
-      outputs += [json.encode(json.decode(output as Str)?.require(Map[Any])?.set("generatedAtMs", 0))?]
+    let outputs = collect {
+      for command in commands {
+        let child = process.spawn_duplex(command, lifetime: 10s)?
+        let connection = listener.accept(timeout: 5s)?
+        var request = b""
+        var head = net.parse_request_head(request)?
+        while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
+        assert head != null and head.target == item.path
+        let body = item.body
+        let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
+        connection.send(bytes.from_text(response), timeout: 5s)
+        connection.close()
+        var output = b""
+        while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+        while let _ = child.read_stderr(65536, timeout: 5s)? {}
+        assert (wait child?).ok
+        yield json.encode(json.decode(output as Str)?.require(Map[Any])?.set("generatedAtMs", 0))?
+      }
     }
     assert outputs[0] == outputs[1]
   }
