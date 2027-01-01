@@ -68,22 +68,25 @@ test offline_runner_health_matches_javascript_and_redacts {
   }
 }
 
+enum Scenario { Healthy, Pending, Scheduler, Lanes, Controller }
+
 test runner_check_results_project_without_normalizing_fields {
   let root = fs.tempdir_in(p".work/tmp")?
-  for scenario in ["healthy", "pending", "scheduler", "lanes", "controller"] {
+  let cases: List[Scenario] = [.Healthy, .Pending, .Scheduler, .Lanes, .Controller]
+  for scenario in cases {
     let listener = net.listen("127.0.0.1", 0)?
     let port = listener.port
     let url = f"http://127.0.0.1:{port}/operationalz"
-    if scenario == "controller" { listener.close() }
+    if scenario == .Controller { listener.close() }
     let command = process.command_argv("node", ["node", "--input-type=module", "-e", CHECK_ORACLE, url])
     let child = process.spawn_duplex(command, lifetime: 10s)?
-    if scenario != "controller" {
+    if scenario != .Controller {
       let connection = listener.accept(timeout: 5s)?
       let _ = connection.recv(4096, timeout: 5s)?
-      let pending = if scenario == "healthy" { 0 } else { 2 }
-      let age = if scenario == "scheduler" or scenario == "lanes" { 31000 } else { 0 }
+      let pending = if scenario == .Healthy { 0 } else { 2 }
+      let age = if scenario == .Scheduler or scenario == .Lanes { 31000 } else { 0 }
       let sampled = time.now() - age
-      let lanes = if scenario == "lanes" { "{}" } else { """{"pilot":{"connected":true}}""" }
+      let lanes = if scenario == .Lanes { "{}" } else { """{"pilot":{"connected":true}}""" }
       let body = """{"ok":true,"policy":{"labels":["mac"],"lanes":[{"name":"pilot","trusted_refs":["refs/heads/main"],"trusted_repositories":["owner/repo"],"trusted_events":["push"],"trusted_workflows":["build.yml"]}]},"scheduler":{"assigned":{"pilot":0},"active":[],"max_concurrency":1,"sampled_at_ms":""" + f"{sampled}" + ",\"unconfirmed_removals\":" + f"{pending}" + """},"github_session":{"connected":true,"lanes":""" + lanes + """},"vm_execution":{"verified":true}}"""
       let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
       connection.send(bytes.from_text(response), timeout: 5s)
@@ -94,11 +97,13 @@ test runner_check_results_project_without_normalizing_fields {
     assert status.ok
     let result = output as Str
     let fields = json.decode(result)?.require(Map[Any])?
-    if scenario == "healthy" { assert fields.get("ok")?.require(Bool)? }
-    if scenario == "pending" { assert fields.get("pending")?.require(Int)? == 2 }
-    if scenario == "scheduler" { assert fields.get("reason")?.require(Str)? == "scheduler" }
-    if scenario == "lanes" { assert fields.get("reason")?.require(Str)? == "lanes" }
-    if scenario == "controller" { assert json.decode(result)? == json.decode("""{"ok":false,"reason":"controller"}""")? }
+    match scenario {
+      Healthy => { assert fields.get("ok")?.require(Bool)? }
+      Pending => { assert fields.get("pending")?.require(Int)? == 2 }
+      Scheduler => { assert fields.get("reason")?.require(Str)? == "scheduler" }
+      Lanes => { assert fields.get("reason")?.require(Str)? == "lanes" }
+      Controller => { assert json.decode(result)? == json.decode("""{"ok":false,"reason":"controller"}""")? }
+    }
     let _ = compare(root, """{"at":0,"result":""" + result.trim() + "}")?
   }
 }
