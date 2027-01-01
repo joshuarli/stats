@@ -1,4 +1,6 @@
 use rollups
+use storage
+use wire
 
 type Row = {payload: Str, coverage_ms: Int, partial: Int}
 type Pending = {hour_ms: Int}
@@ -57,5 +59,79 @@ test unsupported_rows_and_profile_fail_inside_transaction {
     db.begin()
     assert rollups.rebuild(db, "host", [0]) is Err(_)
     db.rollback()
+  }
+}
+
+pure boundary_sample(seq: Int, at: Int, mono: Int, counter: Int) -> wire.Sample {
+  let payload = f"""{{"atMs":"{at}","cpu":{{"idle":"{counter}","system":"{counter}","total":"{counter}","user":"{counter}"}},"monoMs":"{mono}","seq":"{seq}"}}"""
+  wire.Sample(seq: f"{seq}", at_ms: at, mono_ms: mono, payload:)
+}
+
+pure boundary_batch(samples: List[wire.Sample]) -> wire.Batch {
+  wire.Batch(host_id: "host", boot_id: "boot", samples: [wire.Entry(seq: sample.seq, sample:) for sample in samples])
+}
+
+proc compare_boundary(db: SqliteDb, bucket: Int, phase: Int) -> Result[Unit, Error] {
+  let actual = sqlite.rows(db, "SELECT payload, coverage_ms, partial FROM rollups WHERE host_id = 'host' AND resolution = '1m' AND bucket_ms = ?", [bucket])?.require(List[Row])?
+  let source = r"""
+import {computeDelta} from './cloudflare/src/delta.ts';
+import {rollupFromRaw} from './cloudflare/src/aggregate.ts';
+const phase = Number(process.argv[1]), bucket = Number(process.argv[2]);
+const sample = (seq, atMs, monoMs, n) => ({seq: String(seq), atMs: String(atMs), monoMs: String(monoMs), cpu: {idle: String(n), system: String(n), total: String(n), user: String(n)}});
+const samples = [sample(1, 59999, 1000, 10), sample(3, 120000, 61000, 40)];
+if (phase >= 2) samples.push(sample(2, 60000, 31000, 20));
+if (phase >= 3) samples.push(sample(4, 180000, 181000, 5));
+samples.sort((a, b) => Number(a.monoMs) - Number(b.monoMs));
+const rows = samples.map((s, i) => ({sample: s, delta: computeDelta(samples[i - 1], s, i ? Number(s.monoMs) - Number(samples[i - 1].monoMs) : 0)})).filter(row => Number(row.sample.atMs) >= bucket && Number(row.sample.atMs) < bucket + 60000);
+process.stdout.write(JSON.stringify(rollupFromRaw(rows, bucket, 60000, null)));
+"""
+  let phase_arg = f"{phase}"
+  let bucket_arg = f"{bucket}"
+  let expected = run.text node --input-type=module -e $source $phase_arg $bucket_arg
+  let decoded = json.decode(expected)?.require(RowPayload?)?
+  if decoded == null { assert actual.is_empty(); return }
+  assert actual.len() == 1 and actual[0].payload == expected
+  assert actual[0].coverage_ms == decoded.coverageMs
+  assert actual[0].partial == (if decoded.partial { 1 } else { 0 })
+}
+
+type RowPayload = {coverageMs: Int, partial: Bool}
+
+test boundary_rebuilds_match_node_after_late_sample_and_gap {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let database = root.host_path()? / "boundary.db"
+    with db = sqlite.open(database)? {
+      let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, revoked_at_ms INTEGER, retired_at_ms INTEGER, last_received_at_ms INTEGER, last_rejected_at_ms INTEGER, collection TEXT, window_start_ms INTEGER NOT NULL DEFAULT 0, window_count INTEGER NOT NULL DEFAULT 0)")?
+      let _ = db.execute("CREATE TABLE samples (host_id TEXT NOT NULL, boot_id TEXT NOT NULL, seq TEXT NOT NULL, at_ms INTEGER NOT NULL, received_at_ms INTEGER NOT NULL, mono_ms INTEGER NOT NULL, elapsed_ms INTEGER NOT NULL, delta TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(host_id, boot_id, seq))")?
+      let _ = db.execute("CREATE TABLE host_history_versions (host_id TEXT PRIMARY KEY, version INTEGER NOT NULL)")?
+      let _ = db.execute("CREATE TABLE rollups (host_id TEXT, resolution TEXT, bucket_ms INTEGER, coverage_ms INTEGER, partial INTEGER, payload TEXT, PRIMARY KEY(host_id, resolution, bucket_ms))")?
+      let _ = db.execute("CREATE TABLE rollup_pending_hours (host_id TEXT, hour_ms INTEGER, PRIMARY KEY(host_id, hour_ms))")?
+      let _ = db.execute("INSERT INTO hosts (host_id, token_hash) VALUES (?, ?)", ["host", hash.sha256(bytes.from_text("token")).hex()])?
+    }
+    let first = storage.ingest(database, "token", boundary_batch([boundary_sample(3, 120000, 61000, 40), boundary_sample(1, 59999, 1000, 10)]), 180000)?
+    assert first.accepted == 2
+    with db = sqlite.open(database)? {
+      for bucket in [0, 60000, 120000, 180000] { compare_boundary(db, bucket, 1) }
+    }
+    let late = storage.ingest(database, "token", boundary_batch([boundary_sample(2, 60000, 31000, 20)]), 180000)?
+    assert late.accepted == 1
+    with db = sqlite.open(database)? {
+      for bucket in [0, 60000, 120000, 180000] { compare_boundary(db, bucket, 2) }
+    }
+    let gap = storage.ingest(database, "token", boundary_batch([boundary_sample(4, 180000, 181000, 5)]), 180000)?
+    assert gap.accepted == 1
+    with db = sqlite.open(database)? {
+      for bucket in [0, 60000, 120000, 180000] { compare_boundary(db, bucket, 3) }
+      let pending = sqlite.rows(db, "SELECT hour_ms FROM rollup_pending_hours")?.require(List[Pending])?
+      assert pending.len() == 1 and pending[0].hour_ms == 0
+      let _ = db.execute("DELETE FROM samples WHERE at_ms = 180000")?
+      db.begin()
+      rollups.rebuild(db, "host", [180000, 3600000])
+      let removed = sqlite.rows(db, "SELECT payload, coverage_ms, partial FROM rollups WHERE bucket_ms = 180000")?.require(List[Row])?
+      assert removed.is_empty()
+      let hours = sqlite.rows(db, "SELECT hour_ms FROM rollup_pending_hours ORDER BY hour_ms")?.require(List[Pending])?
+      assert hours.len() == 2 and hours[0].hour_ms == 0 and hours[1].hour_ms == 3600000
+      db.rollback()
+    }
   }
 }
