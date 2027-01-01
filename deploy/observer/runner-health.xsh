@@ -9,15 +9,11 @@ type Response = {status: Int, body: Health}
 pure project(input: Input, queued_present: Bool, lane_order: List[Str]) -> Result[Response, Error] {
   var checks: Map[Check] = {}
   let sample = input.sample
-  if sample == null {
+  if sample == null or input.now - sample.at > 30000 or sample.result.reason == "controller" {
     checks["coordinator"] = Check(status: "degraded", detail: "missing or stale observation")
-    return Ok(Response(status: 503, body: Health(service: "smolrunners-macos", status: "down", checks: checks)))
+    return Ok(Response(503, Health(service: "smolrunners-macos", status: "down", checks:)))
   }
   let result = sample.result
-  if (input.now - sample.at > 30000) or result.reason == "controller" {
-    checks["coordinator"] = Check(status: "degraded", detail: "missing or stale observation")
-    return Ok(Response(status: 503, body: Health(service: "smolrunners-macos", status: "down", checks: checks)))
-  }
   if result.reason == "lanes" {
     checks["lanes"] = Check(status: "degraded", detail: "configuration mismatch")
   }
@@ -35,11 +31,7 @@ pure project(input: Input, queued_present: Bool, lane_order: List[Str]) -> Resul
   }
   if queued_present and result.queued == null {
     guard let queued_by_lane = result.queued_by_lane else { fail "missing queued_by_lane" }
-    var unknown: List[Str] = []
-    for key in lane_order {
-      let value = queued_by_lane[key]
-      if value == null { unknown += [key] }
-    }
+    let unknown = [key for key in lane_order if queued_by_lane[key] == null]
     let detail = "demand unknown for " + unknown.join(", ")
     checks["github"] = Check(status: "degraded", detail: detail[0..256])
   }
@@ -47,18 +39,18 @@ pure project(input: Input, queued_present: Bool, lane_order: List[Str]) -> Resul
   for job in stalled {
     checks[job.lane] = Check(status: "degraded", detail: job.reason)
   }
-  if !result.ok and checks.len() == 0 {
+  if !result.ok and checks.is_empty() {
     checks["coordinator"] = Check(status: "degraded", detail: "unavailable")
   }
   let health = if result.ok { "ok" } else { "degraded" }
-  Ok(Response(status: 200, body: Health(service: "smolrunners-macos", status: health, checks: checks)))
+  Ok(Response(200, Health(service: "smolrunners-macos", status: health, checks:)))
 }
 
 cli main(file: Path) {
   let text = file.read_text()?
   let input = json.decode(text)?.require(Input)?
   var queued_present = false
-  var lane_order: List[Str] = []
+  var lane_order = []
   if input.sample != null {
     queued_present = "queued" in json.declared_keys(text, path: ["sample", "result"])?
     if queued_present and input.sample.result.queued == null and input.sample.result.queued_by_lane != null {

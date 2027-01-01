@@ -77,10 +77,30 @@ test offline_outbox_node_reconstruction [fs, process, time, error] { |ctx|
   compare(dir, alert(A, "smolrunners", "other")? + "\n", "")
   compare(dir, alert("AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA", "smolrunners", "open")? + "\n", "")
   compare(dir, alert(A, "smolrunners", "open", at: "bad")? + "\n", "")
+  compare(dir, one + "\n", receipt(A, at: "2024-01-01T00:00:00.12xZ")? + "\n")
+  compare(dir, alert(A, "smolrunners", "open", at: "2024-02-29T23:59:59.999Z")? + "\n", "")
   compare(dir, one + "\n", "{\"id\":\"" + A + "\",\"at\":\"" + DATE + "\",\"extra\":true}\n")
   compare(dir, alert(A, "smolrunners", "open", at: "2024-01-01T01:00:00+01:00")? + "\n", "", reject_supported: true)
   compare(dir, alert(A, "smolrunners", "open", at: "2024-02-30T00:00:00.000Z")? + "\n", "", reject_supported: true)
   compare(dir, "{\"condition\":\"other\",\"condition\":\"health\",\"transition\":\"open\",\"delivery\":\"unconfigured\"}\n", "", reject_supported: true)
+}
+
+test outbox_refuses_linked_journals [fs, process, time, error] { |ctx|
+  let dir = test.temp_dir(ctx, name: "outbox-links")?
+  let target = dir / "other"
+  for name in ["alerts.jsonl", "runner-delivered.jsonl"] {
+    let journal = dir / name
+    journal.symlink(to: target)
+    for present in [false, true] {
+      if present { target.write("") }
+      let result = run.capture --text --timeout=5s xsh deploy/observer/outbox.xsh -- $dir
+      assert !result.status.ok
+      assert result.stdout == ""
+      assert "invalid or unreadable outbox" in result.stderr
+      if present { target.unlink() }
+    }
+    journal.unlink()
+  }
 }
 
 test outbox_bounded_input [fs, process, time, error] { |ctx|
