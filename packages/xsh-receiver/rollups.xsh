@@ -1,11 +1,14 @@
 ##! CPU and gauge minute rollups within an existing ingest transaction.
 use counters
 use device_rollup
+use energy_metrics
+use energy_rollup
 use linux_rollup
 use sample_record
+use service_rollup
 
 enum GaugeOrder { LoadGauge, MemoryGauge, PressureGauge, UptimeGauge, CpuCountGauge }
-type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, disks: Map[Any], nets: Map[Any]}
+type Delta = {intervalMs: Int, cpu: sample_record.Cpu?, swap: sample_record.Swap?, gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, services: Map[Any]?, disks: Map[Any], nets: Map[Any]}
 type Raw = {payload: Str, delta: Str}
 type Host = {collection: Str?}
 
@@ -52,6 +55,8 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   var swap_covered = 0
   var devices = device_rollup.Devices(disks: [], nets: [])
   var linux = linux_rollup.empty()
+  var energy = energy_rollup.empty()
+  var services = service_rollup.empty()
   let gauge_order: List[GaugeOrder] = collect {
     for row in rows {
       let decoded = json.decode(row.payload)?
@@ -106,6 +111,8 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
         swap_covered += delta.intervalMs
       }
       fail "negative interval" if delta.intervalMs < 0
+      energy = energy_rollup.advance(energy, sample, fields, delta.gpu, delta.power, delta_fields, delta.intervalMs)?
+      services = service_rollup.advance(services, sample.services, fields, row.delta, delta_fields, delta.intervalMs)?
       devices = device_rollup.advance(devices, row.delta, delta.intervalMs)?
       coverage += delta.intervalMs
       if delta.cpu != null {
@@ -148,7 +155,9 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int) {
   let psi = linux_rollup.psi(linux)?
   let filesystems = linux_rollup.filesystems(linux)?
   let block = linux_rollup.block(linux)?
-  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json}{swap_json},\"gauges\":{gauges},\"psi\":{psi},\"disks\":{disks},\"nets\":{nets},\"filesystems\":{filesystems}{block}}}"""
+  let energy_json = energy_rollup.render(energy)
+  let services_json = service_rollup.render(services)?
+  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json}{swap_json}{energy_json},\"gauges\":{gauges},\"psi\":{psi},\"disks\":{disks},\"nets\":{nets},\"filesystems\":{filesystems}{block}{services_json}}}"""
   let partial_int = if partial { 1 } else { 0 }
   let _ = db.execute("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload", [host_id, bucket, coverage, partial_int, payload])?
 }
