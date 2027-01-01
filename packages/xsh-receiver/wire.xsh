@@ -1,8 +1,7 @@
 ##! STB2 CPU batches and STA2 acknowledgments.
-type U64 = {hi: Int, lo: Int}
-type Read = {value: U64, offset: Int}
+use varint
 
-pure decimal(v: U64) -> Str {
+pure decimal(v: varint.U64) -> Str {
   var hi = v.hi
   var lo = v.lo
   var out = ""
@@ -18,7 +17,7 @@ pure decimal(v: U64) -> Str {
   out
 }
 
-pure parse_decimal(s: Str) -> Result[U64, Error] {
+pure parse_decimal(s: Str) -> Result[varint.U64, Error] {
   let data = bytes.from_text(s)
   fail "invalid u64" if data.is_empty() or (data.len() > 1 and s.starts_with("0"))
   var hi = 0
@@ -31,32 +30,10 @@ pure parse_decimal(s: Str) -> Result[U64, Error] {
     hi = hi * 10 + n / 4294967296
     fail "invalid u64" if hi > 4294967295
   }
-  Ok(U64(hi:, lo:))
+  Ok(varint.U64(hi:, lo:))
 }
 
-pure varint(data: Bytes, start: Int) -> Result[Read, Error] {
-  var hi = 0
-  var lo = 0
-  for i in range(10) {
-    fail "truncated" if start + i >= data.len()
-    let b = bytes.unpack_le(data, 1, offset: start + i)?
-    fail "varint exceeds u64" if i == 9 and b > 1
-    let part = b % 128
-    if i < 4 { lo += part * [1, 128, 16384, 2097152][i] }
-    if i == 4 {
-      lo += part % 16 * 268435456
-      hi += part / 16
-    }
-    if i > 4 { hi += part * [8, 1024, 131072, 16777216, 2147483648][i - 5] }
-    if b < 128 {
-      fail "non-canonical varint" if i > 0 and b == 0
-      return Ok(Read(U64(hi:, lo:), start + i + 1))
-    }
-  }
-  fail "varint is too long"
-}
-
-pure encoded(v: U64) -> List[Int] {
+pure encoded(v: varint.U64) -> List[Int] {
   var hi = v.hi
   var lo = v.lo
   var out = []
@@ -77,15 +54,15 @@ export type Entry = {seq: Str, sample: Sample?}
 export type Rejection = {seq: Str, code: Str}
 ## A host boot and its samples in wire order.
 export type Batch = {host_id: Str, boot_id: Str, samples: List[Entry]}
-type Cpu = {shape: Int, values: List[U64]}
-type DecodedSample = {entry: Entry, cpu: Cpu?, uptime: U64?, offset: Int}
+type Cpu = {shape: Int, values: List[varint.U64]}
+type DecodedSample = {entry: Entry, cpu: Cpu?, uptime: varint.U64?, offset: Int}
 enum RejectionCode { InvalidSample, TooOld, Conflict }
 
-pure add(a: U64, b: U64) -> Result[U64, Error] {
+pure add(a: varint.U64, b: varint.U64) -> Result[varint.U64, Error] {
   let low = a.lo + b.lo
   let high = a.hi + b.hi + low / 4294967296
   fail "counter overflow" if high > 4294967295
-  Ok(U64(hi: high, lo: low % 4294967296))
+  Ok(varint.U64(hi: high, lo: low % 4294967296))
 }
 
 pure hex(data: Bytes, start: Int, end: Int) -> Result[Str, Error] {
@@ -98,12 +75,12 @@ pure hex(data: Bytes, start: Int, end: Int) -> Result[Str, Error] {
   Ok(out)
 }
 
-pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: U64?) -> Result[DecodedSample, Error] {
-  let seq = varint(data, start)?
-  let at = varint(data, seq.offset)?
-  let mono = varint(data, at.offset)?
-  let present = varint(data, mono.offset)?
-  let unavailable = varint(data, present.offset)?
+pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: varint.U64?) -> Result[DecodedSample, Error] {
+  let seq = varint.read(data, start)?
+  let at = varint.read(data, seq.offset)?
+  let mono = varint.read(data, at.offset)?
+  let present = varint.read(data, mono.offset)?
+  let unavailable = varint.read(data, present.offset)?
   fail "unsupported groups" if present.value.hi != 0 or present.value.lo not in [0, 1, 8, 9, 16, 17, 24, 25] or unavailable.value.hi != 0 or unavailable.value.lo != 0
   let has_cpu = present.value.lo % 2 == 1
   let has_uptime = present.value.lo % 16 >= 8
@@ -120,9 +97,9 @@ pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: U64?) -> R
     let delta = head >= 4
     if delta { fail "missing cpu base" if previous == null or previous.shape != shape }
     let count = 4 + shape % 2 + shape / 2
-    var values: List[U64] = []
+    var values: List[varint.U64] = []
     for i in range(count) {
-      let n = varint(data, offset)?
+      let n = varint.read(data, offset)?
       offset = n.offset
       let v = if delta and previous != null { add(previous.values[i], n.value)? } else { n.value }
       values += [v]
@@ -134,22 +111,22 @@ pure sample(data: Bytes, start: Int, previous: Cpu?, previous_uptime: U64?) -> R
     if shape / 2 == 1 { cpu["steal"] = decimal(values[i]); i += 1 }
     cpu["total"] = decimal(values[i])
   }
-  var uptime: U64? = null
+  var uptime: varint.U64? = null
   if has_uptime {
     fail "truncated uptime" if offset >= data.len()
     let head = bytes.unpack_le(data, 1, offset:)?
     offset += 1
     fail "invalid uptime flags" if head > 1
-    let value = varint(data, offset)?
+    let value = varint.read(data, offset)?
     offset = value.offset
     if head == 1 {
       fail "missing uptime base" if previous_uptime == null
       uptime = add(previous_uptime, value.value)?
     } else { uptime = value.value }
   }
-  var count_value: U64? = null
+  var count_value: varint.U64? = null
   if has_count {
-    let count = varint(data, offset)?
+    let count = varint.read(data, offset)?
     offset = count.offset
     count_value = count.value
   }
@@ -181,7 +158,7 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
   let boot = hex(frame, 22, 38)?
   let boot_id = boot[..8] + "-" + boot[8..12] + "-" + boot[12..16] + "-" + boot[16..20] + "-" + boot[20..]
   var previous: Cpu? = null
-  var previous_uptime: U64? = null
+  var previous_uptime: varint.U64? = null
   var offset = 39
   let samples: List[Entry] = collect {
     for _ in range(count) {
@@ -200,7 +177,7 @@ export pure decode(frame: Bytes) -> Result[Batch, Error] {
 export pure ack(accepted: Int, duplicates: Int, rejected: List[Rejection]) -> Result[Bytes, Error] {
   fail "invalid counts" if accepted < 0 or duplicates < 0 or accepted > 16 or duplicates > 16 or rejected.len() > 16
   fail "invalid total" if accepted + duplicates + rejected.len() > 16 or accepted + duplicates == 0
-  var out = [83, 84, 65, 50, 2, @encoded(U64(hi: 0, lo: accepted)), @encoded(U64(hi: 0, lo: duplicates)), @encoded(U64(hi: 0, lo: rejected.len()))]
+  var out = [83, 84, 65, 50, 2, @encoded(varint.U64(hi: 0, lo: accepted)), @encoded(varint.U64(hi: 0, lo: duplicates)), @encoded(varint.U64(hi: 0, lo: rejected.len()))]
   for rejection in rejected {
     let code: RejectionCode = match rejection.code {
       "invalid_sample" => .InvalidSample
