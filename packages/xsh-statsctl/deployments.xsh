@@ -27,7 +27,7 @@ pure text(value: Str, limit: Int) -> Result[Str, Error] {
 }
 
 pure annotation(value: Str?, limit: Int) -> Result[Str?, Error] {
-  if value == null { return Ok(null) }
+  guard value != null else { return Ok(null) }
   fail "invalid deployment annotation" if display.width(value) > limit
   var output = ""
   for char in value {
@@ -66,8 +66,8 @@ pure boolean(value: Any) -> Result[Bool, Error] {
 }
 
 pure annotation_value(value: Any, limit: Int) -> Result[Str?, Error] {
-  guard let text = value.require(Str?) else { fail "invalid deployment annotation" }
-  annotation(text, limit)
+  guard let annotation_text = value.require(Str?) else { fail "invalid deployment annotation" }
+  annotation(annotation_text, limit)
 }
 
 pure uuid_value(value: Any) -> Result[Str, Error] {
@@ -96,26 +96,26 @@ pure decode(data: Any, project: Str) -> Result[History, Error] {
     let raw_versions = array(item.get("versions") ?? null, 2)?
     fail "invalid deployment versions" if raw_versions.is_empty()
     var versions: List[Version] = []
-    var version_ids: List[Str] = []
+    var version_ids = []
     var sum = 0.0
-    for value in raw_versions {
-      let entry = object(value)?
+    for version_value in raw_versions {
+      let entry = object(version_value)?
       guard let percentage = number(entry.get("percentage") ?? null) else { fail "invalid deployment percentage" }
       fail "invalid deployment percentage" if percentage <= 0.0 or percentage > 100.0
       let version_id = uuid_value(entry.get("id") ?? null)?
       fail "invalid deployment allocation" if version_id in version_ids
       version_ids += [version_id]
       sum += percentage
-      versions += [Version(id: version_id, percentage: percentage)]
+      versions += [Version(version_id, percentage)]
     }
     fail "invalid deployment allocation" if (sum - 100.0).abs() > 0.000001
     let id = uuid_value(item.get("id") ?? null)?
     guard let source_raw = (item.get("source") ?? null).require(Str) else { fail "invalid deployment text" }
     let source = text(source_raw, 128)?
     let message = annotation_value(item.get("message") ?? null, 1000)?
-    deployments += [Deployment(id: id, atMs: at, source: source, message: message, deferred: deferred, versions: versions |> sort-by .id)]
+    deployments += [Deployment(id:, atMs: at, source:, message:, deferred:, versions: versions |> sort-by .id)]
   }
-  var seen: List[Str] = []
+  var seen = []
   for item in deployments { fail "duplicate deployment" if item.id in seen; seen += [item.id] }
   let metadata = array(root.get("versions") ?? null, 2000)?
   for value in metadata {
@@ -137,11 +137,11 @@ pure decode(data: Any, project: Str) -> Result[History, Error] {
     fail "invalid deployment string" unless "error" in item
     let raw_error = item.get("error")?
     let error = if raw_error == null { null } else { string(raw_error, 128)? }
-    sync = Sync(lastAttemptAtMs: attempted, lastSuccessAtMs: success, error: error, truncated: boolean(item.get("truncated") ?? null)?)
+    sync = Sync(lastAttemptAtMs: attempted, lastSuccessAtMs: success, error:, truncated: boolean(item.get("truncated") ?? null)?)
   }
   let worker = string(root.get("worker") ?? null, 63)?
   let enabled = boolean(root.get("enabled") ?? null)?
-  Ok(History(worker: worker, enabled: enabled, sync: sync, deployments: deployments))
+  Ok(History(worker, enabled, sync, deployments))
 }
 
 pure comparable(item: Deployment, all: List[Deployment], ordered: List[Deployment], window: Str, duration: Int) -> Comparable {
@@ -154,13 +154,13 @@ pure comparable(item: Deployment, all: List[Deployment], ordered: List[Deploymen
     if candidate.atMs < item.atMs and (previous == null or candidate.atMs > previous.atMs) { previous = candidate }
   }
   let baseline = previous != null and previous.atMs <= before.fromMs
-  var overlaps: List[Str] = []
-  for candidate in ordered {
-    if candidate.id != item.id and candidate.atMs >= before.fromMs and candidate.atMs < after.toMs {
-      if previous == null or previous.atMs != before.fromMs or candidate.id != previous.id { overlaps += [candidate.id] }
-    }
-  }
-  Comparable(window: window, before: before, after: after, overlaps: overlaps, baselineKnown: baseline, clean: baseline and overlaps.is_empty())
+  var overlaps = [
+    candidate.id
+    for candidate in ordered
+    if candidate.id != item.id and candidate.atMs >= before.fromMs and candidate.atMs < after.toMs
+    if previous == null or previous.atMs != before.fromMs or candidate.id != previous.id
+  ]
+  Comparable(window:, before:, after:, overlaps:, baselineKnown: baseline, clean: baseline and overlaps.is_empty())
 }
 
 proc time_text(value: Int?) -> Result[Str, Error] {
@@ -171,26 +171,23 @@ proc time_text(value: Int?) -> Result[Str, Error] {
 
 pure percentage_text(value: Float) -> Str {
   let digits = f"{value}"
-  if value >= 0.000001 { return digits }
+  return digits when value >= 0.000001
   var first = 2
   while digits[first..first + 1] == "0" { first += 1 }
   let exponent = first - 1
-  if first + 1 == digits.byte_len() { return f"{digits[first..]}e-{exponent}" }
+  return f"{digits[first..]}e-{exponent}" when first + 1 == digits.byte_len()
   f"{digits[first..first + 1]}.{digits[first + 1..]}e-{exponent}"
 }
 
 ## Validate and render deployment history.
 export proc render(data: Any, project: Str, machine: Bool, now: Int) -> Result[ResultData, Error] {
-  let history = match decode(data, project) {
-    Ok(value) => value
-    Err(error) => { return Err(DeploymentError.Invalid(error.message), cause: error) }
-  }
+  let history = decode(data, project) ?? { return Err(DeploymentError.Invalid(.message), cause: .) }
   let all = history.deployments |> sort-by .id |> sort-by(desc: true) .atMs
   var listed: List[Listed] = []
-  var version_ids: List[Str] = []
+  var version_ids = []
   for item in all {
     let comparisons = [comparable(item, history.deployments, all, "1h", 3600000), comparable(item, history.deployments, all, "6h", 21600000), comparable(item, history.deployments, all, "24h", 86400000)]
-    listed += [Listed(id: item.id, atMs: item.atMs, source: item.source, message: item.message, deferred: item.deferred, versions: item.versions, comparable: comparisons)]
+    listed += [Listed(...item, comparable: comparisons)]
     for version in item.versions { if version.id not in version_ids { version_ids += [version.id] } }
   }
   let warnings: List[Map[Any]] = collect {
@@ -241,5 +238,5 @@ export proc render(data: Any, project: Str, machine: Bool, now: Int) -> Result[R
       yield {id: item.id, atMs: item.atMs, source: item.source, message: item.message, deferred: item.deferred, versions: versions, comparable: item.comparable}
     }
   }
-  Ok(ResultData(payload: {project: project, worker: history.worker, enabled: history.enabled, sync: sync, deployments: serialized}, warnings: warnings, identities: {deploymentIds: [item.id for item in listed], versionIds: version_ids}))
+  Ok(ResultData(payload: {project: project, worker: history.worker, enabled: history.enabled, sync: sync, deployments: serialized}, warnings:, identities: {deploymentIds: [item.id for item in listed], versionIds: version_ids}))
 }
