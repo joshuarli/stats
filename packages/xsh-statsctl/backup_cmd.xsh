@@ -1,4 +1,4 @@
-##! Durable object backup export, import, fencing and verification.
+##! Store backup export, import, fencing and verification.
 use display
 use outcome
 use paths
@@ -475,7 +475,7 @@ proc import_object(origin: Str, directory: Path, object: Str, timeout_ms: Int) -
   Ok({object: object, rows: total_rows})
 }
 
-## List the durable objects a backup covers.
+## List the stores a backup covers.
 export proc objects(context: outcome.Context) -> Result[outcome.Outcome, Error] {
   let listed = list_objects(context.origin, remote.REQUEST_TIMEOUT_MS)?
   Ok(outcome.result({objects: listed}, listed, {}))
@@ -508,7 +508,7 @@ export proc status(context: outcome.Context) -> Result[outcome.Outcome, Error] {
   Ok(outcome.result({objects: rows}, lines, {}))
 }
 
-## Pause or resume writes on durable objects.
+## Pause or resume writes on stores.
 export proc fence(context: outcome.Context) -> Result[outcome.Outcome, Error] {
   let state = outcome.option(context, "state") ?? ""
   if state != "fenced" and state != "open" { return Err(remote.usage("--state must be fenced or open")) }
@@ -560,7 +560,7 @@ export proc fence(context: outcome.Context) -> Result[outcome.Outcome, Error] {
   Ok(outcome.result(payload, lines, {}))
 }
 
-## Export every selected durable object to a new verified backup directory.
+## Export every selected store to a new verified backup directory.
 export proc export_command(context: outcome.Context) -> Result[outcome.Outcome, Error] {
   let directory = paths.resolve(outcome.option(context, "out") ?? "")?
   let shown = directory.display()
@@ -627,7 +627,7 @@ export proc export_command(context: outcome.Context) -> Result[outcome.Outcome, 
   Ok(outcome.result({directory: shown, objects: exported}, lines, {}))
 }
 
-## Restore a verified backup into fresh, empty durable objects.
+## Restore a verified backup into fresh, empty stores.
 export proc import_command(context: outcome.Context) -> Result[outcome.Outcome, Error] {
   let directory = paths.resolve(outcome.option(context, "in") ?? "")?
   let _ = verify_backup(directory)?

@@ -583,7 +583,7 @@ proc missing_source_detail(subject: Str, sides: List[MetricValue], after: Bounds
   if let message = open { Ok(f"{subject} reported in neither window yet; {message}") } else { Ok(neither) }
 }
 
-proc source_statuses(service: Str, host_ids: List[Str], health_url: Str?, probe_source: Str, raw: List[MetricValue], metrics: List[MetricResult], after: Bounds, now_ms: Int, application_status: SourceStatus) -> Result[List[SourceStatus], Error] {
+proc source_statuses(service: Str, host_ids: List[Str], health_url: Str?, raw: List[MetricValue], metrics: List[MetricResult], after: Bounds, now_ms: Int, application_status: SourceStatus) -> Result[List[SourceStatus], Error] {
   var hosts_measured = false
   var cgroup_entries: List[MetricSpec] = []
   var probe_measured = false
@@ -613,8 +613,6 @@ proc source_statuses(service: Str, host_ids: List[Str], health_url: Str?, probe_
   var probe_status = SourceStatus(source: "probe", status: "unavailable", detail: "")
   if health_url == null {
     probe_status = SourceStatus(source: "probe", status: "unavailable", detail: "The service has no health URL.")
-  } else if probe_source == "not-probed" {
-    probe_status = SourceStatus(source: "probe", status: "unavailable", detail: "This target runs no health probes; only the server records probe results.")
   } else if probe_measured {
     probe_status = SourceStatus(source: "probe", status: "available", detail: "health URL")
   } else {
@@ -643,7 +641,7 @@ pure render_bounds(bounds: Bounds) -> Str {
 }
 
 ## Handle GET /services/NAME/deployments/ID/comparison.
-export proc compare_route(db: SqliteDb, service_name: Str, deployment_id: Str, target: Str, now_ms: Int, probes_services: Bool = true, read_application: ApplicationReader? = null) -> Result[transport.Response, Error] {
+export proc compare_route(db: SqliteDb, service_name: Str, deployment_id: Str, target: Str, now_ms: Int, read_application: ApplicationReader? = null) -> Result[transport.Response, Error] {
   db.begin()
   defer { if db.in_transaction() { let _ = db.rollback() } }
   let services = sqlite.rows(db, "SELECT name, host_ids, health_url, expected_producers FROM services WHERE name = ?", [service_name])?.require(List[ServiceInfo])?
@@ -791,7 +789,7 @@ export proc compare_route(db: SqliteDb, service_name: Str, deployment_id: Str, t
     if spec.source == "cgroup" and spec.metric in usable { cgroup_used = true }
   }
   let application_status = SourceStatus(source: application.applicationSource.source, status: application.applicationSource.status, detail: application.applicationSource.detail)
-  let sources = source_statuses(service_name, chosen_marker.hostIds, service.health_url, if service.health_url == null { "no-health-url" } else if probes_services { "probed" } else { "not-probed" }, raw, metrics, bounds.after, now_ms, application_status)?
+  let sources = source_statuses(service_name, chosen_marker.hostIds, service.health_url, raw, metrics, bounds.after, now_ms, application_status)?
   var warnings: List[Str] = []
   for warning in application.producerWarnings { warnings += [warning] }
   warnings += [CAVEAT]

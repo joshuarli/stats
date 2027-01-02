@@ -444,7 +444,7 @@ proc handle_api(request: transport.Request, db: SqliteDb, metrics_db: SqliteDb?,
   let comparison_match = rx"\A/api/v1/services/([^/]+)/deployments/([^/]+)/comparison\z".captures(path)
   if !comparison_match.is_empty() {
     if method != "GET" { return Ok(problem(405, "invalid_request", "method not allowed")) }
-    return comparison.compare_route(db, comparison_match[1], comparison_match[2], request.target, now_ms, true, read_application)
+    return comparison.compare_route(db, comparison_match[1], comparison_match[2], request.target, now_ms, read_application)
   }
   if parts.len() >= 5 and parts[1] == "api" and parts[2] == "v1" and parts[3] == "hosts" {
     let host_id = parts[4]

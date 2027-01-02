@@ -63,8 +63,7 @@ pure exit_lines() -> List[Str] {
     "  4  transport or contract failure, or a command that is not implemented",
     "  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation",
     "  6  verification is unchanged or confounded",
-    "  7  verification regressed, or service check found health down or an ongoing incident",
-    "  8  observe rollouts found settled rollouts with changes to look at"
+    "  7  verification regressed, or service check found health down or an ongoing incident"
   ]
 }
 
@@ -87,7 +86,7 @@ pure top_help() -> Str {
     }
   }
   var lines: List[Str] = [
-    "statsctl: query, price, and verify the stats telemetry origin",
+    "statsctl: query and verify the stats telemetry origin",
     "",
     "usage: statsctl <command> [options]",
     "       statsctl <command> --help",

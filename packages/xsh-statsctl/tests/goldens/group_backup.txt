@@ -1,10 +1,10 @@
 usage: statsctl backup <subcommand> [options]
 
 subcommands:
-  backup export   export every fenced durable object to a new verified backup directory
-  backup fence    pause or resume writes on durable objects for a consistent backup
-  backup import   restore a verified backup into fresh, empty durable objects
-  backup objects  list the durable objects a backup covers
+  backup export   export every fenced store to a new verified backup directory
+  backup fence    pause or resume writes on stores for a consistent backup
+  backup import   restore a verified backup into fresh, empty stores
+  backup objects  list the stores a backup covers
   backup status   read backup maintenance state and acknowledged import offsets
 
 Run `statsctl help backup <subcommand>` for options.

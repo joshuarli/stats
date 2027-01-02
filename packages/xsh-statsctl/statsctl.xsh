@@ -1,5 +1,5 @@
 #!/usr/bin/env xsh
-##! Query, price, and verify the Stats telemetry origin.
+##! Query and verify the Stats telemetry origin.
 use app
 
 on SIGINT [process, io, error] { interrupted("INT")? }
