@@ -1,8 +1,10 @@
 ##! Deployment comparison over host rollups and probe results.
+use comparison_application
 use counters
 use gauge_json
 use history_data
 use linux_rollup
+use observe_store
 use query
 use transport
 
@@ -16,14 +18,21 @@ const HOUR_MS = 3600000
 const UUID = rx"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z"
 const CAVEAT = "Resource levels and per-work ratios are descriptive, not causal. A per-work ratio is shown only when the resource is attributable and the work counter is complete; otherwise it is unavailable. Service CPU and I/O per work unit divide by observed work: producer drops, rejected batches and sequence gaps are not recorded, so completion is unproven."
 const APPLICATION_WARNING = "Application latency is measured by the application; a successful event has outcome \"ok\". Application work counts are the application's own measurements, and a missing key makes that ratio unavailable. Service CPU and I/O per work unit are per observed work: completeness requires all reported producer sessions to reconcile their accepted, dropped, queued and sequence evidence through the window. Legacy or incomplete evidence remains unproven; a producer that never reported shows only in producer coverage. A five-minute bucket with no events while the service was up withholds ratios unless delivery reconciles."
+const APPLICATION_FRAME_WARNING = "Application counts and work totals on interval-frame sides come from producer frames before detail sampling; completeness requires contiguous frames covering both windows without overflow."
 
 type Bounds = {fromMs: Int, toMs: Int}
+## Application read window bounds.
+export type ApplicationWindow = {fromMs: Int, toMs: Int}
+## Application telemetry evidence for one comparison request.
+export enum ApplicationEvidence { NoReader, Failed, Read(observe_store.ExternalRead) }
+## Reader that returns application telemetry for one window.
+export type ApplicationReader = proc(service: Str, from_ms: Int, to_ms: Int) -> ApplicationEvidence
 type ComparisonBounds = {before: Bounds, after: Bounds, readyAtMs: Int}
 type DeploymentRec = {id: Str, atMs: Int, versionIds: List[Str], single: Bool}
 type MarkerRec = {deploymentId: Str, hostIds: List[Str]}
 type MetricSpec = {metric: Str, label: Str, unit: Str, floor: Float, source: Str, replaces: Str?}
 type MetricValue = {spec: MetricSpec, before: Float?, after: Float?}
-type MetricResult = {metric: Str, label: Str, unit: Str, before: Float?, after: Float?, delta: Float?, deltaPercent: Float?, verdict: Str, supersededBy: Str?}
+type MetricResult = {metric: Str, label: Str, unit: Str, before: Float?, after: Float?, delta: Float?, deltaPercent: Float?, verdict: Str, supersededBy: Str?, reason: Str?, reasonCode: Str?, basis: Str?}
 type SideSpec = {deploymentId: Str?, versionIds: List[Str], fromMs: Int, toMs: Int}
 type Spec = {before: SideSpec, after: SideSpec}
 type Gate = {bounds: ComparisonBounds, reasons: List[Str], reasonCodes: List[Str], warnings: List[Str], before: SideSpec, after: SideSpec}
@@ -593,7 +602,7 @@ proc missing_source_detail(subject: Str, sides: List[MetricValue], after: Bounds
   if let message = open { Ok(f"{subject} reported in neither window yet; {message}") } else { Ok(neither) }
 }
 
-proc source_statuses(service: Str, host_ids: List[Str], health_url: Str?, probe_source: Str, raw: List[MetricValue], metrics: List[MetricResult], after: Bounds, now_ms: Int) -> Result[List[SourceStatus], Error] {
+proc source_statuses(service: Str, host_ids: List[Str], health_url: Str?, probe_source: Str, raw: List[MetricValue], metrics: List[MetricResult], after: Bounds, now_ms: Int, application_status: SourceStatus) -> Result[List[SourceStatus], Error] {
   var hosts_measured = false
   var cgroup_entries: List[MetricSpec] = []
   var probe_measured = false
@@ -631,13 +640,15 @@ proc source_statuses(service: Str, host_ids: List[Str], health_url: Str?, probe_
     let probe_missing = missing_source_detail("Probe results", probe_sides, after, now_ms, "No probe results in both windows")?
     probe_status = SourceStatus(source: "probe", status: "unavailable", detail: probe_missing + ".")
   }
-  let application = SourceStatus(source: "application", status: "unavailable", detail: "Application telemetry unavailable: this target has no application telemetry reader")
-  Ok([host_status, cgroup_status, probe_status, application])
+  Ok([host_status, cgroup_status, probe_status, application_status])
 }
 
 pure render_metric(metric: MetricResult) -> Result[Str, Error] {
   var extra = ""
   if let value = metric.supersededBy { extra += ",\"supersededBy\":" + json.encode(value)? }
+  if let value = metric.reason { extra += ",\"reason\":" + json.encode(value)? }
+  if let value = metric.basis { extra += ",\"basis\":" + json.encode(value)? }
+  if let value = metric.reasonCode { extra += ",\"reasonCode\":" + json.encode(value)? }
   Ok("{\"metric\":" + json.encode(metric.metric)? + ",\"label\":" + json.encode(metric.label)? + ",\"unit\":" + json.encode(metric.unit)? + ",\"before\":" + json_level(metric.before) + ",\"after\":" + json_level(metric.after) + ",\"delta\":" + json_level(metric.delta) + ",\"deltaPercent\":" + json_level(metric.deltaPercent) + ",\"verdict\":" + json.encode(metric.verdict)? + extra + "}")
 }
 
@@ -650,8 +661,8 @@ pure render_bounds(bounds: Bounds) -> Str {
   f"{{\"fromMs\":{bounds.fromMs},\"toMs\":{bounds.toMs}}}"
 }
 
-## Handle GET /services/NAME/deployments/ID/comparison with no application reader.
-export proc compare_route(db: SqliteDb, service_name: Str, deployment_id: Str, target: Str, now_ms: Int, probes_services: Bool = true) -> Result[transport.Response, Error] {
+## Handle GET /services/NAME/deployments/ID/comparison.
+export proc compare_route(db: SqliteDb, service_name: Str, deployment_id: Str, target: Str, now_ms: Int, probes_services: Bool = true, read_application: ApplicationReader? = null) -> Result[transport.Response, Error] {
   db.begin()
   defer { if db.in_transaction() { let _ = db.rollback() } }
   let services = sqlite.rows(db, "SELECT name, host_ids, health_url, expected_producers FROM services WHERE name = ?", [service_name])?.require(List[ServiceInfo])?
@@ -696,13 +707,13 @@ export proc compare_route(db: SqliteDb, service_name: Str, deployment_id: Str, t
   let bounds = windows_for(chosen.atMs, window)?
   let truncated = history.deployments.len() >= MARKERS_LISTED
   let checked = gate(chosen, history.deployments, window, bounds, now_ms, truncated)?
-  let blocked = !checked.reasons.is_empty()
   let host_rows = host_levels(db, service_name, chosen_marker.hostIds, bounds.before, bounds.after)?
   let probe_rows = sqlite.rows(db, "SELECT metric, bucket_ms, value FROM project_samples WHERE project = ? AND bucket_ms >= ? AND bucket_ms < ? AND metric IN (?, ?)", [f"service:{service_name}", bounds.before.fromMs, bounds.after.toMs, "probe.health.up", "probe.health.ms"])?.require(List[ProbeRow])?
   var probe_metrics: List[MetricRow] = []
   for row in probe_rows {
     probe_metrics += [MetricRow(metric: row.metric, bucket_ms: row.bucket_ms, value: number_value(row.value)?)]
   }
+  db.commit()
   let buckets = bucket_rows([@host_rows, @probe_metrics])
   let probe_up = present_mean(buckets, bounds.before, "probe.health.up")
   let probe_up_after = present_mean(buckets, bounds.after, "probe.health.up")
@@ -723,14 +734,58 @@ export proc compare_route(db: SqliteDb, service_name: Str, deployment_id: Str, t
   for item in raw {
     if item.before != null and item.after != null { usable += [item.spec.metric] }
   }
-  let total_usable = usable.len()
+  let app_from_candidate = bounds.before.fromMs - DEPLOYMENT_BUCKET_MS
+  let app_from = if app_from_candidate < 0 { 0 } else { app_from_candidate }
+  let app_to_candidate = bounds.after.toMs + DEPLOYMENT_BUCKET_MS
+  let app_to = if now_ms < app_to_candidate { now_ms } else { app_to_candidate }
+  var application_problem: Str? = null
+  var application_events: List[observe_store.ExternalEventRecord] = []
+  var application_frames: List[observe_store.IntervalFrameRecord] = []
+  var application_removed: Int? = null
+  if let reader = read_application {
+    let evidence = reader(service_name, app_from, app_to)
+    match evidence {
+      NoReader => { application_problem = "this target has no application telemetry reader" }
+      Failed => { application_problem = "the observe store did not answer" }
+      Read(read) => {
+        application_events = read.events
+        if let frames = read.frames { application_frames = frames }
+        application_removed = read.removedThroughMs
+      }
+    }
+  } else {
+    application_problem = "this target has no application telemetry reader"
+  }
+  var service_up: List[Int] = []
+  for key in buckets.keys() {
+    match buckets.get(key)?.require(Map[Any]) {
+      Ok(bucket) => {
+        var up = false
+        if "probe.health.up" in bucket {
+          match bucket.get("probe.health.up")?.require(Float) {
+            Ok(value) => { if value > 0.0 { up = true } }
+            Err(_) => {}
+          }
+        }
+        if "service.cpu" in bucket { up = true }
+        if up { service_up += [key as Int] }
+      }
+      Err(_) => {}
+    }
+  }
+  let cpu_before = present_mean(buckets, bounds.before, "service.cpu")
+  let cpu_after = present_mean(buckets, bounds.after, "service.cpu")
+  let io_before = present_mean(buckets, bounds.before, "service.io")
+  let io_after = present_mean(buckets, bounds.after, "service.io")
+  let application_input = comparison_application.ApplicationInput(nowMs: now_ms, expectedProducers: service.expected_producers, beforeFromMs: bounds.before.fromMs, beforeToMs: bounds.before.toMs, afterFromMs: bounds.after.fromMs, afterToMs: bounds.after.toMs, readFromMs: app_from, serviceUp: service_up, cpuBefore: cpu_before, cpuAfter: cpu_after, ioBefore: io_before, ioAfter: io_after, gateReasons: checked.reasons, usableCount: usable.len(), events: application_events, frames: application_frames, removedThroughMs: application_removed, applicationProblem: application_problem)
+  let application = comparison_application.compare_application(application_input)?
   var reasons: List[Str] = [item for item in checked.reasons]
   var reason_codes: List[Str] = [item for item in checked.reasonCodes]
-  if total_usable == 0 {
+  if application.noData {
     reasons += ["No source reported enough data in both windows; missing data is not zero."]
     reason_codes += ["no-data"]
   }
-  let is_blocked = reasons.len() > 0
+  let is_blocked = application.blocked
   var chosen_items: List[MetricResult] = []
   var superseded_items: List[MetricResult] = []
   for item in raw {
@@ -742,17 +797,24 @@ export proc compare_route(db: SqliteDb, service_name: Str, deployment_id: Str, t
       }
     }
     let judged = judge(item.before, item.after, item.spec.floor, is_blocked)
-    let result = MetricResult(metric: item.spec.metric, label: item.spec.label, unit: item.spec.unit, before: item.before, after: item.after, delta: judged.delta, deltaPercent: judged.deltaPercent, verdict: judged.verdict, supersededBy: replacement)
+    let result = MetricResult(metric: item.spec.metric, label: item.spec.label, unit: item.spec.unit, before: item.before, after: item.after, delta: judged.delta, deltaPercent: judged.deltaPercent, verdict: judged.verdict, supersededBy: replacement, reason: null, reasonCode: null, basis: null)
     if replacement == null { chosen_items += [result] } else { superseded_items += [result] }
   }
-  let metrics = [@chosen_items, @superseded_items]
+  var metrics: List[MetricResult] = [@chosen_items, @superseded_items]
+  for item in application.workMetrics {
+    let judged = judge(item.before, item.after, item.floor, is_blocked)
+    metrics += [MetricResult(metric: item.metric, label: item.label, unit: item.unit, before: item.before, after: item.after, delta: judged.delta, deltaPercent: judged.deltaPercent, verdict: judged.verdict, supersededBy: null, reason: item.reason, reasonCode: item.reasonCode, basis: item.basis)]
+  }
   var cgroup_used = false
   for spec in metric_specs() {
     if spec.source == "cgroup" and spec.metric in usable { cgroup_used = true }
   }
-  let sources = source_statuses(service_name, chosen_marker.hostIds, service.health_url, if service.health_url == null { "no-health-url" } else if probes_services { "probed" } else { "not-probed" }, raw, metrics, bounds.after, now_ms)?
+  let application_status = SourceStatus(source: application.applicationSource.source, status: application.applicationSource.status, detail: application.applicationSource.detail)
+  let sources = source_statuses(service_name, chosen_marker.hostIds, service.health_url, if service.health_url == null { "no-health-url" } else if probes_services { "probed" } else { "not-probed" }, raw, metrics, bounds.after, now_ms, application_status)?
   var warnings: List[Str] = []
+  for warning in application.producerWarnings { warnings += [warning] }
   warnings += [CAVEAT]
+  if application.frameSides { warnings += [APPLICATION_FRAME_WARNING] }
   if cgroup_used {
     warnings += ["Host metrics include every process on the host; cgroup metrics cover only the processes in the service's unit. Heuristic signals, not significance tests or proof of causation."]
   } else {
@@ -765,8 +827,6 @@ export proc compare_route(db: SqliteDb, service_name: Str, deployment_id: Str, t
   let reason_json = json.encode(reasons)?
   let code_json = json.encode(reason_codes)?
   let warning_json = json.encode(warnings)?
-  let suppression = "{\"code\":\"application-unavailable\",\"detail\":\"Application telemetry unavailable: this target has no application telemetry reader\"}"
-  let body = "{\"deploymentId\":" + json.encode(chosen.id)? + ",\"window\":" + json.encode(window)? + ",\"before\":" + render_bounds(bounds.before) + ",\"after\":" + render_bounds(bounds.after) + f",\"readyAtMs\":{bounds.readyAtMs}" + ",\"spec\":{\"before\":" + render_side(checked.before)? + ",\"after\":" + render_side(checked.after)? + "},\"reasons\":" + reason_json + ",\"reasonCodes\":" + code_json + ",\"warnings\":" + warning_json + ",\"metrics\":[" + metric_json.join(",") + "],\"hostIds\":" + json.encode(chosen_marker.hostIds)? + ",\"sources\":[" + source_json.join(",") + "],\"work\":[],\"applicationSuppression\":" + suppression + ",\"applicationCoverage\":null,\"producerCoverage\":null}"
-  db.commit()
+  let body = "{\"deploymentId\":" + json.encode(chosen.id)? + ",\"window\":" + json.encode(window)? + ",\"before\":" + render_bounds(bounds.before) + ",\"after\":" + render_bounds(bounds.after) + f",\"readyAtMs\":{bounds.readyAtMs}" + ",\"spec\":{\"before\":" + render_side(checked.before)? + ",\"after\":" + render_side(checked.after)? + "},\"reasons\":" + reason_json + ",\"reasonCodes\":" + code_json + ",\"warnings\":" + warning_json + ",\"metrics\":[" + metric_json.join(",") + "],\"hostIds\":" + json.encode(chosen_marker.hostIds)? + ",\"sources\":[" + source_json.join(",") + "],\"work\":" + application.workJson + ",\"applicationSuppression\":" + application.suppressionJson + ",\"applicationCoverage\":" + application.coverageJson + ",\"producerCoverage\":" + application.producerCoverageJson + "}"
   Ok(transport.Response(status: 200, media: "application/json", body: bytes.from_text(body), retry_after_seconds: null))
 }
