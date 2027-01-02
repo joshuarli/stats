@@ -59,3 +59,6 @@ export const INCIDENT_RULE = {
 
 export const MAX_INCIDENT_OPERATIONS = 20;
 export const MAX_SILENT_PRODUCERS = 20;
+
+/** What Stats can say about whether a finite service's runs finished. */
+export const FINITE_COMPLETENESS = "this service is finite: Stats sees only what was sent, so it cannot say whether every run finished; judge completeness from the run's own receipts";

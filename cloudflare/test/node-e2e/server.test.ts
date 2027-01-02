@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { AddressInfo } from "node:net";
+import type { SummaryPoint } from "../../src/aggregate.ts";
+import { readHistory } from "../support/history.ts";
+import { comparisonBounds } from "../../src/deployments/compare.ts";
 import { encodeFrame, type SourceBatch } from "../../src/ingest/encode.ts";
+import { histogramBucket } from "../../src/observe/ingest/frames.ts";
+import type { IntervalFrame } from "../../src/observe/ingest/model.ts";
 import { agentDeliversABatch } from "../agent-e2e/flow.ts";
 import { identityProxy } from "../cli/node-server.ts";
+import { collector, fakeOrigin, projectEntry, runCli, sendJson } from "../cli/support.ts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const SCRATCH = resolve(ROOT, "../.work/tmp");
@@ -321,5 +327,220 @@ await test("startup identity exposes its release on health and full details on t
     server.child.kill("SIGTERM");
     await server.exited();
     rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+function minuteFrames(window: { readonly fromMs: number; readonly toMs: number }, id: string, durationMs: number): IntervalFrame[] {
+  const frames: IntervalFrame[] = [];
+  for (let fromMs = window.fromMs; fromMs < window.toMs; fromMs += 60_000) {
+    const sequence = frames.length + 1;
+    frames.push({
+      schemaVersion: 1, producer: { id, startedAtMs: window.fromMs }, sequence, fromMs, toMs: fromMs + 60_000, final: fromMs + 60_000 === window.toMs,
+      totals: { recorded: 2 * sequence, failed: 0, invalid: 0, sampledOut: 0, eventsDropped: 0 },
+      series: [{ release: "1.0.0", operation: "note.save", outcome: "ok", count: 2, kept: 2, durationMsSum: 2 * durationMs, durationMsMax: durationMs, buckets: [[histogramBucket(durationMs), 2]], work: {} }],
+      overflow: { series: 0, count: 0, failed: 0 }
+    });
+  }
+  return frames;
+}
+
+await test("statsctl verify passes a faster release only when every expected producer reported to the server", async () => {
+  const dataDir = mkdtempSync(join(SCRATCH, "node-e2e-coverage-"));
+  const server = await start(dataDir);
+  const proxy = await identityProxy(Number(new URL(server.origin).port), []);
+  const origin = `http://localhost:${(proxy.address() as AddressInfo).port}`;
+  const post = async (path: string, body: unknown, token?: string): Promise<unknown> => {
+    const response = await fetch(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) });
+    const text = await response.text();
+    assert.ok(response.ok, `${path}: ${response.status} ${text}`);
+    return JSON.parse(text);
+  };
+  try {
+    const { hostId } = await post("/api/v1/admin/hosts", { name: "coverage" }) as { hostId: string };
+    const releasedAtMs = Date.now() - 3 * 3_600_000;
+    const { before, after } = comparisonBounds(releasedAtMs, "1h");
+    for (const [service, reportedAfter, code, verdict] of [["whole", ["c", "d"], 0, "improved"], ["short", ["c"], 5, "insufficient-coverage"]] as const) {
+      const tokens = await post("/api/v1/admin/services", { name: service, hostIds: [hostId], healthUrl: `${server.origin}/health` }) as { deployToken: string; ingestToken: string };
+      const declared = await runCli(["service", "update", "--service", service, "--expected-producers", "2", "--origin", origin]);
+      assert.equal(declared.code, 0, declared.stderr);
+      for (const [version, atMs] of [["1.0.0", releasedAtMs - 3 * 3_600_000], ["1.1.0", releasedAtMs]] as const) {
+        await post(`/ingest/services/${service}/deployments`, { markerId: version, version, hostIds: [hostId], atMs }, tokens.deployToken);
+      }
+      for (const [window, ids, durationMs] of [[before, ["a", "b"], 20], [after, reportedAfter, 10]] as const) {
+        for (const id of ids) await post(`/ingest/observe/v1/${service}/batches`, { events: [], intervals: minuteFrames(window, id, durationMs) }, tokens.ingestToken);
+      }
+      const policy = join(dataDir, `${service}.json`);
+      writeFileSync(policy, JSON.stringify({ schema: "statsctl-policy/1", id: "coverage", hypothesis: "The new build saves notes faster than the old one.", service, metric: "application.duration", operation: "note.save", direction: "decrease", minChangePercent: 10, floor: 1, window: "1h" }));
+      const run = await runCli(["verify", "--service", service, "--deployment", "latest", "--policy", policy, "--origin", origin, "--json"]);
+      assert.equal(run.code, code, run.stdout + run.stderr);
+      const { payload } = JSON.parse(run.stdout) as { payload: { verdict: string; producerCoverage: { after: { state: string; expected: number; basis: string; reported: number } } } };
+      assert.equal(payload.verdict, verdict);
+      const coverage = payload.producerCoverage.after;
+      assert.deepEqual([coverage.state, coverage.expected, coverage.basis, coverage.reported], [code === 0 ? "sufficient" : "insufficient", 2, "declared", reportedAfter.length]);
+    }
+  } finally {
+    proxy.close();
+    server.child.kill("SIGTERM");
+    await server.exited();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+await test("XSH projects matches statsctl through a loopback proxy", { skip: !process.env["STATS_XSH"] }, async () => {
+  const script = "xsh-statsctl/statsctl.xsh";
+  function normalized(value: string) {
+    const parsed: unknown = JSON.parse(value);
+    assert.ok(parsed && typeof parsed === "object" && "generatedAtMs" in parsed);
+    assert.ok(Number.isSafeInteger(parsed.generatedAtMs));
+    return { ...parsed, generatedAtMs: 0 };
+  }
+  const first = projectEntry("alpha", { collector: { ...collector, lastSuccessAtMs: 123 } });
+  const second = projectEntry("zz-service", { collector: { ...collector, stale: true, lastSuccessAtMs: null } });
+  let body: unknown = [second, first];
+  let status = 200;
+  let transient = 0;
+  const proxy = await fakeOrigin((_, response) => {
+    if (transient > 0) {
+      transient -= 1;
+      sendJson(response, {}, 503);
+    } else sendJson(response, body, status);
+  });
+  try {
+    const args = ["projects", "--origin", proxy.origin];
+    for (const rows of [[second, first], []]) {
+      body = rows;
+      for (const options of [args, [...args, "--json"]]) {
+        const reference = await runCli(options);
+        const actual = await runXsh(script, options);
+        assert.equal(reference.code, 0, reference.stderr);
+        assert.equal(actual.code, 0, actual.output);
+        if (options.includes("--json")) {
+          assert.deepEqual(normalized(actual.output), normalized(reference.stdout));
+        } else assert.equal(actual.output, reference.stdout);
+      }
+    }
+    for (const [code, data, expected] of [
+      [200, [first, first], 4], [200, [projectEntry("x", { workerBilling: "unknown" })], 4],
+      [200, [projectEntry("x", { collector: { ...collector, lastRunAtMs: -1 } })], 4],
+      [200, [projectEntry("x", { name: "😀".repeat(65) })], 4],
+      [200, [projectEntry("x", { collector: { stale: false } })], 4],
+      [200, [projectEntry("x", { buckets: Array.from({ length: 257 }, () => "a") })], 4],
+      [200, "a".repeat(1048576), 4], [401, {}, 3], [302, {}, 3], [404, {}, 4]
+    ] as const) {
+      status = code;
+      body = data;
+      const actual = await runXsh(script, [...args, "--json"]);
+      assert.equal(actual.code, expected, actual.output);
+      const envelope = normalized(actual.output);
+      assert.ok("schema" in envelope && envelope.schema === "statsctl/1");
+      assert.ok("error" in envelope && !("payload" in envelope));
+    }
+    status = 200;
+    body = [first];
+    transient = 2;
+    const before = proxy.seen.length;
+    assert.equal((await runXsh(script, args)).code, 0);
+    assert.equal(proxy.seen.length - before, 3);
+    assert.ok(proxy.seen.every(call => call.method === "GET" && call.url === "/api/v1/projects"));
+    assert.equal((await runXsh(script, [...args, "--origin", proxy.origin])).code, 2);
+    assert.equal((await runXsh(script, ["projects", "--origin", "http://example.org:80"])).code, 2);
+
+    const live = { hostId: "h_" + "a".repeat(32), name: "shared", createdAtMs: 0, lastReceivedAtMs: 12, revoked: false, online: true };
+    body = { retiredHosts: 2, hosts: [
+      live,
+      { ...live, hostId: "h_" + "b".repeat(32), online: false, freshness: { state: "offline" },
+        collection: { profile: "batch", sampleIntervalMs: 2000, uploadIntervalMs: 5000 } },
+      { ...live, hostId: "h_" + "c".repeat(32), name: "new", online: false, lastReceivedAtMs: null },
+      { ...live, hostId: "h_" + "d".repeat(32), name: "gone", revoked: true }
+    ] };
+    const hosts = ["hosts", "--origin", proxy.origin];
+    for (const filter of [[], ["--name", "shared"], ["--name", "missing"]]) {
+      for (const mode of [[], ["--json"]]) {
+        const options = [...hosts, ...filter, ...mode];
+        const reference = await runCli(options);
+        const actual = await runXsh(script, options);
+        assert.equal(reference.code, 0, reference.stderr);
+        assert.equal(actual.code, 0, actual.output);
+        if (mode.length) assert.deepEqual(normalized(actual.output), normalized(reference.stdout));
+        else assert.equal(actual.output, reference.stdout);
+      }
+    }
+    for (const invalid of [{ hostId: "host" }, { freshness: { state: "gone" } }, { collection: {} }, { lastReceivedAtMs: -1 }]) {
+      body = { hosts: [{ ...live, ...invalid }] };
+      assert.equal((await runXsh(script, [...hosts, "--name", "missing"])).code, 4);
+    }
+  } finally {
+    await proxy.close();
+  }
+});
+
+async function runXsh(script: string, args: string[], stopAfterMs?: number) {
+  const child = spawn(process.env["STATS_XSH"]!, [resolve(ROOT, "../packages", script), "--", ...args],
+    { stdio: ["ignore", "pipe", "pipe"], timeout: 45000 });
+  let output = "";
+  child.stdout.on("data", chunk => { output += String(chunk); });
+  child.stderr.on("data", chunk => { output += String(chunk); });
+  const timer = stopAfterMs === undefined ? undefined : setTimeout(() => child.kill("SIGTERM"), stopAfterMs);
+  try {
+    return await new Promise<{ code: number | null; signal: NodeJS.Signals | null; output: string }>((done, reject) => {
+      child.once("error", reject);
+      child.once("close", (code, signal) => done({ code, signal, output }));
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+await test("XSH Linux agent produces readable host history", { skip: !process.env["STATS_XSH"] || process.platform !== "linux" }, async () => {
+  const dir = mkdtempSync(join(SCRATCH, "xsh-agent-"));
+  try {
+    const server = await start(dir);
+    try {
+      const headers = { "Tailscale-User-Login": LOGIN };
+      const created = await fetch(server.origin + "/api/v1/admin/hosts", {
+        method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ name: "xsh-agent" })
+      });
+      assert.equal(created.status, 201);
+      const { hostId, token } = await created.json() as { hostId: string; token: string };
+      const file = join(dir, "token");
+      writeFileSync(file, token, { mode: 0o600 });
+      const port = new URL(server.origin).port;
+      const config = join(dir, "agent.json");
+      writeFileSync(config, JSON.stringify({ endpoint: "http://127.0.0.1:" + port, hostId, tokenFile: "token", uploadIntervalMs: 10000 }), { mode: 0o600 });
+      chmodSync(file, 0o640);
+      const denied = await runXsh("xsh-wire/agent.xsh", ["start", config]);
+      assert.ok(!denied.output.includes(token));
+      assert.notEqual(denied.code, 0);
+      assert.match(denied.output, /must be owner-only/u);
+      chmodSync(file, 0o600);
+      // The first sample goes out at 10 s; the one taken at 15 s only with the final flush.
+      const { code, output } = await runXsh("xsh-wire/agent.xsh", ["start", config], 17000);
+      assert.ok(!output.includes(token) && !server.output().includes(token));
+      assert.equal(code, 0, output);
+      assert.equal(output.trim(), "telemetry stopped: sampled=2 sample_failures=0 accepted=2 duplicates=0 rejected_by_server=0 dropped_local=0 upload_failures=0");
+      const now = Date.now();
+      const history = await fetch(server.origin + "/api/v1/hosts/" + hostId + "/history?kind=summary&from=" + (now - 60000) + "&to=" + now, { headers });
+      assert.equal(history.status, 200);
+      const report = readHistory(await history.arrayBuffer()) as unknown as { points: SummaryPoint[] };
+      assert.equal(report.points.length, 2);
+      assert.equal(report.points[0]?.cpu, undefined);
+      const point = report.points[1];
+      assert.ok(point?.cpu && [point.cpu.user, point.cpu.system, point.cpu.idle].every(Number.isFinite));
+      assert.ok(point.coverageMs > 0);
+      const proxy = await identityProxy(Number(port), []);
+      try {
+        const latest = await runXsh("xsh-statsctl/statsctl.xsh", [String((proxy.address() as AddressInfo).port), hostId]);
+        assert.equal(latest.code, 0, latest.output);
+        assert.ok(latest.output.startsWith(hostId + " at_ms=" + point.atMs + " seq="));
+        assert.match(latest.output, /CPU ticks user=\d+ system=\d+ idle=\d+ total=\d+/u);
+      } finally {
+        proxy.close();
+      }
+    } finally {
+      server.child.kill("SIGTERM");
+      await server.exited();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

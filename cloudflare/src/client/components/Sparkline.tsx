@@ -25,6 +25,7 @@ export function Sparkline(props: {
   readonly class?: string | undefined;
   readonly times?: Times | undefined;
   readonly window?: TimeWindow | undefined;
+  readonly domain?: { readonly low: number; readonly high: number } | undefined;
 }): JSX.Element {
   const id = createUniqueId();
   const mirrored = createMemo(() => props.series.some(track => track.mirror === true));
@@ -32,7 +33,7 @@ export function Sparkline(props: {
     ...track,
     values: track.mirror === true ? track.values.map(value => (value === null ? null : -value)) : track.values
   })));
-  const geometry = createMemo(() => sparkGeometry(tracks().map(track => track.values), props.times, props.window, props.zeroBased === true || mirrored(), mirrored()));
+  const geometry = createMemo(() => sparkGeometry(tracks().map(track => track.values), props.times, props.window, props.zeroBased === true || mirrored(), mirrored(), props.domain));
   return (
     <svg class={`sparkline${props.health === undefined || props.health === "ok" ? "" : ` health-${props.health}`}${props.class === undefined ? "" : ` ${props.class}`}`} viewBox="0 0 160 40" role="img" aria-label={props.label} preserveAspectRatio="none">
       <Show when={geometry()}>

@@ -1,5 +1,21 @@
 # Performance measurement
 
+## Offline native soak analysis
+
+Run `xsh bench/analyze-native-soak.xsh -- CAPTURE.jsonl --output REPORT.json`
+on a completed `native-soak.py` capture. The input digest covers the exact
+bytes. Output creation is exclusive. A successful analysis can still report
+`blocked` or `fail`. Check the state and causes before interpreting the
+six-hour warmup, RSS comparison, hourly actor and queue medians, or retained
+counter deltas. A measured plateau with missing coverage stays blocked.
+
+Run `cd bench && xsht test` to exercise the analyzer without a live deployment.
+At migration, the full report and summary matched the Python version from
+`131fdde5` on ten variants of its 1,441-record sample series, including an
+incomplete run, RSS growth, increasing queues and actors, coverage gaps,
+counter regression, restart, unavailable group, sequence gap and missing
+coverage declaration. Compare parsed JSON because formatting differs.
+
 ## Native observation overhead
 
 `observation-overhead.mjs` owns ten isolated agent-browser sessions. Each full
@@ -262,7 +278,7 @@ that two runs agree and that one planted SQL statement per ingest raises
 These local probes exercised source revision `4f111c4` under Linux and Node
 24.22.1, not the release pin of 26.13.1. They count repeated work and response
 bytes; they do not measure production latency, throughput, billed rows or
-savings. Findings and acceptance conditions are in [TODO](../TODO.md).
+savings. Findings and acceptance conditions are in [work/tickets](../work/tickets).
 
 | Path | Input and observation | Ticket |
 | --- | --- | --- |
@@ -355,3 +371,37 @@ command, and the peak combined RSS of the group, including orphaned members.
 Sampled CPU is a lower bound. It misses work after the last sample and
 processes shorter than one interval. Linux `ps` reports whole seconds.
 Do not compare elapsed time from an attributed run.
+
+## Short-lived hosts
+
+`short-lived-hosts.xsh` takes virtual machines through the life of a short-lived host: create, enroll with
+`deploy/add-host.sh` as `ephemeral`, observe, run a Boxes job, retire. It then checks that the host's history and
+operations are still readable and that nothing was counted twice. The receiver is `local-receiver.ts`, with a new data
+directory for each run. A machine has no network: only a port on this machine's loopback leads to its SSH, and the
+receiver comes to it through that connection. Production is never contacted. At most three machines run at once.
+
+It needs Linux with KVM, usr's VM modules, an image of the Boxes control host with the installer it was built with, and a
+Boxes bundle. In the `iac` repository `make -C boxes image bundle` makes them, below `~/alpine`. Build the agent and the receiver's assets
+first:
+
+```sh
+make agent-build AGENT_ARCH=x86_64
+pnpm install --frozen-lockfile && pnpm --dir cloudflare build:native
+assets=cloudflare/.cloudflare/output/v0/workers/default/assets
+mkdir -p $assets && cp -RL cloudflare/.cloudflare/native-assets/. $assets/
+sh ~/alpine/images/.usr/host/alpine/vm/module.sh run $PWD/bench/short-lived-hosts.xsh $PWD $PWD/.work/tmp/short-lived IMAGE ~/alpine/store/ISO_SHA256 ~/alpine/bundles/boxes-COMMIT.tar
+```
+
+`IMAGE` is a directory of `~/alpine/images`, and its `manifest.json` names the installer as `iso_sha256`. The first run
+unpacks the image and adds a throwaway key to an overlay of it, which later runs reuse. After a failure the files and logs
+stay in the directory that the script names.
+
+Without a scenario it runs all three; add a name to the command to run one.
+
+| Scenario | What it shows |
+| --- | --- |
+| `identity` | A reboot keeps the host ID. A new machine with a dead one's name does not get its registration, and their histories stay apart. |
+| `failures` | A host that never reports; a controller killed after each step of a life; a connection cut after the receiver stored the operations and before it answered; a killed machine with unsent operations; a revoked token. |
+| `churn` | Three machines at once, twenty in turn with one name, and 300 registrations that are only made and retired. |
+
+Give the reservation 3 GiB: `agent-admit --class agent --memory-max 3G -- sh ...`. `churn` is the longest, at about twenty minutes on a busy host.

@@ -324,4 +324,37 @@ await test("service token revoke deletes the service and never prints a credenti
   }
 });
 
+
+await test("service create and update register a finite service without a health URL", async () => {
+  const finite = { ...service, healthUrl: null, lifecycle: "finite", health: { status: "unprobed" } };
+  const { handler, seen } = captured((request, response) => {
+    if (request.url === "/api/v1/services") return sendJson(response, { services: [finite] });
+    if (request.url === "/api/v1/services/web") return sendJson(response, finite);
+    if (request.url === "/api/v1/services/web/deployments") return sendJson(response, history);
+    if (request.method === "POST" && request.url === "/api/v1/admin/services") return sendJson(response, { ...finite, deployToken: OLD_DEPLOY, ingestToken: OLD_INGEST }, 201);
+    if (request.method === "PATCH") return sendJson(response, finite);
+    sendJson(response, {}, 404);
+  });
+  const origin = await fakeOrigin(handler);
+  const run = (...args: string[]) => runCli([...args, "--origin", origin.origin], {});
+  const bodies = () => seen.filter(item => item.method === "POST" || item.method === "PATCH").map(item => JSON.parse(item.body) as unknown);
+  try {
+    const created = await run("service", "create", "--name", "web", "--host", HOST_A, "--lifecycle", "finite", "--credential-file", join(scratch, "finite.json"));
+    assert.equal(created.code, 0, created.stdout + created.stderr);
+    assert.match(created.stdout, /lifecycle: finite/u);
+    const updated = await run("service", "update", "--service", "web", "--lifecycle", "finite", "--health-url", "none", "--expected-producers", "none");
+    assert.equal(updated.code, 0, updated.stdout + updated.stderr);
+    assert.deepEqual(bodies(), [{ name: "web", hostIds: [HOST_A], lifecycle: "finite" }, { healthUrl: null, lifecycle: "finite", expectedProducers: null }]);
+
+    for (const args of [["service", "update", "--service", "web", "--lifecycle", "batch"], ["service", "create", "--name", "web", "--host", HOST_A, "--lifecycle", "continuous", "--credential-file", join(scratch, "continuous.json")]]) assert.equal((await run(...args)).code, 2, args.join(" "));
+    assert.equal(bodies().length, 2);
+
+    const inspected = await run("service", "inspect", "--service", "web");
+    assert.equal(inspected.code, 0, inspected.stdout + inspected.stderr);
+    assert.match(inspected.stdout, /health\s+finite, no probe/u);
+    assert.match((await run("services")).stdout, /finite, no probe/u);
+  } finally { await origin.close(); }
+});
+
+
 rmSync(scratch, { recursive: true, force: true });

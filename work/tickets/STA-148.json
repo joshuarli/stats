@@ -1,0 +1,20 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/stats",
+    "id": "STA-148"
+  },
+  "title": "Fleet and Host initial bundles carry the OS marks and the service and observe decoders",
+  "priority": "P3",
+  "state": "open",
+  "problem": "The 2026-12-05 build put the full `os-marks.ts` table (about 14 KB Brotli) and service and observe response decoders in the initial Fleet and Host graphs. Both routes render OS marks for hosts with OS data, and Host has an inline Services panel that uses service resource decoding. The shared modules bring the full mark set and feature-specific decoders into those graphs. The measured initial JavaScript was 94 KB Brotli for Fleet and 136 KB for Host. Where: cloudflare/src/client/components/OsLogo.tsx; cloudflare/src/client/pages/FleetPage.tsx and HostPage.tsx; cloudflare/src/client/api.ts; cloudflare/scripts/bench-bundle.mjs; docs/frontend-efficiency.md.",
+  "recommendation": "Load the marks each route uses and move feature-specific decoders to the code that reads their responses, including Host's Services panel. Acceptance requires `bench-bundle.mjs --compare` to show at least 5 percent fewer initial Brotli bytes on both routes and `make dashboard-test` to pass with unchanged goldens.",
+  "scope": [
+    "cloudflare/src/client/components/OsLogo.tsx",
+    "cloudflare/src/client/pages/FleetPage.tsx",
+    "cloudflare/src/client/api.ts",
+    "cloudflare/scripts/bench-bundle.mjs",
+    "docs/frontend-efficiency.md"
+  ]
+}

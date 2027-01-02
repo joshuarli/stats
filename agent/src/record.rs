@@ -49,7 +49,7 @@ pub fn record(path: &Path, interval: Duration, stop: &Stop) -> Result<u64, Recor
     let mut sampler = Sampler::default();
     let mut processes = ProcessReader::default();
     let mut asked = HashSet::new();
-    let scope = CollectionScope { virtual_interfaces: true, virtual_filesystems: true };
+    let scope = CollectionScope { virtual_interfaces: true, virtual_filesystems: true, ..CollectionScope::default() };
     let mut samples = 0;
     let mut due = Instant::now();
     let mut stopping = false;

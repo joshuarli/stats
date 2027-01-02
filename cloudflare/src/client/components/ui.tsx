@@ -6,7 +6,7 @@ import {
   Segmented as UiSegmented,
   type Tone as UiTone
 } from "@laputa-systems/ui-dashboard";
-import { createSignal, onSettled, Show, type ParentProps } from "solid-js";
+import { createMemo, createSignal, onSettled, Show, type ParentProps } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
 import { errorMessage } from "../format";
@@ -126,8 +126,8 @@ export function HealthMark(props: { readonly health: Health | undefined | (() =>
 const VALUE_WITH_UNIT = /^(-?\d[\d.,]*)(\s*[^\d\s.,].*)$/u;
 
 export function MetricValue(props: { readonly text: string }): JSX.Element {
-  const match = VALUE_WITH_UNIT.exec(props.text);
-  return match === null ? props.text : <>{match[1]}<span class="tile-unit">{match[2]}</span></>;
+  const parts = createMemo(() => VALUE_WITH_UNIT.exec(props.text) ?? [props.text, props.text, ""]);
+  return <>{parts()[1]}<Show when={parts()[2]}>{unit => <span class="tile-unit">{unit()}</span>}</Show></>;
 }
 
 export function ErrorState(props: { readonly error: unknown; readonly retry?: (() => void) | undefined; readonly compact?: boolean | undefined }): JSX.Element {

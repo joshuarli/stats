@@ -49,13 +49,19 @@ disabled: it opens no connection and `record` is a no-op.
   sum of both queues.
 - A batch holds at most 64 events by default and never exceeds 128 events or
   64 KiB.
+- The receiver refuses a whole batch for one event outside its time window (7
+  days back, 5 minutes ahead) or one event id that appears twice. Such an event
+  is sent apart from the good ones, and a repeated one in a later batch.
 - The automatic flush deadline starts when an empty queue receives an event.
   Later arrivals do not postpone it; a full batch or explicit flush wakes the
   sender sooner.
 - Requests time out after 5 s. Retryable failures (network, timeout, 408, 425,
   429, 5xx, or a malformed success body) are retried 5 times with exponential
-  backoff and jitter; 429 honours `Retry-After`.
+  backoff and jitter; 429 honours `Retry-After`. A success body whose counts do
+  not add up to the events and frames sent is malformed.
 - 400, 404, 413, 415 and other permanent 4xx responses are not retried.
+- A 409 means that one event id or frame of the batch is already stored with
+  other content. The batch goes out again in halves, so only that one is dropped.
 - A 401 or 403 retries once when `replace_token` changed the token, so a rotated
   token is picked up without a restart.
 - `flush()` and `shutdown()` return `Ok` even when the final batch was dropped;
@@ -111,3 +117,20 @@ external `-01` would force every trace to 100% retention (a cost amplification) 
 external `-00` would drop all success detail. A root that failed may still send `00`:
 downstream keeps only failure detail for that trace. Stats' own server is such a root
 (its browser client sends `-00`), so it never passes the incoming bit.
+
+## Cargo registry
+
+Version 0.4.0 uses the Laputa Deser crates. Consumers need the following
+entries in their workspace's `.cargo/config.toml` because the published
+Deser manifests resolve sibling crates through crates.io. Cargo also uses
+these entries when verifying a packaged crate.
+
+```toml
+[registries.mycrates]
+index = "sparse+https://crates.17166969.xyz/current/registry/"
+
+[patch.crates-io]
+laputa-deser-core = { version = "=0.10.3", registry = "mycrates" }
+laputa-deser-derive = { version = "=0.10.3", registry = "mycrates" }
+laputa-deser-json = { version = "=0.10.3", registry = "mycrates" }
+```

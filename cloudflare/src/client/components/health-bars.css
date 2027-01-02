@@ -7,3 +7,10 @@
 .health-bar.down { background: var(--bad); }
 .health-bar:hover { filter: brightness(1.15); }
 .health-bar-summary { display: flex; gap: var(--space-sm); font-size: var(--fs-meta); color: var(--text-2); }
+.health-line { position: relative; display: block; height: 44px; }
+.health-line .sparkline { width: 100%; height: 40px; }
+.health-rail { position: absolute; inset: auto 0 0; display: flex; height: 2px; background: var(--line-strong); }
+.health-rail i { flex: 1; }
+.health-rail i.up { background: color-mix(in srgb, var(--ok) 55%, var(--surface)); }
+.health-rail i.degraded { background: var(--warn); }
+.health-rail i.down { background: var(--bad); }

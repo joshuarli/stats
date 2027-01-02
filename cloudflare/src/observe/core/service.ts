@@ -15,9 +15,13 @@ import { profileWindow, type ProfileWindow } from "./profile.ts";
 import { receiveEvents } from "../ingest/failures.ts";
 import type { ExternalEvent, ExternalFilter, ExternalIngest, ExternalProducers, ExternalRead, IntervalFrame, ProducerPackage } from "../ingest/model.ts";
 import type { SqlStatements } from "../../core/sql.ts";
-import { readIncident } from "../application/incident.ts";
+import { readIncident, type ServiceExpectation } from "../application/incident.ts";
 import type { IncidentRead } from "../application/incident-model.ts";
 import { evaluateExternalOperations, readApplicationSummaryTimed, readApplicationTelemetry, readExternalOperations, type ApplicationSummaryRead, type ApplicationTelemetry } from "../application/telemetry.ts";
+import { readWorkloads, type WorkloadQuery, type WorkloadRead } from "../application/workloads.ts";
+
+/** Lets the event loop serve other work before a long read goes on. */
+const yieldLoop = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 export interface ServiceHealth extends Health {
   readonly databaseBytes: number;
@@ -41,8 +45,9 @@ export interface ObserveService {
   ingestExternal(service: string, events: readonly ExternalEvent[], frames?: readonly IntervalFrame[], producer?: ProducerPackage): Promise<ExternalIngest>;
   external(service: string, filter: ExternalFilter): Promise<ExternalRead>;
   externalProducers(service: string): Promise<ExternalProducers>;
-  incident(service: string, expectedProducers?: number | null): Promise<IncidentRead>;
+  incident(service: string, expectation?: ServiceExpectation): Promise<IncidentRead>;
   externalOperations(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ExternalOperationsWindow>;
+  workloads(service: string, query: WorkloadQuery): Promise<WorkloadRead>;
   applicationTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationTelemetry>;
   platformTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<PlatformTelemetry>;
   applicationSummary(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationSummaryRead>;
@@ -143,13 +148,14 @@ export function createObserveService(db: SqlStatements, clock: ServiceClock, pol
     ingestExternal: async (service, events, frames = [], producer) => ingestExternal(db, service, await receiveEvents(service, events), clock.now(), frames, producer),
     external: async (service, filter) => readExternalEvents(db, service, clock.now(), filter),
     externalProducers: async service => readExternalProducers(db, service, clock.now()),
-    incident: async (service, expectedProducers = null) => readIncident(db, service, clock.now(), expectedProducers),
+    incident: async (service, expectation) => readIncident(db, service, clock.now(), expectation),
     externalOperations: async (service, filter) => {
       const read = readExternalOperations(db, service, clock.now(), filter);
       // The read took one consistent snapshot; evaluating it needs none of the store, so the loop serves other work between the two halves.
-      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      await yieldLoop();
       return evaluateExternalOperations(read);
     },
+    workloads: (service, query) => readWorkloads(db, service, clock.now(), query, yieldLoop),
     applicationTelemetry: async (service, filter) => readApplicationTelemetry(db, service, clock.now(), filter),
     platformTelemetry: async (service, filter) => readPlatformTelemetry(db, service, clock.now(), filter),
     applicationSummary: async (service, filter) => readApplicationSummaryTimed(db, service, clock.now(), filter, () => performance.now()),

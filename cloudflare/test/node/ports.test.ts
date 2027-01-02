@@ -110,3 +110,18 @@ await test("a stopped timer scheduler ignores a request made after stop, as a ru
   assert.deepEqual(fired, []);
   assert.equal(await scheduler.pending(), null);
 });
+
+await test("the timer scheduler keeps its interval when the clock is set back", async () => {
+  let stepMs = 0;
+  const fired: number[] = [];
+  const clock = { now: () => Date.now() + stepMs };
+  const scheduler: TimerScheduler = new TimerScheduler(clock, async () => {
+    fired.push(clock.now());
+    await scheduler.at(clock.now() + 40);
+  }, error => { throw error; });
+  await scheduler.at(clock.now() + 40);
+  stepMs = -3_600_000;
+  await new Promise(resolve => setTimeout(resolve, 400));
+  scheduler.stop();
+  assert.ok(fired.length >= 2, `fired ${fired.length} times in the 400 ms after an hour's step back`);
+});

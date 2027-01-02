@@ -508,7 +508,15 @@ await test("a service comparison reads interval frames from the service store ov
       assert.equal(result.sources.find(source => source.source === "application")?.status, "available");
       assert.match(result.sources.find(source => source.source === "application")?.detail ?? "", /interval frame coverage complete/u);
       assert.ok(result.warnings.some(warning => /interval-frame sides/u.test(warning)));
+      assert.equal(result.producerCoverage?.after.state, "sufficient");
+      assert.equal(result.producerCoverage?.after.basis, "previous-window");
     }
+    const declared = await installation.core.fetch(new Request("https://installation/admin/services/framed", { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ expectedProducers: 2 }) }));
+    assert.equal(declared.status, 200);
+    const short = await compare(keptId);
+    assert.equal(short.producerCoverage?.after.state, "insufficient");
+    assert.deepEqual([short.producerCoverage?.after.expected, short.producerCoverage?.after.reported, short.producerCoverage?.after.basis], [2, 1, "declared"]);
+    assert.ok(short.warnings.some(warning => /Insufficient producer coverage after the deployment/u.test(warning)));
   } finally {
     await installation.shutdown();
     rmSync(directory, { recursive: true, force: true });

@@ -15,6 +15,9 @@ await test("discovery owns new suite files and rejects unowned, missing, and unm
     const [selected] = selectTests(entries, { files: ["test/ingest/new-conformance.test.ts"] });
     assert.equal(selected!.runner, "node");
     assert.deepEqual(selected!.prerequisites, []);
+    assert.deepEqual(selectTests(entries, { files: ["test/ingest/new-conformance.test.ts"], suites: ["ingest"] }), [selected]);
+    assert.deepEqual(selectTests([]), []);
+    assert.throws(() => selectTests(entries, { files: ["test/ingest/new-conformance.test.ts"], suites: ["metrics"] }), /test selectors match no files/u);
     assert.throws(() => selectTests(entries, { files: ["test/ingest/nonexistent.test.ts"] }), /unmatched/u);
     assert.throws(() => selectTests(entries, { suites: ["nonexistent"] }), /unknown suite/u);
     plant("test/unregistered/something.test.ts");
@@ -23,6 +26,15 @@ await test("discovery owns new suite files and rejects unowned, missing, and unm
     rmSync(join(root, "test/node/parity.test.ts"));
     assert.throws(() => inventory(root), /declared test does not exist/u);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+await test("disjoint file and suite selectors fail before executing tests", () => {
+  for (const extra of [[], ["--list"]]) {
+    const result = spawnSync(process.execPath, ["scripts/run-tests.mjs", "--file", "test/binary", "--suite", "metrics", ...extra], { cwd: ROOT, env: process.env, encoding: "utf8", timeout: 15_000 });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /test selectors match no files/u);
+    assert.doesNotMatch(result.stdout, /executing|selected 0\//u);
+  }
 });
 
 await test("focused ingest execution selects one file without compiling Workers", () => {

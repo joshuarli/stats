@@ -15,6 +15,7 @@ import { PressureChart } from "./Psi";
 import { colorsFor, PanelLabel, activeSeries, topSeries, PanelChart } from "./shared";
 
 export function DiskWidget(props: {
+  readonly meta?: JSX.Element;
   readonly series: readonly DiskSeries[];
   readonly stepMs: number;
   readonly summary: SummaryTable;
@@ -64,7 +65,7 @@ export function DiskWidget(props: {
   const deviceTracks = (field: "readLatencyMs" | "writeLatencyMs" | "queueDepth") => latencyShown().map(entry => ({ label: entry.name ?? entry.id, color: latencyColors().get(entry.id) ?? "neutral", track: entry.table.track(field) }));
   const total = (field: "readBytesPerSec" | "writeBytesPerSec" | "readsPerSec" | "writesPerSec") => sumTracks(props.series.map(entry => entry.table.track(field)));
   return (
-    <Widget id="disk" title="Disk" expandable>
+    <Widget id="disk" title="Disk" meta={props.meta} expandable>
       {props.series.length === 0 ? <EmptyState title="No disk series in this range." icon="disk" /> : (
         <>
           <Show when={!reportsBusy()}>

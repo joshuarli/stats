@@ -1,6 +1,8 @@
 use crate::backoff::Backoff;
 use crate::cgroup;
 use crate::config::{load_token_file, AgentConfig, ConfigError};
+use crate::diagnostics;
+use crate::families::{Families, Family};
 use crate::model::{Block, BootId, Sample, Unavailable};
 use crate::queue::Queue;
 use crate::Sampler;
@@ -119,7 +121,7 @@ impl FlushOutcome {
 
 fn log_failure(failure_log: &mut FailureLog, failure: &TransportError) {
     if let Some(line) = failure_log.record(failure, Instant::now()) {
-        eprintln!("{line}");
+        diagnostics::line(format_args!("{line}"));
     }
 }
 
@@ -271,6 +273,17 @@ impl Stop {
     }
 }
 
+impl Stop {
+    /// Blocks until `source` is readable or a stop is requested.
+    pub(crate) fn wait_readable(&self, source: &impl AsRawFd) {
+        let mut wait = [self.wake_read.as_raw_fd(), source.as_raw_fd()].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+        // SAFETY: poll(2) reads and writes the two pollfds it is given.
+        if unsafe { libc::poll(wait.as_mut_ptr(), 2, -1) } < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            thread::sleep(Duration::from_millis(250));
+        }
+    }
+}
+
 struct Uploads {
     report: RunReport,
     failure_log: FailureLog,
@@ -296,7 +309,7 @@ fn upload_loop(queue: Arc<Mutex<Queue>>, sender: Arc<dyn BatchSender>, boot_id: 
                 }
                 if outcome.is_credential_failure() {
                     if let Err(error) = reload_token(sender.as_ref(), &token_file) {
-                        eprintln!("stats: token reload failed: {error}");
+                        diagnostics::line(format_args!("stats: token reload failed: {error}"));
                     }
                 }
                 outcome = flush_once(&queue, sender.as_ref(), &boot_id, backoff);
@@ -380,10 +393,12 @@ struct BlockSampling {
 }
 
 impl BlockSampling {
-    fn new() -> Self {
+    fn new(families: Families) -> Self {
+        #[cfg(not(all(target_os = "linux", feature = "block-latency")))]
+        let _ = families;
         Self {
             #[cfg(all(target_os = "linux", feature = "block-latency"))]
-            probe: crate::block_bpf::Probe::load(),
+            probe: if families.has(Family::Block) { crate::block_bpf::Probe::load() } else { None },
         }
     }
 
@@ -403,7 +418,7 @@ fn collect_sample(config: &AgentConfig, sampler: &mut Sampler, sampling: &mut Bl
     if let Some(block) = sampling.read() {
         sample.block = Some(block);
     }
-    if !config.services.is_empty() {
+    if config.families.has(Family::Services) && !config.services.is_empty() {
         match cgroup::read_services(cgroup::CgroupRoots { cgroups: Path::new(cgroup::ROOT), devices: Path::new("/sys/dev/block") }, &config.services) {
             Some(services) => sample.services = Some(services),
             None => sample.mark_unavailable(Unavailable::Services),
@@ -417,9 +432,10 @@ pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<R
     let mut transport = HttpTransport::new(&config.endpoint, &config.host_id, &token, Duration::from_millis(config.request_timeout_ms))?;
     match crate::system_info().ok_or_else(|| "system information is unavailable".to_owned()).and_then(|info| transport.announce(info)) {
         Ok(()) => {}
-        Err(error) => eprintln!("stats: {error}; the host page will not show it"),
+        Err(error) => diagnostics::line(format_args!("stats: {error}; the host page will not show it")),
     }
     let sender: Arc<dyn BatchSender> = Arc::new(transport);
+    let awareness = crate::awareness::server::start(Some(config.host_id.clone()), stop);
     let queue = Arc::new(Mutex::new(Queue::new(config.max_queue_samples)));
 
     let uploader = {
@@ -433,7 +449,7 @@ pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<R
     let mut report = RunReport::default();
     let interval = Duration::from_millis(config.sample_interval_ms);
     let mut sampler = Sampler::default();
-    let mut sampling = BlockSampling::new();
+    let mut sampling = BlockSampling::new(config.families);
     if let Some(sample) = collect_sample(config, &mut sampler, &mut sampling) {
         queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(sample);
         report.sampled += 1;
@@ -450,6 +466,9 @@ pub fn run(config: &AgentConfig, token: String, stop: &'static Stop) -> Result<R
     }
     stop.request();
     let uploaded = flush_remaining(&queue, sender.as_ref(), &boot_id, uploader.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+    if let Some(awareness) = awareness {
+        awareness.finish();
+    }
     report.accepted = uploaded.accepted;
     report.duplicates = uploaded.duplicates;
     report.rejected_by_server = uploaded.rejected_by_server;

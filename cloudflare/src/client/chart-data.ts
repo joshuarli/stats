@@ -50,7 +50,7 @@ const SPARK_BOTTOM = 36;
 const SPARK_HEIGHT = 30;
 const SPARK_FLOOR = 40;
 
-export function sparkGeometry(tracks: readonly Cells[], times: Times | undefined, window: TimeWindow | undefined, zeroBased: boolean, mirror = false): SparkGeometry | null {
+export function sparkGeometry(tracks: readonly Cells[], times: Times | undefined, window: TimeWindow | undefined, zeroBased: boolean, mirror = false, domain?: { readonly low: number; readonly high: number }): SparkGeometry | null {
   const length = Math.max(0, ...tracks.map(track => track.length));
   if (length === 0) return null;
   const fromMs = window?.fromMs ?? times?.[0];
@@ -77,8 +77,8 @@ export function sparkGeometry(tracks: readonly Cells[], times: Times | undefined
   }
   const values = tracks.flatMap(track => track.filter((value): value is number => value !== null && Number.isFinite(value)));
   if (values.length === 0) return { paths: [], area: undefined, areas: [], dot: undefined, gaps, low: 0, high: 0 };
-  const low = mirror || zeroBased ? Math.min(0, ...values) : Math.min(...values);
-  const high = mirror ? Math.max(0, ...values) : Math.max(...values);
+  const low = domain !== undefined ? domain.low : mirror || zeroBased ? Math.min(0, ...values) : Math.min(...values);
+  const high = domain !== undefined ? domain.high : mirror ? Math.max(0, ...values) : Math.max(...values);
   const span = high - low || 1;
   const baseline = mirror ? (SPARK_BOTTOM - ((0 - low) / span) * SPARK_HEIGHT).toFixed(2) : `${SPARK_FLOOR}`;
   const paths: string[] = [];

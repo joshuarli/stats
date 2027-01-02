@@ -74,7 +74,7 @@ async function freeze(page: Page, capturedAtMs: number): Promise<void> {
   await page.addInitScript(() => {
     document.addEventListener("DOMContentLoaded", () => {
       const style = document.createElement("style");
-      style.textContent = "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; } .topbar { position: static !important; } .section-bar { display: none !important; } .charts > .widget[id] { scroll-margin-top: 0 !important; }";
+      style.textContent = "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; } .topbar { position: static !important; } .charts > .widget[id] { scroll-margin-top: 0 !important; }";
       document.head.appendChild(style);
     });
   });
@@ -162,7 +162,7 @@ for (const capture of hostCaptures()) {
     test(`${capture.name} host page, ${range}`, { tag: "@mobile" }, async ({ page }) => {
       await replay(page, capture);
       await page.goto("/");
-      await page.locator("table").getByRole("link", { name: capture.name }).click();
+      await page.getByRole("main").getByRole("link", { name: capture.name }).click();
       await expect(page.getByRole("heading", { name: capture.name })).toBeVisible();
       await page.getByRole("button", { name: range, exact: true }).click();
       await expect(page.getByRole("button", { name: range, exact: true })).toHaveAttribute("aria-pressed", "true");

@@ -18,7 +18,8 @@ All times are UTC. A window is half-open: [fromMs, toMs).
    service check says in payload.incident whether an operation is failing far above its baseline
    now, since when and for how long, whether cancellations jumped above their baseline (cancelling,
    never an incident), or whether a producer went silent. Exit 7 is an incident or a down probe,
-   5 a silent producer, an unproven operation at 50% or more with no baseline, or a pending probe
+   5 a silent producer, insufficient-coverage (fewer producers report than expected; see
+   incident.coverage), an unproven operation at 50% or more with no baseline, or a pending probe
    or marker. Read incident.state: exit 0 can still be unknown because there is no interval-frame
    coverage, and a failure at the edge never reaches Stats.
 
@@ -76,6 +77,9 @@ All times are UTC. A window is half-open: [fromMs, toMs).
    insufficient-data  a side has too few operations, coverage is not reconciled, or a signal
                       or guardrail has no evidence. Not a pass.
                       Wait for more traffic or widen the window; never lower the minimum.
+   insufficient-coverage  (--service only, exit 5) fewer producers reported than expected.
+                      Read payload.producerCoverage, then restore the missing ones or
+                      correct --expected-producers with service update.
    confounded         another deployment overlapped a window, the rollout was split or
                       deferred, or the workload moved. It says nothing about the change.
                       Retry in a clean window; it may be retried twice per candidate.

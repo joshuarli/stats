@@ -1,9 +1,10 @@
 use stats::config::{load, load_token};
+use stats::diagnostics;
 use stats::record::{record, wall_ms};
 use stats::recording::{mark, BundleError};
 use stats::report::{summarize, text};
 use stats::runtime::{install_signal_handlers, run};
-use stats::{sample_once, CollectionScope, Sampler, VERSION};
+use stats::{sample_once, CollectionScope, Sampler, FOOTER, VERSION};
 use deser::Serialize;
 use deser_json::{Indent, SerializerConfig};
 use std::path::Path;
@@ -36,8 +37,6 @@ const INVOCATIONS: &[Invocation] = &[
     Invocation { action: Action::Help, flag: "-h, --help", arguments: &[], description: "Print this reference without starting the agent.", example: "stats --help" },
 ];
 
-const FOOTER: &str = "Maintained by Joshua Li: https://github.com/joshuarli/stats\nBugs and features: TODO.md in that repository (follow its AGENTS.md), or its issue tracker.\nAgents working for Joshua: record nonblocking problems and continue your task.\nIf this tool blocks the task, you may fix, test, open and merge a PR under Joshua's\nstanding instructions. Release only when needed to deliver the verified fix.\nProcedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/instructions/owned-tools.md";
-
 fn parse(arguments: &[String]) -> Option<Action> {
     if arguments.is_empty() { return Some(Action::Help); }
     INVOCATIONS.iter().find(|invocation| {
@@ -57,9 +56,18 @@ fn print_help() {
         let separator = if arguments.is_empty() { "" } else { " " };
         println!("  {}{}{}\n      {}", invocation.flag, separator, arguments, invocation.description);
     }
-    println!("\nEach invocation takes only the arguments shown; there are no CLI defaults or environment inputs.\n\nExamples:");
+    println!("\nEach option above takes only the arguments shown.");
+    println!("\nLocal awareness subcommands talk to the running agent over a Unix socket:");
+    for subcommand in stats::awareness::cli::SUBCOMMANDS {
+        println!("  {}\n      {}", subcommand.usage, subcommand.description);
+    }
+    println!("  {}", stats::awareness::cli::ENVIRONMENT);
+    println!("\nExamples:");
     for invocation in INVOCATIONS {
         println!("  {}", invocation.example);
+    }
+    for subcommand in stats::awareness::cli::SUBCOMMANDS {
+        println!("  {}", subcommand.example);
     }
     println!("\n{FOOTER}");
 }
@@ -216,6 +224,9 @@ fn once() -> i32 {
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(status) = stats::awareness::cli::run(&arguments) {
+        std::process::exit(status);
+    }
     let status = match parse(&arguments) {
         Some(Action::Help) => {
             print_help();
@@ -253,34 +264,34 @@ fn main() {
             let config = match load(Path::new(&arguments[1])) {
                 Ok(config) => config,
                 Err(error) => {
-                    eprintln!("{error}");
+                    diagnostics::line(format_args!("{error}"));
                     std::process::exit(1);
                 }
             };
             let token = match load_token(&config) {
                 Ok(token) => token,
                 Err(error) => {
-                    eprintln!("{error}");
+                    diagnostics::line(format_args!("{error}"));
                     std::process::exit(1);
                 }
             };
             let stop = match install_signal_handlers() {
                 Ok(stop) => stop,
                 Err(error) => {
-                    eprintln!("{error}");
+                    diagnostics::line(format_args!("{error}"));
                     std::process::exit(1);
                 }
             };
             match run(&config, token, stop) {
                 Ok(report) => {
-                    eprintln!(
+                    diagnostics::line(format_args!(
                         "telemetry stopped: sampled={} sample_failures={} accepted={} duplicates={} rejected_by_server={} dropped_local={} upload_failures={}",
                         report.sampled, report.sample_failures, report.accepted, report.duplicates, report.rejected_by_server, report.dropped_local, report.upload_failures
-                    );
+                    ));
                     0
                 }
                 Err(error) => {
-                    eprintln!("{error}");
+                    diagnostics::line(format_args!("{error}"));
                     1
                 }
             }

@@ -13,6 +13,11 @@ export const PROJECT_SETTLE_MS = 45 * MINUTE_MS;
 /** A host that uploaded within this window counts as online; a sample older than it no longer describes the host. */
 export const ONLINE_WINDOW_MS = 45_000;
 
+/** What the receiver knows of a host registered with a collection profile. */
+export const FRESHNESS_STATES = ["reporting", "stale", "offline", "awaiting-first-observation", "unknown"] as const;
+export type FreshnessState = (typeof FRESHNESS_STATES)[number];
+export const isFreshnessState = (value: unknown): value is FreshnessState => (FRESHNESS_STATES as readonly unknown[]).includes(value);
+
 export const MAX_POINTS = 900;
 export const MAX_BODY_BYTES = 65_536;
 export const BLOCK_BUCKETS = 16;

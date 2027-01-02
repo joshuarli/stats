@@ -49,11 +49,17 @@ The caller must keep `flush()` alive through its runtime's background-task API.
   sum of both queues.
 - A batch holds at most 64 events by default and never exceeds the protocol
   limits of 128 events or 64 KiB.
+- The receiver refuses a whole batch for one event outside its time window (7
+  days back, 5 minutes ahead) or one event id that appears twice. Such an event
+  is sent apart from the good ones, and a repeated one in a later batch.
 - Requests time out after 5 s. Retryable failures (network, timeout, 408, 425,
   429, 5xx, or a malformed success body) are retried 5 times with exponential
-  backoff and jitter; 429 honours `Retry-After`.
+  backoff and jitter; 429 honours `Retry-After`. A success body whose counts do
+  not add up to the events and frames sent is malformed.
 - 400, 404, 413, 415 and other permanent 4xx responses are not retried. A
   malformed body is never retried after the final attempt.
+- A 409 means that one event id or frame of the batch is already stored with
+  other content. The batch goes out again in halves, so only that one is dropped.
 - A 401 or 403 retries once when the token provider returns a different value,
   so a rotated token is picked up without a restart.
 - `flush()` waits for attempts on events accepted before the call, including

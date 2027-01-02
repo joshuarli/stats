@@ -1,0 +1,17 @@
+{
+  "kind": "campaign",
+  "version": 1,
+  "id": "performance",
+  "objective": "Performance phases P6 to P9 and speculative performance research. The owner paused them on 2026-12-16. Reliability, compatibility, security and maintenance continue. To resume, set the disposition to active.",
+  "disposition": "paused",
+  "required_tickets": [
+    {
+      "repo": "joshuarli/stats",
+      "id": "STA-128"
+    }
+  ],
+  "scope": [
+    "bench"
+  ],
+  "gate_ids": []
+}

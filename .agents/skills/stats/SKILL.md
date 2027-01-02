@@ -8,8 +8,8 @@ description: Use to instrument a service with Stats telemetry and verify it on t
 Stats is the fleet's production evidence layer. This skill is the agent path for two jobs: onboard a
 service, and investigate from evidence to a verified fix. It links the contracts instead of copying
 them: [integration](../../../docs/integration.md), [operations](../../../docs/operations.md),
-[testing](../../../docs/testing.md), the [TypeScript](../../../packages/producer/README.md) and
-[Rust](../../../packages/stats-producer/README.md) producers. For a performance or cost win chosen from
+[testing](../../../docs/testing.md), the [TypeScript](../../../packages/producer/README.md),
+[Rust](../../../packages/stats-producer/README.md) and [XSH](../../../packages/xsh-producer/README.md) producers. For a performance or cost win chosen from
 metrics, use the usr `stats-improve` skill; this skill owns onboarding and incident evidence.
 
 Run from the stats repository root; read its `AGENTS.md` first. Below, `statsctl` is
@@ -22,7 +22,7 @@ whose relative paths start in `cloudflare/`). `statsctl help workflow` and each 
   `warnings` and `payload.frames` before the numbers. `moreOperations`, `next` and a full `limit` mean
   the read is truncated; narrow the window, never loop it. Event reads take `limit` 1 to 5000: read the
   summary first. Reads cover whole minutes ending at the last completed minute.
-- **Diagnostics never mutate.** Only `service create|update|token rotate|token revoke`, `deploy mark` and
+- **Diagnostics never mutate.** Only `host retire`, `service create|update|token rotate|token revoke`, `deploy mark` and
   `backup *` change state, and only with the owner's authority for that environment. Never deploy, rotate
   credentials or resolve issues from an investigation. Tokens live in 0600 credential files, never in argv,
   logs or chat.
@@ -43,7 +43,9 @@ whose relative paths start in `cloudflare/`). `statsctl help workflow` and each 
 statsctl init --service NAME --language typescript --workload long-lived
 ```
 
-   `--language` is `typescript` or `rust`; `--workload` is `long-lived`, `short-lived` or `worker`.
+   `--language` is `typescript`, `rust` or `xsh`; `--workload` is `long-lived`, `short-lived` or `worker`. XSH fits only
+   `short-lived`: copy and pin one file, register the service as `finite`, and follow the steps `init` prints. Steps 2, 3 and 5
+   below are for the other two.
 2. Choose per workload. Long-lived: `frames` on, and `sample` only for the one or two operations that
    dominate event volume (a rate from 0 to 1; there is no universal default; failures follow their own rule, the first 5 a minute
    per operation and code, then 1 in 100; counts stay exact). Short-lived: frames on, `shutdown()` must run so the final frame is sent. Worker: frames off.
@@ -95,6 +97,7 @@ statsctl verify --service NAME --deployment latest --policy POLICY.json --json
 
    Copy `bench/policies/service-example.json` and set `service`, commit the policy before deploying, and
    read the verdict table in `statsctl help workflow`. A fresh window reports `pending` (exit 5) until it settles.
+   `insufficient-coverage` (exit 5) means producers were missing, so the release cannot be called unregressed: read `producerCoverage`.
 
 ## Investigate a failure or regression (read-only)
 
@@ -109,7 +112,10 @@ statsctl observe application --service NAME --window 1h --json
    Read `payload.incident` from `service check` first. `state` is `incident` (exit 7): `operations` gives the
    `current` share, `baseline`, `threshold` and `sinceOnset.onsetMs`, so check the arithmetic and start step 2 there.
    `silent` (exit 5): a producer stopped sending frames without a final one; look for a crash, a dead host or a delivery
-   failure. `idle` has heartbeats and no work, `stopped` ended cleanly, `unknown` names what coverage lacks in `gaps`.
+   failure. `insufficient-coverage` (exit 5): fewer producers report than the service expects; `coverage` lists the expected,
+   reported and missing ones, and a clean read of the rest is not health. `idle` has heartbeats and no work, `stopped` ended cleanly, `unknown` names what coverage lacks in `gaps`.
+   A service registered as `finite` never reads `silent`: `service check` exits 0 without a probe or marker and
+   `payload.completeness` says to judge finished runs from their own receipts.
    Exit 0 does not mean the state is known. A failure at the edge never reaches the producer and is not detected here:
    check the service's external probe. [Rule and limits](../../../docs/integration.md#9-deployment-to-observation-correlation).
    Then look for failed counts by operation, a down probe, a stale host or incomplete `frames`.
@@ -135,7 +141,7 @@ statsctl service check --service NAME --json
 curl -fsS "$STATS_URL/api/observe/NAME/issues"
 curl -fsS "$STATS_URL/api/observe/NAME/issues/FINGERPRINT/occurrences?limit=20"
 curl -fsS "$STATS_URL/api/observe/NAME/external?from=FROM_MS&to=TO_MS&limit=50"
-statsctl check hosts --hosts HOSTNAME --max-age 2m --json
+statsctl check hosts --hosts HOSTNAME --json   # judged by the host's registered interval, or 2m without one
 statsctl service deployments --service NAME --json
 ```
 
@@ -157,6 +163,32 @@ statsctl service deployments --service NAME --json
    `statsctl verify --service NAME --deployment latest --policy POLICY.json --json`. Service verification has no
    `--wait`: rerun it after the window settles. Report the verdict, its sample sizes and any pending or unavailable
    source; do not call pending a fix.
+
+## Investigate Boxes work and compute hosts (read-only)
+
+Boxes is a `finite` service: one event is one finished operation, sent from the host's own receipts.
+
+1. **Hosts.** State, profile and what limited each machine; hosts retired in the window are included:
+
+```sh
+statsctl hosts --window 24h --json
+```
+
+2. **Workloads.** Group by `host`, `release`, `backend`, `operation` or `outcome`, and filter with `--host`, `--release`,
+   `--backend`, `--operation` and `--outcome`. `--backend any` keeps jobs only:
+
+```sh
+statsctl observe application --service boxes --by outcome --backend any --window 24h --json
+statsctl observe application --service boxes --by operation --outcome failed --window 24h --json
+```
+
+3. **Read the limits before the numbers**: `warnings`, `payload.values`, `payload.cannotKnow`. **Received is not run**:
+   undelivered work is in no count. `boxes receipts ls` on the host shows what is pending, rejected or expired; `hostsWithoutEvents` does
+   not prove that a host was idle. `durations.unknown` is lost work, never 0 ms. Boxes has no `timed_out`: a timeout inside a job
+   is `failed`.
+4. **Do not go further than the evidence.** Host levels beside a workload are correlated with the machine. Compare backends
+   and releases by finished jobs, success and durations, and refuse a per-CPU or money figure.
+   [Which command answers what](../../../docs/operations.md#what-the-compute-hosts-did).
 
 Report: the window and command that chose the failure, the evidence read with its provenance and truncation, the
 owning release, the test that reproduced it, the deployed marker, and the verdict.

@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Clock } from "../core/ports.ts";
 import type { SqlStatements, SqlValue } from "../core/sql.ts";
+import type { ServiceLifecycle } from "../core/installation/services.ts";
+import type { ServiceExpectation } from "../observe/application/incident.ts";
 import { GROUPING_VERSION } from "../observe/core/grouping.ts";
 import { createObserveService, type MaintainedService } from "../observe/core/service.ts";
 import { initializeStore } from "../observe/core/store.ts";
@@ -69,9 +71,10 @@ export class NodeObservations {
         ...maintained,
         ingestExternal: (service, events, frames?: readonly IntervalFrame[], producer?: ProducerPackage) => { requireOwner(service); return maintained.ingestExternal(name, events, frames, producer); },
         externalProducers: service => { requireOwner(service); return maintained.externalProducers(name); },
-        incident: service => { requireOwner(service); return maintained.incident(name, this.expectedProducers(name)); },
+        incident: service => { requireOwner(service); return maintained.incident(name, this.expectation(name)); },
         external: (service, filter) => { requireOwner(service); return maintained.external(name, filter); },
-        externalOperations: (service, filter) => { requireOwner(service); return maintained.externalOperations(name, filter); }
+        externalOperations: (service, filter) => { requireOwner(service); return maintained.externalOperations(name, filter); },
+        workloads: (service, query) => { requireOwner(service); return maintained.workloads(name, query); }
       };
       const stopCheckpoint = scheduleCheckpoint(db, result => this.runtime?.checkpoint(`observe:${name}`, result));
       this.stores.set(name, { db, sql, service, stopCheckpoint });
@@ -83,12 +86,12 @@ export class NodeObservations {
     }
   }
 
-  private expectedProducers(service: string): number | null {
+  private expectation(service: string): ServiceExpectation {
     try {
-      const row = this.legacy.prepare("SELECT expected_producers FROM services WHERE name = ?").get(service) as { expected_producers: number | null } | undefined;
-      return row?.expected_producers ?? null;
+      const row = this.legacy.prepare("SELECT * FROM services WHERE name = ?").get(service) as { expected_producers: number | null; lifecycle?: ServiceLifecycle } | undefined;
+      return row === undefined ? {} : { expectedProducers: row.expected_producers, finite: row.lifecycle === "finite" };
     } catch {
-      return null;
+      return {};
     }
   }
 
@@ -152,9 +155,14 @@ export class NodeObservations {
 
   private maintain(): void {
     let next = this.clock.now() + MAINTENANCE_MS;
-    for (const { service } of this.stores.values()) {
-      const result = service.cleanup();
-      if (result.nextAtMs !== null) next = Math.min(next, result.nextAtMs);
+    for (const [name, { service }] of this.stores) {
+      try {
+        const result = service.cleanup();
+        if (result.nextAtMs !== null) next = Math.min(next, result.nextAtMs);
+      } catch (error) {
+        // One store that cannot remove its old rows, for example on a full disk, must not stop the others or the server's start.
+        console.error(JSON.stringify({ event: "observe_cleanup_failed", service: name, name: error instanceof Error ? error.name : typeof error }));
+      }
     }
     void this.scheduler.at(next);
   }

@@ -1,0 +1,18 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/stats",
+    "id": "STA-128"
+  },
+  "title": "Qualify observation overhead on the prepared tenfold fixture",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The tenfold fixture has 203,950 verified events. The first full overhead study aborted in the disabled round after two incomplete browser journeys. The failures followed the two slowest retained uncached reads, and the old probe omitted the failure phase. Bounded diagnostics did not reproduce the failures. Delivery-counter isolation and the 38.8 percent CPU reduction in the canonical insertion batching experiment have component evidence only. P7 remains unqualified. The separate P9 recovery cohort stopped when its tenth Engine TERM exited 1. The original lease-fence trigger remains unproven. Where: docs/roadmap.md#campaign-performance (W4/P7); bench/results/2026-11-17-observation-overhead/README.md; bench/results/2026-11-17-term-fence-diagnosis/README.md.",
+  "recommendation": "Classify the original browser failure using the retained evidence. Preserve the frozen corpus, failed depot and consumed allowances for preparation and W4. For any authorized follow-up comparison, reuse the prepared fixture and run five interleaved enabled/disabled pairs with representative ingestion and ten real dashboard clients. Measure Stats and Engine CPU separately. Require less than 3 percent CPU and 5 percent latency overhead and events queryable within 5 seconds at p95. Verify exact outputs and collector-failure parity, retain failed outcomes, and report inconclusive when same-variant spread exceeds either overhead threshold.",
+  "scope": [
+    "bench/results/2026-11-17-observation-overhead/README.md",
+    "bench/results/2026-11-17-term-fence-diagnosis/README.md"
+  ],
+  "campaign": "performance"
+}

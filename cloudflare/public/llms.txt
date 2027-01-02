@@ -8,7 +8,7 @@ From a device on the owner's tailnet, send no credential:
 
     curl -s https://stats.17166969.xyz/api/v1/services
 
-A request that does not come through the gateway answers 401. Errors are `{"error":{"code","message"}}`. Do not call the `/admin/*` routes; they create, rotate, revoke, and purge hosts and services.
+A request that does not come through the gateway answers 401. Errors are `{"error":{"code","message"}}`. Do not call the `/admin/*` routes; they create, rotate, revoke, retire, and purge hosts and services.
 
 ## Native projects and application events
 
@@ -89,12 +89,15 @@ For cost, comparison, and deployment-verification questions, use `statsctl` inst
     pnpm --dir cloudflare -s statsctl help workflow
     pnpm --dir cloudflare -s statsctl health --project stats --json
     pnpm --dir cloudflare -s statsctl services usage --window 1h --json
+    pnpm --dir cloudflare -s statsctl hosts --window 24h --json
+    pnpm --dir cloudflare -s statsctl observe application --service boxes --by host --backend any --window 24h --json
 
 `statsctl help workflow` has the recipes and `statsctl help verify` the policy fields. Exit 5 means pending or insufficient data, 6 unchanged or confounded, 7 regressed; none of them is a pass. `observe rollouts` exits 8 when a settled rollout has a new issue group, a regression, or a change beyond spread. `verify --service NAME` compares a service's resource levels around a deployment marker; it cannot show fewer resources for the same work.
 
 Service administration writes one owner-only credential file and never prints either token:
 
     pnpm --dir cloudflare -s statsctl service create --name tansu --host h_0123456789abcdef0123456789abcdef --health-url https://lisa.tail1234.ts.net/health --credential-file .work/credentials/tansu.json
+    pnpm --dir cloudflare -s statsctl service create --name nightly --host h_0123456789abcdef0123456789abcdef --lifecycle finite --credential-file .work/credentials/nightly.json
     pnpm --dir cloudflare -s statsctl service inspect --service tansu
     pnpm --dir cloudflare -s statsctl service token rotate --service tansu --kind ingest --credential-file .work/credentials/tansu.json
     pnpm --dir cloudflare -s statsctl service check --service tansu

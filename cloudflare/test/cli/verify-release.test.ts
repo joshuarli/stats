@@ -49,6 +49,15 @@ await test("release eligibility requires complete and correct evidence", () => {
   const pending = bundle(); pending.files["observations.json"].baseline.observer.checkedAtMs = 1050; pending.files["observations.json"].candidate.observer.checkedAtMs = 1050; for (const side of ["baseline", "candidate"] as const) { pending.files["observations.json"][side].sources[0]!.lastSeenMs = 1050; pending.files["observations.json"][side].sources[0]!.sequenceEnd.atMs = 1050; } pending.files["recovery.json"].verifiedAtMs = 1050; assert.equal(pending.decide(1050).verdict, "pending");
 });
 
+await test("a required source that did not report is insufficient producer coverage, and a defect still rejects", () => {
+  const b = bundle();
+  assert.equal(b.decide().producerCoverage.candidate.state, "sufficient");
+  b.files["policy.json"].requiredSources.push({ source: "app", producer: "two", families: ["requests"] });
+  assert.deepEqual(b.decide().producerCoverage.candidate, { state: "insufficient", expected: 2, reported: 1, missing: [{ source: "app", producer: "two" }], fromMs: 1000, toMs: 1100 });
+  b.files["ledger.json"].candidate.bodyMismatches = 1;
+  assert.equal(b.decide().verdict, "reject");
+});
+
 await test("improvement is independent of eligibility and decoding rejects unknown fields", () => {
   const b = bundle(); Object.assign(b.files["policy.json"], { improvement: { metric: "cpuSeconds", direction: "decrease", minChangePercent: 5 } }); b.files["observations.json"].candidate.resources.cpuSeconds = 11;
   assert.equal(b.decide().improvement, "regressed"); assert.equal(b.decide().verdict, "pass");

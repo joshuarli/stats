@@ -39,8 +39,8 @@ Start it with one of:
 - No service manager: `agent/contrib/supervise.sh /etc/stats/agent.json`.
 
 Stop it with SIGTERM; the supervisor and service scripts stop the child and
-keep the configuration. Revoke the host credential before removing the binary,
-configuration, and token.
+keep the configuration. [Retire the host](docs/architecture.md#host-retirement), or revoke its
+credential if it may return, before removing the binary, configuration, and token.
 
 ## Install on macOS or Alpine
 
@@ -138,6 +138,16 @@ interfaces (those with a sysfs `device` link, so no `veth*`, bridges, or
 tunnels) and skips `tmpfs` and `overlay` mounts, which container hosts have
 dozens of. Set either to `true` to report them again; each list is still
 capped at 16.
+
+`families` is optional and names the metric groups to read; the default is all of
+them: `cpu`, `load`, `mem`, `uptime`, `disks`, `nets`, `psi`, `filesystems`, `block`,
+`gpu`, `power` and `services`. At least one of the first four is required. A group
+left out is absent from every sample and is not reported as unavailable. Agents
+older than this key refuse it.
+
+The intervals, timeout, queue and families can come from a
+[collection profile](docs/architecture.md#collection-profiles) registered for the
+host at the server, which then judges the host by its own upload interval.
 
 A Linux release can attach a `block` latency histogram using its embedded
 eBPF probe. Source builds opt in with the `block-latency` feature; see
@@ -261,21 +271,52 @@ an upload.
 
 The agent logs each failed upload to stderr with the error class and message,
 without the token or body. A repeated failure logs once immediately and then
-only a count every 60 seconds. On exit it prints `accepted`, `duplicates`,
+only a count every 60 seconds. A line that stderr cannot take, because its disk
+is full or nobody reads it, is dropped and the agent goes on. On exit it prints `accepted`, `duplicates`,
 `rejected_by_server`, `dropped_local`, and `upload_failures` counts.
+
+## Local resource awareness
+
+The agent also serves local pressure and process warnings over a private Unix
+socket, independent of uploads and the dashboard. Query it with `stats status`,
+`stats ps`, `stats warnings --follow`, `stats explain --pid PID`, and register
+managed run roots with `stats register`/`stats unregister`. See
+[docs/awareness.md](docs/awareness.md) for the identity, evidence, threshold,
+API, contention and rollout contract. These local subcommands do not change the
+host telemetry wire format or sampling interval.
+
+### Menu bar
+
+On an Apple silicon Mac, `stats-menu-bar` shows network, CPU, memory and GPU use in
+the menu bar, and resource warnings and process owners in the RAM popup. It reads
+the agent's socket, so the agent must run on the same Mac. Building it needs only the
+Rust toolchain. To install it and start it at login:
+
+```sh
+(cd menu-bar && cargo build --locked --release)
+install -m 0755 menu-bar/target/release/stats-menu-bar ~/.local/bin/
+sed "s|HOME_DIR|$HOME|g" menu-bar/contrib/xyz.17166969.stats-menu-bar.plist \
+  > ~/Library/LaunchAgents/xyz.17166969.stats-menu-bar.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/xyz.17166969.stats-menu-bar.plist
+```
+
+Select a process to see its owner and to send it SIGTERM or SIGKILL. The buttons act
+at once, without a confirmation. The quit button in a popup stops the viewer until the
+next login; the agent keeps running and warning. Remove it with
+`launchctl bootout "gui/$(id -u)/xyz.17166969.stats-menu-bar"`.
 
 ## Dashboard
 
 Open `https://stats.17166969.xyz` from a tailnet device (no login), or use the Node
 installation's tailnet origin. Hosts are at `/`, projects at `#/projects`, and
-services at `#/services`. Host pages show resource status, charts and device
-tables. Uptime is measured at the latest sample. Data volume shows disk bytes
-read and written and network bytes received and sent, both for the selected
-window and from the cumulative counters on the latest sample. The since-boot
-column covers the disks and interfaces still reporting; devices and interfaces
-can reset their own counters. Native project pages show deployment markers, request events, issues and
-signal charts from application telemetry; service pages add host resource
-comparisons. Applications send events directly to Stats. Cloudflare project histories and
+services at `#/services`. The Hosts page draws every host on one scale, in cores
+and bytes, so a small machine's line stays small beside a large one's. Host pages show resource status, charts and device
+tables. Uptime is measured at the latest sample. The Network and Disk headers give the bytes moved in the selected
+window; their tooltips give the total since boot, from the cumulative counters on the latest sample. The since-boot
+total covers the disks and interfaces still reporting; devices and interfaces
+can reset their own counters. The Services page lists every service, worst first. A service page plots its
+newest events by time and duration, filtered by clicking a result, an operation or a stretch of time, and adds
+resources, deployment comparisons, errors and signals. Applications send events directly to Stats. Cloudflare project histories and
 cost views use the retained provider adapter.
 
 Host controls:
@@ -283,12 +324,13 @@ Host controls:
 - Choose 1 h, 6 h, 24 h, 7 d or 90 d, or drag a chart to zoom all charts to the
   same window. The minimum zoom is two samples of the selected storage tier.
 - `z` zooms out, `[` and `]` pan, `Escape` resets zoom, `l` toggles live refresh,
-  and `/` focuses host search. Live refresh pauses while zoomed or hidden.
+  and `/` focuses host search, which appears with more than ten hosts. Live refresh pauses while zoomed or hidden.
 - Hover a status band to inspect its interval and peak. Pressure panels share
   the kernel's 10 s, 1 min or 5 min average selector. Host facts appear beside
   the name; device tables show devices still reporting.
 
-A host is online when a sample arrived in the last 45 seconds. Missing values
+A host is online when a sample arrived in the last 45 seconds, or within the
+limit of its [collection profile](docs/architecture.md#collection-profiles). Missing values
 render as `—` or `unavailable`; optional power, pressure and block-latency
 panels depend on the host's capabilities. Linux disk means come from
 `/proc/diskstats`; latency distributions require the optional collector.

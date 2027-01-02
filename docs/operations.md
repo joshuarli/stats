@@ -19,7 +19,8 @@ is the linker and C compiler and `llvm-ar` the archiver. The non-native
 architecture runs under emulation. The script copies
 `stats-<version>-<target>` into `agent/dist/` and rewrites `SHA256SUMS` plus
 an `.elf.txt` program-header dump per binary. Older artifacts are left in
-place. It fails if an ELF has `PT_INTERP` or `NEEDED`. Each container compiles
+place. `make agent-build AGENT_ARCH=x86_64` or `aarch64` builds only that one, as
+`make add-host` does for its target. It fails if an ELF has `PT_INTERP` or `NEEDED`. Each container compiles
 into `.work/llvm-agent-build/target-<arch>`, never `agent/target`.
 
 ## Deployment
@@ -65,8 +66,14 @@ both cases it creates the host when the label is new, rotates the token when
 the server has the host but the target has no config, installs the binary,
 config, token, and service unit, and waits for a fresh receipt. It needs a
 tailnet device and SSH access to the target; `SSH=local`
-installs on the machine running the command. A rerun updates only the binary,
-config, or service unit that changed. A Linux host also needs an entry in
+installs on the machine running the command. With the `ephemeral` profile, on the
+command line or registered, it refuses to rotate instead: a target without a config is
+a new machine, so retire the host that has its name and rerun. A rerun updates only the binary,
+config, or service unit that changed. `PROFILE=economical` registers that
+[collection profile](architecture.md#collection-profiles) and writes the settings the
+server resolved into the agent's config; a later run without `PROFILE` keeps the
+registered one. The script stops if the server does not echo the profile, because an
+older release ignores it. A Linux host also needs an entry in
 `deploy/hosts.json` to receive `make deploy-hosts` updates.
 
 With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
@@ -125,9 +132,13 @@ only redacted health at loopback `/health`. Keep the port distinct from
 the existing observer until cutover.
 
 With `--incident-services NAME[,NAME...]` the observer runs `service check` for
-each service every interval, in-process, and records `incident:NAME` and
-`silent:NAME` transitions in the same outbox, with the failing operations in
-`evidence.jsonl`. A failed or `unknown` read changes neither condition.
+each service every interval, in-process, and records `incident:NAME`,
+`silent:NAME`, `coverage:NAME` and `cancelling:NAME` transitions in the same outbox,
+with the failing operations and producer coverage in `evidence.jsonl`. A failed or
+`unknown` read changes no condition. `silent` and `insufficient-coverage` open
+their own condition and resolve nothing, because the producers that would show an
+incident continuing may be the missing ones. Deploy the observer with the receiver:
+an older `statsctl` rejects the `insufficient-coverage` state and reads it as a failed read.
 These transitions stay local under STA-130. IaC passes
 `stuff,stats` in the observer's arguments.
 
@@ -351,6 +362,30 @@ the last two fixes each moved their metric by less than one sample of noise. Do
 not reduce retention, resolution, collection cadence, sample persistence, or
 access-control coverage as an optimization.
 
+## Local resource awareness
+
+The agent starts its local awareness server with the collector when the runtime
+socket directory is available (`$XDG_RUNTIME_DIR/stats` or
+`$HOME/.local/state/stats`), or on the shared socket that the Linux service units
+name. It survives upload failures and continues until
+the agent stops; the runtime joins the service threads before exiting. Usage,
+bounds and rollback are in [awareness.md](awareness.md).
+
+```sh
+stats status --json
+stats ps --group-by agent
+stats warnings --active --json
+stats warnings --follow --after N
+stats explain --pid PID
+stats register --pid PID --run RUN --agent NAME --repo REPO
+```
+
+The server runs only on the local host and does not require the receiver,
+Threadripper, a menu bar or a privileged helper. To roll back the awareness
+surface, stop the viewer and hooks first, then deploy the previous agent binary;
+the Unix socket and checkpoint beside it are private per-user state. Deleting
+that state only loses local warning history, not host telemetry.
+
 ## Observability
 
 `cloudflare.config.ts` enables Workers Logs and Workers traces, each at 10%
@@ -379,8 +414,19 @@ object before and throughout the capture. Read the output with
 ### Watch from outside Threadripper
 
 `.github/workflows/outside-watch.yml` runs [`outside-watch.ts`](../.github/workflows/scripts/outside-watch.ts)
-about every 15 minutes on a GitHub runner, so it still works when Threadripper is down. It reads
-the public crates, npm and PyPI catalogs and the OCI ping, all served from Threadripper. A response
+on a GitHub runner, so it still works when Threadripper is down. Two things start it:
+
+- **Stuff's registry watch**, a cron job on Threadripper, reads the same public endpoints every two
+  minutes and starts this workflow when one fails and again when all recover. See
+  [alert on failed reads](https://github.com/laputa-systems/stuff/blob/main/docs/registry-failover.md#alert-on-failed-reads).
+- **GitHub's schedule** is the only trigger left when Threadripper, its network or its cron is down.
+  It asks for a run every 15 minutes, but GitHub starts them hours apart, so such an outage can go
+  unnoticed for hours (STA-160).
+
+It reads the Stuff overview (`llms.txt`), the public crates, npm and PyPI catalogs, the OCI ping and
+the mirror's `SHA256SUMS`, all served from Threadripper, and checks each body. Keep these endpoints
+and checks in step with the registry watch: a failure that only the registry watch sees opens no
+issue. A response
 marked `x-stuff-served-by: replica` counts as a failure: Cloudflare answered because Threadripper
 did not. When one endpoint fails three times in a row it opens an issue labelled `outside-watch` that names the owner, and that run fails. GitHub
 sends the notifications. Later runs add nothing while the issue is open, and the first healthy run
@@ -693,7 +739,8 @@ producer's own configuration with
 [`restore-registrations.mjs`](../deploy/node/restore-registrations.mjs). Its
 input holds only SHA-256 verifiers (`tokenSha256`, `deployTokenSha256`,
 `ingestTokenSha256`) computed on each producer, so no plaintext token is
-copied to the guest. It
+copied to the guest. It does
+not restore collection profiles or service lifecycles; set those again afterwards. It
 writes `RESET.json` with the restored names and any service left without a
 usable token (`agentctl-node`, `oo-platform`, `oo-tunnel`, the ingest token
 of `stats` and the deploy token of `tansu`). Telemetry before 2026-11-26
@@ -721,7 +768,31 @@ stages only that bundle and its assets, then denies workspace reads.
 the tailnet origin; the rejection paths are covered by `make node-e2e`.
 
 Provision a host through the tailnet origin as on the Worker, with
-`POST /api/v1/admin/hosts` and `{"name": "<label>"}`; the token is shown once.
+`POST /api/v1/admin/hosts` and `{"name": "<label>"}`; the token is shown once. Set or
+change a profile with `PATCH /api/v1/admin/hosts/<id>` and
+`{"collection": {"profile": "economical"}}`, and change the agent's config to match. Register a virtual machine under the machine it runs on with
+`PATCH /api/v1/admin/hosts/<id>` and `{"guestOf": "<machine id>"}`, so the Hosts page does not count
+its hardware twice; [guests](architecture.md#guests) has the rules. Schema version 16 adds that
+field. The release before it ignores the field and lists guests as ordinary hosts.
+
+Schema version 14 adds the profile and the service lifecycle. The release before it
+(`4ec18abadc83`) opens such a database and ignores both: every host goes back to the
+45-second rule, so an economical host reads offline between uploads, and a finite service
+without a health URL reads `missing`. The registrations are still there after rolling
+forward again.
+
+Retire a machine that is gone for good, by ID because names repeat:
+
+```sh
+statsctl hosts --json
+statsctl host retire --host h_... --reason worker-destroyed
+statsctl hosts --retired --json
+```
+
+[Host retirement](architecture.md#host-retirement) says what that keeps and refuses. Schema
+version 15 adds it. Release `4ec18abadc83` opens such a database, lists retired hosts as
+revoked and refuses their tokens. If that release rotates such a token, the token works until
+the newer release runs again, which refuses it.
 `make node-e2e` runs `deploy/deployed-smoke.sh` and the real agent against a
 local instance.
 
@@ -741,10 +812,35 @@ pnpm --dir cloudflare -s statsctl check hosts --hosts threadripper --max-age 2m 
 ```
 
 Exit 7 means at least one expected host is missing, ambiguous, revoked,
-or stale. The check uses the server receipt timestamp, so a dashboard
-snapshot can return HTTP 200 while this check fails. Repeat across two
+retired, or stale. Take a retired host out of the expected list. The check uses the server receipt timestamp, so a dashboard
+snapshot can return HTTP 200 while this check fails. A host with a
+[collection profile](architecture.md#collection-profiles) is judged by its registered
+interval, and can also be `offline`, `awaiting-first-observation` or `unknown`. An explicit
+`--max-age` applies to every host, so leave it out when the list has an economical
+host. A `statsctl` older than the profiles always uses its own age; give it
+`--max-age 8m` for such a host. Repeat across two
 reporting intervals during recovery and verify history for the affected
 range separately.
+
+### What the compute hosts did
+
+These commands answer questions about a service of finite work, here `boxes`. Each answer states its window, units,
+warnings, what each value is (`payload.values`) and what cannot be known (`payload.cannotKnow`).
+Counts are of received events: undelivered work is not included, and on a Boxes host
+`boxes receipts ls` shows what is pending, rejected or expired.
+
+| Question | Command after `statsctl` | What it cannot say |
+| --- | --- | --- |
+| Which hosts are available? | `hosts --json` | Whether a host accepts more work |
+| Which are permanent, economical or ephemeral? | `hosts --json` (`profile`; `default` means none was registered) | |
+| How many workloads ran on each host? | `observe application --service boxes --by host --backend any` | Work that was not delivered; the host ID is a claim |
+| Which succeeded, failed, timed out, were cancelled or lost? | the same with `--by outcome` | Boxes has no `timed_out`: a timeout inside a job is `failed` |
+| How long did they take? | the same with `--by operation` or `--by backend` | The duration of lost work |
+| Where are the bottlenecks? | `hosts --window 24h` (`use.constraints` by `constraintRule`) | Whether the network was one, or what a workload used |
+| Which backend is more efficient? | the same with `--by backend`, then `hosts --window 24h` | Work per CPU-second: no job is accounted for on its own |
+| How does the release compare with the previous one? | the same with `--by release` | Whether both ran the same work |
+| Which instances are missing telemetry? | `hosts --json`, then `--by host` (`hostsWithoutEvents`) | Machines that were never registered |
+| What useful work do I get? | `--by host`, then `hosts --window 24h` | Whether the work was useful |
 
 ## Services and deploy markers
 
@@ -815,9 +911,8 @@ mark with the token; the readback stays on `/api/v1` and needs identity.
 
 Once a service has two markers more than the window apart and its hosts have
 reported across both, the dashboard's Services page and `statsctl verify` compare
-them. The Services page is `#/services`. It groups services by host, with the
-busiest host first and one CPU scale across hosts, so a service on two hosts
-appears under each. A service page is `#/service/NAME`, with
+them. The Services page is `#/services`. It lists each service once, worst first; use on each
+host is under the service's Resources. A service page is `#/service/NAME`, with
 the deployments timeline and the before and after table. A source the service
 lacks (no health URL, no host data in a window) shows as unavailable, never zero.
 
@@ -833,7 +928,9 @@ metric rejects `operation` and `work`; `application.duration` and
 `application.failure` require `operation`; the per-work metrics require
 `operation` and `work`. There are no guardrails and no waiting. It makes one
 read. Exit 0 improved, 5 pending (the after window has not settled; run it
-again) or insufficient-data (a source or counter is unavailable), 6 unchanged
+again), insufficient-data (a source or counter is unavailable) or
+insufficient-coverage (fewer producers reported than
+[expected](integration.md#producer-coverage)), 6 unchanged
 or confounded, 7 regressed. Every output states that resource levels and
 per-work ratios are descriptive, not causal. A per-work ratio is unavailable,
 with the reason, when the operation's counter is incomplete or the service

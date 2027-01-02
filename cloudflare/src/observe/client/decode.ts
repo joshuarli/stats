@@ -5,8 +5,10 @@ import type { OriginalPosition, SymbolicatedFrame } from "../core/stack.ts";
 import { INCIDENT_RULE, MAX_INCIDENT_OPERATIONS, MAX_LABEL_BYTES, MAX_SILENT_PRODUCERS, MAX_SUMMARY_BUCKETS } from "../core/limits.ts";
 import { OCCURRENCE_SOURCES, OPERATION, OUTCOME_CLASSES, type InvocationKind, type Stage, type SummaryTotals } from "../core/model.ts";
 import { OPERATION_IDS } from "../producer/channel.ts";
-import type { FailureShare, IncidentRead, IncidentSource, IncidentState, OperationIncidentState, ProducersState } from "../application/incident-model.ts";
-import { PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, type ExternalProducers } from "../ingest/model.ts";
+import type { FailureShare, IncidentRead, IncidentSource, IncidentState, OperationIncidentState, ProducersState, SilentProducer } from "../application/incident-model.ts";
+import type { ProducerCoverage, ProducerCoverageBasis, ProducerCoverageState } from "../application/producer-coverage.ts";
+import { MAX_WORKLOAD_GROUPS, MAX_WORKLOAD_OUTCOMES, MAX_WORKLOAD_RELEASES, PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, PROVENANCE, type ExternalProducers, type WorkloadGrouping } from "../ingest/model.ts";
+import type { WorkloadMeasures, WorkloadRead } from "../application/workloads.ts";
 
 export interface ObserveHealth extends Health {
   readonly databaseBytes: number;
@@ -538,13 +540,39 @@ export function decodeExternalProducers(value: unknown): ExternalProducers {
   };
 }
 
-const INCIDENT_STATES: readonly IncidentState[] = ["incident", "silent", "cancelling", "unknown", "stopped", "idle", "ok"];
+const INCIDENT_STATES: readonly IncidentState[] = ["incident", "silent", "insufficient-coverage", "cancelling", "unknown", "stopped", "idle", "ok"];
 const OPERATION_INCIDENT_STATES: readonly OperationIncidentState[] = ["failing", "unproven", "cancelling", "insufficient", "clear"];
 const PRODUCERS_STATES: readonly ProducersState[] = ["reporting", "silent", "stopped", "unknown"];
 const INCIDENT_SOURCES: readonly IncidentSource[] = ["frames", "rollups", "mixed"];
 
 function failureShare(fields: Fields, what: string): FailureShare {
   return { events: integer(fields["events"], `${what} events`), failed: integer(fields["failed"], `${what} failed`), cancelled: integer(fields["cancelled"], `${what} cancelled`), share: measure(fields["share"], `${what} share`), cancelledShare: measure(fields["cancelledShare"], `${what} cancelled share`) };
+}
+
+const COVERAGE_STATES: readonly ProducerCoverageState[] = ["sufficient", "insufficient", "unknown"];
+const COVERAGE_BASES: readonly ProducerCoverageBasis[] = ["declared", "previous-window", "recent-lifetimes"];
+
+function silentProducers(value: unknown): SilentProducer[] {
+  return list(value, MAX_SILENT_PRODUCERS, item => {
+    const row = record(item, "silent producer");
+    return { id: text(row["id"], "silent producer id", 64), startedAtMs: integer(row["startedAtMs"], "silent producer start"), lastReportedMs: integer(row["lastReportedMs"], "silent producer last report"), silentMs: integer(row["silentMs"], "silent producer time") };
+  }, "silent producers");
+}
+
+export function decodeProducerCoverage(value: unknown): ProducerCoverage {
+  const fields = record(value, "producer coverage");
+  const missing = record(fields["missing"], "missing producers");
+  return {
+    state: oneOf(fields["state"], COVERAGE_STATES, "producer coverage state"),
+    reason: text(fields["reason"], "producer coverage reason"),
+    fromMs: integer(fields["fromMs"], "producer coverage from"),
+    toMs: integer(fields["toMs"], "producer coverage to"),
+    expected: nullableInteger(fields["expected"], "expected producers"),
+    basis: fields["basis"] === null ? null : oneOf(fields["basis"], COVERAGE_BASES, "producer coverage basis"),
+    reported: integer(fields["reported"], "reported producers"),
+    unframed: integer(fields["unframed"], "unframed producers"),
+    missing: { count: integer(missing["count"], "missing producer count"), unidentified: integer(missing["unidentified"], "unidentified producers"), producers: silentProducers(missing["producers"]) }
+  };
 }
 
 export function decodeIncident(value: unknown): IncidentRead {
@@ -588,11 +616,9 @@ export function decodeIncident(value: unknown): IncidentRead {
       stopped: integer(producers["stopped"], "stopped producers"),
       silentCount: integer(producers["silentCount"], "silent producer count"),
       expected: nullableInteger(producers["expected"], "incident producers expected"),
-      silent: list(producers["silent"], MAX_SILENT_PRODUCERS, item => {
-        const row = record(item, "silent producer");
-        return { id: text(row["id"], "silent producer id", 64), startedAtMs: integer(row["startedAtMs"], "silent producer start"), lastReportedMs: integer(row["lastReportedMs"], "silent producer last report"), silentMs: integer(row["silentMs"], "silent producer time") };
-      }, "silent producers")
+      silent: silentProducers(producers["silent"])
     },
+    coverage: fields["coverage"] == null ? null : decodeProducerCoverage(fields["coverage"]),
     gaps: list(fields["gaps"], 8, item => text(item, "incident gap"), "incident gaps"),
     notDetected: text(fields["notDetected"], "incident blind spot")
   };
@@ -647,5 +673,46 @@ export function decodeExternalOperations(value: unknown): ExternalOperationsWind
       };
     }, "external operations"),
     ...(fields["frames"] === undefined ? {} : { frames: frameCoverage(fields["frames"]) })
+  };
+}
+
+function workloadMeasures(value: unknown): WorkloadMeasures {
+  const fields = record(value, "workload measures");
+  const durations = record(fields["durations"], "workload durations");
+  return {
+    events: integer(fields["events"], "workload events"),
+    ok: integer(fields["ok"], "workload successes"),
+    outcomes: list(fields["outcomes"], MAX_WORKLOAD_OUTCOMES, item => {
+      const row = record(item, "workload outcome");
+      return { outcome: text(row["outcome"], "workload outcome", 32), events: integer(row["events"], "workload outcome events") };
+    }, "workload outcomes"),
+    moreOutcomes: fields["moreOutcomes"] === true,
+    durations: {
+      known: integer(durations["known"], "known durations"), unknown: integer(durations["unknown"], "unknown durations"),
+      medianMs: nullableInteger(durations["medianMs"], "median duration"), p95Ms: nullableInteger(durations["p95Ms"], "p95 duration"), maxMs: nullableInteger(durations["maxMs"], "longest duration")
+    },
+    firstAtMs: integer(fields["firstAtMs"], "first workload"),
+    lastAtMs: integer(fields["lastAtMs"], "last workload"),
+    lastReceivedAtMs: integer(fields["lastReceivedAtMs"], "last workload receipt")
+  };
+}
+
+export function decodeWorkloads(value: unknown, by: WorkloadGrouping): WorkloadRead {
+  const fields = record(value, "workloads");
+  if (fields["by"] !== by || fields["provenance"] !== PROVENANCE) fail("workload grouping");
+  return {
+    provenance: PROVENANCE, by,
+    fromMs: integer(fields["fromMs"], "workloads from"),
+    toMs: integer(fields["toMs"], "workloads to"),
+    requestedFromMs: integer(fields["requestedFromMs"], "workloads requested from"),
+    sampled: fields["sampled"] === true,
+    totals: fields["totals"] === null ? null : workloadMeasures(fields["totals"]),
+    groups: list(fields["groups"], MAX_WORKLOAD_GROUPS, item => ({ key: nullableText(record(item, "workload group")["key"], "workload group key", 128), ...workloadMeasures(item) }), "workload groups"),
+    groupCount: integer(fields["groupCount"], "workload group count"),
+    releases: list(fields["releases"], MAX_WORKLOAD_RELEASES, item => {
+      const row = record(item, "workload release");
+      return { release: text(row["release"], "workload release", 64), events: integer(row["events"], "workload release events") };
+    }, "workload releases"),
+    releaseCount: integer(fields["releaseCount"], "workload release count")
   };
 }

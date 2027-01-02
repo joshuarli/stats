@@ -7,7 +7,7 @@ use backoff::backoff_delay;
 use frames::{FrameAccumulator, SamplingState, SUCCESS_OUTCOME};
 use h12tiny_client_sync::http::{header, HeaderValue, Method, Request, Uri};
 use h12tiny_client_sync::{Client, ClientTlsConfigBuilder};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fmt;
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -17,11 +17,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub use frames::trace_sampled;
 pub use trace_context::{format_traceparent, parse_traceparent, sampled_trace_flags, trace_flags_sampled, TraceParent};
 pub use wire::{MAX_BATCH_BYTES, MAX_EVENTS};
-use wire::{decode_ack, encode_batch, WireBatch, WireDelivery, WireError, WireEvent, WireProducer, WireTrace, MAX_ACK_BYTES};
+use wire::{decode_ack, encode_batch, WireBatch, WireDelivery, WireError, WireEvent, WireFrame, WireProducer, WireTrace, MAX_ACK_BYTES};
 
 const MAX_DURATION_MS: u64 = 86_400_000;
 const MAX_WORK_VALUE: u64 = 1_000_000_000_000;
 const MAX_WORK_MEASUREMENTS: usize = 16;
+/// The receiver takes times after now less the retention and up to the skew ahead of now.
+const RETENTION_MS: u64 = 7 * 86_400_000;
+const MAX_FUTURE_SKEW_MS: u64 = 300_000;
 const CONTENT_TYPE: &str = "application/json";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -421,7 +424,7 @@ impl Producer {
         let Some(inner) = &self.inner else { return };
         let now = inner.now_ms();
         let root_sampled = event.trace.as_ref().and_then(|trace| trace.sampled);
-        let Some(mut wire) = normalize(event, &inner.config) else {
+        let Some(mut wire) = normalize(event, &inner.config, now) else {
             inner.dropped.fetch_add(1, Ordering::Relaxed);
             {
                 let mut state = inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -558,13 +561,15 @@ impl Producer {
         flushed.and(joined)
     }
 
+    /// Uses `token` from the next request on, without the line break or spaces around it. An empty one, as from a file that is just being written, changes nothing.
     pub fn replace_token(&self, token: String) -> bool {
         let Some(inner) = &self.inner else { return false };
+        let token = token.trim();
         let mut current = inner.token.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if *current == token {
+        if token.is_empty() || *current == token {
             return false;
         }
-        *current = token;
+        *current = token.to_owned();
         true
     }
 
@@ -662,7 +667,15 @@ fn run(inner: Arc<Inner>) {
             }
         };
         if !batch.events.is_empty() || batch.intervals.as_ref().is_some_and(|frames| !frames.is_empty()) {
-            if let Err(error) = send_batch(&client, &inner, &config, &batch) {
+            let mut parts = vec![batch];
+            while let Some(mut batch) = parts.pop() {
+                let Err(error) = send_batch(&client, &inner, &config, &batch) else { continue };
+                if error == "http_409" {
+                    if let Some(rest) = split_batch(&mut batch) {
+                        parts.extend([rest, batch]);
+                        continue;
+                    }
+                }
                 let event_count = batch.events.len() as u64;
                 inner.dropped.fetch_add(event_count, Ordering::Relaxed);
                 if event_count > 0 {
@@ -678,9 +691,17 @@ fn run(inner: Arc<Inner>) {
     }
 }
 
+/// The receiver refuses a whole batch for one time outside its window or one event id that appears twice. So what it would refuse never shares a
+/// batch with what it takes, and an event recorded again waits for the next batch, where it counts as a duplicate.
 fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
-    let mut events = Vec::new();
-    let mut frames = Vec::new();
+    let mut events: Vec<WireEvent> = Vec::new();
+    let mut frames: Vec<WireFrame> = Vec::new();
+    let mut event_ids = HashSet::new();
+    let at_ms = inner.now_ms();
+    let latest_ms = at_ms.saturating_add(MAX_FUTURE_SKEW_MS);
+    let timely = |ms: u64| ms > at_ms.saturating_sub(RETENTION_MS) && ms <= latest_ms;
+    let mut batch_timely = None;
+    let mut shares = |item_timely: bool| *batch_timely.get_or_insert(item_timely) == item_timely;
     let mut size: usize = 13 + WireProducer::body_bytes(); // {"events":[]} and the producer field
     if inner.config.frames {
         while let Some(front) = state.frame_queue.front() {
@@ -690,6 +711,9 @@ fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
                     state.frame_queue.pop_front();
                     continue;
                 }
+                break;
+            }
+            if !shares(timely(front.frame.to_ms) && inner.started_at_ms <= latest_ms) {
                 break;
             }
             size += added;
@@ -723,6 +747,9 @@ fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
             }
             break;
         }
+        if !shares(timely(front.event.at_ms)) || !event_ids.insert(front.event.event_id.clone()) {
+            break;
+        }
         size += added;
         let queued = if pick_success { state.success_queue.pop_front() } else { state.failure_queue.pop_front() }.unwrap();
         events.push(queued.event);
@@ -734,12 +761,13 @@ fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
     let accepted = inner.accepted.load(Ordering::Relaxed);
     let dropped = inner.dropped.load(Ordering::Relaxed);
     let sampled_out = state.frames.totals.sampled_out;
-    let at_ms = inner.now_ms();
     for event in &mut events {
         if let Some(delivery) = &mut event.delivery {
             delivery.accepted = accepted;
             delivery.dropped = dropped;
             delivery.queued = queued;
+            // The receiver refuses a snapshot from before its own start, which a clock set back would give; the lifetime then began no later than now.
+            delivery.started_at_ms = inner.started_at_ms.min(at_ms);
             delivery.at_ms = at_ms;
             delivery.sampled_out = if inner.sampling_enabled { Some(sampled_out) } else { None };
         }
@@ -747,8 +775,20 @@ fn take_batch(state: &mut State, inner: &Inner) -> WireBatch {
     WireBatch { events, intervals: if frames.is_empty() { None } else { Some(frames) }, producer: Some(WireProducer::current()) }
 }
 
+/// A conflict stores nothing of its batch and does not say which item it was, so the batch goes out again in two parts until that item is alone.
+fn split_batch(batch: &mut WireBatch) -> Option<WireBatch> {
+    let frames = batch.intervals.as_ref().map_or(0, Vec::len);
+    if batch.events.len() + frames < 2 {
+        return None;
+    }
+    let (events_kept, frames_kept) = if batch.events.is_empty() || frames == 0 { (batch.events.len().div_ceil(2), frames.div_ceil(2)) } else { (0, frames) };
+    let intervals = batch.intervals.as_mut().map(|frames| frames.split_off(frames_kept)).filter(|frames| !frames.is_empty());
+    Some(WireBatch { events: batch.events.split_off(events_kept), intervals, producer: batch.producer.clone() })
+}
+
 fn send_batch(client: &Client, inner: &Inner, config: &Config, batch: &WireBatch) -> Result<(), String> {
     let body = encode_batch(batch)?;
+    let sent = (batch.events.len() + batch.intervals.as_ref().map_or(0, Vec::len)) as u64;
     for attempt in 0..=config.max_retries {
         let used = inner.token();
         let mut authorization = HeaderValue::try_from(format!("Bearer {used}")).map_err(|_| "token is not a header value".to_owned())?;
@@ -776,7 +816,7 @@ fn send_batch(client: &Client, inner: &Inner, config: &Config, batch: &WireBatch
         let status = response.status().as_u16();
         if (200..=299).contains(&status) {
             let body = read_bounded(response.body_mut(), started + config.timeout, MAX_ACK_BYTES).unwrap_or_default();
-            if let Some(ack) = decode_ack(&body) {
+            if let Some(ack) = decode_ack(&body).filter(|ack| ack.accepted.checked_add(ack.duplicate) == Some(sent)) {
                 inner.sent.fetch_add(ack.accepted, Ordering::Relaxed);
                 inner.duplicates.fetch_add(ack.duplicate, Ordering::Relaxed);
                 inner.batches.fetch_add(1, Ordering::Relaxed);
@@ -841,9 +881,9 @@ fn read_bounded(body: &mut h12tiny_client_sync::ResponseBody, deadline: Instant,
     }
 }
 
-fn normalize(event: OperationEvent, config: &Config) -> Option<WireEvent> {
+fn normalize(event: OperationEvent, config: &Config, now_ms: u64) -> Option<WireEvent> {
     let event_id = event.event_id.unwrap_or_else(default_event_id);
-    let at_ms = event.at_ms.unwrap_or_else(now_ms);
+    let at_ms = event.at_ms.unwrap_or(now_ms);
     if !valid_event_id(&event_id) || !valid_operation(&event.operation) || !valid_outcome(&event.outcome) {
         return None;
     }

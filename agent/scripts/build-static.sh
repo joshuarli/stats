@@ -13,6 +13,12 @@ RUSTUP_SHA256_aarch64=956deacdc27ab82ae7ac821d5d3e9e95e4795d476d17efe99743bb8531
 repo=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 agent="$repo/agent"
 dist="$agent/dist"
+for arch in "$@"; do
+  case "$arch" in
+    x86_64|aarch64) ;;
+    *) echo "usage: build-static.sh [x86_64|aarch64]..." >&2; exit 2 ;;
+  esac
+done
 cache="$repo/.work/llvm-agent-build"
 
 command -v docker >/dev/null || {
@@ -31,8 +37,8 @@ test -n "$channel"
 mkdir -p "$dist" "$cache"
 : > "$dist/SHA256SUMS"
 
-for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
-  arch=${target%%-*}
+for arch in ${*:-x86_64 aarch64}; do
+  target=$arch-unknown-linux-musl
   package="clang+llvm-$LLVM_VERSION-$arch-linux-musl"
   archive="$cache/$package.tar.xz"
   case "$arch" in
@@ -57,13 +63,17 @@ for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
   fi
 
   image="stats-agent-build:$arch"
-  docker build --quiet --platform "linux/$arch" \
+  build_log="$cache/docker-build-$arch.log"
+  if ! docker build --platform "linux/$arch" \
     --build-arg "ALPINE_IMAGE=$ALPINE_IMAGE" \
     --build-arg "RUSTUP_VERSION=$RUSTUP_VERSION" \
     --build-arg "RUSTUP_SHA256=$rustup_sha256" \
     --build-arg "RUST_CHANNEL=$channel" \
     --build-arg "RUST_TARGET=$target" \
-    -t "$image" "$agent/build" >/dev/null
+    -t "$image" "$agent/build" >"$build_log" 2>&1; then
+    cat "$build_log" >&2
+    exit 1
+  fi
 
   mkdir -p "$cache/cargo-$arch" "$cache/target-$arch"
   docker run --rm --platform "linux/$arch" \

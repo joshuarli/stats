@@ -14,6 +14,7 @@ import { maintenanceState } from "../../core/export/snapshot.ts";
 import { APPLICATION_SNAPSHOT_POLICY } from "../application/schema.ts";
 import type { IncidentRead } from "../application/incident-model.ts";
 import type { ApplicationSummaryRead, ApplicationTelemetry } from "../application/telemetry.ts";
+import type { WorkloadQuery, WorkloadRead } from "../application/workloads.ts";
 
 export interface ObserveEnv {
   readonly STORE: DurableObjectNamespace<ObservationStore>;
@@ -93,6 +94,7 @@ export class ObservationStore extends DurableObject<ObserveEnv> implements Obser
   async externalProducers(service: string): Promise<ExternalProducers> { return this.service.externalProducers(service); }
   async incident(service: string): Promise<IncidentRead> { return this.service.incident(service); }
   async externalOperations(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ExternalOperationsWindow> { return this.service.externalOperations(service, filter); }
+  async workloads(service: string, query: WorkloadQuery): Promise<WorkloadRead> { return this.service.workloads(service, query); }
   async applicationTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationTelemetry> { return this.service.applicationTelemetry(service, filter); }
   async platformTelemetry(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<PlatformTelemetry> { return this.service.platformTelemetry(service, filter); }
   async applicationSummary(service: string, filter: Pick<ExternalFilter, "fromMs" | "toMs">): Promise<ApplicationSummaryRead> { return this.service.applicationSummary(service, filter); }

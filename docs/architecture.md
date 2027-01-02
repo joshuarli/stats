@@ -90,6 +90,100 @@ process restart within a boot continues the sequence without a state file.
 `sampleIntervalMs` has a 15,000 ms minimum, which matches the raw history step
 and keeps `seq` unique.
 
+## Collection profiles
+
+A host's registration may hold a collection profile. `cloudflare/src/collection.ts`
+defines the profiles, their bounds and the freshness rule;
+`fixtures/collection/settings.json` holds the receiver and the agent to the same
+numbers.
+
+| Profile | Sample | Upload | Request timeout | Queue | Stale after | Offline after |
+| --- | --- | --- | --- | --- | --- | --- |
+| `persistent` | 15 s | 30 s | 10 s | 16 | 45 s | 105 s |
+| `economical` | 60 s | 300 s | 10 s | 120 | 450 s | 1,050 s |
+| `ephemeral` | 15 s | 20 s | 5 s | 64 | 35 s | 75 s |
+
+`POST /api/v1/admin/hosts` takes an optional
+`collection: { profile, sampleIntervalMs?, uploadIntervalMs?, requestTimeoutMs?, maxQueueSamples?, families? }`,
+and `PATCH /api/v1/admin/hosts/:id` with `{ "collection": ... }` sets it, or clears
+it with `null`. The upload interval must exceed the sample interval by 5 s, and the
+queue must hold one upload interval. The answer and `GET /api/v1/hosts` carry the
+resolved settings.
+
+A host without a profile keeps every earlier rule and response: online for 45 s
+after a receipt, and no `collection`, `freshness` or `staleAfterMs` field. A host
+with one is judged by the receiver's clock only. It is stale after its upload
+interval plus a tolerance (the largest of 15 s, one sample interval and half an upload
+interval, at most 5 minutes) and offline after three upload intervals plus that tolerance.
+`freshness.state` is `reporting`, `stale`, `offline`, `awaiting-first-observation`,
+or `unknown`: an overdue host whose newest upload was refused, for example because its
+clock is too far off, or a revoked host. `online` is true only while it is reporting.
+
+The registration decides, not the upload. An agent that runs at another pace is
+still judged by the registered interval: one that uploads less often reads stale
+between uploads, one that uploads more often stays reporting. `observedSampleIntervalMs`,
+the median of recent samples, shows the difference, and `statsctl check hosts`
+warns `cadence_mismatch`.
+
+History uses the larger of the storage tier's step and the host's sample interval.
+Coverage is counted against that interval, so one sample a minute is full coverage for
+an economical host, and a wider gap stays a gap. After a profile change the new
+interval applies to the whole window, while stored rollups keep the coverage they were
+written with. A window that spans the change can therefore show too little coverage, or
+gaps, on one side of it.
+
+## Guests
+
+A virtual machine registered as a host shares its machine's hardware. `PATCH /api/v1/admin/hosts/:id`
+with `{ "guestOf": "<host id>" }` records the machine it runs on, and `null` clears it; a
+request carries `collection` or `guestOf`, not both. The machine must be registered, not
+retired and not a guest itself, and a host with guests cannot become one. Hosts and
+`GET /api/v1/hosts` carry `guestOf` when it is set. Purging the machine clears it. The Hosts page folds
+guests under their machine and leaves them out of the totals; freshness, history and
+`statsctl` treat them like any other host.
+
+## Host retirement
+
+A registration is one machine's life. A reboot keeps it; a new machine gets a new
+registration, also when it reuses a name, so the host ID is the identity.
+
+`POST /api/v1/admin/hosts/:id/retire` with `{ "reason": ... }` (1 to 200 printable
+characters) ends it. It needs the same authorization as the other host administration, so
+a host's own token cannot retire it, and Stats never retires a host by itself, however long
+it is silent.
+
+- The token is refused from then on. Uploads still queued on the host are lost, so retire
+  it after its last upload.
+- The host leaves `GET /api/v1/hosts`, which then carries `retiredHosts`, the number it
+  leaves out. `GET /api/v1/hosts/retired?name=&limit=&before=` pages the retired ones,
+  newest first, up to 500 at a time; `next` is the `before` of the next page.
+- `GET /api/v1/hosts/:id` and the host's latest, system and history reads keep working.
+- Retirement is final. Rotating the token or changing the profile answers `409`. A
+  repeated retirement answers the first time and reason, so it is safe to retry.
+- A service keeps a retired host it already lists and cannot gain one. Retired hosts do not
+  count towards its 64, but the whole list holds at most 200, which fits one 8 KiB update.
+  At 200, drop hosts that retired more than 7 days ago: their events have expired. A deploy
+  marker cannot name a retired host.
+
+### Host use
+
+`GET /api/v1/hosts/:id/usage?fromMs=&toMs=` summarizes one host over a window: mean and peak
+of CPU, memory, pressure, and its busiest disk, filesystem and network interface. It reads every stored
+rollup, minutes for up to a day and hours for more, because `/history` leaves points out to fit a
+chart. `coveredMs` of `expectedMs` says how much samples cover while the host was registered and
+not retired. A level that no sample carried is null and listed in `unavailable`. These are the
+whole machine's levels, never one workload's.
+
+### Reconciling registrations
+
+A controller reconciles after a crash or a lost answer by reading `GET /api/v1/hosts` and
+retiring each of its own hosts that its records do not hold as running. That includes a
+registration whose creation answer it never received.
+
+A retired host's samples and rollups expire by the same windows as any other host's. What
+stays is its registration, its last system facts and its history version, under 1 KB in
+total, until someone purges it.
+
 ## Worker
 
 The Cloudflare Worker and Node use the shared HTTP handler. Provider
@@ -184,7 +278,8 @@ Authorization boundaries:
   That route never checks gateway or Tailscale identity, like ingest.
 
 Revocation keeps the host row, verifier, and telemetry, so history stays
-readable. Purge deletes the host row, raw samples, and rollups in one
+readable. Rotating the token undoes it, while [retirement](#host-retirement) is final. Purge
+deletes the host row, raw samples, and rollups in one
 transaction.
 
 Responses carry a self-only CSP, `frame-ancestors 'none'`, `nosniff`, and
@@ -517,7 +612,7 @@ it plugs into the handler:
   cost 18 to 243 ms of CPU per history frame against 0.2 to 6 ms at quality 5
   for a frame 13 to 23 percent smaller. Caddy does not compress, so
   `src/node/assets.ts` negotiates the coding for text assets (HTML,
-  JavaScript, CSS, JSON, source maps, Markdown, text and SVG) with the history
+  JavaScript, CSS, JSON, source maps, Markdown, text and SVG) with the API
   rule and marks them `Vary: Accept-Encoding`; images are sent as stored.
 
 Features that read Cloudflare are off. The project registry is empty, so
@@ -542,14 +637,15 @@ API on either target, so adding one needs no redeploy. The code is
 service identity, credentials, health, telemetry, rollback, and correlation is
 [the integration contract](integration.md).
 
-`POST /api/v1/admin/services` takes `{ name, hostIds, healthUrl, unit? }`
+`POST /api/v1/admin/services` takes `{ name, hostIds, healthUrl, unit?, lifecycle? }`
 as `application/json`, at most 8 KiB, and needs the target's human auth:
 
 | Field | Rule |
 | --- | --- |
 | `name` | The project id charset: `^[a-z][a-z0-9-]{0,31}$`. A taken name answers `409 conflict`. |
-| `hostIds` | 1 to 64 distinct ids of existing, non-revoked hosts, stored sorted. |
-| `healthUrl` | Required. See the [health contract](integration.md#4-health-semantics) for URL and response rules. |
+| `hostIds` | 1 to 64 distinct ids of existing hosts that are neither revoked nor [retired](#host-retirement), stored sorted. |
+| `lifecycle` | Optional: `continuous` (the default) or `finite`, for work that runs to an end. See [finite services](integration.md#finite-services). |
+| `healthUrl` | Required for a continuous service. See the [health contract](integration.md#4-health-semantics) for URL and response rules. |
 | `unit` | Optional. A systemd unit or container name: `^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$`. |
 
 It answers `201` with the service, `deployToken`, and `ingestToken`. Both
@@ -559,8 +655,8 @@ back. `POST /api/v1/admin/services/:name/rotate` returns `{ "name", "deployToken
 `POST /api/v1/admin/services/:name/token/rotate` returns `{ "name", "ingestToken" }`;
 `DELETE /api/v1/admin/services/:name` removes the service, both verifiers, and
 its markers. `PATCH /api/v1/admin/services/:name` takes `application/json` with any of
-`hostIds`, `healthUrl` and `unit` under the creation rules; `null` clears
-`unit`, while `healthUrl` cannot be cleared. Omitted fields keep their stored
+`hostIds`, `healthUrl`, `unit` and `lifecycle` under the creation rules; `null` clears
+`unit`, and `healthUrl` of a finite service only. Omitted fields keep their stored
 values. Credentials and markers are unchanged. `statsctl service update` sends
 this request. Each token authenticates only its own route.
 `GET /api/v1/services` answers `{ "services": [...] }`, and
@@ -621,7 +717,7 @@ any write:
 | Body over 8 KiB, declared or streamed | `413 too_large` |
 | Unknown service, or a token that is not the service's | `401 unauthorized`; the two are indistinguishable |
 | Bad JSON, an unknown key, or a field outside its rule | `400 invalid_request` |
-| A host outside the service, or unknown or revoked | `400 invalid_request` |
+| A host outside the service, or unknown, revoked or retired | `400 invalid_request` |
 
 The body is `{ markerId, version, message?, hostIds, atMs? }`:
 
@@ -709,7 +805,9 @@ project `DeploymentComparison` (invocation counts are `null` and
   on each side and retain the existing event cap. Missing checkpoints, legacy
   events and unaccounted sequences keep completeness `unproven`, or
   `gaps-observed` when an up bucket has no events. Completeness covers reported
-  producer sessions. It cannot discover a producer that never reported.
+  producer sessions. It cannot discover a producer that never reported;
+- `producerCoverage`, the [expected, reported and missing producers](integration.md#producer-coverage)
+  of each window.
 
 Resource metrics are levels, each the mean of five-minute buckets in the
 window, and a bucket counts only when every compared host reported at least
@@ -773,8 +871,9 @@ One Durable Object per installation holds the host tables below and the project
 tables in [Cloudflare projects](#cloudflare-projects), created with
 `CREATE TABLE IF NOT EXISTS` in `src/core/installation/schema.ts`:
 
-- `hosts`: credentials, revocation, last receipt, and the rate-limit window.
-- `host_history_versions`: a per-host version advanced by ingest and retention,
+- `hosts`: credentials, revocation, retirement (schema version 15), the machine a guest runs on (schema version 16), last receipt, and the
+  rate-limit window.
+- `host_history_versions`: a per-host version advanced by ingest and when retention removes rows of that host,
   used for history ETags.
 - `host_system`: the latest `system` object per host and when it arrived.
 - `samples`: raw samples for 48 hours, unique on `(hostId, bootId, seq)`. The
@@ -853,10 +952,12 @@ descriptor, then little-endian numeric columns. Cloudflare's edge does not
 compress custom content types, so the Worker compresses the frame itself: it
 sets `Content-Encoding` to `br` when the request's `Accept-Encoding` allows it
 (quality above zero, `*` included), else `gzip`, else leaves the body as is, and
-adds `Vary: Accept-Encoding` to every `200` and `304` on a history route. The
+adds `Vary: Accept-Encoding` to every `200` and `304`. The same rule covers
+JSON reads of hosts, projects, services and observations. Responses to writes are never
+compressed, because some carry a new token. The
 Worker hands the runtime an uncompressed body with the header and the runtime
 compresses on the wire (`encodeBody: "automatic"`, the default). Errors on
-these routes stay uncompressed JSON. The security headers and
+API routes stay uncompressed JSON. The security headers and
 `Cache-Control: no-store` apply as to every API response.
 
 Header: ASCII `STC1`; version `1` and flags `0` (u16 each); descriptor length
@@ -1156,14 +1257,15 @@ minutes to match the collector cron, while the manual Refresh button is immediat
 for hosts, `#/projects`, `#/host/:hostId`, `#/project/:projectId`, `#/services`,
 and `#/service/:name`. When `projectSource` is `services`, the primary
 navigation has no Projects entry: `#/projects` and `#/project/:id` redirect to
-`#/services` and `#/service/:id`, the services list shows an uptime bar strip,
-window-mean CPU and latest memory with Hosts-style sparklines per service, and
-marks a service "never idle" when its CPU stayed at or above 0.2 cores for the
-whole window (at least ten points), and a service page has Overview, Resources
+`#/services` and `#/service/:id`, the services list orders services worst first with their probe time, work, results,
+time and last deployment, and a service page has Overview, Resources
 (health bars, then per-host cgroup CPU, memory and disk I/O), Deployments (release facts, marker
-comparison, application work and open issues), Errors, Requests and Signals.
+comparison, application work and open issues), Errors and Signals. Overview reads the
+window's summary, then at most the newest events of that same window from `/external`, and
+says how many of the window's events it holds. Its headline figures come from the summary; the plot, the
+result chips and the operations table describe only the loaded events.
 A host page whose agent reports cgroup services lists them with their CPU,
-memory and I/O before the host charts. The
+memory and I/O after the host charts. The
 browser never sees a host token or an operator secret. Each route is its own lazy chunk. Chart code (uPlot) loads only when a chart
 renders: the projects overview fetches it when a row first expands its trends,
 and the project page fetches its errors, requests, trace, and modal views when a
@@ -1203,12 +1305,13 @@ does not display other routes' traces as evidence. Non-observed projects and
 ledger items without a route identity have no such navigation.
 
 Each summary tile shows its latest value, where that value sits between the
-metric's elevated and critical limits, and a zero-based trend in the hue of its
-resource group; a tile past a limit gets a status-coloured edge and tint, and
-the host's eight tiles share one row. The fleet table carries the status dot,
-OS and kernel, CPU model, cores and threads under CPU, disk used of total, and
-health-coloured sparklines for CPU, memory, load, and disk space, with disk
-read/write and network in/out drawn as mirrored pairs. Pressure panels share
+metric's elevated and critical limits, and its peak; a tile past a limit gets a status-coloured edge and tint, and
+the host's eight tiles share one row. The Hosts table draws every reporting host in
+absolute units on one scale per column: CPU in cores with load beneath it, GPU
+busy time as a share of that host's own GPU, memory in bytes, disk
+read/write and network in/out as mirrored pairs, then free disk space. The shaded part of a CPU or
+memory cell is that host's own capacity. A host that is not reporting is listed below the
+table without a graph. Search, status filters and paging appear with more than ten hosts. Pressure panels share
 one control for the kernel's 10 s, 1 min, or 5 min PSI average and show the
 coverage-weighted mean and peak for the visible range. Chart cards are laid out in aligned
 two-column rows so both cards in a row start at the same top edge; the host's

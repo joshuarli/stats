@@ -81,7 +81,7 @@ export async function runWorkload(stack: Stack, credentials: Credentials, origin
   });
   if (acknowledged.length > 0) { ledger.acknowledgedWrites++; ledger.history.samples = acknowledged.map(sample => ({ host: host.hostId, boot: source.bootId, sample })); }
   if (!await call(INGEST_PATH, ingest, 200, b => ack(b, 0, seqs.length))) ledger.duplicateMismatches++;
-  let historyBytes = new Uint8Array();
+  let historyBytes: Uint8Array = new Uint8Array();
   const historyPath = `/api/v1/hosts/${host.hostId}/history?from=${now - 600}&to=${now}&kind=summary`;
   const historyOk = await call(historyPath, { headers: { ...stack.headers, "accept-encoding": "identity" } }, 200, b => { historyBytes = b; const phase = compareHistory(b, host.hostId, expectedHistory(acknowledged), "before"); ledger.history.phases.push(phase); return phase.missing === 0 && phase.mismatched === 0; });
   if (acknowledged.length > 0) historyOk ? ledger.readbackVerified++ : ledger.lostWrites++;

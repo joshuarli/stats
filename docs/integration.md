@@ -8,7 +8,7 @@ The producer versions this contract targets are listed at the end.
 
 To onboard a service or investigate one from this evidence, follow the `stats` agent skill
 ([`.agents/skills/stats/SKILL.md`](../.agents/skills/stats/SKILL.md)). `statsctl init --service NAME
---language typescript|rust` prints its onboarding steps, and the skill records the local verification loop.
+--language typescript|rust|xsh` prints its onboarding steps, and the skill records the local verification loop.
 
 ## 1. Service identity
 
@@ -18,14 +18,15 @@ operator reads. Its name is the path parameter in
 
 - A service name matches `^[a-z][a-z0-9-]{0,31}$`.
 - Create a service with `POST /api/v1/admin/services` and
-  `{ name, hostIds, healthUrl, unit?, expectedProducers? }`. The `201` response carries the
+  `{ name, hostIds, healthUrl, unit?, expectedProducers?, lifecycle? }`. The `201` response carries the
   service plus `deployToken` and `ingestToken` exactly once. Optional
-  `expectedProducers` is an integer from 1 to 256, the expected producer
-  instances (lifetimes) for silence suppression; `statsctl service create` and
+  `expectedProducers` is an integer from 1 to 256, the number of producer
+  instances that should be reporting. Fewer is [insufficient coverage](#producer-coverage),
+  and at least that many suppresses silence; `statsctl service create` and
   `service update` set it with `--expected-producers N`, and `none` or `null` clears it.
 - `GET /api/v1/services` and `GET /api/v1/services/:name` return
-  `{ name, hostIds, healthUrl, unit, expectedProducers?, createdAtMs }` and never a token.
-  `expectedProducers` is omitted when unset, so behavior stays as before.
+  `{ name, hostIds, healthUrl, unit, expectedProducers?, lifecycle?, createdAtMs }` and never a token.
+  `lifecycle` appears only as `finite`. `expectedProducers` is omitted when unset, so behavior stays as before.
   Both may also carry `latestDeployment`, the newest retained deployment
   summary with the same `{ status: "none" | "unavailable" | "available", ... }`
   shape as project lists. It is optional for compatibility; absence means the
@@ -36,12 +37,31 @@ operator reads. Its name is the path parameter in
 - A service is not a Stats host and not a Cloudflare project. It may share a
   name with either, but the identities are separate.
 
+### Finite services
+
+A service is `continuous` unless its registration says `lifecycle: "finite"`
+(`statsctl service create` or `service update --lifecycle finite`). Use `finite` for work that
+runs to an end, such as a command or a job.
+
+- It needs no `healthUrl`. Without one it is not probed and its health reads `unprobed`.
+  `service update --health-url none` clears the URL. Going back to `continuous` needs one.
+- It cannot have `expectedProducers`, and its incident state is never `silent` or
+  `insufficient-coverage`. An incident in what it did send still counts.
+- `statsctl service check` needs no probe result or marker for it and exits 0 unless there is an
+  incident or a down probe. Its `payload.completeness` says that Stats sees only what
+  was sent: whether every run finished must come from the run's own receipts.
+
+The Cloudflare and OpenOrange adapters do not pass the registration to the incident read, so its
+state can still say `silent` there; `service check` does not fail a finite service for it.
+
 ## 2. Host identity
 
 A service's `hostIds` are registered agent hosts. Each is `h_` followed by 32
 lowercase hex digits. They are stored sorted, contain 1 to 64 distinct ids, and
-must be existing, non-revoked hosts when the service is created or a marker is
-recorded.
+must be existing hosts, neither revoked nor retired, when the service is created or a marker is
+recorded. A service keeps a host that is
+[retired](architecture.md#host-retirement) later, so past events still join its history. Retired
+hosts do not count towards the 64, and the whole list holds at most 200.
 
 - A deploy marker's `hostIds` is a non-empty subset of the service's hosts.
 - The deploy credential file's `hostIds` is the default marker host set.
@@ -79,7 +99,7 @@ software. Use the same string for both.
 
 ## 4. Health semantics
 
-Every service registers `healthUrl`. It is an HTTPS URL, or HTTP on a `.ts.net`
+Every continuous service registers `healthUrl`; a [finite](#finite-services) one may. It is an HTTPS URL, or HTTP on a `.ts.net`
 host or loopback address. It has no credentials or fragment and is at most
 2048 characters. Existing services without a URL report `missing`.
 
@@ -112,7 +132,7 @@ The service list, service inspect, service check, and dashboard expose it.
 Each five-minute bucket stores `probe.health.up` as 1 only if all probes were
 ok or degraded, `probe.health.ms` as the maximum latency, and
 `probe.health.degraded` as 1 if any probe was degraded. A missing URL fails
-service inspect and service check. Service check also requires a deployment
+service inspect and service check of a continuous service. Service check also requires a deployment
 marker, and exits 7 for an ongoing incident and 5 for a silent producer, an
 unknown state caused by an unproven operation, or a pending probe or marker
 ([incident state](#9-deployment-to-observation-correlation)). Health requests carry no credentials.
@@ -128,8 +148,8 @@ The body is `{ "events": [...], "producer": {...}, "intervals": [...] }`. `event
 holds 0 to 128 events; it may be empty only when `intervals` is present.
 `producer` is optional and is exactly `{ name, version }`: the producer package that built
 the batch. `name` matches `^[A-Za-z@][A-Za-z0-9@._/-]{0,63}$` and `version` matches
-`^[0-9][A-Za-z0-9._+-]{0,63}$`. Both shipped producers send it with their own package name
-(`@stats/producer` or `stats-producer`) and version from 0.4.0. A frame's `producer` (5a) is
+`^[0-9][A-Za-z0-9._+-]{0,63}$`. The shipped producers send it with their own package name:
+`@stats/producer` and `stats-producer` from version 0.4.0, and `stats-xsh` from its first. A frame's `producer` (5a) is
 a different thing: it identifies a process lifetime, not a package. The receiver keeps, per service,
 each distinct package name and version with its last time seen (the time moves at most
 every 5 minutes, so a steady producer adds no write to most batches), for 7 days and at most 16
@@ -358,7 +378,8 @@ infer it from the collection flags.
 ## 6. Credential scope
 
 Each credential authenticates exactly one capability. A credential presented on
-another capability's route is `401`, indistinguishably from a wrong token.
+another capability's route is `401`, indistinguishably from a wrong token. A
+token that cannot be checked at the moment, such as during a restore, is `503`.
 
 | Credential | Route | Cannot |
 | --- | --- | --- |
@@ -393,7 +414,8 @@ Telemetry must never fail or block the application operation that produced it.
   never exceeds the 128-event or 64 KiB protocol cap.
 - Requests time out after 5 seconds. Retryable failures are retried 5 times
   with exponential backoff and jitter; `429` honours `Retry-After`. Permanent
-  `4xx` responses, including `413`, are not retried. A malformed `2xx` body is
+  `4xx` responses, including `413`, are not retried; after a `409` the batch is
+  sent again in halves, so that only the conflicting event is lost. A malformed `2xx` body is
   retried a bounded number of times and then dropped.
 - A `401` or `403` is retried once when the token provider or `replace_token`
   returns a different token, so rotation needs no restart.
@@ -406,7 +428,8 @@ Telemetry must never fail or block the application operation that produced it.
   lifetime. `sequence` identifies that event within accepted records. `dropped`
   includes invalid records, queue evictions and exhausted sends. `queued` counts
   events still waiting after this batch was removed. `atMs` is the batch snapshot
-  time and `startedAtMs` is process start. Retries reuse the same snapshot.
+  time and `startedAtMs` is process start, or `atMs` while the clock is set back
+  to before it. Retries reuse the same snapshot.
   Delivery metadata does not change event identity. Replayed event IDs can leave
   evidence unproven because the original stored snapshot wins.
   Stats reconciles contiguous sequences and accepted-count changes between
@@ -477,13 +500,15 @@ Reads:
 
 - `GET /api/v1/services/:name/deployments` returns the marker history and
   `{ deploymentId, markerId, hostIds }` for each marker.
-- `GET /api/observe/:service/external?from=<ms>&to=<ms>&limit=<n>` returns
+- `GET /api/observe/:service/external?from=<ms>&to=<ms>&limit=<n>&frames=0` returns
   `{ events: [{ eventId, service, receivedAtMs, provenance, event }],
   removedThroughMs, frames? }`, ordered by event time and then event id. When
   interval frames overlap the half-open window they are returned in `frames`
   as `[{ service, receivedAtMs, provenance, frame }]`, ordered by `fromMs`,
   producer id and sequence; there is no frame limit and the event `limit`
-  applies only to `events`. It returns only retained data: events removed by
+  applies only to `events`. `frames=0` leaves them out, and a reader that pages
+  through events should send it: each page otherwise repeats every frame in
+  what remains of the window. It returns only retained data: events removed by
   the 7-day age limit or the per-service cap and frames older than 7 days are
   absent. `removedThroughMs` is the newest event time removed, or `null` when
   none was; a window is complete only if it starts after it and holds fewer
@@ -497,14 +522,16 @@ Reads:
   | --- | --- |
   | `incident` | an operation's failure share is far above its baseline and has stayed there |
   | `silent` | a producer stopped sending frames without a final one, and nothing replaced it, or fewer than the configured expected producers report |
+  | `insufficient-coverage` | fewer producers report than expected and none is known to have gone silent, so `ok` cannot be claimed; see `coverage` |
   | `unknown` | coverage cannot tell, or an operation is failing at 50% or more with no baseline; `reason` and `gaps` say why |
   | `cancelling` | an operation's cancellation share jumped above its baseline; never counted as an incident |
   | `stopped` | every producer ended with a final frame |
   | `idle` | producers send heartbeats and recorded no operation in the last 5 minutes |
   | `ok` | operations ran and none meets the rule |
 
-  The first that applies in that order wins, and `producers` is reported whatever
-  the state, including `expected` (the configured count or `null`). **Counts** are
+  The first that applies in that order wins, except that an `unproven` operation is
+  `unknown` ahead of `insufficient-coverage`. `producers` and `coverage`
+  ([producer coverage](#producer-coverage)) are reported whatever the state, `producers` including `expected` (the configured count or `null`). **Counts** are
   exact: an operation is counted from interval frames from its first framed minute,
   and before that from minute rollups, but only from before the first sampled event.
   A share reports `events` (all operations), `failed` (outcomes other than `ok` and
@@ -540,7 +567,7 @@ Reads:
   `cancellationThreshold` show the arithmetic. A long-lived stream that is always
   cancelled has a 100% cancellation baseline and reads `ok`, not `cancelling`.
 
-  **Silence** needs interval frames: a lifetime is overdue 7 minutes after the
+  **Silence** applies to [continuous](#finite-services) services and needs interval frames: a lifetime is overdue 7 minutes after the
   end of its last frame, which is one 5-minute heartbeat and 2 minutes for
   delivery. It counts as replaced when a later start accounts for it. A
   producer killed without a final frame while its replacement was already
@@ -559,7 +586,7 @@ Reads:
   at most 20 operations that failed or were cancelled in them, over a shorter history (`fromMs`) when 24 hours hold
   more than 15,000 frames.
   `statsctl service check` exits 7 for an incident or down probe, 5 for a silent
-  producer, pending marker, or an `unknown` state whose operation is `unproven`,
+  producer, insufficient coverage, pending marker, or an `unknown` state whose operation is `unproven`,
   and 0 otherwise. When the state is `unknown` only because a quiet service has
   no interval-frame coverage, it exits 0 and prints that incidents were not checked.
 - `GET /api/observe/:service/external/operations?from=<ms>&to=<ms>` totals the
@@ -600,6 +627,50 @@ Reads:
   each for two hours or less, otherwise wider with `stepMs` saying how much); unlike `observe operations`, it accepts any service that reports
   application telemetry, because it reads the service's own events, not
   Cloudflare tail observation.
+- <a id="workloads"></a>`GET /api/observe/:service/external/workloads?by=<field>&from=<ms>&to=<ms>` groups
+  the stored events of the half-open window by `host`, `release`, `backend`,
+  `operation` or `outcome`. `host`, `release`, `backend`, `operation` and `outcome` also
+  filter. Stats reads every matching event, so `totals` stays whole when `groups` is cut
+  at 100 (`groupCount` says how many there are). Each group has its outcomes, the time of its
+  first and last event, when Stats last received one, and the median, p95 and longest duration.
+  - **Received is not run.** Every figure covers events that arrived. Work that was not
+    delivered is not included, and Stats cannot count it; the producer's own record can.
+  - An event with `work.duration_unknown` 1 counts in `durations.unknown` and in no duration
+    figure. A percentile is a measured value (nearest rank).
+  - The backend comes from the operation name: `NAME.job.native` and `NAME.job.container` are
+    jobs, and any other operation has none. `backend=any` keeps every job.
+  - Raw events are kept for 7 days and at most 50,000 per service. `fromMs` moves to just after the
+    newest removed event, and `requestedFromMs` keeps what was asked. `sampled: true` means that
+    a producer sent only part of its events, so counts are lower bounds.
+
+  `statsctl observe application --service NAME --by host` reads it. It joins a host ID with its
+  registration only if the service lists that host, and says that the ID is the producer's claim.
+- <a id="producer-coverage"></a>**Producer coverage** says whether enough producers
+  reported to judge a service. The incident read carries it as `coverage`, and a
+  service comparison as `producerCoverage: { before, after, observed }`, `null` when
+  the application read failed. Each is `{ state, reason, fromMs, toMs, expected, basis,
+  reported, unframed, missing: { count, unidentified, producers } }`.
+  - `state` is `sufficient`, `insufficient` or `unknown`. It is `unknown` when nothing
+    gives an expectation, when a sender without interval frames may be idle rather than
+    missing, or while a cleanly stopped producer has had under 7 minutes to be replaced.
+  - `expected` is the service's `expectedProducers` (`basis` `declared`). Without it the
+    after window is held to the before window (`previous-window`), and the incident read
+    to the lifetimes of the last 24 hours (`recent-lifetimes`). Only a declared count can
+    reveal a producer that has never reported at all. After a deliberate scale-down,
+    declare the new count.
+  - `reported` counts producers with interval frames. In a comparison it is the fewest
+    reporting at any moment, counting a producer for 7 minutes after each frame, so a
+    restart is not a gap and an old and a new lifetime do not hide a missing instance.
+    The incident read counts what has reported in the last 7 minutes, so a crashed
+    lifetime and its replacement can both count for that long.
+  - `missing.producers` lists the random producer IDs that stopped without a final frame
+    and were not replaced. `unidentified` counts the rest.
+
+  `verify --service` answers `insufficient-coverage` (exit 5) in place of `improved`,
+  `unchanged` and `insufficient-data`, for every metric. A regression still wins: when
+  application metrics are withheld, `observed` carries those from the frames that did
+  arrive, and only a regression in them counts. CPU and I/O per work are not judged,
+  because the cgroup includes the missing producers' work.
 - `statsctl service deployments --service NAME` and
   `statsctl verify --service NAME` use the marker history. Verification compares
   resource levels and per-work application ratios around a marker. The
@@ -653,14 +724,22 @@ Provenance and privacy:
 | Package | Version | Registry |
 | --- | --- | --- |
 | `@stats/producer` | 0.2.0 | `https://npm.17166969.xyz` |
-| `stats-producer` | 0.2.0 | `https://crates.17166969.xyz` |
+| `stats-producer` | 0.4.0 | `https://crates.17166969.xyz` |
 
-Both 0.2.0 packages are published. To publish a new version, use
+Rust 0.4.0 adds the batch `producer` package field (section 5). Keep the
+receiver on a compatible revision while any 0.4.0 producer runs. Rust
+consumers need the [Cargo registry configuration](../packages/stats-producer/README.md#cargo-registry)
+for the owned Deser dependencies. The TypeScript source also has the new
+field, but its published version remains 0.2.0.
+
+To publish a new version, use
 `make publish-producer` and `make publish-producer-crate` with the native Stuff
 CLI and protected publishing-service credentials. Pulls are public; publishing
 uses the private tailnet endpoint. The versions above define this contract.
-The sources are at 0.4.0, which adds the batch `producer` package field (section 5);
-0.4.0 is not published, so publish it before a consumer adopts it.
+
+The XSH producer `stats-xsh` is at 0.1.0 and is in no registry: a consumer copies its one file and pins the
+commit and digest ([copy step](../packages/xsh-producer/README.md#copy-it-into-a-consumer)). It sends events only,
+without interval frames or trace context.
 
 ## Infrastructure metrics
 
@@ -677,3 +756,59 @@ readers query `/api/observe/stats-infra/metrics/sources` with `from`, `to`, and
 `release=runtime` or `release=app`. Metrics have a separate store and are not
 included in logical backups. Scrape failures and queue drops remain visible in
 the source evidence.
+
+
+## Local agent awareness (STA-167)
+
+Agent harnesses and the menu bar use the same local agent socket described in
+[awareness.md](awareness.md). They do not add fields to the ingest contract.
+Launchers should register the live run root with `stats register --start` after
+spawn or before exec. Use bounded run/agent/repo/worktree/branch/campaign/lane/
+coordinator labels. For workload reporting, register the same identity with
+`--state running`, an optional `--timeout-seconds` and `--output-bytes`.
+Report `completed` or `timed-out` before exit. Keep that registration for
+surviving children. Use unregister to withdraw attribution. Never pass argv,
+environment or token data. Registration is accepted only for a PID owned by the
+peer UID and either equal to the peer PID or verified as its ancestor in a fresh
+scan; unregister uses the same authority. Unregistered processes remain
+`unknown` and never receive guessed ownership.
+
+Supervisors and hooks read active warnings and `warnings --follow --after N`.
+Deliver owner detail only for the verified root and host critical summaries to
+affected sessions; coalesce recovery/gap events by episode and sequence, keep
+delivery off tool results and model context for healthy states, and never wake
+idle sessions. A stale or lost observation is not recovery. The harness
+integration must be tested against a running tool with upload disabled; see
+[awareness](awareness.md) for the Mac milestone and soak gates.
+
+### Linux lane qualification, 2026-12-31
+
+Stats `b8ea1cdf`, usr transport `ce5654e0` pinned at `5f5a937b`, and a
+Mac supervisor using `runner.check_resources` passed the following checks.
+
+1. On Threadripper, register the SSH shell and inspect it with
+   `stats explain --pid $$`. The same UID saw fresh, verified attribution
+   even while host pressure was unknown and stale. A shell reporting PID 1
+   inside a new user and PID namespace could neither claim nor inspect the
+   host init process. This checks denial, not namespace translation.
+2. Boot a disposable Alpine guest with two CPUs, 4 GiB, `psi=1`, no cgroup
+   entries and an unreachable upload endpoint. Run the collector as UID 1003
+   with a shared socket. As UID 1001 register a shell, start the contention
+   example's growth worker and query the shell's warnings. Its verified child
+   read 134,901,760 resident bytes against 32,975 pages of 4096 bytes from
+   `/proc/PID/statm` 175 ms apart. UID 1002 could neither inspect, claim nor
+   unregister it and received no private alert.
+3. Disconnect the SSH transport before the growth opening and reconnect while
+   the child is live. The supervisor returned 5 once with the guest name,
+   PID 532 and growth of 669 MiB/min. The next poll returned 0. Replaying the
+   same JSON under a second host label delivered once for that label.
+4. In that guest, leave a bounded 1,100 MiB child touching pages for 125 s
+   then sleeping 20 s. Report completion at 10 s with 42 output bytes and
+   exit the root. The reparented child retained verified ownership. At
+   monotonic 311,354 ms the combined alert opened with stable RSS of
+   1,153,769,472 bytes. The `94c49c47` formatter returned 5 then 0 on repeat.
+   The alert ended at 363,354 ms when CPU dropped while RSS stayed high.
+   Stats took no action against the child.
+
+The SSH exercise used isolated hook installs. Production hook adoption,
+Threadripper PSI and the seven-day soaks are separate rollout checks.

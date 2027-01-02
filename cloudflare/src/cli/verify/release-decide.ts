@@ -104,5 +104,10 @@ export function decideRelease(evidence: ReleaseEvidence, nowMs: number) {
     else { const change = (after - before) / before * 100 * (p.improvement.direction === "increase" ? 1 : -1); improvement = Math.abs(change) < p.improvement.minChangePercent ? "unchanged" : change > 0 ? "improved" : "regressed"; }
   }
   const verdict = Object.values(gates).reduce<Status>((a, b) => rank[b] > rank[a] ? b : a, "pass");
-  return { kind: "release-verdict" as const, policy: p.id, baselineRelease: evidence.baseline.releaseId, candidateRelease: evidence.candidate.releaseId, workloadSha256: p.workloadSha256, verdict, gates, reasons, improvement, evaluatedAtMs: nowMs, hashes: evidence.hashes };
+  const producerCoverage = (side: "baseline" | "candidate") => {
+    const missing = p.requiredSources.filter(required => !observations[side].sources.some(found => found.source === required.source && found.producer === required.producer)).map(({ source, producer }) => ({ source, producer }));
+    const state = missing.length === 0 ? "sufficient" as const : "insufficient" as const;
+    return { state, expected: p.requiredSources.length, reported: p.requiredSources.length - missing.length, missing, fromMs: start, toMs: end };
+  };
+  return { producerCoverage: { baseline: producerCoverage("baseline"), candidate: producerCoverage("candidate") }, kind: "release-verdict" as const, policy: p.id, baselineRelease: evidence.baseline.releaseId, candidateRelease: evidence.candidate.releaseId, workloadSha256: p.workloadSha256, verdict, gates, reasons, improvement, evaluatedAtMs: nowMs, hashes: evidence.hashes };
 }

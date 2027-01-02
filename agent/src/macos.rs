@@ -1,4 +1,6 @@
 use crate::CollectionScope;
+use crate::awareness::host::{CpuTicks, GpuTicks, HostMemory, HostNetwork, HostReading};
+use crate::families::Family;
 use crate::model::{sequence_for, Cpu, CpuInfo, FileSystem, Load, Mem, MemoryPressure, Net, Power, Sample, SwapActivity, SystemInfo, Thousandths, Unavailable, FILESYSTEM_TYPES};
 use crate::parse::{clean_text, file_systems, statfs_facts};
 use std::ffi::{CStr, CString};
@@ -48,7 +50,7 @@ fn sysctl_string(name: &str) -> Option<String> {
     Some(text.to_owned())
 }
 
-fn monotonic_ms() -> Option<u64> {
+pub(crate) fn monotonic_ms() -> Option<u64> {
     let mut value: libc::timespec = unsafe { std::mem::zeroed() };
     if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut value) } != 0 || value.tv_sec < 0 {
         return None;
@@ -58,7 +60,7 @@ fn monotonic_ms() -> Option<u64> {
     seconds.checked_mul(1000)?.checked_add(nanos / 1_000_000)
 }
 
-fn wall_ms() -> Option<u64> {
+pub(crate) fn wall_ms() -> Option<u64> {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(elapsed.as_millis()).ok()
 }
@@ -90,7 +92,7 @@ fn cpu_from_ticks(per_cpu: &[[u32; 4]]) -> Option<Cpu> {
     Some(Cpu { user, system, idle, iowait: None, steal: None, total })
 }
 
-fn read_cpu() -> Option<Cpu> {
+fn read_core_ticks() -> Option<Vec<[u32; 4]>> {
     let mut count: libc::natural_t = 0;
     let mut info: libc::processor_info_array_t = std::ptr::null_mut();
     let mut info_count: libc::mach_msg_type_number_t = 0;
@@ -108,10 +110,11 @@ fn read_cpu() -> Option<Cpu> {
     };
     let bytes = words * std::mem::size_of::<libc::integer_t>();
     unsafe { libc::vm_deallocate(mach_task_self_, info as libc::vm_address_t, bytes as libc::vm_size_t) };
-    if per_cpu.is_empty() {
-        return None;
-    }
-    cpu_from_ticks(&per_cpu)
+    (!per_cpu.is_empty()).then_some(per_cpu)
+}
+
+fn read_cpu() -> Option<Cpu> {
+    cpu_from_ticks(&read_core_ticks()?)
 }
 
 #[repr(C)]
@@ -157,9 +160,11 @@ fn memory_pressure(level: i32) -> Option<MemoryPressure> {
     }
 }
 
-fn read_mem() -> Option<Mem> {
-    let total: u64 = sysctl_value("hw.memsize")?;
-    let page_size = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|size| *size > 0)?;
+fn page_size() -> Option<u64> {
+    u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|size| *size > 0)
+}
+
+fn read_vm() -> Option<(libc::vm_statistics64, PageCounts)> {
     let mut stats: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
     let mut count = libc::HOST_VM_INFO64_COUNT;
     let status = unsafe { libc::host_statistics64(host_port(), libc::HOST_VM_INFO64, (&mut stats as *mut libc::vm_statistics64).cast(), &mut count) };
@@ -172,6 +177,13 @@ fn read_mem() -> Option<Mem> {
         wired: u64::from(stats.wire_count),
         compressed: u64::from(stats.compressor_page_count),
     };
+    Some((stats, pages))
+}
+
+pub(crate) fn read_mem() -> Option<Mem> {
+    let total: u64 = sysctl_value("hw.memsize")?;
+    let page_size = page_size()?;
+    let (stats, pages) = read_vm()?;
     let swap: libc::xsw_usage = sysctl_value("vm.swapusage")?;
     Some(Mem {
         total,
@@ -381,6 +393,50 @@ pub fn system_info() -> Option<SystemInfo> {
 #[derive(Debug, Default)]
 pub struct Sampler;
 
+fn host_memory() -> Option<HostMemory> {
+    let total: u64 = sysctl_value("hw.memsize")?;
+    let page_size = page_size()?;
+    let (_, pages) = read_vm()?;
+    let swap: libc::xsw_usage = sysctl_value("vm.swapusage")?;
+    Some(HostMemory {
+        total_bytes: total,
+        available_bytes: available_bytes(total, &pages, page_size),
+        app_bytes: pages.internal.saturating_sub(pages.purgeable).checked_mul(page_size),
+        wired_bytes: pages.wired.checked_mul(page_size),
+        compressed_bytes: pages.compressed.checked_mul(page_size),
+        swap_total_bytes: swap.xsu_total,
+        swap_used_bytes: swap.xsu_used,
+    })
+}
+
+fn performance_cores() -> Option<u32> {
+    (bounded_u32("hw.nperflevels", 16)? > 1).then(|| bounded_u32("hw.perflevel0.logicalcpu", 4096)).flatten()
+}
+
+pub(crate) fn host_reading(mono_ms: u64, wall_ms: u64) -> HostReading {
+    let ticks = read_core_ticks();
+    HostReading {
+        mono_ms,
+        wall_ms,
+        age_ms: 0,
+        cpu: ticks.as_deref().and_then(cpu_from_ticks).map(|cpu| CpuTicks { user: cpu.user, system: cpu.system, idle: cpu.idle }),
+        cores: ticks.map(|cores| {
+            cores
+                .iter()
+                .map(|core| CpuTicks {
+                    user: u64::from(core[libc::CPU_STATE_USER as usize]) + u64::from(core[libc::CPU_STATE_NICE as usize]),
+                    system: u64::from(core[libc::CPU_STATE_SYSTEM as usize]),
+                    idle: u64::from(core[libc::CPU_STATE_IDLE as usize]),
+                })
+                .collect()
+        }),
+        performance_cores: performance_cores(),
+        memory: host_memory(),
+        networks: read_nets(false).map(|nets| nets.into_iter().map(|net| HostNetwork { id: net.id, rx_bytes: net.rx_bytes, tx_bytes: net.tx_bytes }).collect()),
+        gpu: ioreport::read_gpu().gpu.map(|gpu| GpuTicks { active: gpu.active, total: gpu.total }),
+    }
+}
+
 impl Sampler {
     pub fn sample(&mut self, scope: CollectionScope) -> Option<Sample> {
         sample(scope)
@@ -391,47 +447,70 @@ fn sample(scope: CollectionScope) -> Option<Sample> {
     let mono_ms = monotonic_ms()?;
     let at_ms = wall_ms()?;
     let mut sample = Sample::empty(sequence_for(mono_ms), at_ms, mono_ms);
+    let families = scope.families;
 
-    match read_cpu() {
-        Some(cpu) => sample.cpu = Some(cpu),
-        None => sample.mark_unavailable(Unavailable::Cpu),
+    if families.has(Family::Cpu) {
+        match read_cpu() {
+            Some(cpu) => sample.cpu = Some(cpu),
+            None => sample.mark_unavailable(Unavailable::Cpu),
+        }
     }
-    match read_mem() {
-        Some(mem) => sample.mem = Some(mem),
-        None => sample.mark_unavailable(Unavailable::Mem),
+    if families.has(Family::Mem) {
+        match read_mem() {
+            Some(mem) => sample.mem = Some(mem),
+            None => sample.mark_unavailable(Unavailable::Mem),
+        }
     }
-    match read_load() {
-        Some(load) => sample.load = Some(load),
-        None => sample.mark_unavailable(Unavailable::Load),
+    if families.has(Family::Load) {
+        match read_load() {
+            Some(load) => sample.load = Some(load),
+            None => sample.mark_unavailable(Unavailable::Load),
+        }
     }
-    match read_uptime_ms(at_ms) {
-        Some(uptime) => sample.uptime_ms = Some(uptime),
-        None => sample.mark_unavailable(Unavailable::Uptime),
+    if families.has(Family::Uptime) {
+        match read_uptime_ms(at_ms) {
+            Some(uptime) => sample.uptime_ms = Some(uptime),
+            None => sample.mark_unavailable(Unavailable::Uptime),
+        }
     }
     sample.cpu_count = cpu_count();
-    match iokit::read_disks(MAX_DEVICES) {
-        Some(disks) => sample.disks = Some(disks),
-        None => sample.mark_unavailable(Unavailable::Disks),
+    if families.has(Family::Disks) {
+        match iokit::read_disks(MAX_DEVICES) {
+            Some(disks) => sample.disks = Some(disks),
+            None => sample.mark_unavailable(Unavailable::Disks),
+        }
     }
-    sample.mark_unavailable(Unavailable::Psi);
-    let gpu = ioreport::read_gpu();
-    match gpu.gpu {
-        Some(reading) => sample.gpu = Some(reading),
-        None => sample.mark_unavailable(Unavailable::Gpu),
+    if families.has(Family::Psi) {
+        sample.mark_unavailable(Unavailable::Psi);
     }
-    let power = Power { cpu_nj: None, battery: None, gpu_nj: gpu.energy_nj, system: iokit::read_system_power() };
-    if power.gpu_nj.is_none() && power.system.is_none() {
-        sample.mark_unavailable(Unavailable::Power);
-    } else {
-        sample.power = Some(power);
+    if families.has(Family::Gpu) || families.has(Family::Power) {
+        let gpu = ioreport::read_gpu();
+        if families.has(Family::Gpu) {
+            match gpu.gpu {
+                Some(reading) => sample.gpu = Some(reading),
+                None => sample.mark_unavailable(Unavailable::Gpu),
+            }
+        }
+        if families.has(Family::Power) {
+            let power = Power { cpu_nj: None, battery: None, gpu_nj: gpu.energy_nj, system: iokit::read_system_power() };
+            if power.gpu_nj.is_none() && power.system.is_none() {
+                sample.mark_unavailable(Unavailable::Power);
+            } else {
+                sample.power = Some(power);
+            }
+        }
     }
-    match read_nets(scope.virtual_interfaces) {
-        Some(nets) => sample.nets = Some(nets),
-        None => sample.mark_unavailable(Unavailable::Nets),
+    if families.has(Family::Nets) {
+        match read_nets(scope.virtual_interfaces) {
+            Some(nets) => sample.nets = Some(nets),
+            None => sample.mark_unavailable(Unavailable::Nets),
+        }
     }
-    match read_filesystems(scope.virtual_filesystems) {
-        Some(filesystems) => sample.filesystems = Some(filesystems),
-        None => sample.mark_unavailable(Unavailable::Filesystems),
+    if families.has(Family::Filesystems) {
+        match read_filesystems(scope.virtual_filesystems) {
+            Some(filesystems) => sample.filesystems = Some(filesystems),
+            None => sample.mark_unavailable(Unavailable::Filesystems),
+        }
     }
 
     sample.has_metrics().then_some(sample)

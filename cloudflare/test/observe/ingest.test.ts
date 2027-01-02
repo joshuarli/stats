@@ -197,6 +197,8 @@ await test("the ingest route caps the body before parse, deduplicates, and authe
   assert.equal(read.status, 200);
   const body = await read.json() as { events: { event: ExternalEvent }[] };
   assert.deepEqual(body.events.map(item => item.event), events);
+  const unknown = await handleApi(new Request("https://observe.test/external?frames=1"), "/external", service, manifest.service, manifest.nowMs);
+  assert.equal(unknown.status, 400);
 
   const oversized = await handleApi(request("x".repeat(MAX_BATCH_BYTES + 1)), BATCH_PATH, service, manifest.service, manifest.nowMs);
   assert.equal(oversized.status, 413);
@@ -524,6 +526,8 @@ await test("interval frame batches ingest idempotently, preserve canonical bytes
     assert.equal(readWindow.frames?.length, 3);
     assert.deepEqual(readWindow.frames?.map(record => record.frame.sequence), [1, 2, 3]);
     assert.equal(encodeIntervalFrame(readWindow.frames![0]!.frame), JSON.stringify((JSON.parse(contiguousText) as { intervals: unknown[] }).intervals[0]));
+    const eventsAlone = await handleApi(new Request("https://observe.test/external?from=1793966100000&to=1793966280000&frames=0"), "/external", service, intervalsManifest.service, intervalsManifest.nowMs);
+    assert.deepEqual(await eventsAlone.json(), { events: [], removedThroughMs: readWindow.removedThroughMs });
 
     const conflictFirst = await handleApi(request(intervalBatchText("intervals/conflicting-frame.json")), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
     assert.equal(conflictFirst.status, 202);

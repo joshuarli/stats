@@ -1,0 +1,186 @@
+{
+  "profiles": {
+    "persistent": {
+      "sampleIntervalMs": 15000,
+      "uploadIntervalMs": 30000,
+      "requestTimeoutMs": 10000,
+      "maxQueueSamples": 16
+    },
+    "economical": {
+      "sampleIntervalMs": 60000,
+      "uploadIntervalMs": 300000,
+      "requestTimeoutMs": 10000,
+      "maxQueueSamples": 120
+    },
+    "ephemeral": {
+      "sampleIntervalMs": 15000,
+      "uploadIntervalMs": 20000,
+      "requestTimeoutMs": 5000,
+      "maxQueueSamples": 64
+    }
+  },
+  "agent": [
+    {
+      "settings": {
+        "sampleIntervalMs": 15000,
+        "uploadIntervalMs": 30000,
+        "requestTimeoutMs": 10000,
+        "maxQueueSamples": 16
+      },
+      "accepted": true
+    },
+    {
+      "settings": {
+        "sampleIntervalMs": 60000,
+        "uploadIntervalMs": 300000,
+        "requestTimeoutMs": 10000,
+        "maxQueueSamples": 120
+      },
+      "accepted": true
+    },
+    {
+      "settings": {
+        "sampleIntervalMs": 15000,
+        "uploadIntervalMs": 20000,
+        "requestTimeoutMs": 5000,
+        "maxQueueSamples": 64
+      },
+      "accepted": true
+    },
+    {
+      "settings": {
+        "sampleIntervalMs": 3595000,
+        "uploadIntervalMs": 3600000,
+        "requestTimeoutMs": 30000,
+        "maxQueueSamples": 256
+      },
+      "accepted": true
+    },
+    {
+      "settings": {
+        "requestTimeoutMs": 100
+      },
+      "accepted": true
+    },
+    {
+      "settings": {
+        "families": [
+          "cpu",
+          "load",
+          "mem",
+          "uptime",
+          "disks",
+          "nets",
+          "psi",
+          "filesystems",
+          "block",
+          "gpu",
+          "power",
+          "services"
+        ]
+      },
+      "accepted": true
+    },
+    {
+      "settings": {
+        "families": [
+          "uptime"
+        ]
+      },
+      "accepted": true
+    },
+    {
+      "settings": {
+        "sampleIntervalMs": 14999
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "sampleIntervalMs": 3600001,
+        "uploadIntervalMs": 3600000
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "uploadIntervalMs": 9999
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "uploadIntervalMs": 3600001
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "requestTimeoutMs": 99
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "requestTimeoutMs": 30001
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "maxQueueSamples": 0
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "maxQueueSamples": 257
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "sampleIntervalMs": "15000"
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "families": []
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "families": [
+          "disks"
+        ]
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "families": [
+          "cpu",
+          "cpu"
+        ]
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "families": [
+          "cpu",
+          "temperature"
+        ]
+      },
+      "accepted": false
+    },
+    {
+      "settings": {
+        "sampleInterval": 15000
+      },
+      "accepted": false
+    }
+  ]
+}

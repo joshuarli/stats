@@ -11,9 +11,11 @@ const NAME = /^[a-z_][a-z0-9_]{0,62}$/u;
 
 export type MaintenanceState = "open" | "fenced" | "importing";
 
-/** Derived tables are rebuilt by canonical-table triggers and are not logical backup data. */
 export interface SnapshotPolicy {
+  /** Derived tables are rebuilt by canonical-table triggers and are not logical backup data. */
   readonly derivedTables: ReadonlySet<string>;
+  /** Tables an unused server fills by itself. They are exported, and an import replaces their rows instead of refusing the object as not empty. */
+  readonly replacedTables?: ReadonlySet<string>;
 }
 
 export interface TableManifest {
@@ -203,11 +205,13 @@ export function beginImport(sql: SqlDatabase, manifest: ObjectManifest, policy?:
     for (const shape of local) {
       const expected = manifest.tables.find(table => table.name === shape.name)!;
       if (!sameShape(expected, shape)) throw new SnapshotError("incompatible", `table ${shape.name} has a different definition`);
+      if (policy?.replacedTables?.has(shape.name)) continue;
       if (sql.rows<{ found: number }>(`SELECT EXISTS (SELECT 1 FROM ${quote(shape.name)}) AS found`)[0]?.found === 1) throw new SnapshotError("conflict", `import needs an empty object; ${shape.name} has rows`);
     }
     for (const name of policy?.derivedTables ?? []) {
       if (sql.rows("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", name).length > 0) sql.run(`DELETE FROM ${quote(name)}`);
     }
+    for (const shape of local) if (policy?.replacedTables?.has(shape.name)) sql.run(`DELETE FROM ${quote(shape.name)}`);
     sql.run(`INSERT OR REPLACE INTO ${MAINTENANCE_TABLE} (id, state) VALUES (1, 'importing')`);
     for (const table of manifest.tables) sql.run(`INSERT INTO ${IMPORT_TABLE} (table_name, manifest, rows) VALUES (?, ?, 0)`, table.name, JSON.stringify(manifest));
   });

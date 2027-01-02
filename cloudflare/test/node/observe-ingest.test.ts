@@ -95,6 +95,13 @@ await test("the Node adapter ingests a token-only batch and reads back the same 
     const body = await read.json() as { events: { event: unknown; provenance: string }[] };
     assert.deepEqual(body.events.map(entry => entry.event), batch.events);
     assert.ok(body.events.every(entry => entry.provenance === "application"));
+    for (const path of ["external?limit=5", "external/telemetry/summary", "issues"]) {
+      const compressed = await fetch(`${served.origin}/api/observe/${OBSERVE_SERVICE}/${path}`, { headers: { ...login(), "accept-encoding": "br" } });
+      assert.equal(compressed.status, 200, path);
+      assert.equal(compressed.headers.get("content-encoding"), "br", path);
+      assert.equal(compressed.headers.get("vary"), "Accept-Encoding", path);
+      assert.equal(typeof await compressed.json(), "object", path);
+    }
 
     assert.equal((await post(served.origin, credentials.deployToken, batch.text)).status, 401);
     assert.equal((await post(served.origin, null, batch.text)).status, 401);
@@ -112,6 +119,27 @@ await test("the Node adapter ingests a token-only batch and reads back the same 
     assert.equal((await post(served.origin, credentials.ingestToken, batch.text)).status, 200);
   } finally {
     await served.close();
+  }
+});
+
+await test("service events are stored while installation writes are paused, and are retryable while a restore fills the credentials", async () => {
+  const now = Date.now();
+  const served = await serve(now);
+  const restoring = await serve(now);
+  const maintain = (origin: string, route: string, body?: unknown) => fetch(`${origin}/api/v1/admin/objects/installation/${route}`, body === undefined ? { headers: login() } : { method: "POST", headers: { ...login(), "content-type": "application/json" }, body: JSON.stringify(body) });
+  try {
+    const { ingestToken } = await provision(served.origin);
+    const batch = rebasedBatch(now);
+    assert.equal((await maintain(served.origin, "maintenance", { fenced: true })).status, 200);
+    assert.equal((await post(served.origin, ingestToken, batch.text)).status, 202);
+    assert.equal((await post(served.origin, `nft_${"x".repeat(43)}`, batch.text)).status, 401);
+
+    const manifest: unknown = await (await maintain(served.origin, "export/manifest")).json();
+    assert.equal((await maintain(restoring.origin, "import/begin", manifest)).status, 200);
+    assert.equal((await post(restoring.origin, ingestToken, batch.text)).status, 503);
+  } finally {
+    await served.close();
+    await restoring.close();
   }
 });
 

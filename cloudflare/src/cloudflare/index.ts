@@ -87,7 +87,7 @@ export default {
         const response = await env.INSTALLATION.get(env.INSTALLATION.idFromName("installation")).fetch(new Request("https://installation/ingest/observe-auth", {
           method: "POST", headers: { "x-observe-service": service, authorization: `Bearer ${token}` }
         }));
-        return response.status === 204;
+        return response.status >= 500 ? "unavailable" : response.status === 204;
       },
       serviceExists: async service => {
         if (service === PLATFORM_SERVICE) return /^[a-f0-9]{64}$/u.test(env.PLATFORM_BRIDGE_TOKEN_SHA256 ?? "");

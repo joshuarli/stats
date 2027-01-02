@@ -1,5 +1,5 @@
 import {
-  encodeBatch, encodeEvent, ERROR_CODE, EVENT_ID, HOST, INSTANCE, MAX_BATCH_BYTES, MAX_DURATION_MS, MAX_EVENTS, OPERATION, OUTCOME, PRODUCER_FIELD_BYTES, RELEASE, SERVICE, SUCCESS_OUTCOME, TRACE_ID, SPAN_ID,
+  encodeBatch, encodeEvent, ERROR_CODE, EVENT_ID, HOST, INSTANCE, MAX_BATCH_BYTES, MAX_DURATION_MS, MAX_EVENTS, MAX_FUTURE_SKEW_MS, OPERATION, OUTCOME, PRODUCER_FIELD_BYTES, RELEASE, RETENTION_MS, SERVICE, SUCCESS_OUTCOME, TRACE_ID, SPAN_ID,
   boundedDiagnostics, workOf, type Diagnostics, type OperationEvent, type Trace
 } from "./protocol.ts";
 import {
@@ -193,7 +193,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
   let accepted = 0;
   const successQueue: { event: OperationEvent; size: number }[] = [];
   const failureQueue: { event: OperationEvent; size: number }[] = [];
-  interface BuiltFrame { readonly sequence: number; readonly json: string; readonly size: number; }
+  interface BuiltFrame { readonly sequence: number; readonly toMs: number; readonly json: string; readonly size: number; }
   const frameQueue: BuiltFrame[] = [];
   const totals: FrameTotals = { recorded: 0, failed: 0, invalid: 0, sampledOut: 0, eventsDropped: 0 };
   let frameFromMs = startedAtMs;
@@ -261,9 +261,24 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     nextFrameSequence += 1;
     const json = encodeIntervalFrame(frame);
     if (frameQueue.length >= FRAME_QUEUE_LIMIT) frameQueue.shift();
-    frameQueue.push({ sequence: frame.sequence, json, size: json.length });
+    frameQueue.push({ sequence: frame.sequence, toMs: end, json, size: json.length });
     frameSeries = new Map();
     frameFromMs = end;
+  }
+
+  /**
+   * Fills idle time with empty frames while at least `leastMs` is left before `target`. Only frames the queue can still hold are built:
+   * when a clock that started at 1970 is set, the others are millions, and each would be dropped for a later one.
+   */
+  function fillIdle(target: number, leastMs: number): boolean {
+    const skipped = Math.floor((target - frameFromMs) / FRAME_IDLE_MS) - FRAME_QUEUE_LIMIT - 1;
+    if (skipped > 0) {
+      nextFrameSequence += skipped;
+      frameFromMs += skipped * FRAME_IDLE_MS;
+    }
+    let emitted = false;
+    while (target - frameFromMs >= leastMs) { emitFrame(frameFromMs + FRAME_IDLE_MS, false); emitted = true; }
+    return emitted;
   }
 
   function rollForRecord(t: number): void {
@@ -275,7 +290,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     }
     const target = minuteStartOf(t);
     if (target > frameFromMs) {
-      while (target - frameFromMs > FRAME_IDLE_MS) emitFrame(frameFromMs + FRAME_IDLE_MS, false);
+      fillIdle(target, FRAME_IDLE_MS + 1);
       if (target > frameFromMs) emitFrame(target, false);
     }
   }
@@ -288,10 +303,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
       if (t >= minuteEnd) { emitFrame(minuteEnd, false); emitted = true; }
       else return false;
     }
-    if (t > frameFromMs) {
-      while (t - frameFromMs >= FRAME_IDLE_MS) { emitFrame(frameFromMs + FRAME_IDLE_MS, false); emitted = true; }
-    }
-    return emitted;
+    return fillIdle(t, FRAME_IDLE_MS) || emitted;
   }
 
   function rollFinal(t: number): void {
@@ -303,7 +315,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
       emitFrame(minuteEnd, false);
     }
     if (t <= frameFromMs) { emitFrame(frameFromMs + 1, true); return; }
-    while (t - frameFromMs > FRAME_IDLE_MS) emitFrame(frameFromMs + FRAME_IDLE_MS, false);
+    fillIdle(t, FRAME_IDLE_MS + 1);
     emitFrame(t, true);
   }
 
@@ -368,14 +380,24 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     return { queue: failureQueue, entry: failure! };
   }
 
+  /**
+   * The receiver refuses a whole batch for one time outside its window or one event id that appears twice. So what it would refuse never
+   * shares a batch with what it takes, and an event recorded again waits for the next batch, where it counts as a duplicate.
+   */
   function takeBatch(boundary: number, frameBoundary: number): { events: OperationEvent[]; frames: BuiltFrame[] } | null {
     const events: OperationEvent[] = [];
     const frames: BuiltFrame[] = [];
+    const eventIds = new Set<string>();
+    const atMs = now();
+    const latestMs = atMs + MAX_FUTURE_SKEW_MS;
+    const timely = (ms: number): boolean => ms > atMs - RETENTION_MS && ms <= latestMs;
+    let batchTimely: boolean | null = null;
+    const shares = (itemTimely: boolean): boolean => (batchTimely ??= itemTimely) === itemTimely;
     let size = 13 + PRODUCER_FIELD_BYTES; // {"events":[]} and the producer field
     while (frameQueue.length > 0 && frameQueue[0]!.sequence <= frameBoundary) {
       const next = frameQueue[0]!;
       const added = next.size + (frames.length === 0 ? 15 : 1);
-      if (size + added > MAX_BATCH_BYTES) break;
+      if (size + added > MAX_BATCH_BYTES || !shares(timely(next.toMs) && startedAtMs <= latestMs)) break;
       size += added;
       frames.push(frameQueue.shift()!);
     }
@@ -393,11 +415,13 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
         }
         break;
       }
+      const { eventId, atMs: eventAtMs } = next.entry.event;
+      if (eventIds.has(eventId) || !shares(timely(eventAtMs))) break;
+      eventIds.add(eventId);
       size += added;
       events.push(next.queue.shift()!.event);
     }
     if (events.length === 0 && frames.length === 0) return null;
-    const atMs = now();
     const queued = queueLength();
     const snapshot = events.map(event => ({
       ...event,
@@ -406,6 +430,8 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
         accepted,
         dropped,
         queued,
+        // The receiver refuses a snapshot from before its own start, which a clock set back would give; the lifetime then began no later than now.
+        startedAtMs: Math.min(startedAtMs, atMs),
         atMs,
         ...(samplingEnabled ? { sampledOut: totals.sampledOut } : {})
       }
@@ -461,6 +487,14 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
     return encodeBatch(batch.events, batch.frames.map(frame => frame.json));
   }
 
+  /** A conflict stores nothing of its batch and does not say which item it was, so the batch goes out again in two parts until that item is alone. */
+  function parts(batch: { events: OperationEvent[]; frames: BuiltFrame[] }): { events: OperationEvent[]; frames: BuiltFrame[] }[] {
+    if (batch.events.length > 0 && batch.frames.length > 0) return [{ events: [], frames: batch.frames }, { events: batch.events, frames: [] }];
+    const half = (length: number): number => Math.ceil(length / 2);
+    const events = half(batch.events.length), frames = half(batch.frames.length);
+    return [{ events: batch.events.slice(0, events), frames: batch.frames.slice(0, frames) }, { events: batch.events.slice(events), frames: batch.frames.slice(frames) }];
+  }
+
   async function send(batch: { events: OperationEvent[]; frames: BuiltFrame[] }): Promise<void> {
     const body = encodeBody(batch);
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
@@ -468,8 +502,13 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
       try {
         if (delivery.kind === "http") token = delivery.token();
       } catch {
-        drop(batch, "token_unavailable");
-        return;
+        if (attempt === maxRetries) {
+          drop(batch, "token_unavailable");
+          return;
+        }
+        await sleep(backoff(attempt, null));
+        retries += 1;
+        continue;
       }
       let response: Response;
       try {
@@ -491,7 +530,7 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
       }
       if (response.ok) {
         const ack = await readAck(response);
-        if (ack !== null) {
+        if (ack !== null && ack.accepted + ack.duplicate === batch.events.length + batch.frames.length) {
           sent += ack.accepted;
           duplicates += ack.duplicate;
           batches += 1;
@@ -529,6 +568,10 @@ function configuredProducer(config?: ProducerConfig | BindingProducerConfig | nu
         await sleep(backoff(attempt, retryAfter));
         retries += 1;
         continue;
+      }
+      if (response.status === 409 && batch.events.length + batch.frames.length > 1) {
+        for (const part of parts(batch)) await send(part);
+        return;
       }
       drop(batch, `http_${response.status}`);
       return;

@@ -7,9 +7,9 @@ import { LIMITS, loadLimits } from "../../health";
 import { cpuUsed, lastCell } from "../../metrics";
 import type { PsiWindow } from "../../psi";
 import { TimeChart, type ChartEvent, type VizColor } from "../../components/TimeChart";
-import { Notice, Widget } from "../../components/ui";
+import { Widget } from "../../components/ui";
 import { PressureChart } from "./Psi";
-import { AXIS_WIDTH, PanelLabel, PanelChart } from "./shared";
+import { AXIS_WIDTH, PanelChart } from "./shared";
 
 interface SeriesExtra {
   readonly dashed?: boolean;
@@ -27,16 +27,6 @@ export function reportsPressure(table: SummaryTable): boolean {
 
 export function reportsGpu(table: SummaryTable): boolean {
   return table.has("gpu");
-}
-
-export function PressureNotice(props: { readonly table: SummaryTable }): JSX.Element {
-  return (
-    <Show when={!reportsPressure(props.table)}>
-      <div id="pressure">
-        <Notice>This host's kernel does not report pressure stalls (PSI), so the CPU, memory, and I/O pressure panels are hidden. PSI needs CONFIG_PSI and no psi=0 on the command line.</Notice>
-      </div>
-    </Show>
-  );
 }
 
 export function CpuWidget(props: {
@@ -59,7 +49,7 @@ export function CpuWidget(props: {
         label="CPU"
         legend
         area
-        timeAxis={!reportsGpu(props.table) && !reportsPressure(props.table)}
+        timeAxis={!reportsPressure(props.table)}
         series={chartSeries}
         format={percent}
         min={0}
@@ -69,23 +59,30 @@ export function CpuWidget(props: {
         events={props.events}
         stepMs={props.stepMs}
       />
-      <Show when={reportsGpu(props.table)}>
-        <PanelLabel>GPU busy</PanelLabel>
-        <PanelChart
-          label="GPU busy"
-          area
-          timeAxis={!reportsPressure(props.table)}
-          series={[{ label: "busy", color: "magenta", scored: false, track: props.table.track("gpu.busyPct") }]}
-          format={percent}
-          min={0}
-          max={100}
-          events={props.events}
-          stepMs={props.stepMs}
-        />
-      </Show>
       <Show when={reportsPressure(props.table)}>
         <PressureChart label="CPU pressure" table={props.table} group="cpu" window={props.psiWindow} stepMs={props.stepMs} events={props.events} />
       </Show>
+    </Widget>
+  );
+}
+
+export function GpuWidget(props: {
+  readonly table: SummaryTable;
+  readonly stepMs: number;
+  readonly events: readonly ChartEvent[];
+}): JSX.Element {
+  return (
+    <Widget id="gpu" title="GPU" expandable>
+      <PanelChart
+        label="GPU busy"
+        area
+        series={[{ label: "busy", color: "magenta", scored: false, track: props.table.track("gpu.busyPct") }]}
+        format={percent}
+        min={0}
+        max={100}
+        events={props.events}
+        stepMs={props.stepMs}
+      />
     </Widget>
   );
 }

@@ -9,9 +9,12 @@ import { decodeServices } from "../deployments/service-decode.ts";
 import type { Service } from "../core/installation/services.ts";
 import { decodeHostServiceResources, type HostServiceResources } from "../core/installation/service-resources-model.ts";
 import { decodeServiceHealthHistory, type ServiceHealthHistory } from "../core/installation/service-health-model.ts";
+import { isFreshnessState, type FreshnessState } from "../limits.ts";
+import type { HostRetirement } from "../core/installation/host-retirement.ts";
 import { decodeIssues } from "../observe/client/decode.ts";
 import type { IssueSummary, Page } from "../observe/core/store.ts";
-import type { ApplicationSummary, ApplicationTelemetry } from "../observe/application/telemetry.ts";
+import type { ApplicationSummary } from "../observe/application/telemetry.ts";
+import type { ExternalEventRecord } from "../observe/ingest/model.ts";
 import { projectHistoryPath, windowParams, type HistoryQuery } from "./history-path.ts";
 import { decodeFleetHistories, decodeHostHistories, decodeProjectHistories, decodeSummary, type FleetHistories, type HostHistories, type ProjectHistories, type SummaryHistory } from "./history.ts";
 
@@ -22,6 +25,12 @@ export interface Host {
   readonly revoked: boolean;
   readonly lastReceivedAtMs: number | null;
   readonly online: boolean;
+  /** Present only for a host registered with a collection profile. */
+  readonly freshness?: FreshnessState;
+  /** Present only for a retired host, which the host list leaves out. */
+  readonly retired?: HostRetirement;
+  /** The host this virtual machine runs on. */
+  readonly guestOf?: string;
 }
 
 export interface CpuInfo {
@@ -105,8 +114,16 @@ function decodeHost(value: unknown): Host {
     createdAtMs: number(entry.createdAtMs),
     revoked: boolean(entry.revoked),
     lastReceivedAtMs: entry.lastReceivedAtMs === null ? null : number(entry.lastReceivedAtMs),
-    online: boolean(entry.online)
+    online: boolean(entry.online),
+    ...(entry.freshness === undefined ? {} : { freshness: freshnessState(record(entry.freshness).state) }),
+    ...(entry.retired === undefined ? {} : { retired: { atMs: number(record(entry.retired).atMs), reason: string(record(entry.retired).reason) } }),
+    ...(entry.guestOf === undefined ? {} : { guestOf: string(entry.guestOf) })
   };
+}
+
+function freshnessState(value: unknown): FreshnessState {
+  if (!isFreshnessState(value)) throw new Error("invalid host freshness state");
+  return value;
 }
 
 function decodeSystem(value: unknown): HostSystem {
@@ -378,6 +395,16 @@ export async function getHosts(signal: AbortSignal): Promise<readonly Host[]> {
   return getJson("/api/v1/hosts", value => array(record(value).hosts, decodeHost), signal);
 }
 
+/** One host by id, live or retired; null when the installation does not know it. */
+export async function getHost(hostId: string, signal: AbortSignal): Promise<Host | null> {
+  try {
+    return await getJson(hostPath(hostId, ""), decodeHost, signal);
+  } catch (error) {
+    if (error instanceof ApiFailure && error.status === 404) return null;
+    throw error;
+  }
+}
+
 export type { Service };
 
 export function getServices(signal: AbortSignal): Promise<readonly Service[]> {
@@ -463,11 +490,9 @@ export function decodeApplicationSummary(value: unknown): ApplicationSummary {
   return { provenance: "application", fromMs, toMs, stepMs, totals: root.totals === null ? null : totals(root.totals), openIssues: integer(root.openIssues), buckets, operations, moreOperations: boolean(root.moreOperations) };
 }
 
-export function decodeApplicationTelemetry(value: unknown): ApplicationTelemetry {
-  const summary = decodeApplicationSummary(value);
-  const root = record(value);
+export function decodeApplicationEvents(value: unknown): readonly ExternalEventRecord[] {
   const integer = applicationInteger;
-  const recent = array(root.recent, v => {
+  return array(record(value).events, v => {
     const row = record(v), e = record(row.event), work = record(e.work);
     if (row.provenance !== "application" || e.schemaVersion !== 1) throw new Error("invalid application event");
     const decodedWork: Record<string, number> = {};
@@ -480,12 +505,11 @@ export function decodeApplicationTelemetry(value: unknown): ApplicationTelemetry
       ...(diagnostics === undefined ? {} : { diagnostics: { version: 1 as const, name: string(diagnostics.name), message: string(diagnostics.message), frames: array(diagnostics.frames, string) } })
     } };
   });
-  if (recent.length > 50) throw new Error("application telemetry exceeds response limits");
-  return { ...summary, recent, moreRecent: boolean(root.moreRecent) };
 }
 
-export function getApplicationTelemetry(service: string, fromMs: number, toMs: number, signal: AbortSignal): Promise<import("../observe/application/telemetry.ts").ApplicationTelemetry> {
-  return getJson(`/api/observe/${encodeURIComponent(service)}/external/telemetry?from=${Math.round(fromMs)}&to=${Math.round(toMs)}`, decodeApplicationTelemetry, signal);
+/** Stored events of one service, oldest first, at most `limit` of them. */
+export function getApplicationEvents(service: string, window: { readonly fromMs: number; readonly toMs: number; readonly limit: number }, signal: AbortSignal): Promise<readonly ExternalEventRecord[]> {
+  return getJson(`/api/observe/${encodeURIComponent(service)}/external?from=${Math.round(window.fromMs)}&to=${Math.round(window.toMs)}&limit=${window.limit}&frames=0`, decodeApplicationEvents, signal);
 }
 
 export function getApplicationSummary(service: string, fromMs: number, toMs: number, signal: AbortSignal, observation?: JsonReadObservation): Promise<ApplicationSummary> {

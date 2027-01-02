@@ -5,6 +5,12 @@
 .strip-cell.is-critical { box-shadow: inset 0 2px 0 var(--critical); background: color-mix(in srgb, var(--critical) 7%, var(--surface)); }
 .strip-cell.is-elevated:hover, .strip-cell.is-critical:hover { background: var(--hover); }
 .status-strip.dense .strip-cell { gap: var(--space-xs); padding-top: var(--space-md); }
+.status-strip.compact .strip-cell { padding-bottom: var(--space-md); }
+.strip-cell.strip-still { cursor: default; }
+.strip-cell.strip-still:hover { background: var(--surface); }
+.strip-cell.strip-still.is-elevated:hover { background: color-mix(in srgb, var(--serious) 6%, var(--surface)); }
+.strip-cell.strip-still.is-critical:hover { background: color-mix(in srgb, var(--critical) 7%, var(--surface)); }
+.strip-cell[aria-pressed="true"] { box-shadow: inset 0 -2px var(--accent); }
 
 .tile-label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); color: var(--muted); font-size: var(--fs-label); font-weight: 500; letter-spacing: var(--caps-tracking); text-transform: uppercase; }
 .tile-value { font-size: var(--fs-hero); font-weight: 500; letter-spacing: -.035em; line-height: 1.05; overflow-wrap: anywhere; }

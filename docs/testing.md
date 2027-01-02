@@ -40,13 +40,89 @@ macOS, or Linux with user and network namespaces enabled.
 | --- | --- |
 | Agent CLI, config and exit behavior | `agent/tests/`, `agent/src/config.rs`; installer: `cloudflare/test/scripts/installer.test.ts` |
 | statsctl flags, exit codes and outputs | `cloudflare/test/cli/`, `cloudflare/test/cli-worker.test.ts` |
-| Producer APIs (TypeScript and Rust) | `cloudflare/test/producer/`, `packages/stats-producer/` tests; fleet consumers: discover and tansu |
+| Producer APIs (TypeScript, Rust and XSH) | `cloudflare/test/producer/`, `packages/stats-producer/` tests, `packages/xsh-producer/tests/` (run by `cloudflare/test/producer/xsh-producer.test.ts`); fleet consumers: discover and tansu |
 | STB2/STA2 wire and stored history | `fixtures/v2/`, `agent/tests/conformance.rs`, `cloudflare/test/ingest/`, `cloudflare/test/binary/` |
 | Ingest, auth, health, history, projects and observation endpoints | `cloudflare/test/api.test.ts`, `cloudflare/test/node/`, `cloudflare/test/observe-e2e/` |
-| Ongoing incident and silent producer detection | `cloudflare/test/observe/incident.test.ts` (fixtures shaped like the 2026-12-19 outage), `cloudflare/test/cli/service-check.test.ts`, `deploy/observer/observer.test.mts` |
+| Ongoing incident, silent producers and producer coverage | `cloudflare/test/observe/incident.test.ts` (fixtures shaped like the 2026-12-19 outage), `cloudflare/test/cli/service-check.test.ts`, `cloudflare/test/cli/verify-service.test.ts`, `cloudflare/test/node-e2e/server.test.ts` (`statsctl verify` against a running server), `deploy/observer/observer.test.mts` |
+| Collection profiles, host freshness and mixed cadences | `fixtures/collection/settings.json` (read by the agent and the receiver tests), `cloudflare/test/node/host-cadence.test.ts`, `cloudflare/test/cli/check-hosts.test.ts`, `cloudflare/test/scripts/provision.test.ts` |
+| Guests of a host | `cloudflare/test/node/host-guests.test.ts`, `cloudflare/test/ui/lifecycle.spec.ts` |
+| Host retirement, reconciliation and churn | `cloudflare/test/node/host-retirement.test.ts`, `cloudflare/test/cli/check-hosts.test.ts`, `cloudflare/test/ui/node.spec.ts` |
+| Workloads by host, release, backend, operation and outcome; host use | `cloudflare/test/observe/workloads.test.ts`, `cloudflare/test/node/host-usage.test.ts`, `cloudflare/test/cli/workloads.test.ts` (a local node with four hosts and receipts shaped like those of Boxes) |
+| Upgrade from an earlier release with unchanged reads | `cloudflare/test/node/release-upgrade.test.ts`, against a database and responses recorded from release `4ec18abadc83` in `fixtures/release-4ec18abadc83/` |
 | Config, migration and persisted state | `cloudflare/test/migration.test.ts`, `cloudflare/test/local/upgrade.test.ts` (needs the baseline build) |
 | Dashboard behavior and assets | `cloudflare/test/ui/` |
 | Performance | `make ingest-bench`, `make dashboard-bench`, [benchmarks](../bench/README.md) |
+
+## Menu bar checks
+
+On macOS, `cargo test --locked` in `menu-bar/` covers rates, gaps, stale and disconnected
+states, warning order, click targets and signal identity, and launches the program once.
+Neither CI nor `make check` runs it, so run it after changing the crate or the agent's
+awareness types. To look at a view without a collector or
+screen recording permission:
+
+```sh
+cd menu-bar
+cargo run -- --fixture fixtures/fixture.json --capture ../.work/tmp/ram.png --view ram
+```
+
+The `viewer_contention` example clicks and reads the running viewer through the
+accessibility API while a stand-in collector answers it, first on an idle host and then
+with 1.5 times the host's memory in use. It checks that a click opens a popup within 2 s,
+that a new warning appears within 5 s, that a slow collector's samples keep ageing and
+stop being called live after 10 s, and that no older warning replaces a newer one. It
+needs a disposable Mac, so run it with `gh workflow run awareness-macos.yml`.
+
+## Resource awareness checks
+
+The [reader comparison](awareness.md#reader-comparison-with-mactop-2026-12-30-mac177)
+retained every Stats reader. The owner closed the comparison on December 31.
+Repeat matched contention tests only if proposing a replacement. Production
+qualification still exercises the retained readers under contention.
+
+`make agent-test` includes the deterministic awareness tracker, checkpoint and
+Unix-socket tests: pressure critical/recovery/gap, growth windows and recovery,
+PID reuse, reparenting/nested attribution and nearest-root charging, permission
+loss coverage, cursor replay/gap, bounded malformed requests and slow
+subscriber drop, and same-boot restart reconciliation. The portable contract and
+the Mac R0 record are in [awareness.md](awareness.md).
+
+The `awareness_contention` example runs a static Linux agent with production
+settings in a disposable VM of 2 CPUs and 1 GB (`pressure`) or 4 GB (`growth`):
+
+```sh
+cd agent && cargo run --release --example awareness_contention -- pressure|growth [CYCLES] [AGENT_BINARY]
+```
+
+It needs `qemu` with hardware acceleration, Docker (to fetch the VM's kernel) and
+the `ARCH-unknown-linux-musl` Rust target; by default it tests the binary from
+`make agent-build` for the host's architecture. The same program is the VM's init
+process.
+
+`pressure` first runs a busy host with free memory, which must not warn. It then
+repeats episodes of memory thrashing alone, with 16 CPU-bound processes, and also
+with process churn, a full journal and a slow subscriber, while uploads stall
+throughout; it ends by freezing and by killing the agent. `growth` starts one
+growing child under a registered parent, on an idle and on a busy host. A locked,
+high-priority process reads the kernel's pressure figures every 100 ms, so latency
+is measured from there.
+
+The check prints one line per measurement. It fails on an induced episode that the
+follower does not hear of, a pressure warning later than 5 seconds, a growth
+warning later than 200 seconds or without its owner, an episode that was not
+induced, a missing end or recovery, or a lost or duplicated episode; each has its
+own `failure` line. Contention stays inside the VM.
+
+On macOS the same profiles exhaust the machine they run on, so they run only on a
+disposable runner: `gh workflow run awareness-macos.yml`.
+
+For a live local check, point an agent config at a closed loopback endpoint,
+run it with `XDG_RUNTIME_DIR` set to scratch under `.work/tmp`, and use `stats
+status --json`, `stats ps --json` and `stats explain --pid PID` against that
+runtime socket while uploads fail. Never point tests at production or print
+token files. Contention and seven-day soak results must follow the profiles in
+[awareness.md](awareness.md); deterministic tests alone do not qualify a
+milestone.
 
 ## Process shutdown diagnostics
 
@@ -462,7 +538,7 @@ ledger and charts on the `stuff` project page at 1h, its charts at 6h, and its
 Deployment card at the 1h and 6h ranges. The ledger reads `from`/`to` windows, which the replay and
 legacy preview answer by slicing the shortest captured range that covers the
 window. Baselines live beside the spec as WebP files, and `make
-dashboard-test` rejects tracked PNGs. The replay hides the section bar and
+dashboard-test` rejects tracked PNGs. The replay
 zeroes the card scroll offset, because Playwright's scroll-into-view would
 otherwise leave a card shorter than the viewport partly off-screen and
 unpainted.
@@ -480,8 +556,11 @@ Recapture legacy fixture data with `cloudflare/scripts/capture-host.sh` or
 `cloudflare/scripts/capture-project.sh` against the deployed service. The
 `stuff` deployment files (`deployments.json` and `comparison-1h|6h|24h.json`)
 are hand-built, not captured, and both the replay and legacy preview serve them.
-`capture-project.sh` deletes the project's capture directory first, so restore
-those four files from git after a `stuff` capture and set `sync.lastAttemptAtMs`
+`capture-project.sh` replaces the project's capture directory only after the
+complete capture and JSON validation. Ordinary generation failures leave the
+previous capture intact; a failed final rename restores it or retains the
+backup if restoration fails. Restore those four files from git after a
+successful `stuff` capture and set `sync.lastAttemptAtMs`
 and `sync.lastSuccessAtMs` in `deployments.json` a minute before the new
 `capturedAtMs`; otherwise the card shows the stale-history banner. Capture every
 range the replay serves: `capture-project.sh stuff 1h 6h 24h 7d 30d`.

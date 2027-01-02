@@ -412,7 +412,7 @@ function windowPopulation(window: { readonly fromMs: number; readonly toMs: numb
   return { events, frames };
 }
 
-function withApplicationFrames(frames: readonly IntervalFrameRecord[], applicationEvents: readonly ExternalEventRecord[] = [], extra: { readonly applicationTruncation?: ApplicationTruncation; readonly applicationProblem?: string } = {}) {
+function withApplicationFrames(frames: readonly IntervalFrameRecord[], applicationEvents: readonly ExternalEventRecord[] = [], extra: { readonly applicationTruncation?: ApplicationTruncation; readonly applicationProblem?: string; readonly expectedProducers?: number } = {}) {
   const { before, after } = comparisonBounds(CANDIDATE.atMs, "1h");
   const rollups = cgroupRollups(CANDIDATE, 1, 0.5);
   return compareServiceDeployment({
@@ -422,6 +422,106 @@ function withApplicationFrames(frames: readonly IntervalFrameRecord[], applicati
     applicationEvents, applicationFrames: frames, ...extra
   });
 }
+
+interface CoverageVerdict {
+  readonly verdict: string;
+  readonly target: { readonly verdict: string };
+  readonly reasons: readonly { readonly code: string }[];
+  readonly producerCoverage: Record<"before" | "after", { readonly state: string; readonly fromMs: number; readonly toMs: number; readonly expected: number | null; readonly basis: string | null; readonly reported: number; readonly missing: { readonly count: number; readonly unidentified: number; readonly producers: readonly { readonly id: string }[] } }>;
+}
+
+async function coverageVerdict(body: unknown, metric: Record<string, unknown> = { metric: "application.duration", operation: "note.save", floor: 1 }): Promise<{ readonly code: number | null; readonly payload: CoverageVerdict }> {
+  const { run, document } = await verify(body, [], policyFile("producer-coverage.json", metric));
+  assert.ok(document.payload !== undefined, run.stdout);
+  return { code: run.code, payload: document.payload as unknown as CoverageVerdict };
+}
+
+const silentAfter = (population: FramePopulation, minutes: number): IntervalFrameRecord[] => population.frames.slice(0, minutes);
+const failingFrames = (records: readonly IntervalFrameRecord[]): IntervalFrameRecord[] => records.map((record, index) => ({
+  ...record,
+  frame: {
+    ...record.frame,
+    totals: { ...record.frame.totals, recorded: 4 * (index + 1), failed: 4 * (index + 1) },
+    series: [{ release: "1.1.0", operation: "note.save", outcome: "error", count: 4, kept: 4, durationMsSum: 20, durationMsMax: 5, buckets: [[histogramBucket(5), 4]], work: {} }]
+  }
+}));
+
+await test("verify judges a release only while the expected producers report", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const before = [...windowPopulation(bounds.before, "before-a", 20).frames, ...windowPopulation(bounds.before, "before-b", 20).frames];
+  const afterA = windowPopulation(bounds.after, "after-a", 10);
+  const afterB = windowPopulation(bounds.after, "after-b", 10);
+
+  const all = await coverageVerdict(withApplicationFrames([...before, ...afterA.frames, ...afterB.frames], [], { expectedProducers: 2 }));
+  assert.equal(all.code, 0);
+  assert.equal(all.payload.verdict, "improved");
+  assert.deepEqual([all.payload.producerCoverage.before.state, all.payload.producerCoverage.after.state], ["sufficient", "sufficient"]);
+
+  const restarted = await coverageVerdict(withApplicationFrames([...before, ...afterA.frames, ...windowPopulation(bounds.after, "after-b", 10, { split: true }).frames], [], { expectedProducers: 2 }));
+  assert.equal(restarted.payload.verdict, "improved");
+  assert.equal(restarted.payload.producerCoverage.after.reported, 2);
+
+  for (const [name, extra, basis] of [["declared", { expectedProducers: 2 }, "declared"], ["not declared", {}, "previous-window"]] as const) {
+    const never = await coverageVerdict(withApplicationFrames([...before, ...afterA.frames], [], extra));
+    assert.equal(never.code, 5, name);
+    assert.equal(never.payload.verdict, "insufficient-coverage", name);
+    assert.equal(never.payload.target.verdict, "insufficient-coverage", name);
+    assert.deepEqual(never.payload.producerCoverage.after, { state: "insufficient", reason: "1 of 2 expected producers reported", ...bounds.after, expected: 2, basis, reported: 1, unframed: 0, missing: { count: 1, unidentified: 1, producers: [] } }, name);
+  }
+  const level = await coverageVerdict(withApplicationFrames([...before, ...afterA.frames], [], { expectedProducers: 2 }), { metric: "service.cpu", floor: 0.02 });
+  assert.equal(level.payload.verdict, "insufficient-coverage", "one producer fewer also lowers CPU");
+
+  const stopped = await coverageVerdict(withApplicationFrames([...before, ...afterA.frames, ...silentAfter(afterB, 20)], [], { expectedProducers: 2 }));
+  assert.equal(stopped.payload.verdict, "insufficient-coverage");
+  assert.deepEqual(stopped.payload.producerCoverage.after.missing.producers.map(item => item.id), ["after-b"]);
+
+  const none = await coverageVerdict(withApplicationFrames(before, [], { expectedProducers: 2 }));
+  assert.equal(none.code, 5);
+  assert.equal(none.payload.verdict, "insufficient-coverage");
+  assert.equal(none.payload.producerCoverage.after.reported, 0);
+});
+
+await test("a restart that hides a missing producer behind an extra lifetime is still insufficient coverage", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const body = withApplicationFrames([...windowPopulation(bounds.before, "before-a", 20).frames, ...windowPopulation(bounds.before, "before-b", 20).frames, ...windowPopulation(bounds.after, "after-a", 10, { split: true }).frames], [], { expectedProducers: 2 });
+  assert.equal(body.producerCoverage?.after.reported, 1);
+  assert.equal((await coverageVerdict(body)).payload.verdict, "insufficient-coverage");
+});
+
+await test("a regression the reporting producers saw wins over missing producers, and work per CPU is not judged", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const before = [...windowPopulation(bounds.before, "before-a", 20).frames, ...windowPopulation(bounds.before, "before-b", 20).frames];
+  const failure = { metric: "application.failure", operation: "note.save", floor: 1 };
+  const afterA = failingFrames(windowPopulation(bounds.after, "after-a", 10).frames);
+  const afterB = windowPopulation(bounds.after, "after-b", 10);
+  const cases: readonly (readonly [string, readonly IntervalFrameRecord[]])[] = [
+    ["the other producer never reported", afterA],
+    ["the other producer went silent", [...afterA, ...silentAfter(afterB, 20)]],
+    ["the failing producer went silent", [...afterB.frames, ...afterA.slice(0, 20)]],
+    ["every producer went silent", afterA.slice(0, 20)]
+  ];
+  for (const [name, after] of cases) {
+    const { code, payload } = await coverageVerdict(withApplicationFrames([...before, ...after], [], { expectedProducers: 2 }), failure);
+    assert.equal(payload.producerCoverage.after.state, "insufficient", name);
+    assert.equal(payload.verdict, "regressed", name);
+    assert.equal(code, 7, name);
+    assert.ok(payload.reasons.some(reason => reason.code === "insufficient-coverage"), name);
+  }
+  const perWork = withApplicationFrames([...before, ...windowPopulation(bounds.after, "after-a", 10).frames], [], { expectedProducers: 2 });
+  const inflated = { ...perWork, metrics: perWork.metrics.map(metric => metric.basis === "observed-work" ? { ...metric, before: 1, after: 2, delta: 1, deltaPercent: 100, verdict: "regressed" as const } : metric) };
+  assert.equal((await coverageVerdict(inflated, { metric: "application.cpuPerWork", operation: "note.save", work: "saves", floor: 0.0001 })).payload.verdict, "insufficient-coverage");
+});
+
+await test("a producer without interval frames and a server without coverage are judged as before", async () => {
+  const bounds = comparisonBounds(CANDIDATE.atMs, "1h");
+  const events = [...windowPopulation(bounds.before, "before-a", 20).events, ...windowPopulation(bounds.after, "after-a", 10).events];
+  const old = withApplicationFrames([], events, { expectedProducers: 2 });
+  assert.deepEqual([old.producerCoverage?.before.state, old.producerCoverage?.after.state], ["unknown", "unknown"]);
+  assert.equal((await coverageVerdict(old)).payload.verdict, "improved");
+  const older = await coverageVerdict({ ...old, producerCoverage: undefined });
+  assert.equal(older.payload.verdict, "improved");
+  assert.equal(older.payload.producerCoverage, null);
+});
 
 await test("a known population with sub-bucket operations replays identically through legacy events and interval frames", async () => {
   const bounds = comparisonBounds(CANDIDATE.atMs, "1h");

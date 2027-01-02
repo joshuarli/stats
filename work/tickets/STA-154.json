@@ -1,0 +1,16 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/stats",
+    "id": "STA-154"
+  },
+  "title": "Registered services lack the identity and health that diagnosis needs",
+  "priority": "P2",
+  "state": "open",
+  "problem": "On 2026-12-19, of 15 registered services (10 since the five retired `oo-*` registrations were removed that day), 8 had no deployment marker (Stats among them, so `verify --service stats` exits 4), 7 had no health URL, 5 answered HTTP 200 with a body Stats rejects and so read as down, and 2 reported a cgroup. No read exposes the producer package version, so a stale producer cannot be found. Where: service registrations; docs/integration.md (sections 4 and 9). More history: https://github.com/joshuarli/stats/blob/acddb9132fc1e894db9043480287e8fdd495e17d/TODO.md (STA-154).",
+  "recommendation": "Mark each Stats activation from its deploy, and correct the five health bodies in their own repositories. Acceptance: `statsctl service check` exits 0 for every service kept. **Remains:** redeploy discover (all three sites) and nanoshop through their own workflows so that their checks exit 0. Deploy the smolrunners observer so it records its first marker. Owner actions for cgroup data, in the host agent config `/etc/stats/agent.json` (an iac secret): add `{\"name\":\"tansu\",\"unit\":\"openrc.tansu\"}`, drop the decommissioned `agentctl-node`, and for `smolrunners-macos` either list `openrc.smolrunners-macos` and register that unit or leave it unlisted; `stuff` is registered without a unit while its host lists `stuff-publisher` and `stuff-reader-a`/`-b`, so those names need a decision. Deploy Stats with this change, then publish `@stats/producer` and `stats-producer` 0.4.0 (`statsctl init` already names 0.4.0) and move services to them. Acceptance is not met: 3 of 8 checks exit 0.",
+  "scope": [
+    "docs/integration.md"
+  ]
+}

@@ -7,6 +7,8 @@ const retention = 86400000;
 /** Expired runtime samples are deleted this often, not on every sample; readers filter by window and cap, so rows linger for at most this long. */
 const EXPIRY_INTERVAL_MS = 3_600_000;
 const NATIVE_SERIES_CAP = 8640;
+/** Deliveries of one millisecond take the next free ones as keys, far fewer than these. Rows later than that were stored before the clock was set back. */
+const DELIVERY_KEY_SPAN_MS = 1000;
 type Row = {
   collector: string; instance: string; target: string; sequence: number;
   at_ms: number; mono_ms: number; outcome: string; runtime_release: string;
@@ -83,7 +85,7 @@ export class MetricStoreCore {
     return this.db.transaction(() => {
       const existingNames = this.prepare("SELECT DISTINCT collector FROM metric_deliveries WHERE received_at > ?").all(now - retention) as { collector: string }[];
       if (!existingNames.some((r) => r.collector === batch.collector.name) && existingNames.length >= 8) throw new Error("capacity");
-      const rate = this.prepare("SELECT count(*) AS n FROM metric_deliveries WHERE collector = ? AND received_at > ?").get(batch.collector.name, now - 60000) as { n: number };
+      const rate = this.prepare("SELECT count(*) AS n FROM metric_deliveries WHERE collector = ? AND received_at > ? AND received_at < ?").get(batch.collector.name, now - 60000, now + DELIVERY_KEY_SPAN_MS) as { n: number };
       if (rate.n >= 12) throw new Error("rate_limit");
       const pairs = this.prepare("SELECT DISTINCT runtime_release, app_release FROM metric_scrapes WHERE expires_at > ?").all(now) as { runtime_release: string; app_release: string | null }[];
       const releases = new Set(pairs.map((p) => `${p.runtime_release}:${p.app_release}`));
@@ -119,8 +121,9 @@ export class MetricStoreCore {
         result.accepted++;
         result.outcomes.push({ target: s.target, sequence: s.sequence, status: "accepted" });
       }
-      const lastDelivery = this.prepare("SELECT max(received_at) AS latest FROM metric_deliveries WHERE collector = ? AND instance = ?").get(batch.collector.name, batch.collector.instance) as { latest: number | null };
-      const receivedAt = Math.max(now, (lastDelivery.latest ?? now - 1) + 1);
+      const taken = this.prepare("SELECT 1 FROM metric_deliveries WHERE collector = ? AND instance = ? AND received_at = ?");
+      let receivedAt = now;
+      while (taken.get(batch.collector.name, batch.collector.instance, receivedAt) !== undefined) receivedAt += 1;
       this.prepare("INSERT INTO metric_deliveries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
         batch.collector.name, batch.collector.instance, receivedAt, batch.collector.startedAtMs,
         canonical(batch.expected), batch.delivery.queued, batch.delivery.queueHigh, 0, 0, 0

@@ -18,7 +18,7 @@ const cdp=await page.context().newCDPSession(page);
 await cdp.send('Performance.enable');
 async function settle(){await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));await cdp.send('HeapProfiler.collectGarbage');await cdp.send('HeapProfiler.collectGarbage');}
 async function sample(){await settle();const [{metrics},heap]=await Promise.all([cdp.send('Performance.getMetrics'),cdp.send('Runtime.getHeapUsage')]);const values=Object.fromEntries(metrics.map(row=>[row.name,row.value]));return{heapKb:heap.usedSize/1024,nodes:values.Nodes,listeners:values.JSEventListeners,plots:await page.locator('.uplot').count(),liveElements:await page.evaluate(()=>document.querySelectorAll('*').length)};}
-async function project(){await page.evaluate(hash=>location.hash=hash,`#/project/${service}`);const handle=await page.waitForFunction(()=>document.querySelectorAll('.native-overview .uplot').length===3);await handle.dispose();}
+async function project(){await page.evaluate(hash=>location.hash=hash,`#/project/${service}`);const handle=await page.waitForFunction(()=>document.querySelector('.service-overview .event-plot canvas')!==null);await handle.dispose();}
 async function projects(){await page.evaluate(()=>location.hash='#/projects');const handle=await page.waitForFunction(()=>document.querySelector('table[aria-label="Projects"] tbody tr')!==null&&document.querySelectorAll('.uplot').length===0);await handle.dispose();}
 try{
 await page.goto(new URL('/#/projects',base).href);

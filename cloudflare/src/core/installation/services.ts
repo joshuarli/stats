@@ -8,7 +8,11 @@ import type { ServiceProbeResult } from "../../projects/service-probes.ts";
 
 export const MAX_MARKER_BODY_BYTES = 8192;
 export const MAX_SERVICE_BODY_BYTES = 8192;
+/** Hosts of one service that are not retired. */
 const MAX_SERVICE_HOSTS = 64;
+/** Every host one service lists, retired ones included: as many as an update of `hostIds` fits in MAX_SERVICE_BODY_BYTES. */
+export const MAX_LISTED_HOSTS = 200;
+const HOST_LIST_RULE = `hostIds must be 1-${MAX_LISTED_HOSTS} distinct host ids, of which at most ${MAX_SERVICE_HOSTS} are not retired`;
 export const MAX_EXPECTED_PRODUCERS = 256;
 const MAX_HEALTH_URL_LENGTH = 2048;
 const MAX_MARKER_MESSAGE_LENGTH = 1000;
@@ -42,12 +46,18 @@ export const SERVICE_STATEMENTS: readonly string[] = [
   "CREATE INDEX IF NOT EXISTS service_deployments_by_expiry ON service_deployments (at_ms)"
 ];
 
+/** A continuous service is expected to keep running. A finite one runs to an end, so silence says nothing about it. */
+export const SERVICE_LIFECYCLES = ["continuous", "finite"] as const;
+export type ServiceLifecycle = (typeof SERVICE_LIFECYCLES)[number];
+
 export interface Service {
   readonly name: string;
   readonly hostIds: readonly string[];
   readonly healthUrl: string | null;
   readonly unit: string | null;
   readonly expectedProducers?: number;
+  /** Omitted for a continuous service. */
+  readonly lifecycle?: "finite";
   readonly createdAtMs: number;
   readonly latestDeployment?: LatestDeployment;
   readonly health?: ServiceHealth;
@@ -92,6 +102,7 @@ type ServiceRow = {
   readonly health_url: string | null;
   readonly unit: string | null;
   readonly expected_producers: number | null;
+  readonly lifecycle: ServiceLifecycle;
   readonly created_at_ms: number;
 };
 
@@ -104,9 +115,10 @@ type MarkerRow = {
 interface ServiceDefinition {
   readonly name: string;
   readonly hostIds: readonly string[];
-  readonly healthUrl: string;
+  readonly healthUrl: string | null;
   readonly unit: string | null;
   readonly expectedProducers: number | null;
+  readonly lifecycle: ServiceLifecycle;
 }
 
 const MARKER_FUTURE_SKEW_MS = 5 * 60_000;
@@ -119,21 +131,21 @@ interface MarkerRequest {
   readonly atMs: number | null;
 }
 
-const SERVICE_KEYS = new Set(["name", "hostIds", "healthUrl", "unit", "expectedProducers"]);
+const SERVICE_KEYS = new Set(["name", "hostIds", "healthUrl", "unit", "expectedProducers", "lifecycle"]);
 const MARKER_KEYS = new Set(["markerId", "version", "message", "hostIds", "atMs"]);
 
 function invalid(message: string): { ok: false } & ServiceProblem {
   return { ok: false, status: 400, code: "invalid_request", message };
 }
 
-function exactObject(value: unknown, keys: ReadonlySet<string>): Record<string, unknown> | null {
+export function exactObject(value: unknown, keys: ReadonlySet<string>): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   return Object.keys(record).every(key => keys.has(key)) ? record : null;
 }
 
-function hostIdList(value: unknown): readonly string[] | null {
-  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_SERVICE_HOSTS) return null;
+function hostIdList(value: unknown, limit: number): readonly string[] | null {
+  if (!Array.isArray(value) || value.length < 1 || value.length > limit) return null;
   if (!value.every((hostId): hostId is string => typeof hostId === "string" && HOST_ID.test(hostId))) return null;
   const sorted = [...value].sort();
   return new Set(sorted).size === sorted.length ? sorted : null;
@@ -163,20 +175,28 @@ function expectedProducers(value: unknown): number | null | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= MAX_EXPECTED_PRODUCERS ? value : undefined;
 }
 
+const isLifecycle = (value: unknown): value is ServiceLifecycle => (SERVICE_LIFECYCLES as readonly unknown[]).includes(value);
+
+const HEALTH_URL_RULE = "healthUrl must be an https URL, or an http URL on the tailnet or loopback, without credentials or fragment";
+const FINITE_PRODUCERS_RULE = "a finite service ends by design, so it cannot have expectedProducers; clear it with null";
+
 function parseDefinition(body: unknown): ServiceResult<ServiceDefinition> {
   const record = exactObject(body, SERVICE_KEYS);
-  if (record === null) return invalid("body must be an object with name, hostIds, healthUrl, and optional unit and expectedProducers");
+  if (record === null) return invalid("body must be an object with name, hostIds, healthUrl, and optional unit, expectedProducers, and lifecycle");
   const name = record["name"];
   if (typeof name !== "string" || !SERVICE_NAME.test(name)) return invalid("name must be 1-32 lowercase letters, digits, or hyphens, starting with a letter");
-  const hostIds = hostIdList(record["hostIds"]);
-  if (hostIds === null) return invalid(`hostIds must be 1-${MAX_SERVICE_HOSTS} distinct host ids`);
+  const hostIds = hostIdList(record["hostIds"], MAX_LISTED_HOSTS);
+  if (hostIds === null) return invalid(HOST_LIST_RULE);
+  const lifecycle = record["lifecycle"] ?? "continuous";
+  if (!isLifecycle(lifecycle)) return invalid(`lifecycle must be ${SERVICE_LIFECYCLES.join(" or ")}`);
   const url = healthUrl(record["healthUrl"]);
-  if (url === null || url === undefined) return invalid("healthUrl must be an https URL, or an http URL on the tailnet or loopback, without credentials or fragment");
+  if (url === undefined || (url === null && lifecycle === "continuous")) return invalid(HEALTH_URL_RULE);
   const unit = optionalMatch(record["unit"], UNIT);
   if (unit === undefined) return invalid("unit must be 1-128 letters, digits, or ._@- starting with a letter or digit");
   const expected = expectedProducers(record["expectedProducers"]);
   if (expected === undefined) return invalid(`expectedProducers must be an integer from 1 to ${MAX_EXPECTED_PRODUCERS}, or null`);
-  return { ok: true, value: { name, hostIds, healthUrl: url, unit, expectedProducers: expected } };
+  if (lifecycle === "finite" && expected !== null) return invalid(FINITE_PRODUCERS_RULE);
+  return { ok: true, value: { name, hostIds, healthUrl: url, unit, expectedProducers: expected, lifecycle } };
 }
 
 function parseMarker(body: unknown, now: number): ServiceResult<MarkerRequest> {
@@ -188,7 +208,7 @@ function parseMarker(body: unknown, now: number): ServiceResult<MarkerRequest> {
   if (typeof version !== "string" || !MARKER_VERSION.test(version)) return invalid("version must be 1-128 letters, digits, or ._:+- starting with a letter or digit");
   const message = record["message"];
   if (message !== undefined && message !== null && (typeof message !== "string" || message.length > MAX_MARKER_MESSAGE_LENGTH)) return invalid(`message must be at most ${MAX_MARKER_MESSAGE_LENGTH} characters`);
-  const hostIds = hostIdList(record["hostIds"]);
+  const hostIds = hostIdList(record["hostIds"], MAX_SERVICE_HOSTS);
   if (hostIds === null) return invalid(`hostIds must be 1-${MAX_SERVICE_HOSTS} distinct host ids`);
   const rawAtMs = record["atMs"];
   let atMs: number | null = null;
@@ -201,7 +221,7 @@ function parseMarker(body: unknown, now: number): ServiceResult<MarkerRequest> {
   return { ok: true, value: { markerId, version, message: annotation(message, MAX_MARKER_MESSAGE_LENGTH), hostIds, atMs } };
 }
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
@@ -209,10 +229,10 @@ function parseJson(text: string): unknown {
   }
 }
 
-function serviceOf(row: Pick<ServiceRow, "name" | "host_ids" | "health_url" | "unit" | "expected_producers" | "created_at_ms">): Service {
+function serviceOf(row: Pick<ServiceRow, "name" | "host_ids" | "health_url" | "unit" | "expected_producers" | "lifecycle" | "created_at_ms">): Service {
   return {
     name: row.name, hostIds: JSON.parse(row.host_ids) as string[], healthUrl: row.health_url, unit: row.unit,
-    ...(row.expected_producers === null ? {} : { expectedProducers: row.expected_producers }), createdAtMs: row.created_at_ms
+    ...(row.expected_producers === null ? {} : { expectedProducers: row.expected_producers }), ...(row.lifecycle === "finite" ? { lifecycle: "finite" } : {}), createdAtMs: row.created_at_ms
   };
 }
 
@@ -220,12 +240,15 @@ function serviceRow(sql: SqlDatabase, name: string): ServiceRow | undefined {
   return sql.rows<ServiceRow>("SELECT * FROM services WHERE name = ?", name)[0];
 }
 
-function unusableHost(sql: SqlDatabase, hostIds: readonly string[]): string | null {
+/** `listed` hosts already belong to the service: a retired one may stay, so its past work still joins its history. */
+function hostRefusal(sql: SqlDatabase, hostIds: readonly string[], listed: ReadonlySet<string> = new Set()): string | null {
+  let current = 0;
   for (const hostId of hostIds) {
-    const host = sql.rows<{ revoked_at_ms: number | null }>("SELECT revoked_at_ms FROM hosts WHERE host_id = ?", hostId)[0];
-    if (host === undefined || host.revoked_at_ms !== null) return hostId;
+    const host = sql.rows<{ revoked_at_ms: number | null; retired_at_ms: number | null }>("SELECT revoked_at_ms, retired_at_ms FROM hosts WHERE host_id = ?", hostId)[0];
+    if (host === undefined || (host.retired_at_ms === null ? host.revoked_at_ms !== null : !listed.has(hostId))) return `host ${hostId} is unknown, revoked, or retired`;
+    if (host.retired_at_ms === null) current += 1;
   }
-  return null;
+  return current > MAX_SERVICE_HOSTS ? HOST_LIST_RULE : null;
 }
 
 async function markerDeploymentId(service: string, markerId: string): Promise<string> {
@@ -262,45 +285,50 @@ export async function createService(sql: SqlDatabase, text: string | null, now: 
   const ingestHash = await tokenHash(ingestToken);
   return sql.transaction((): ServiceResult<CreatedService> => {
     if (serviceRow(sql, definition.name) !== undefined) return { ok: false, status: 409, code: "conflict", message: "a service with this name exists" };
-    const unusable = unusableHost(sql, definition.hostIds);
-    if (unusable !== null) return invalid(`host ${unusable} is unknown or revoked`);
-    sql.run("INSERT INTO services (name, token_hash, ingest_token_hash, host_ids, health_url, unit, expected_producers, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", definition.name, deployHash, ingestHash, JSON.stringify(definition.hostIds), definition.healthUrl, definition.unit, definition.expectedProducers, now);
+    const refusal = hostRefusal(sql, definition.hostIds);
+    if (refusal !== null) return invalid(refusal);
+    sql.run("INSERT INTO services (name, token_hash, ingest_token_hash, host_ids, health_url, unit, expected_producers, lifecycle, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", definition.name, deployHash, ingestHash, JSON.stringify(definition.hostIds), definition.healthUrl, definition.unit, definition.expectedProducers, definition.lifecycle, now);
     const created: Service = {
       name: definition.name, hostIds: definition.hostIds, healthUrl: definition.healthUrl, unit: definition.unit,
-      ...(definition.expectedProducers === null ? {} : { expectedProducers: definition.expectedProducers }), createdAtMs: now
+      ...(definition.expectedProducers === null ? {} : { expectedProducers: definition.expectedProducers }), ...(definition.lifecycle === "finite" ? { lifecycle: "finite" } : {}), createdAtMs: now
     };
     return { ok: true, value: { ...created, deployToken, ingestToken } };
   });
 }
 
-const UPDATE_KEYS = new Set(["hostIds", "healthUrl", "unit", "expectedProducers"]);
+const UPDATE_KEYS = new Set(["hostIds", "healthUrl", "unit", "expectedProducers", "lifecycle"]);
 
 export function updateService(sql: SqlDatabase, name: string, text: string | null): ServiceResult<Service> {
   if (text === null) return { ok: false, status: 413, code: "too_large", message: "body exceeds the cap" };
   const record = exactObject(parseJson(text), UPDATE_KEYS);
-  if (record === null || Object.keys(record).length === 0) return invalid("body must be an object with at least one of hostIds, healthUrl, unit, and expectedProducers");
-  const hostIds = record["hostIds"] === undefined ? undefined : hostIdList(record["hostIds"]);
-  if (hostIds === null) return invalid(`hostIds must be 1-${MAX_SERVICE_HOSTS} distinct host ids`);
+  if (record === null || Object.keys(record).length === 0) return invalid("body must be an object with at least one of hostIds, healthUrl, unit, expectedProducers, and lifecycle");
+  const hostIds = record["hostIds"] === undefined ? undefined : hostIdList(record["hostIds"], MAX_LISTED_HOSTS);
+  if (hostIds === null) return invalid(HOST_LIST_RULE);
   const url = "healthUrl" in record ? healthUrl(record["healthUrl"]) : null;
-  if (url === undefined || ("healthUrl" in record && url === null)) return invalid("healthUrl must be an https URL, or an http URL on the tailnet or loopback, without credentials or fragment");
+  if (url === undefined) return invalid(HEALTH_URL_RULE);
   const unit = "unit" in record ? optionalMatch(record["unit"], UNIT) : null;
   if (unit === undefined) return invalid("unit must be 1-128 letters, digits, or ._@- starting with a letter or digit, or null");
   const expected = "expectedProducers" in record ? expectedProducers(record["expectedProducers"]) : undefined;
   if (expected === undefined && "expectedProducers" in record) return invalid(`expectedProducers must be an integer from 1 to ${MAX_EXPECTED_PRODUCERS}, or null`);
+  const lifecycle = record["lifecycle"];
+  if (lifecycle !== undefined && !isLifecycle(lifecycle)) return invalid(`lifecycle must be ${SERVICE_LIFECYCLES.join(" or ")}`);
   return sql.transaction((): ServiceResult<Service> => {
     const row = serviceRow(sql, name);
     if (row === undefined) return { ok: false, status: 404, code: "not_found", message: "service not found" };
     if (hostIds !== undefined) {
-      const unusable = unusableHost(sql, hostIds);
-      if (unusable !== null) return invalid(`host ${unusable} is unknown or revoked`);
+      const refusal = hostRefusal(sql, hostIds, new Set(JSON.parse(row.host_ids) as string[]));
+      if (refusal !== null) return invalid(refusal);
     }
     const next = {
       host_ids: hostIds === undefined ? row.host_ids : JSON.stringify(hostIds),
       health_url: "healthUrl" in record ? url : row.health_url,
       unit: "unit" in record ? unit : row.unit,
-      expected_producers: expected === undefined ? row.expected_producers : expected
+      expected_producers: expected === undefined ? row.expected_producers : expected,
+      lifecycle: lifecycle ?? row.lifecycle
     };
-    sql.run("UPDATE services SET host_ids = ?, health_url = ?, unit = ?, expected_producers = ? WHERE name = ?", next.host_ids, next.health_url, next.unit, next.expected_producers, name);
+    if (next.lifecycle === "finite" && next.expected_producers !== null) return invalid(FINITE_PRODUCERS_RULE);
+    if (next.lifecycle === "continuous" && next.health_url === null && ("healthUrl" in record || lifecycle !== undefined)) return invalid(HEALTH_URL_RULE);
+    sql.run("UPDATE services SET host_ids = ?, health_url = ?, unit = ?, expected_producers = ?, lifecycle = ? WHERE name = ?", next.host_ids, next.health_url, next.unit, next.expected_producers, next.lifecycle, name);
     if (next.health_url !== row.health_url) {
       sql.run("DELETE FROM service_probe_results WHERE service = ?", name);
       sql.run("DELETE FROM service_probe_transitions WHERE service = ?", name);
@@ -314,15 +342,15 @@ export function listServices(sql: SqlDatabase): Service[] {
 }
 
 function serviceHealth(sql: SqlDatabase, service: Service): ServiceHealth {
-  if (service.healthUrl === null) return { status: "missing" };
+  if (service.healthUrl === null) return { status: service.lifecycle === "finite" ? "unprobed" : "missing" };
   const row = sql.rows<{ status: ServiceProbeResult["status"]; http_status: number | null; latency_ms: number; at_ms: number; checks: string; reason: string | null }>("SELECT status, http_status, latency_ms, at_ms, checks, reason FROM service_probe_results WHERE service = ?", service.name)[0];
   if (row === undefined) return { status: "unprobed" };
   return { status: row.status, httpStatus: row.http_status, ms: row.latency_ms, atMs: row.at_ms, checks: JSON.parse(row.checks) as ServiceProbeResult["checks"], reason: row.reason };
 }
 
 export function listServicesWithDeployments(sql: SqlDatabase, now: number, onError: (error: unknown) => void): Service[] {
-  const rows = sql.rows<Pick<ServiceRow, "name" | "host_ids" | "health_url" | "unit" | "expected_producers" | "created_at_ms"> & { payload: string | null }>(
-    `SELECT name, host_ids, health_url, unit, expected_producers, created_at_ms,
+  const rows = sql.rows<Pick<ServiceRow, "name" | "host_ids" | "health_url" | "unit" | "expected_producers" | "lifecycle" | "created_at_ms"> & { payload: string | null }>(
+    `SELECT name, host_ids, health_url, unit, expected_producers, lifecycle, created_at_ms,
       (SELECT payload FROM service_deployments WHERE service = services.name AND at_ms >= ? ORDER BY at_ms DESC, rowid DESC LIMIT 1) AS payload
     FROM services ORDER BY name`, now - DEPLOYMENT_RETENTION_MS,
   );
@@ -398,8 +426,8 @@ export async function recordMarker(sql: SqlDatabase, name: string, text: string 
     const serviceHosts = new Set(JSON.parse(service.host_ids) as string[]);
     const foreign = request.hostIds.find(hostId => !serviceHosts.has(hostId));
     if (foreign !== undefined) return invalid(`host ${foreign} is not a host of this service`);
-    const unusable = unusableHost(sql, request.hostIds);
-    if (unusable !== null) return invalid(`host ${unusable} is unknown or revoked`);
+    const refusal = hostRefusal(sql, request.hostIds);
+    if (refusal !== null) return invalid(refusal);
     const existing = sql.rows<MarkerRow>("SELECT marker_id, host_ids, payload FROM service_deployments WHERE service = ? AND marker_id = ?", name, request.markerId)[0];
     if (existing !== undefined) {
       const stored = markerOf(name, existing);

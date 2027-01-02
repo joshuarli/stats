@@ -1,6 +1,7 @@
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { createExecutionContext, env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { gatewayHeaders } from "./gateway-headers";
+import worker from "../src/cloudflare/index";
 import { CloudflareSql } from "../src/cloudflare/sql";
 import { authenticateDeployToken, authenticateIngestToken } from "../src/core/installation/services";
 import type { DeploymentHistory } from "../src/deployments/model";
@@ -130,6 +131,23 @@ describe("services", () => {
       expect(await authenticateIngestToken(sql, "absent", ingestToken)).toBe(false);
     });
     expect((await mark("split", ingestToken, { markerId: "m1", version: "1", hostIds: [hostIds[0]] })).status).toBe(401);
+  });
+
+  it("checks a service's ingest credential while writes are paused, and answers for a retry while a restore fills it", async () => {
+    const { ingestToken } = await provisioned("paused", ["a"]);
+    const store = { ...env, OBSERVE: { fetch: () => Promise.resolve(new Response(null, { status: 202 })) } } as unknown as Parameters<typeof worker.fetch>[1];
+    const post = (token: string) => worker.fetch(new Request(`${ORIGIN}/ingest/observe/v1/paused/batches`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" }), store, createExecutionContext());
+    expect((await post(ingestToken)).status).toBe(202);
+    try {
+      const paused = await admin("/admin/objects/installation/maintenance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fenced: true }) });
+      expect(paused.status).toBe(200);
+      expect((await post(ingestToken)).status).toBe(202);
+      expect((await post(`nft_${"x".repeat(43)}`)).status).toBe(401);
+      await runInDurableObject(stub(), async (_instance, state) => { state.storage.sql.exec("UPDATE stats_maintenance SET state = 'importing'"); });
+      expect((await post(ingestToken)).status).toBe(503);
+    } finally {
+      await runInDurableObject(stub(), async (_instance, state) => { state.storage.sql.exec("DELETE FROM stats_maintenance"); });
+    }
   });
 
   it("rotates the deploy and ingest credentials independently and refuses each old verifier", async () => {

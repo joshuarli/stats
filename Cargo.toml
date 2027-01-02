@@ -1,4 +1,4 @@
 [workspace]
 members = ["packages/stats-producer"]
-exclude = ["agent", ".work"]
+exclude = ["agent", "menu-bar", ".work"]
 resolver = "3"

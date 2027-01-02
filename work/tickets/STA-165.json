@@ -1,0 +1,22 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/stats",
+    "id": "STA-165"
+  },
+  "title": "Remove the backup from before the CO-6 cutover",
+  "priority": "P3",
+  "state": "open",
+  "problem": "/var/lib/stats-node/pre-co6 in the Stats guest still holds 4.1 GB. CO-6 is deployed, and docs/roadmap.md lists the removal as work that remains.",
+  "recommendation": "Check that current production data is healthy, then run the removal command in docs/roadmap.md.",
+  "done_when": [
+    "The directory is gone, and the health check before the removal is recorded."
+  ],
+  "scope": [
+    "docs/roadmap.md"
+  ],
+  "decision_ids": [
+    "STA-165/pre-co6"
+  ]
+}

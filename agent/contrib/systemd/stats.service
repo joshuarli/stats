@@ -11,6 +11,10 @@ Restart=always
 RestartSec=5s
 User=stats
 Group=stats
+# Agents of every local user read resource warnings from this socket.
+Environment=STATS_AWARENESS_SOCKET=/run/stats/awareness-v1.sock
+RuntimeDirectory=stats
+RuntimeDirectoryPreserve=restart
 AmbientCapabilities=CAP_BPF CAP_PERFMON
 CapabilityBoundingSet=CAP_BPF CAP_PERFMON
 NoNewPrivileges=true

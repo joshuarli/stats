@@ -18,7 +18,7 @@ export async function startNode(dataDir: string): Promise<Node> {
   let output = "";
   child.stderr!.on("data", chunk => { output += String(chunk); });
   const port = await new Promise<number>((resolvePort, reject) => {
-    const timer = setTimeout(() => reject(new Error(`server did not report a port: ${output}`)), 10_000);
+    const timer = setTimeout(() => { child.kill(); reject(new Error(`server did not report a port: ${output}`)); }, 30_000);
     child.stdout!.on("data", chunk => {
       output += String(chunk);
       const match = /"event":"listening","host":"127\.0\.0\.1","port":(\d+)/u.exec(output);

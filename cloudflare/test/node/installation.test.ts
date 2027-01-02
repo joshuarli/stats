@@ -169,3 +169,23 @@ await test("a second server on the same database file fails to open while the fi
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+await test("no minute is removed before its hour is stored, however many hours wait after a long stop", async () => {
+  const harness = openHarness();
+  try {
+    const frame = fixtureBytes(manifest.batches.find(entry => entry.samples.every(outcome => outcome === "accept"))!.frame);
+    for (let index = 0; index < 1_001; index += 1) {
+      const host = await newHost(harness, `host-${index}`);
+      assert.equal((await harness.core.fetch(ingestRequest(host.token, withHost(frame, host.hostId)))).status, 200);
+    }
+    const hosts = (query: string) => harness.db.prepare(`SELECT count(DISTINCT host_id) AS n FROM ${query}`).get()!["n"];
+    assert.equal(hosts("rollup_pending_hours"), 1_001);
+    harness.setNow(NOW_MS + 8 * DAY_MS);
+    for (let pass = 0; pass < 4; pass += 1) await harness.core.alarm();
+    assert.equal(hosts("rollup_pending_hours"), 0);
+    assert.equal(hosts("rollups WHERE resolution = '1m'"), 0);
+    assert.equal(hosts("rollups WHERE resolution = '1h'"), 1_001);
+  } finally {
+    harness.close();
+  }
+});

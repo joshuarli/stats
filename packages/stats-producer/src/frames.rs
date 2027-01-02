@@ -180,6 +180,20 @@ impl FrameAccumulator {
         }
     }
 
+    /// Fills idle time with empty frames while at least `least_ms` is left before `target_ms`. Only frames the queue can still hold are built:
+    /// when a clock that started at 1970 is set, the others are millions, and each would be dropped for a later one.
+    fn fill_idle(&mut self, target_ms: u64, least_ms: u64, queue: &mut VecDeque<BuiltFrame>) -> bool {
+        let skipped = (target_ms.saturating_sub(self.from_ms) / FRAME_IDLE_MS).saturating_sub(FRAME_QUEUE_LIMIT as u64 + 1);
+        self.next_sequence += skipped;
+        self.from_ms += skipped * FRAME_IDLE_MS;
+        let mut emitted = false;
+        while target_ms.saturating_sub(self.from_ms) >= least_ms {
+            self.emit(self.from_ms + FRAME_IDLE_MS, false, queue);
+            emitted = true;
+        }
+        emitted
+    }
+
     pub fn advance_for_record(&mut self, now_ms: u64, queue: &mut VecDeque<BuiltFrame>) {
         if self.finalized {
             return;
@@ -194,10 +208,7 @@ impl FrameAccumulator {
         }
         let target = minute_start_of(now_ms);
         if target > self.from_ms {
-            while target - self.from_ms > FRAME_IDLE_MS {
-                let to = self.from_ms + FRAME_IDLE_MS;
-                self.emit(to, false, queue);
-            }
+            self.fill_idle(target, FRAME_IDLE_MS + 1, queue);
             if target > self.from_ms {
                 self.emit(target, false, queue);
             }
@@ -218,14 +229,7 @@ impl FrameAccumulator {
                 return false;
             }
         }
-        if now_ms > self.from_ms {
-            while now_ms - self.from_ms >= FRAME_IDLE_MS {
-                let to = self.from_ms + FRAME_IDLE_MS;
-                self.emit(to, false, queue);
-                emitted = true;
-            }
-        }
-        emitted
+        self.fill_idle(now_ms, FRAME_IDLE_MS, queue) || emitted
     }
 
     pub fn finalize(&mut self, now_ms: u64, queue: &mut VecDeque<BuiltFrame>) {
@@ -246,10 +250,7 @@ impl FrameAccumulator {
             self.emit(self.from_ms + 1, true, queue);
             return;
         }
-        while now_ms - self.from_ms > FRAME_IDLE_MS {
-            let to = self.from_ms + FRAME_IDLE_MS;
-            self.emit(to, false, queue);
-        }
+        self.fill_idle(now_ms, FRAME_IDLE_MS + 1, queue);
         self.emit(now_ms, true, queue);
     }
 

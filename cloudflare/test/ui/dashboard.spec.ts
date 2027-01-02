@@ -19,6 +19,7 @@ function summary(range: string, empty = false, accelerator = false) {
       coverageMs: step,
       partial: false,
       uptimeMs: 3_600_000 + index * step,
+      cpuCount: 32,
       cpu: { user: index >= 8 ? 93 : 8 + index, system: 3, idle: 80, iowait: 1, steal: 0 },
       load: { one: 0.4 + index / 100, five: 0.5, fifteen: 0.6 },
       mem: { total: 8_589_934_592, available: 4_294_967_296 - index * 1_000_000, swapUsed: 0, swapInBytesPerSec: 4096 * index, swapOutBytesPerSec: 8192 },
@@ -209,7 +210,7 @@ function deploymentComparison(window: "1h" | "6h" | "24h") {
   };
 }
 
-async function mock(page: Page, options: { online?: boolean; empty?: boolean; emptyRanges?: readonly string[]; system?: boolean; collector?: keyof typeof projectCollector; spike?: boolean; probes?: boolean; probeDown?: boolean; bucketless?: boolean; durableObjects?: boolean; objectStorageBytes?: number; d1?: boolean; missingD1Written?: boolean; missingD1Storage?: boolean; partialWorkerCpu?: boolean; partialR2Storage?: boolean; accelerator?: boolean; diskLatency?: boolean; manyNets?: boolean; staleGap?: boolean; sparse?: boolean; unreported?: boolean; baselineScale?: number; unavailable?: boolean } = {}): Promise<string[]> {
+async function mock(page: Page, options: { online?: boolean; empty?: boolean; emptyRanges?: readonly string[]; system?: boolean; collector?: keyof typeof projectCollector; spike?: boolean; probes?: boolean; probeDown?: boolean; bucketless?: boolean; durableObjects?: boolean; objectStorageBytes?: number; d1?: boolean; missingD1Written?: boolean; missingD1Storage?: boolean; partialWorkerCpu?: boolean; partialR2Storage?: boolean; accelerator?: boolean; diskLatency?: boolean; manyNets?: boolean; staleGap?: boolean; readonly quietHosts?: number; sparse?: boolean; unreported?: boolean; baselineScale?: number; unavailable?: boolean } = {}): Promise<string[]> {
   const buckets = options.bucketless === true ? [] : PROJECT_BUCKETS;
   const namespaces = options.durableObjects === true ? NAMESPACES : [];
   const databases = options.d1 === true ? DATABASES : [];
@@ -237,7 +238,7 @@ async function mock(page: Page, options: { online?: boolean; empty?: boolean; em
     if (url.pathname === "/api/v1/capabilities") return route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: options.unavailable !== true, cloudflareDeployments: options.unavailable !== true, tailEvents: options.unavailable !== true, applicationEvents: true } });
     if (url.pathname === "/api/v1/projects") return route.fulfill({ json: projects(options.collector ?? "fresh", options.probes === true, buckets, namespaces, databases) });
     if (url.pathname === "/api/v1/hosts") {
-      return route.fulfill({ json: { hosts: [{ hostId, name: "alpha", createdAtMs: now - 100_000, revoked: false, lastReceivedAtMs: options.online === false ? now - 120_000 : now - 5_000, online: options.online !== false }] } });
+      return route.fulfill({ json: { hosts: [{ hostId, name: "alpha", createdAtMs: now - 100_000, revoked: false, lastReceivedAtMs: options.online === false ? now - 120_000 : now - 5_000, online: options.online !== false }, ...Array.from({ length: options.quietHosts ?? 0 }, (_, index) => ({ hostId: `h_${index.toString(16).padStart(32, "f")}`, name: `quiet-${index}`, createdAtMs: now - 100_000, revoked: false, lastReceivedAtMs: now - 86_400_000, online: false }))] } });
     }
     if (url.pathname.endsWith("/system")) {
       if (options.system === false) return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "no system details for host" } } });
@@ -291,31 +292,28 @@ test("fleet and host views render charts, ranges, and keyboard controls", { tag:
   const fleetTable = page.getByRole("table", { name: "Fleet hosts" });
   await expect(fleetTable.getByRole("link", { name: "alpha" })).toBeVisible();
   await expect(fleetTable.locator(".status-dot").first()).toHaveAttribute("title", "online");
-  await expect(fleetTable).toContainText("AMD Ryzen 9 9950X 16-Core Processor");
-  await expect(fleetTable).toContainText("16 cores · 32 threads");
-  await expect(fleetTable).toContainText("Alpine Linux edge · kernel 7.2.9-2-stable");
-  await expect(fleetTable).toContainText("Load 1m / 5m / 15m");
-  await expect(fleetTable).toContainText("Disk space");
-  const fleetCpuCell = fleetTable.getByRole("row", { name: /alpha/ }).getByRole("cell").nth(1);
-  await expect(fleetCpuCell).toContainText("16 cores · 32 threads");
-  const diskCell = fleetTable.getByRole("row", { name: /alpha/ }).getByRole("cell").nth(4);
-  await expect(diskCell).toContainText("56.8 GiB used of 93.1 GiB");
-  await expect(diskCell).not.toContainText("/");
+  await expect(fleetTable).toContainText("AMD Ryzen 9 9950X");
+  const alphaCells = fleetTable.getByRole("row", { name: /alpha/ }).getByRole("cell");
+  await expect(alphaCells.nth(1)).toContainText("30.7of 32 cores96%");
+  await expect(alphaCells.nth(2)).toHaveText("Not reported");
+  await expect(alphaCells.nth(6)).toContainText("36.3 GiBfree of 93.1 GiB");
   await expect(fleetTable).not.toContainText("PSI some10");
-  const cpuSpark = page.getByRole("img", { name: "alpha CPU trend" });
+  const totals = page.getByRole("region", { name: "All hosts" });
+  await expect(totals).toContainText("30.7 of 32 cores");
+  await expect(totals).toContainText("Critical");
+  const cpuSpark = page.getByRole("img", { name: "alpha CPU" });
   await expect(cpuSpark).toBeVisible();
   const cpuStroke = await cpuSpark.locator(".spark-line").evaluate(node => getComputedStyle(node).stroke);
   expect(cpuStroke).toContain("spark-stroke-");
   const hotness = await cpuSpark.locator(".spark-stop-critical, .spark-stop-base").evaluateAll(nodes => nodes.map(node => getComputedStyle(node).stopColor));
   expect(hotness[0]).not.toBe(hotness.at(-1));
-  await expect(page.getByRole("img", { name: "alpha memory trend" })).toBeVisible();
-  await expect(page.getByRole("img", { name: "alpha load trend" })).toBeVisible();
-  await expect(page.getByRole("img", { name: "alpha disk space trend" })).toBeVisible();
-  const diskSpark = page.getByRole("img", { name: "alpha disk throughput trend" });
+  await expect(page.getByRole("img", { name: "alpha memory" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "alpha load" })).toBeVisible();
+  const diskSpark = page.getByRole("img", { name: "alpha disk traffic" });
   await expect(diskSpark.locator(".spark-line")).toHaveCount(2);
   await expect(diskSpark.locator(".spark-line").nth(0)).toHaveClass(/viz-blue/);
   await expect(diskSpark.locator(".spark-line").nth(1)).toHaveClass(/viz-aqua/);
-  const netSpark = page.getByRole("img", { name: "alpha network throughput trend" });
+  const netSpark = page.getByRole("img", { name: "alpha network traffic" });
   await expect(netSpark.locator(".spark-line")).toHaveCount(2);
   await expect(netSpark.locator(".spark-line").nth(0)).toHaveClass(/viz-blue/);
   await expect(netSpark.locator(".spark-line").nth(1)).toHaveClass(/viz-aqua/);
@@ -376,7 +374,9 @@ test("fleet and host views render charts, ranges, and keyboard controls", { tag:
   await expect(page.getByRole("heading", { name: "Block latency" })).toBeVisible();
   await expect(page.getByRole("img", { name: /Block latency;/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Power" })).toHaveCount(0);
-  await expect(page.getByText("GPU busy")).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /GPU busy;/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "GPU" })).toHaveCount(0);
+  await expect(page.locator(".host-foot #gpu")).toHaveText("GPU utilization is not reported by this host.");
   await page.screenshot({ path: testInfo.outputPath("host.png"), fullPage: true });
 });
 
@@ -420,14 +420,19 @@ test("a host without disk latency shows no latency or queue panels", async ({ pa
   await expect(page.getByRole("columnheader", { name: "Queue" })).toHaveCount(0);
 });
 
-test("a host that reports gpu and power shows GPU busy beside CPU and a Power widget", async ({ page }) => {
+test("a host that reports gpu and power shows a dedicated GPU widget, status tile and Power widget", async ({ page }) => {
   await mock(page, { accelerator: true });
   await page.goto("/");
-  await page.getByRole("table", { name: "Fleet hosts" }).getByRole("link", { name: "alpha" }).click();
+  const fleet = page.getByRole("table", { name: "Fleet hosts" });
+  await expect(fleet.getByRole("img", { name: "alpha GPU" })).toBeVisible();
+  await expect(fleet.getByRole("row", { name: /alpha/ }).getByRole("cell").nth(2)).toContainText(/\d+%busy/);
+  await fleet.getByRole("link", { name: "alpha" }).click();
   await expect(page.getByRole("heading", { name: "Power" })).toBeVisible();
   await expect(page.getByRole("img", { name: /Power;/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /GPU busy;/ })).toBeVisible();
-  await expect(page.locator("#cpu").getByText("GPU busy").first()).toBeVisible();
+  await expect(page.locator("#gpu").getByRole("img", { name: /GPU busy;/ })).toBeVisible();
+  await expect(page.locator("#cpu").getByRole("img", { name: /GPU busy;/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^GPU: .*Jump to chart/ })).toBeVisible();
 });
 
 test("the host page reads every history kind in one request", async ({ page }) => {
@@ -460,10 +465,10 @@ test("a bad period is marked on the strip and explained on chart hover", async (
   await expect(chart.locator(".chart-tip-episode")).toHaveCount(0);
 });
 
-test("an offline host leaves its mini graphs short of the right edge", async ({ page }) => {
-  await mock(page, { online: false, staleGap: true });
+test("a host that stopped sending leaves its mini graphs short of the right edge", async ({ page }) => {
+  await mock(page, { staleGap: true });
   await page.goto("/");
-  const spark = page.getByRole("img", { name: "alpha CPU trend" });
+  const spark = page.getByRole("img", { name: "alpha CPU" });
   const line = spark.locator(".spark-line");
   await expect(line).toBeVisible();
   const xs = [...((await line.getAttribute("d")) ?? "").matchAll(/[ML]([\d.]+),/gu)].map(match => Number(match[1]));
@@ -476,7 +481,7 @@ test("an offline host leaves its mini graphs short of the right edge", async ({ 
 test("a sparse fleet spark breaks across the hole instead of bridging it", async ({ page }) => {
   await mock(page, { sparse: true });
   await page.goto("/");
-  const spark = page.getByRole("img", { name: "alpha CPU trend" });
+  const spark = page.getByRole("img", { name: "alpha CPU" });
   const path = await spark.locator(".spark-line").getAttribute("d");
   expect(path?.split(" M").length).toBe(2);
   const xs = [...(path ?? "").matchAll(/[ML]([\d.]+),/gu)].map(match => Number(match[1]));
@@ -491,6 +496,7 @@ test("metrics the host never sends are not offered a wider range", async ({ page
   await expect(absent.getByText("Not reported")).toBeVisible();
   await expect(absent.getByRole("button", { name: "Pressure" })).toBeVisible();
   await expect(absent.getByRole("button", { name: "Disk busy" })).toBeVisible();
+  await expect(absent.getByRole("button", { name: "GPU", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Show 24h" })).toHaveCount(0);
   await expect(page.getByText("does not report disk busy time")).toBeVisible();
 });
@@ -507,8 +513,10 @@ test("an empty range offers the nearest wider range that has a sample", async ({
 test("missing and stale data never become zero", async ({ page }) => {
   await mock(page, { online: false, empty: true, system: false });
   await page.goto("/");
-  await expect(page.getByRole("table", { name: "Fleet hosts" }).locator(".status-dot").first()).toHaveAttribute("title", "stale");
-  await page.getByRole("table", { name: "Fleet hosts" }).getByRole("link", { name: "alpha" }).click();
+  await expect(page.getByRole("table", { name: "Fleet hosts" })).toHaveCount(0);
+  const away = page.getByRole("group", { name: "Hosts not reporting" });
+  await expect(away).toContainText("stale");
+  await away.getByRole("link", { name: "alpha" }).click();
   await expect(page.getByText("No samples were accepted in this range.")).toBeVisible();
   await page.getByRole("button", { name: "About Host information" }).click();
   await expect(page.getByRole("dialog", { name: "Host information" })).toContainText("This host has not reported system details.");
@@ -527,7 +535,7 @@ test("host summary rebuilds after an empty range becomes populated", async ({ pa
 });
 
 test("search filters the fleet and the status chips narrow it", async ({ page }) => {
-  await mock(page);
+  await mock(page, { quietHosts: 10 });
   await page.goto("/");
   const table = page.getByRole("table", { name: "Fleet hosts" });
   await expect(table).toContainText("alpha");
@@ -552,8 +560,34 @@ test("search filters the fleet and the status chips narrow it", async ({ page })
   await expect(page.getByRole("complementary")).toHaveCount(0);
 });
 
-test("returning from a host keeps the fleet search, status and sort", async ({ page }) => {
+test("a fleet that fits one page has no search or filters", async ({ page }) => {
+  await mock(page, { quietHosts: 3 });
+  await page.goto("/");
+  await expect(page.getByRole("group", { name: "Hosts not reporting" }).getByRole("link")).toHaveCount(3);
+  await expect(page.getByRole("searchbox", { name: "Search hosts" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Filter by status" })).toHaveCount(0);
+});
+
+test("CPU and load share a fleet column and sort separately", async ({ page }) => {
   await mock(page);
+  await page.goto("/");
+  const table = page.getByRole("table", { name: "Fleet hosts" });
+  const header = table.getByRole("columnheader", { name: "CPU" });
+  const cpu = header.getByRole("button", { name: "CPU" }), load = header.getByRole("button", { name: "Load" });
+  await expect(header).not.toHaveAttribute("aria-sort");
+  const unsorted = await load.boundingBox();
+  await load.click();
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  await expect(load).toHaveAttribute("aria-pressed", "true");
+  await expect(cpu).toHaveAttribute("aria-pressed", "false");
+  await cpu.click();
+  await expect(cpu).toHaveAttribute("aria-pressed", "true");
+  expect(await load.boundingBox()).toEqual(unsorted);
+  await expect(load).toHaveAttribute("aria-pressed", "false");
+});
+
+test("returning from a host keeps the fleet search, status and sort", async ({ page }) => {
+  await mock(page, { quietHosts: 10 });
   await page.goto("/");
   const search = page.getByRole("searchbox", { name: "Search hosts" });
   await search.fill("alpha");
@@ -605,10 +639,9 @@ test("dragging a chart zooms the time window, and escape returns to live", async
   await page.goto("/");
   await page.getByRole("table", { name: "Fleet hosts" }).getByRole("link", { name: "alpha" }).click();
   await expect(page.getByRole("heading", { name: "Block latency" })).toBeVisible();
-  const volume = page.getByRole("table", { name: "Host data volume" });
-  const diskRead = volume.getByRole("row", { name: /Disk read/u });
-  await expect(diskRead.getByRole("cell").first()).toHaveText("4 KiB");
-  await expect(diskRead.getByRole("cell").last()).toHaveText("16 KiB");
+  const diskRead = page.locator("#disk").getByTitle(/^Since boot/u);
+  await expect(diskRead).toHaveText("4 KiB read, — written");
+  await expect(diskRead).toHaveAttribute("title", "Since boot: 16 KiB read, — written");
   await expect(page.getByText("Uptime 1 h 15 min")).toBeVisible();
   await page.waitForLoadState("networkidle");
   const plot = page.locator(".chart-plot .u-over").first();
@@ -629,11 +662,10 @@ test("dragging a chart zooms the time window, and escape returns to live", async
   await expect(page.getByRole("button", { name: "1h" })).toHaveAttribute("aria-pressed", "false");
   await expect.poll(() => requests.some(request => /[?&]from=\d+&to=\d+&kinds=summary,/u.test(request) && !request.includes("range="))).toBe(true);
 
-  await expect(diskRead.getByRole("cell").first()).toHaveText("1 KiB");
-  await expect(diskRead.getByRole("cell").last()).toHaveText("16 KiB");
+  await expect(diskRead).toHaveText("1 KiB read, — written");
 
   await page.keyboard.press("Escape");
-  await expect(diskRead.getByRole("cell").first()).toHaveText("4 KiB");
+  await expect(diskRead).toHaveText("4 KiB read, — written");
   await expect(page.getByRole("button", { name: /Reset/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Live" })).toHaveAttribute("aria-pressed", "true");
 });

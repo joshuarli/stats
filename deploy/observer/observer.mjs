@@ -123,7 +123,7 @@ export function appendDurable(path, record) {
 }
 const STATSCTL_TIMEOUT_MS = 60000;
 const STATSCTL_OUTPUT_BYTES = 65536;
-const INCIDENT_STATES = new Set(['incident', 'silent', 'cancelling', 'unknown', 'stopped', 'idle', 'ok']);
+const INCIDENT_STATES = new Set(['incident', 'silent', 'insufficient-coverage', 'cancelling', 'unknown', 'stopped', 'idle', 'ok']);
 // Runs one read-only statsctl command in this process through the statsctl bundle shipped beside the `statsctl` wrapper.
 // Resolves null on a hang, a throw or a missing bundle; value is undefined for oversize or unreadable output.
 async function runStatsctl(statsctl, args, timeoutMs) {
@@ -149,13 +149,15 @@ export async function hostsCheck(statsctl, hosts, timeoutMs = STATSCTL_TIMEOUT_M
 export async function incidentCheck(statsctl, service, timeoutMs = STATSCTL_TIMEOUT_MS) {
   const incident = (await runStatsctl(statsctl, ['service', 'check', '--service', service], timeoutMs))?.value?.payload?.incident;
   if (!INCIDENT_STATES.has(incident?.state)) return { state: null };
-  return { state: incident.state, reason: incident.reason, operations: incident.operations?.filter(item => item.state === 'failing' || item.state === 'cancelling'), silent: incident.producers?.silent };
+  return { state: incident.state, reason: incident.reason, operations: incident.operations?.filter(item => item.state === 'failing' || item.state === 'cancelling'), silent: incident.producers?.silent, coverage: incident.coverage };
 }
+// With producers missing, no failure from the rest does not show that an incident or a silence ended.
 export function recordIncident(outbox, service, state) {
   if (state === null || state === 'unknown') return;
-  outbox.transition(`incident:${service}`, state === 'incident');
-  if (state === 'incident') return;
-  outbox.transition(`silent:${service}`, state === 'silent');
+  if (state === 'incident') return outbox.transition(`incident:${service}`, true);
+  if (state === 'silent') return outbox.transition(`silent:${service}`, true);
+  if (state === 'insufficient-coverage') return outbox.transition(`coverage:${service}`, true);
+  for (const condition of ['incident', 'silent', 'coverage']) outbox.transition(`${condition}:${service}`, false);
   outbox.transition(`cancelling:${service}`, state === 'cancelling');
 }
 export function parseServices(value) {
@@ -289,17 +291,17 @@ export function parseContentTargets(text) {
     if (target.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(target.sha256)) throw new Error(`invalid sha256 for ${target.name}`);
     if (target.resolve !== undefined && !/^\d{1,3}(\.\d{1,3}){3}$/.test(target.resolve)) throw new Error(`invalid resolve address for ${target.name}`);
     if (target.intervalS !== undefined && (!Number.isFinite(target.intervalS) || target.intervalS <= 0)) throw new Error(`invalid interval for ${target.name}`);
-    if (!['public', 'direct'].includes(target.path)) throw new Error(`content target ${target.name} needs path public or direct`);
-    return { name: target.name, url: url.href, path: target.path, ...(target.sha256 ? { sha256: target.sha256 } : {}), ...(target.resolve ? { resolve: target.resolve } : {}), ...(target.intervalS === undefined ? {} : { intervalS: target.intervalS }) };
+    if (target.path !== 'direct' || target.resolve === undefined) throw new Error(`content target ${target.name} needs path direct and a resolve address`);
+    return { name: target.name, url: url.href, path: target.path, resolve: target.resolve, ...(target.sha256 ? { sha256: target.sha256 } : {}), ...(target.intervalS === undefined ? {} : { intervalS: target.intervalS }) };
   });
 }
-const PATH_AGENTS = new Map();
-function pathAgent(target, secure) {
-  const key = `${secure ? 'https' : 'http'}:${target.path}:${target.resolve ?? ''}`;
-  let agent = PATH_AGENTS.get(key);
+const PIN_AGENTS = new Map();
+function pinAgent(target, secure) {
+  const key = `${secure ? 'https' : 'http'}:${target.resolve}`;
+  let agent = PIN_AGENTS.get(key);
   if (agent === undefined) {
     agent = secure ? new HttpsAgent({ keepAlive: true, maxSockets: 8 }) : new HttpAgent({ keepAlive: true, maxSockets: 8 });
-    PATH_AGENTS.set(key, agent);
+    PIN_AGENTS.set(key, agent);
   }
   return agent;
 }
@@ -308,10 +310,10 @@ export function contentCheck(target, timeoutMs = 120000) {
     const url = new URL(target.url);
     const started = performance.now();
     const request = url.protocol === 'https:' ? httpsRequest : httpRequest;
-    const lookup = target.resolve === undefined ? undefined : (_host, options, callback) => options?.all ? callback(null, [{ address: target.resolve, family: 4 }]) : callback(null, target.resolve, 4);
+    const lookup = (_host, options, callback) => options?.all ? callback(null, [{ address: target.resolve, family: 4 }]) : callback(null, target.resolve, 4);
     let settled = false;
     const finish = result => { if (!settled) { settled = true; resolveResult({ path: target.path, ms: Math.round(performance.now() - started), ...result }); } };
-    const req = request(url, { method: 'GET', agent: pathAgent(target, url.protocol === 'https:'), headers: { 'user-agent': 'stats-observer', 'accept-encoding': 'identity' }, ...(lookup ? { lookup } : {}) }, res => {
+    const req = request(url, { method: 'GET', agent: pinAgent(target, url.protocol === 'https:'), headers: { 'user-agent': 'stats-observer', 'accept-encoding': 'identity' }, lookup }, res => {
       const ttfbMs = Math.round(performance.now() - started);
       const hash = createHash('sha256');
       let bytes = 0;
@@ -321,8 +323,7 @@ export function contentCheck(target, timeoutMs = 120000) {
         const length = res.headers['content-length'];
         const complete = res.complete && (length === undefined || Number(length) === bytes);
         const digestOk = target.sha256 === undefined || target.sha256 === sha256;
-        finish({ ok: res.statusCode === 200 && complete && digestOk, status: res.statusCode, ttfbMs, bytes, sha256, complete, digestOk,
-          cache: res.headers['cf-cache-status'] ?? null, servedBy: res.headers['x-stuff-served-by'] ?? null, etag: res.headers.etag ?? null });
+        finish({ ok: res.statusCode === 200 && complete && digestOk, status: res.statusCode, ttfbMs, bytes, sha256, complete, digestOk, etag: res.headers.etag ?? null });
       });
       res.on('error', error => finish({ ok: false, status: res.statusCode, ttfbMs, bytes, error: error.code ?? error.name }));
       res.on('aborted', () => finish({ ok: false, status: res.statusCode, ttfbMs, bytes, error: 'aborted' }));

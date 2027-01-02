@@ -40,6 +40,7 @@ function hostBundle(hostId: string, range: string, cpuUser: number) {
           atMs: fromMs + (index + 1) * step,
           coverageMs: step,
           partial: false,
+          cpuCount: 16,
           uptimeMs: 3_600_000 + index * step,
           cpu: { user: cpuUser, system: 2, idle: 100 - cpuUser - 2, iowait: 0, steal: 0 },
           load: { one: cpuUser / 10, five: 0.5, fifteen: 0.4 },
@@ -658,6 +659,8 @@ test("fleet refresh reports a row failure, clears it on recovery, and dedupes a 
 
 test("fleet requests /system only on mount and manual refresh, and filtering or sorting issues no host requests", async ({ page }) => {
   await installBaseRoutes(page);
+  const quiet = Array.from({ length: 10 }, (_, index) => ({ hostId: `h_${index.toString(16).padStart(32, "0")}`, name: `quiet-${index}`, createdAtMs: NOW - 86_400_000, revoked: false, lastReceivedAtMs: NOW - 86_400_000, online: false }));
+  await page.route("**/api/v1/hosts", route => route.fulfill({ json: { hosts: [...THREE_HOSTS, ...quiet] } }));
   let systemCalls = 0;
   let historyCalls = 0;
 
@@ -708,6 +711,31 @@ test("fleet requests /system only on mount and manual refresh, and filtering or 
   await expect.poll(() => systemCalls).toBe(6);
 });
 
+test("virtual machines stay folded under their host, uncounted and unread until opened @mobile", async ({ page }) => {
+  await installBaseRoutes(page);
+  await page.route("**/api/v1/hosts", route => route.fulfill({ json: { hosts: THREE_HOSTS.map(host => host.hostId === HOST_A ? host : { ...host, guestOf: HOST_A }) } }));
+  const read = new Set<string>();
+  await page.route("**/api/v1/hosts/*/history*", async route => {
+    const id = /\/hosts\/([^/]+)\/history/u.exec(route.request().url())?.[1] ?? HOST_A;
+    read.add(id);
+    const bundle = new URL(route.request().url()).searchParams.get("kinds")?.includes("block") === true ? hostBundle : fleetBundle;
+    await fulfillHistory(route, bundle(id, "1h", 48));
+  });
+  await page.goto("/#/");
+  const table = page.getByRole("table", { name: "Fleet hosts" });
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "All hosts" })).toContainText("8 of 16 cores");
+  expect([...read]).toEqual([HOST_A]);
+  await table.getByRole("button", { name: "Show 2 guests" }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(3);
+  await expect(table.getByRole("row", { name: /bravo-node/u })).toContainText("guest, already counted");
+  await expect(page.getByRole("region", { name: "All hosts" })).toContainText("8 of 16 cores");
+  await table.getByRole("button", { name: "Hide 2 guests" }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await table.getByRole("link", { name: "alpha-node" }).click();
+  await expect(page.getByRole("link", { name: "charlie-node", exact: true })).toBeVisible();
+});
+
 test("fleet metric sort fetches each host history once per tick and once per manual refresh", async ({ page }) => {
   await installBaseRoutes(page);
   const calls = new Map<string, number>();
@@ -725,7 +753,7 @@ test("fleet metric sort fetches each host history once per tick and once per man
 
   await page.goto("/#/");
   await expect(table).toContainText("charlie-node");
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   await settle();
   await expect(table.locator("tbody tr").first()).toContainText("bravo-node");
   expect(total()).toBe(3);
@@ -767,6 +795,33 @@ test("service health bars refetch every few minutes, not on every live tick", as
   await expect.poll(() => healthCalls.length).toBe(9);
 });
 
+test("a live refresh reads a host's services once", async ({ page }) => {
+  await installBaseRoutes(page);
+  await page.route("**/api/v1/hosts/*/history*", route => fulfillHistory(route, hostBundle(HOST_A, "1h", 20)));
+  let refreshes = 0;
+  await page.route("**/api/v1/hosts", route => {
+    refreshes += 1;
+    const hosts = THREE_HOSTS.map(host => ({ ...host, lastReceivedAtMs: NOW + refreshes }));
+    return route.fulfill({ json: { hosts } });
+  });
+  let reads = 0;
+  await page.route(/\/api\/v1\/hosts\/[^/]+\/services\?/u, route => {
+    reads += 1;
+    return route.fulfill({ json: { fromMs: NOW - 3_600_000, toMs: NOW, stepMs: 60_000, services: [] } });
+  });
+  await page.goto(`/#/host/${HOST_A}`);
+  await expect(page.getByRole("region", { name: "Charts" })).toBeVisible();
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  const loaded = { reads, refreshes };
+  for (let tick = 1; tick <= 3; tick += 1) {
+    await page.clock.runFor(15_000);
+    await expect.poll(() => refreshes).toBe(loaded.refreshes + tick);
+    await expect.poll(() => reads).toBeGreaterThanOrEqual(loaded.reads + tick);
+  }
+  expect(loaded.reads).toBe(1);
+  expect(reads).toBe(4);
+});
+
 test("a direct host page load requests its history and system while the host list is still pending", async ({ page }) => {
   await installBaseRoutes(page);
   const gate = createGate();
@@ -800,6 +855,7 @@ test("a host page whose id is missing from the host list reports Host not found 
     return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "host not found" } } });
   });
   await page.route("**/api/v1/hosts/*/system", route => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "host not found" } } }));
+  await page.route("**/api/v1/hosts/h_dddddddddddddddddddddddddddddddd", route => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "host not found" } } }));
   await page.goto("/#/host/h_dddddddddddddddddddddddddddddddd");
   await expect(page.getByText("Host not found")).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to hosts" })).toBeVisible();
@@ -1022,7 +1078,7 @@ test("fleet metric sorting loads every matching host before ordering across page
   const table = page.getByRole("table", { name: "Fleet hosts" });
   await expect(table.locator("tbody tr")).toHaveCount(10);
   expect(seen.size).toBe(10);
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   try {
     await expect.poll(() => seen.size).toBe(12);
     await expect(page.getByRole("status").filter({ hasText: "Loading all matching hosts for sorting" })).toBeVisible();
@@ -1030,7 +1086,7 @@ test("fleet metric sorting loads every matching host before ordering across page
     await table.getByRole("columnheader", { name: "Host" }).getByRole("button").click();
     await expect(page.getByRole("status").filter({ hasText: "Loading all matching hosts for sorting" })).toHaveCount(0);
     await expect.poll(() => cancelled.size).toBeGreaterThan(0);
-    await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+    await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Loading all matching hosts for sorting" })).toBeVisible();
   } finally {
     offPage.release();
@@ -1083,7 +1139,7 @@ test("fleet metric sorting reports an off-page history failure @mobile", async (
   await page.goto("/#/");
   const table = page.getByRole("table", { name: "Fleet hosts" });
   await expect(table.locator("tbody tr")).toHaveCount(10);
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   try {
     await expect.poll(() => requested.size).toBe(2);
     failRequest.release();
@@ -1097,7 +1153,7 @@ test("fleet metric sorting reports an off-page history failure @mobile", async (
   failOffPage = false;
   await table.getByRole("columnheader", { name: "Host" }).getByRole("button").click();
   await expect(page.getByText("Could not sort all matching hosts", { exact: false })).toHaveCount(0);
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   await expect(table.locator("tbody tr").first()).toContainText("node-12");
   await expect(page.getByText("Could not sort all matching hosts", { exact: false })).toHaveCount(0);
 });
@@ -1232,7 +1288,7 @@ test("fleet metric sorting fetches system details only for visible hosts", async
   const table = page.getByRole("table", { name: "Fleet hosts" });
   await expect(table.locator("tbody tr")).toHaveCount(10);
   expect(systems.size).toBe(10);
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   await expect.poll(() => histories.size).toBe(24);
   await expect(table).toHaveAttribute("aria-busy", "false");
   expect(systems.size).toBe(10);
@@ -1244,7 +1300,7 @@ test("fleet metric sorting fetches system details only for visible hosts", async
   await page.getByRole("button", { name: "Next page" }).click();
   await expect(table.locator("tbody tr").last()).toContainText("node-24");
   await expect.poll(() => systems.size).toBe(24);
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   await expect(table.locator("tbody tr").last()).toContainText("node-24");
   await page.getByRole("button", { name: "Previous page" }).click();
   await page.getByRole("button", { name: "Previous page" }).click();

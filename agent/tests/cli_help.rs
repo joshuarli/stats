@@ -35,6 +35,19 @@ fn built_help_is_complete_identical_and_offline() {
 }
 
 #[test]
+fn every_awareness_command_explains_itself_and_accepts_both_value_forms() {
+    for command in stats::awareness::cli::SUBCOMMANDS {
+        let output = stats(&[command.name, "--help"]);
+        assert!(output.status.success(), "{}", command.name);
+        assert!(String::from_utf8(output.stdout).unwrap().starts_with(&format!("Usage: {}\n", command.usage)));
+        let example: Vec<&str> = command.example.split(' ').skip(1).chain(["--socket=/nonexistent/s"]).collect();
+        let output = stats(&example);
+        assert_eq!(output.status.code(), Some(1), "{}", command.example);
+        assert!(String::from_utf8(output.stderr).unwrap().contains("unavailable at /nonexistent/s"), "{}", command.example);
+    }
+}
+
+#[test]
 fn invalid_forms_keep_usage_errors_without_sampling() {
     for args in [&["--bad"][..], &["--once", "extra"][..], &["--config"][..], &["--bench", "bad", "100"][..], &["--bench", "0", "100"][..]] {
         let output = stats(args);

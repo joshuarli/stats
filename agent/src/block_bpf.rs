@@ -15,7 +15,7 @@ impl Probe {
         match Self::attach() {
             Ok(probe) => Some(probe),
             Err(error) => {
-                eprintln!("stats: block latency probe unavailable ({error}); the sample omits the block group");
+                crate::diagnostics::line(format_args!("stats: block latency probe unavailable ({error}); the sample omits the block group"));
                 None
             }
         }

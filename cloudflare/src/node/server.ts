@@ -123,7 +123,7 @@ export function statsRequestListener(options: NodeStatsOptions): (incoming: Inco
         const response = await options.installation(new Request("https://installation/ingest/observe-auth", {
           method: "POST", headers: { "x-observe-service": service, authorization: `Bearer ${token}` }
         }));
-        return response.status === 204;
+        return response.status >= 500 ? "unavailable" : response.status === 204;
       },
       serviceExists: async service => (await options.installation(new Request(`https://installation/services/${encodeURIComponent(service)}`))).status === 200
     };

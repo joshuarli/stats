@@ -31,7 +31,16 @@ fn fixed2(text: &str) -> Option<Hundredths> {
 
 pub fn parse_cpu(bytes: &[u8]) -> Option<Cpu> {
     let text = std::str::from_utf8(bytes).ok()?;
-    let line = text.lines().find(|line| line.starts_with("cpu "))?;
+    cpu_line(text.lines().find(|line| line.starts_with("cpu "))?)
+}
+
+pub fn parse_cores(bytes: &[u8]) -> Option<Vec<Cpu>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let cores: Vec<Cpu> = text.lines().filter(|line| line.starts_with("cpu") && !line.starts_with("cpu ")).map(cpu_line).collect::<Option<_>>()?;
+    (!cores.is_empty()).then_some(cores)
+}
+
+fn cpu_line(line: &str) -> Option<Cpu> {
     let fields: Vec<&str> = line.split_whitespace().skip(1).take(10).collect();
     if fields.len() < 4 {
         return None;
@@ -364,6 +373,9 @@ mod tests {
 
     #[test]
     fn rejects_short_or_overflowing_cpu() {
+        let cores = parse_cores(b"cpu 3 0 3 7\ncpu0 1 0 2 3\ncpu1 2 0 1 4\nintr 5\n").unwrap();
+        assert_eq!(cores.iter().map(|core| (core.user, core.system, core.idle)).collect::<Vec<_>>(), [(1, 2, 3), (2, 1, 4)]);
+        assert!(parse_cores(b"cpu 3 0 3 7\n").is_none());
         assert!(parse_cpu(b"cpu 1 2 3\n").is_none());
         assert!(parse_cpu(b"cpu 1 2 3 4 5 6 7 99999999999999999999\n").is_none());
         assert!(parse_cpu(b"cpu0 1 2 3 4\n").is_none());

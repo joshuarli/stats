@@ -16,17 +16,21 @@ export interface Octokit {
 export interface Core { info(message: string): void; setFailed(message: string): void }
 interface Target { readonly name: string; readonly url: string; readonly healthy: (body: string) => boolean }
 
-const catalog = (name: string): Target => ({
+const catalog = (name: string, registry: string): Target => ({
   name, url: `https://${name}.17166969.xyz/current/catalog.json`,
   healthy: body => {
     const value: unknown = JSON.parse(body);
-    return typeof value === "object" && value !== null && !Array.isArray(value);
+    return typeof value === "object" && value !== null
+      && "schema_version" in value && Number.isInteger(value.schema_version)
+      && "registry" in value && value.registry === registry;
   },
 });
 
 export const TARGETS: readonly Target[] = [
-  catalog("crates"), catalog("npm"), catalog("pypi"),
-  { name: "oci", url: "https://oci.17166969.xyz/v2/", healthy: () => true },
+  { name: "stuff", url: "https://stuff.17166969.xyz/llms.txt", healthy: body => body.startsWith("# stuff registries\n") },
+  catalog("crates", "cargo"), catalog("npm", "npm"), catalog("pypi", "pypi"),
+  { name: "oci", url: "https://oci.17166969.xyz/v2/", healthy: body => /^\{\}\s*$/.test(body) },
+  { name: "mirror", url: "https://mirror.17166969.xyz/current/SHA256SUMS", healthy: body => /^[0-9a-f]{64} {2}\S/.test(body) },
 ];
 
 async function failure(target: Target, get: typeof fetch): Promise<string | null> {

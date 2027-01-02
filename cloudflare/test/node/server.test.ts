@@ -208,6 +208,14 @@ await test("an allowed login from loopback provisions a host, reads its data, an
     const listed = await served.fetch("/api/v1/hosts", { headers: login(ALLOWED) });
     assert.equal(listed.status, 200);
     assert.deepEqual((JSON.parse(listed.text) as { hosts: { hostId: string; name: string }[] }).hosts.map(entry => [entry.hostId, entry.name]), [[host.hostId, "node-host"]]);
+    assert.equal(listed.headers["content-encoding"], undefined);
+    assert.equal(listed.headers["vary"], "Accept-Encoding");
+    const compressed = await served.fetch("/api/v1/hosts", { headers: { ...login(ALLOWED), "Accept-Encoding": "gzip, br" } });
+    assert.equal(compressed.headers["content-encoding"], "br");
+    assert.equal(new TextDecoder().decode(brotliDecompressSync(compressed.bytes)), listed.text);
+    const second = await served.fetch("/api/v1/admin/hosts", { method: "POST", headers: { ...login(ALLOWED), "Content-Type": "application/json", "Accept-Encoding": "br" }, body: JSON.stringify({ name: "token-host" }) });
+    assert.equal(second.status, 201);
+    assert.equal(second.headers["content-encoding"], undefined, "a response that carries a token is not compressed");
     const index = await served.fetch("/", { headers: login("second@example.com") });
     assert.equal(index.status, 200);
     assert.equal(index.text, INDEX);

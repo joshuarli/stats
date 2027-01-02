@@ -5,9 +5,10 @@ import type { HealthBar, ServiceHealthHistory } from "../../core/installation/se
 import { errorMessage, milliseconds } from "../format";
 import { PROJECT_REFRESH_TICKS, useTelemetry } from "../state";
 import { barState, selectedWindow, uptime } from "../service-metrics";
+import { Sparkline } from "./Sparkline";
 import "./health-bars.css";
 
-function meanLatency(bars: readonly HealthBar[]): number | null {
+export function meanLatency(bars: readonly HealthBar[]): number | null {
   const measured = bars.filter(bar => bar.meanMs !== null);
   return measured.length === 0 ? null : measured.reduce((sum, bar) => sum + bar.meanMs!, 0) / measured.length;
 }
@@ -26,8 +27,9 @@ export function createServiceHealth(service: () => string | null) {
   const [error, setError] = createSignal<string | null>(null);
   const refreshKey = createMemo(() => `${Math.floor(tick() / PROJECT_REFRESH_TICKS)}:${manualTick()}`);
   let loaded: string | null = null;
-  createEffect(() => ({ service: service(), range: range(), view: view(), refresh: refreshKey() }), query => {
-    if (query.service === null) return;
+  const target = createMemo(service);
+  createEffect(() => ({ service: target(), range: range(), view: view(), refresh: refreshKey() }), query => {
+    if (query.service === null) { loaded = null; setHistory(null); setError(null); return; }
     const selection = `${query.service}:${query.range}:${query.view?.fromMs ?? ""}:${query.view?.toMs ?? ""}`;
     if (loaded !== selection) setHistory(null);
     const { fromMs, toMs } = selectedWindow(query.range, query.view, now());
@@ -41,6 +43,17 @@ export function createServiceHealth(service: () => string | null) {
     return () => controller.abort();
   });
   return { history, error };
+}
+
+/** Probe time as a line. The rail under it stays quiet while the service is up and is coloured only where it was not. */
+export function HealthLine(props: { readonly history: ServiceHealthHistory; readonly label: string }): JSX.Element {
+  const bars = () => props.history.bars;
+  return (
+    <span class="health-line" role="img" aria-label={`${props.label}: ${uptime(bars())?.toFixed(2) ?? "no"}% of probes up`}>
+      <Sparkline series={[{ values: bars().map(bar => bar.meanMs) }]} times={bars().map(bar => bar.atMs)} zeroBased label={`${props.label} probe time`} />
+      <span class="health-rail"><For each={bars()}>{bar => <i class={barState(bar)} />}</For></span>
+    </span>
+  );
 }
 
 export function HealthBars(props: { readonly history: ServiceHealthHistory; readonly label: string; readonly compact?: boolean | undefined }): JSX.Element {

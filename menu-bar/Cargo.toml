@@ -1,0 +1,38 @@
+[package]
+name = "stats-menu-bar"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "macOS menu bar viewer for the local Stats collector"
+publish = false
+
+[dependencies]
+block2 = "0.6.2"
+deser = { package = "laputa-deser", version = "=0.10.3", registry = "mycrates", features = ["derive"] }
+deser-json = { package = "laputa-deser-json", version = "=0.10.3", registry = "mycrates" }
+dispatch2 = { version = "0.3", default-features = false, features = ["alloc"] }
+libc = "0.2.191"
+objc2 = "0.6.5"
+stats = { path = "../agent" }
+
+[dependencies.objc2-foundation]
+version = "0.3.2"
+default-features = false
+features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSNotification", "NSObjCRuntime", "NSRunLoop", "NSString", "NSTimer", "objc2-core-foundation"]
+
+[dependencies.objc2-app-kit]
+version = "0.3.2"
+default-features = false
+features = ["std", "block2", "objc2-core-foundation", "NSAccessibilityProtocols", "NSAppearance", "NSApplication", "NSAttributedString", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSColor", "NSControl", "NSEvent", "NSFont", "NSFontDescriptor", "NSGradient", "NSGraphics", "NSImage", "NSImageRep", "NSPanel", "NSParagraphStyle", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSStringDrawing", "NSText", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace"]
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+opt-level = "s"
+
+[patch.crates-io]
+laputa-deser-core = { version = "=0.10.3", registry = "mycrates" }
+laputa-deser-derive = { version = "=0.10.3", registry = "mycrates" }
+laputa-deser-json = { version = "=0.10.3", registry = "mycrates" }
