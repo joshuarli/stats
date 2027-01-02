@@ -63,13 +63,17 @@ for arch in ${*:-x86_64 aarch64}; do
   fi
 
   image="stats-agent-build:$arch"
-  docker build --quiet --platform "linux/$arch" \
+  build_log="$cache/docker-build-$arch.log"
+  if ! docker build --platform "linux/$arch" \
     --build-arg "ALPINE_IMAGE=$ALPINE_IMAGE" \
     --build-arg "RUSTUP_VERSION=$RUSTUP_VERSION" \
     --build-arg "RUSTUP_SHA256=$rustup_sha256" \
     --build-arg "RUST_CHANNEL=$channel" \
     --build-arg "RUST_TARGET=$target" \
-    -t "$image" "$agent/build" >/dev/null
+    -t "$image" "$agent/build" >"$build_log" 2>&1; then
+    cat "$build_log" >&2
+    exit 1
+  fi
 
   mkdir -p "$cache/cargo-$arch" "$cache/target-$arch"
   docker run --rm --platform "linux/$arch" \
