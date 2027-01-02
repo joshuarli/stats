@@ -450,6 +450,40 @@ A target that predates frame digests (commit 722d6e1, first deployed in `stats-n
 
 If the drop fails, `iac rollback` never ran, so the script starts `stats-node.main` again at once. If `iac rollback` exits non-zero after the receiver was stopped, the script prints `checking iac status (up to ~5 min)` and reads `iac status` again, which waits on the readiness probe, so do not interrupt it. It starts the receiver (a no-op when it is running) unless iac reports an interrupted run, then exits with iac's status. With an interrupted run or an unreadable status it prints the recovery instead (`iac settle stats:production`, then rerun or start the receiver with `xsh deploy/native/guest-ssh.xsh 'rc-service stats-node.main start'`). The [rollback caveats](roadmap.md#stuff-production-qualification-2026-12-20) about the retention cap still apply.
 
+#### Rolling back to the last Node release
+
+Release `4ec18abadc83` opens a schema version 16 database, but ignores what versions 14
+to 16 added. Until you roll forward again:
+
+- Every host uses the 45-second rule, so an economical host reads offline between uploads.
+- A finite service without a health URL reads `missing`.
+- Retired hosts are listed as revoked and their tokens refused. If that release rotates such a
+  token, the token works until the newer release runs again.
+- Guests are listed as ordinary hosts.
+
+#### Draining observation stores offline
+
+`server.xsh drain` opens every observation store under `STATS_DATA_DIR`, runs
+cleanup until no store reports more work, and prints one `observe_drained`
+line. It takes the data directory's lock, so it exits 2 while the server is up.
+An interrupted drain keeps what it committed, and the next run continues.
+
+Use it in the deploy window when a release would otherwise start with a large
+cleanup backlog. Free space must exceed twice the data directory, because the
+backup is as large as the data:
+
+```sh
+du -sk /var/lib/stats-node/main; df -k /var/lib/stats-node
+rc-service stats-node.main stop
+cp -a /var/lib/stats-node/main /var/lib/stats-node/pre-drain
+cd /opt/stats-node/current
+doas -u stats-node env STATS_DATA_DIR=/var/lib/stats-node/main xsh packages/xsh-server/server.xsh drain
+```
+
+To abandon the deploy, stop the service, move `main` aside, copy `pre-drain`
+back to `main` and start the previous release. The drain frees pages inside the
+files but does not shrink them.
+
 ### The tailnet origin
 
 `tailscale serve` attaches the caller's identity to every tailnet request, so

@@ -340,7 +340,7 @@ as `application/json`, at most 8 KiB, and needs the target's human auth:
 
 | Field | Rule |
 | --- | --- |
-| `name` | The project id charset: `^[a-z][a-z0-9-]{0,31}$`. `stats-infra` is reserved and a taken name answers `409 conflict`. |
+| `name` | `^[a-z][a-z0-9-]{0,31}$`. `stats-infra` is reserved and a taken name answers `409 conflict`. |
 | `hostIds` | 1 to 200 distinct ids; at most 64 of the hosts that are not [retired](#host-retirement) may be listed in one service, and every id must be an existing host that is neither revoked nor retired. Stored sorted. |
 | `lifecycle` | Optional: `continuous` (the default) or `finite`, for work that runs to an end. See [finite services](integration.md#finite-services). |
 | `healthUrl` | Required for a continuous service. See the [health contract](integration.md#4-health-semantics) for URL and response rules. |
@@ -448,23 +448,19 @@ nothing. A deploy script that records the activation time can therefore
 retry a marker safely, and a delayed retry keeps the activation time, not
 its own receive time.
 
-`GET /api/v1/services/:name/deployments` answers the project deployments
-route's `DeploymentHistory` shape. `projectId` and `worker` are the service
-name, `enabled` is `true`, `sync` is `null`, and `versions` is `[]`. The added
+`GET /api/v1/services/:name/deployments` answers
+`{ projectId, worker, enabled, sync, versions, deployments, markers }`. `projectId` and `worker` are the service
+name, `enabled` is `true`, `sync` is `null`, and `versions` is `[]`. The
 `markers` array maps each deployment id to its `markerId` and `hostIds`.
 Deployments are newest first by the time the marker was received, at most 1000
 from the last 30 days. Ties at the same millisecond list the later-recorded
 first. The retention job deletes markers received more than 30 days ago in
 batches of 1000 (`jobs.xsh`).
 
-The service history accepts marker versions such as a commit, not only UUID
-version ids.
-
 ### Service comparison
 
 `GET /api/v1/services/:name/deployments/:id/comparison?window=1h|6h|24h`
-(default `1h`) compares one marker with the marker before it, with the project
-comparison's windows, settling, and baseline rules (`comparison.xsh`). The
+(default `1h`) compares one marker with the marker before it (`comparison.xsh`). The
 before window ends at the bucket the marker landed in, the after window starts
 one full bucket later, and a marker with no earlier marker at least one window
 before it, a split or overlapping deploy, or an after window not yet settled
@@ -472,9 +468,8 @@ withholds a verdict with a reason code. The service settle time is 15 minutes
 (`SERVICE_SETTLE_MS`), because agents report continuously and no collector has
 to catch up; buckets are five minutes (`DEPLOYMENT_BUCKET_MS`) and each needs
 150 s of coverage (`MIN_BUCKET_COVERAGE_MS`). `comparison_application.xsh`
-supplies the application telemetry. The response is a project
-`DeploymentComparison` (invocation counts are `null` and
-`analyticsInvocations` is empty) plus:
+supplies the application telemetry. The response holds
+the compared windows, the metrics, the reasons and warnings, and:
 
 - `hostIds`, the hosts named in the marker, which are the hosts compared;
 - `sources`, `[{ source: "hosts" | "cgroup" | "probe" | "application", status: "available" | "unavailable", detail }]`,
@@ -543,7 +538,7 @@ counter coverage. Network and pressure have no cgroup counterpart and stay
 host-level.
 
 Hosts are averaged, so a host that has no bucket makes that bucket absent. A
-window needs 75% of its buckets, as probe metrics do for projects. A metric
+window needs 75% of its buckets. A metric
 with no value in a window is `null`, never zero, and its verdict is
 `insufficient-data`. When no metric has a value on both sides, the comparison
 carries the reason code `no-data`. An application work counter is complete only
