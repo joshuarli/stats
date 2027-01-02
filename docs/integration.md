@@ -7,8 +7,10 @@ surface it in the commit body with `!`.
 The producer versions this contract targets are listed at the end.
 
 To onboard a service or investigate one from this evidence, follow the `stats` agent skill
-([`.agents/skills/stats/SKILL.md`](../.agents/skills/stats/SKILL.md)). `statsctl init --service NAME
---language typescript|rust|xsh` prints its onboarding steps, and the skill records the local verification loop.
+([`.agents/skills/stats/SKILL.md`](../.agents/skills/stats/SKILL.md)). The CLI,
+`packages/xsh-statsctl/statsctl.xsh` (written as `statsctl` below), runs
+`statsctl init --service NAME --language typescript|rust|xsh` to print its
+onboarding steps, and the skill records the local verification loop.
 
 ## 1. Service identity
 
@@ -24,14 +26,15 @@ operator reads. Its name is the path parameter in
   instances that should be reporting. Fewer is [insufficient coverage](#producer-coverage),
   and at least that many suppresses silence; `statsctl service create` and
   `service update` set it with `--expected-producers N`, and `none` or `null` clears it.
-- `GET /api/v1/services` and `GET /api/v1/services/:name` return
-  `{ name, hostIds, healthUrl, unit, expectedProducers?, lifecycle?, createdAtMs }` and never a token.
-  `lifecycle` appears only as `finite`. `expectedProducers` is omitted when unset, so behavior stays as before.
-  Both may also carry `latestDeployment`, the newest retained deployment
-  summary with the same `{ status: "none" | "unavailable" | "available", ... }`
-  shape. Absence means the
-  summary is not known, so render the row without a marker rather than "none
-  recorded".
+- `GET /api/v1/services` returns entries `{ name, hostIds, healthUrl, unit,
+  expectedProducers?, lifecycle?, createdAtMs, health, latestDeployment? }`, and
+  `GET /api/v1/services/:name` returns the same fields without
+  `latestDeployment`. Neither carries a token. `lifecycle` appears only as
+  `finite`. `expectedProducers` is omitted when unset. `health` is the latest
+  probe shape in section 4. `latestDeployment` is the newest retained
+  deployment summary with the `{ status: "none" | "unavailable" | "available",
+  ... }` shape; absence means the summary is not known, so render the row
+  without a marker rather than "none recorded".
 - The `service` field of an event must equal the path's service. A mismatch
   rejects the whole batch as `invalid_service`.
 - A service is not a Stats host. It may share a
@@ -98,7 +101,8 @@ software. Use the same string for both.
 
 Every continuous service registers `healthUrl`; a [finite](#finite-services) one may. It is an HTTPS URL, or HTTP on a `.ts.net`
 host or loopback address. It has no credentials or fragment and is at most
-2048 characters. Existing services without a URL report `missing`.
+2048 characters. A continuous service without a URL reports `missing`; a
+finite service without one reports `unprobed`.
 
 The endpoint accepts unauthenticated `GET` requests. It returns
 `Content-Type: application/json`, `Cache-Control: no-store`, and at most
@@ -210,12 +214,9 @@ A restart starts a new producer id and lifetime at sequence 1.
   ignored. Neither package installs automatic HTTP or fetch instrumentation or
   depends on OpenTelemetry. The shared vectors are in
   `fixtures/observe-ingest/trace-context.json`.
-- The receiver keeps the parent span id inside each stored application event
-  and exposes application spans, including each span's service, release, span id
-  and parent span id, in the trace detail read and CLI trace view. A span whose
-  parent id is not present in the trace is reported as missing a parent; it is
-  never dropped or re-parented. A span without a parent id is a root or unknown
-  parent, not a missing parent.
+- The receiver validates the trace object and keeps it, including the parent
+  span id when present, inside each stored application event. Nothing is dropped
+  or re-parented. A span without a parent id is a root or unknown parent.
 - Both producers make the same success sampling decision for the same trace id
   and rate; failures remain retained. The shared vectors are in
   `fixtures/observe-ingest/sampling.json`.
@@ -232,8 +233,7 @@ A restart starts a new producer id and lifetime at sequence 1.
   producer you operate: a service that faces untrusted callers is a root and omits
   `sampled`, since an external `-01` would force 100% retention (cost amplification)
   and `-00` would drop all success detail. A failed root may still send `00`, and
-  downstream then keeps failure detail only. Stats' own server is such a root, and
-  its browser client sends flags `00` on every read.
+  downstream then keeps failure detail only.
 
 Idempotency and storage:
 
@@ -291,10 +291,10 @@ Caps and rejection:
   unknown event id no newer than the newest removed event is `400 expired_event`,
   and like any refusal it rejects the whole batch. Counts in the operations and
   summary reads keep removed events for the full 7 days. Interval frames keep
-  their own 7-day retention and have no row or byte cap.
+  the same 7-day retention and are capped per service at 50,000 rows or 96 MiB
+  of stored payload.
   Stored observations carry `provenance: "application"`. A reader must not
-  confuse an application-reported `durationMs` with Cloudflare's `wallMs` or
-  `cpuMs`, or with a host counter.
+  confuse an application-reported `durationMs` with a host counter.
 - Optional fields that are absent stay absent. Required counts may be a real
   `0`; an absent measurement never becomes `0`.
 
@@ -309,12 +309,11 @@ Grouping:
   `frames` (stack lines). The name is limited to 128 characters, the message
   to 512, and frames to 32 lines of 512 characters each; longer values are
   truncated. Invalid shapes or versions reject the batch as `invalid_event`.
-  The TypeScript producer accepts it as `diagnostics`. The receiver applies
-  the tail policy: messages are suppressed and stack lines are parsed and
-  normalized before storage, including removal of URL queries and fragments.
-  Send only diagnostic data safe for the observation service.
-- With diagnostics, grouping uses the same name, operation, and parsed frames
-  as caught tail errors; uploaded source maps resolve the retained frames.
+  Published `@stats/producer` versions accept it as `diagnostics`. The receiver
+  suppresses messages unless the error name is marked safe, and parses and
+  normalizes stack lines before storage, including removal of URL queries and
+  fragments. Send only diagnostic data safe for the observation service.
+- With diagnostics, grouping uses the error name, operation and parsed frames.
 - Each new event adds one occurrence with source `application`, the event's
   `release` as its version and its trace id when present. Without diagnostics,
   it has no message or stack frames and the issue is named by the code. With
@@ -327,7 +326,7 @@ Grouping:
   `/api/observe/:service/issues`.
 - `GET /api/observe/:service/issues` and
   `GET /api/observe/:service/issues/:fingerprint/occurrences` read these issues
-  behind Access or the tailnet identity, and the dashboard's service page lists
+  behind the tailnet identity, and the dashboard's service page lists
   the open ones.
 - The `@stats/producer` and `stats-producer` 0.1.x packages have no `error`
   field. From 0.2.0 a producer sets it with `errorCode` (TypeScript) or
@@ -339,9 +338,9 @@ The parent-span frame is in `fixtures/observe-ingest/golden-parent.json`; the
 original golden frames stay byte-identical for events without `parentSpanId`.
 The golden frame and the malformed corpus are in `fixtures/observe-ingest/`.
 JSON object order is not significant for event frames; the golden file is the
-canonical encoder output of the TypeScript and Rust producers. The
+canonical encoder output of the published producers. The
 interval-frame manifest `fixtures/observe-ingest/intervals.json` and its
-`intervals/` scenarios fix canonical interval-frame bytes, log4/1 histogram
+`fixtures/observe-ingest/intervals/` scenarios fix canonical interval-frame bytes, log4/1 histogram
 edges, expected coverage statuses and malformed frame cases.
 
 ### Reading application telemetry
@@ -377,7 +376,7 @@ token that cannot be checked at the moment, such as during a restore, is `503`.
 | Service deploy token | `POST /ingest/services/:name/deployments` | ingest telemetry or manage the service |
 | Service ingest token | `POST /ingest/observe/v1/:name/batches` | record a marker or manage the service |
 | Host token | `POST /ingest/v2/batches` | any service route |
-| Cloudflare Access or tailnet identity | `/api/v1/*` management and reads, `/api/observe/*` reads | write either service route |
+| Tailnet identity (gateway or `tailscale serve`) | `/api/v1/*` management and reads, `/api/observe/*` reads | write either service route |
 
 - `POST /api/v1/admin/services` returns `deployToken` and `ingestToken` once.
   The service stores only their SHA-256 verifiers. Neither token can be read
@@ -503,7 +502,7 @@ Reads:
   the 7-day age limit or the per-service cap and frames older than 7 days are
   absent. `removedThroughMs` is the newest event time removed, or `null` when
   none was; a window is complete only if it starts after it and holds fewer
-  events than `limit`. The route is behind Access or the tailnet identity, never
+  events than `limit`. The route is behind the tailnet identity, never
   a service token. `limit` is 1 to 5000 (default 1000), so a busy service's day
   does not fit in one read.
 - `GET /api/observe/:service/external/incident` says whether the service has an
@@ -605,7 +604,7 @@ Reads:
   `{ series, count, failed }`, while `totals` keeps the exact total), and an
   incomplete window with no observed counts reports `totals: null`, never zero.
   `sampledOut` events with no covering frames are `sampled-unframed` and
-  insufficient data, not zero. Legacy event-only windows omit `frames`.
+  insufficient data, not zero. Event-only windows omit `frames`.
   Operation totals come from rollups; checking frame evidence reads the small
   per-producer `observe_event_evidence` row written at ingest, never raw event
   rows or payloads.
@@ -615,9 +614,9 @@ Reads:
   window inside the 7-day retention instead, narrowed to whole minutes (`--from`
   rounds up, `--to` rounds down) so totals and buckets cover the same minutes, and
   `payload.buckets` carries its non-empty rollup buckets (at most 120, one minute
-  each for two hours or less, otherwise wider with `stepMs` saying how much); unlike `observe operations`, it accepts any service that reports
-  application telemetry, because it reads the service's own events, not
-  Cloudflare tail observation.
+  each for two hours or less, otherwise wider with `stepMs` saying how much).
+  `observe application` accepts any service that reports application telemetry,
+  because it reads the service's own events.
 - <a id="workloads"></a>`GET /api/observe/:service/external/workloads?by=<field>&from=<ms>&to=<ms>` groups
   the stored events of the half-open window by `host`, `release`, `backend`,
   `operation` or `outcome`. `host`, `release`, `backend`, `operation` and `outcome` also
@@ -690,9 +689,8 @@ Reads:
 
 Provenance and privacy:
 
-- Application events carry `provenance: "application"`. Host counters and
-  Cloudflare tail observations keep their own provenance; never mix them in one
-  ratio.
+- Application events carry `provenance: "application"`. Host counters keep
+  their own provenance; never mix them in one ratio.
 - `work` counts are the application's own measurements. A per-work ratio is
   valid only when the resource is attributable and the counter is complete;
   otherwise report `unavailable`. The counter is complete only when every
@@ -720,13 +718,14 @@ Provenance and privacy:
 Rust 0.4.0 adds the batch `producer` package field (section 5). Keep the
 receiver on a compatible revision while any 0.4.0 producer runs. Rust
 consumers need the [Cargo registry configuration](../packages/stats-producer/README.md#cargo-registry)
-for the owned Deser dependencies. The TypeScript source also has the new
-field, but its published version remains 0.2.0.
+for the owned Deser dependencies. Published `@stats/producer` 0.2.0 also has
+this field; the TypeScript producer source is not in this repository.
 
-To publish a new version, use
-`make publish-producer` and `make publish-producer-crate` with the native Stuff
-CLI and protected publishing-service credentials. Pulls are public; publishing
-uses the private tailnet endpoint. The versions above define this contract.
+To publish a new `stats-producer` version, use
+`xsh tasks.xsh -- publish-producer-crate` with the Stuff CLI (`--stuff`, default
+`stuff`) and protected publishing-service credentials. Pulls are public;
+publishing uses the private tailnet endpoint. The versions above define this
+contract.
 
 The XSH producer `stats-xsh` is at 0.1.0 and is in no registry: a consumer copies its one file and pins the
 commit and digest ([copy step](../packages/xsh-producer/README.md#copy-it-into-a-consumer)). It sends events only,

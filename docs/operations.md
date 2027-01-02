@@ -1,6 +1,6 @@
 # Operations
 
-Production runs on Node in the Threadripper guest behind Threadripper ingress.
+Production runs in the Threadripper guest behind Threadripper ingress.
 See [production in the Threadripper guest](#production-in-the-threadripper-guest)
 for deployment and recovery.
 
@@ -59,18 +59,28 @@ a new machine, so retire the host that has its name and rerun. A rerun updates o
 config, or service unit that changed. `--profile economical` registers that
 [collection profile](architecture.md#collection-profiles) and writes the settings the
 server resolved into the agent's config; a later run without `--profile` keeps the
-registered one. The script stops if the server does not echo the profile, because an
-older release ignores it. A Linux host also needs an entry in
+registered one. The script stops if the server does not echo the profile. A
+Linux host also needs an entry in
 `deploy/hosts.json` to receive `xsh tasks.xsh -- deploy-hosts` updates.
 
 With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
 privileges. Block-latency collection requires util-linux `setpriv` and tracefs.
 
-`xsh tasks.xsh -- stats-deploy` builds a Node release (`pnpm --dir cloudflare build`: the dashboard assets and the Node bundle) and invokes
-`iac stats-deploy` to install it in the Threadripper guest.
-Observation storage ships with the Node
-receiver. The activator checks the current release before changing the
+`xsh tasks.xsh -- stats-deploy` runs `deploy/native/deploy.xsh`: it refuses an
+uncommitted tracked tree, stages a release tree with
+`packages/{xsh-receiver,xsh-observe,xsh-server,xsh-dashboard}`,
+`xsht-config.ini` and `REVISION`, and hands it to `iac package
+stats:production` and `iac deploy stats:production` to install it in the
+Threadripper guest. Observation storage ships with the server in the same
+data directory. The activator checks the current release before changing the
 selection and verifies that health reports the expected release after restart.
+After a successful activation it records a deployment marker for the service
+`stats`: version `stats-node-<commit12>`, marker id
+`production:threadripper:<UTC timestamp>-<commit8>`, message
+`iac deploy <commit12>`, using `STATS_DEPLOY_TOKEN_FILE` (default
+`~/.config/stats/services/stats.json`). A marker failure exits nonzero after
+reporting the manual command and leaves the healthy activation in place without
+rolling it back.
 
 A host deploy keeps three releases under `/opt/stats-agent/releases/`; the
 previous one is the rollback target. `iac status stats:agent-<key>` shows the live
@@ -114,7 +124,7 @@ Scans run every 40 seconds. An incomplete, failed or 55-second-old scan
 makes that lane and the total unknown. A queued job with spare capacity
 for a minute opens an alert. Optional `--runner-health-port PORT` exposes
 only redacted health at loopback `/health`. Keep the port distinct from
-the existing observer until cutover.
+the observer's other listeners.
 
 With `--incident-services NAME[,NAME...]` the observer runs `service check` for
 each service every interval, in-process, and records `incident:NAME`,
@@ -122,18 +132,21 @@ each service every interval, in-process, and records `incident:NAME`,
 with the failing operations and producer coverage in `evidence.jsonl`. A failed or
 `unknown` read changes no condition. `silent` and `insufficient-coverage` open
 their own condition and resolve nothing, because the producers that would show an
-incident continuing may be the missing ones. Deploy the observer with the receiver:
-an older `statsctl` rejects the `insufficient-coverage` state and reads it as a failed read.
+incident continuing may be the missing ones. Deploy the observer with the receiver.
 These transitions stay local under STA-130. IaC passes
 `stuff,stats` in the observer's arguments.
 
 The observer and the recovery VM watchdog deploy the same way:
-`deploy/observer/deploy.xsh` runs `xsh tasks.xsh -- build-statsctl` and stages `observer.mjs`, `runners.mjs`,
-`statsctl.mjs`, a `statsctl` wrapper around the host's Node, `stuff-content.json`
-and `REVISION` for `stats:observer`. The observer imports `statsctl.mjs` from the directory of its `--statsctl` path to run `check hosts` and `service check` in-process. `deploy/native/recovery-deploy.xsh` stages
-`stats-recovery-vm-watchdog` for `stats:recovery`. IaC holds the observer's
-arguments in its unit and writes `/etc/init.d/stats-recovery-vm` and
-`/etc/init.d/stats-recovery-vm-watchdog`. [Delegation](delegation.md) lists the environments.
+`deploy/observer/deploy.xsh` refuses an uncommitted tracked tree and stages
+`observer.xsh` with its XSH modules, `stuff-content.json` and `REVISION` for
+`stats:observer`. The observer's entry executable is the XSH program, run by
+the host's `xsh`; it runs `check hosts` and `service check` in-process from
+the `xsh-statsctl` modules, and uses `openssl` for GitHub App signing.
+`deploy/native/recovery-deploy.xsh` stages `stats-recovery-vm-watchdog` for
+`stats:recovery`. IaC holds the observer's arguments in its unit and writes
+`/etc/init.d/stats-recovery-vm` and `/etc/init.d/stats-recovery-vm-watchdog`.
+Deploying the observer needs `xsh` and `openssl` on its host.
+[Delegation](delegation.md) lists the environments.
 
 ## Ingest protocol upgrades
 
@@ -144,43 +157,52 @@ After deployment, run `xsh tasks.xsh -- smoke-deployed` and check fresh receipts
 history for every host. A pause longer than the in-memory queue loses samples.
 
 Roll back the receiver and affected agents together across a protocol break.
-See [Node recovery](#production-in-the-threadripper-guest) for receiver rollback
+See [receiver recovery](#production-in-the-threadripper-guest) for receiver rollback
 and state recovery.
 `xsh tasks.xsh -- rollback-host --key <key>` reactivates the previous retained host release.
 
 ## Measuring a deployment with statsctl
 
-`statsctl` answers whether a deployed version used fewer resources for the same
-work. It reads the production origin through the tailnet gateway, so run it from a
-tailnet device; it sends no credential:
+`packages/xsh-statsctl/statsctl.xsh` (written as `statsctl` below) answers
+whether a deployed version used fewer resources for the same work. It reads
+the production origin through the tailnet gateway, so run it from a tailnet
+device; it sends no credential:
 
 ```sh
-pnpm --dir cloudflare -s statsctl help workflow
-pnpm --dir cloudflare -s statsctl service inspect --service stats --json   # producer package, cgroup reason per host
-pnpm --dir cloudflare -s statsctl service update --service discover --health-url https://hq.17166969.xyz/healthz
-pnpm --dir cloudflare -s statsctl service deployments --service stats --json
-pnpm --dir cloudflare -s statsctl verify --service stats --deployment DEPLOYMENT_ID --window 1h --policy bench/policies/service-example.json --json
+statsctl help workflow
+statsctl service inspect --service stats --json   # producer package, cgroup reason per host
+statsctl service update --service discover --health-url https://hq.17166969.xyz/healthz
+statsctl service deployments --service stats --json
+statsctl verify --service stats --deployment DEPLOYMENT_ID --window 1h --policy bench/policies/service-example.json --json
 ```
 
 `statsctl help workflow` holds the full recipes and `statsctl help verify`
-the policy fields; this page does not copy them. The same binary also runs as
-`node --experimental-strip-types cloudflare/src/cli/statsctl.ts`. Exit codes: 0 read
-succeeded or improved, 2 usage, 3 authentication, 4 transport or contract
-failure, 5 pending or insufficient data, 6 unchanged or confounded, 7
-regressed. `--json` prints one `statsctl/1` document.
+the policy fields; this page does not copy them. Exit codes: 0 read succeeded
+or improved, 2 usage or a deploy marker conflict, 3 authentication (a login
+page, a redirect, 401 or 403), 4 transport or contract failure, 5 pending or
+insufficient data (or a service check finding a pending probe or marker, a
+silent producer, insufficient producer coverage, or an unproven unknown
+incident state), 6 unchanged or confounded, 7 regressed or a service check
+finding health down or an ongoing incident, 8 findings. `--json` prints one
+`statsctl/1` document.
 
 ### The statsctl contract
 
-Command definitions in `cloudflare/src/cli/commands/` own
-mutation access, flags and examples. Run `statsctl help workflow` and the
-command's help before use. `--json` returns one `statsctl/1` envelope; diagnostics
-go to stderr. Decoders reject incompatible schemas rather than guessing.
+Command definitions in `packages/xsh-statsctl/commands.xsh` own mutation
+access, flags and examples (`app.xsh` dispatches them and `help.xsh`
+generates help). Run `statsctl help workflow` and the command's help before
+use. `--json` returns one `statsctl/1` envelope; diagnostics go to stderr.
+Decoders reject incompatible schemas rather than guessing.
 
 Read requests use gateway identity. Mutations that need host or service tokens
-read protected credential files. Never put tokens in argv, snapshots or reports.
-`cloudflare/src/cli/http.ts` owns request limits and read retries: a dropped
-connection or a 502, 503 or 504 is retried twice, and a read that times out is
-attempted once because the server may still be running it.
+read protected credential files (`credentials.xsh`). Never put tokens in argv,
+snapshots or reports. `remote.xsh` owns request limits and read retries: a
+dropped connection or a 502, 503 or 504 is retried twice, and a read that
+times out is attempted once because the server may still be running it. JSON
+responses are capped at 1 MiB, history and export responses at 8 MiB, and
+marker replies at 64 KiB; requests have a 15-second deadline except backup
+export and import, which allow 120 seconds (`backup_cmd.xsh` retries its
+reads and writes up to six attempts).
 
 ## Local resource awareness
 
@@ -227,7 +249,7 @@ It reads the Stuff overview (`llms.txt`), the public crates, npm and PyPI catalo
 the mirror's `SHA256SUMS`, all served from Threadripper, and checks each body. Keep these endpoints
 and checks in step with the registry watch: a failure that only the registry watch sees opens no
 issue. A response
-marked `x-stuff-served-by: replica` counts as a failure: Cloudflare answered because Threadripper
+marked `x-stuff-served-by: replica` counts as a failure: Stuff's replica answered because Threadripper
 did not. When one endpoint fails three times in a row it opens an issue labelled `outside-watch` that names the owner, and that run fails. GitHub
 sends the notifications. Later runs add nothing while the issue is open, and the first healthy run
 closes it. Closing the issue by hand during an outage opens a new one.
@@ -237,59 +259,69 @@ a lost host or tunnel, but not Stats failing alone, an incident or silent produc
 records, or a stopped observer. GitHub may start scheduled runs late or skip them, and disables the schedule after
 60 days without a commit.
 
-## Run on Node
+## Run the server
 
-The server needs the pinned Node, installed dependencies and the built dashboard,
-and runs from the repository. See [architecture](architecture.md#node-server).
+The server runs from the repository with `xsh`. See
+[architecture](architecture.md#xsh-server).
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm --dir cloudflare build
 mkdir -p "$HOME/.local/share/stats-node"
-cd cloudflare && \
-  STATS_DATA_DIR="$HOME/.local/share/stats-node" \
-  node --experimental-strip-types src/node/main.ts
+STATS_DATA_DIR="$HOME/.local/share/stats-node" \
+  STATS_LISTEN=127.0.0.1:18791 \
+  STATS_AUTH=tailscale \
+  xsh packages/xsh-server/server.xsh
 ```
 
 | Variable | Meaning |
 | --- | --- |
-| `STATS_DATA_DIR` | Required. An existing directory; the database is `stats.sqlite` inside it. Only one server may use it at a time: the server holds an exclusive SQLite lock, and a second one exits 2 with `stats: STATS_DATA_DIR ... is in use by another server`. |
+| `STATS_DATA_DIR` | Required. An existing directory; the database is `stats.sqlite` inside it. Only one server may use it at a time: the server holds an exclusive `fs.lock` on the directory, and a second one exits 2 with `stats: STATS_DATA_DIR ... is in use by another server`. |
 | `STATS_SOURCE_COMMIT` | Optional lowercase hexadecimal source commit identifier, exposed in startup identity and the authenticated runtime snapshot. |
-| `APPLICATION_EVENTS_RELEASE` | Enables Node application observations when set to a valid release identifier. Events are buffered in process and written to the `stats` observation store. |
+| `APPLICATION_EVENTS_RELEASE` | Optional release identifier, exposed in `/health` and the authenticated runtime snapshot. |
 | `STATS_AUTH` | Required: `tailscale` or `gateway`; there is no default, so a unit that loses the setting fails to start instead of trusting identity headers. Gateway mode requires the trusted proxy to strip identity headers and assert its secret and tailnet identity. |
 | `STATS_GATEWAY_SECRET_FILE` | In gateway mode, path to a readable file containing the shared single-line secret. |
 | `STATS_LISTEN` | `IPV4:PORT`, `[IPV6]:PORT`, or `unix:/absolute/path.sock`. Default `127.0.0.1:18791`; port `0` picks a free one. A socket's directory must exist; a stale socket file is replaced, a live one stops startup with exit 2, and the socket is `0600` and removed on shutdown. |
 
 A missing or invalid value stops startup with exit code 2 and a
-`stats: <variable> ...` line on stderr. Once listening, the server prints
-`{"event":"listening","host":...,"port":...}` and logs the loaded release, source commit, Node version and known schema versions. The authenticated runtime snapshot exposes the same identity; observation database schema version is unavailable because that store has no version marker. On SIGTERM or SIGINT it
-stops accepting connections, drains requests, stops sampling, cancels and joins active probes, flushes observations, and closes the databases. It closes remaining connections after eight seconds and enforces a ten-second shutdown deadline.
+`stats: <variable> ...` line on stderr; any other startup failure exits 1.
+Once listening, the server prints a `startup_identity` line with the release,
+source commit, XSH process identity and schema versions, then
+`{"event":"listening","host":...,"port":...}`. The authenticated runtime
+snapshot exposes the same identity; the observation store has no schema
+version marker. On `SIGTERM` or `SIGINT` it stops admitting connections,
+finishes active requests and exits 0; a request still running after 9 seconds
+makes it exit 1. An XSH runtime fault, such as an out-of-range index, ends the
+whole server process; the OpenRC unit's `supervise-daemon` restarts it after
+3 seconds.
 
-All file-backed Node databases use WAL with exclusive locking, `synchronous=FULL`, a 1-second busy timeout, and a truncating checkpoint every 60 seconds. Checkpoint results appear in the runtime snapshot.
+All file-backed SQLite databases use WAL with `synchronous=FULL` and
+immediate write transactions. Each writer waits up to 5 seconds for SQLite's
+single write lock, then the request fails with 500 and the client retries.
+The scheduler truncates the WAL every 60 seconds; checkpoint results appear in
+the runtime snapshot.
 
-Back up the whole `STATS_DATA_DIR` while the server is stopped. Include
-`stats.sqlite` and the `stats.sqlite.observe` directory. The observation directory contains one database per observation service. Preserve the original observation tables
-in `stats.sqlite` when inspecting ambiguous legacy data. Migration copies only
-rows whose service ownership is known, preserves issue resolution, and records
-completion in each destination transaction. Restart resumes an interrupted copy.
+Back up the whole `STATS_DATA_DIR` while the server is stopped. It holds
+`stats.sqlite`, `stats.sqlite.observe/` (one database per observation service),
+`stats.sqlite.metrics/` and `.stats-server-state`. `statsctl backup objects`
+lists only the `installation` object; `statsctl backup export --out DIR`
+exports it. Observation stores are not part of the logical backup. A complete
+backup is a copy of the whole data directory taken with `stats-node.main`
+stopped.
 
-`statsctl backup objects` lists only the `installation` object; `statsctl backup export --out DIR` exports it.
-Observation stores (`stats.sqlite.observe/`) are not part of the logical backup. A complete backup is a copy of the whole data
-directory taken with `stats-node.main` stopped.
-
-In the default `tailscale` mode, every path other than `/health` and ingest needs a
-`Tailscale-User-Login` header, which `tailscale serve` adds for tailnet users,
-and a loopback TCP peer. A connection on a Unix socket has no TCP peer and is
-trusted as transport, because only the owning user and root can open it; it
-still needs the header:
+In the default `tailscale` mode, every path other than `/health` and ingest
+needs a `Tailscale-User-Login` header, which `tailscale serve` adds for tailnet
+users, and a loopback TCP peer or the configured Unix socket. Only a loopback
+or Unix listener is trusted, because XSH does not expose the peer address. A
+connection on a Unix socket is trusted as transport, because only the owning
+user and root can open it; it still needs the header:
 
 ```sh
 tailscale serve --bg --http=18790 http://127.0.0.1:18791
 ```
 
 In `gateway` mode, the trusted proxy instead supplies `Stats-Gateway-Secret` and
-`Stats-Tailnet-Identity`. Protect the secret file and restrict access to the
-Node listener; the proxy must remove client-supplied identity headers before
+`Stats-Tailnet-Identity` (`user:<login>` or `tags:tag:<label>[,tag:...]`, at
+most 512 characters). Protect the secret file and restrict access to the
+server listener; the proxy must remove client-supplied identity headers before
 adding its own.
 
 Because `tailscale serve` attaches the identity to every request from a
@@ -298,17 +330,24 @@ user's device, a page on another site could otherwise drive writes. Every
 `403 forbidden` when its `Origin` differs from the request's own origin
 (`Host`, with `X-Forwarded-Proto: https` for TLS) or its `Sec-Fetch-Site` is
 `cross-site`. Clients that send neither header, such as `curl` and
-`statsctl`, are unaffected. `POST /api/v1/admin/hosts` also requires
-`Content-Type: application/json` and answers `415 unsupported_media_type`
-otherwise.
+`statsctl`, are unaffected. `POST /api/v1/admin/hosts`,
+`POST /api/v1/admin/services`, host retirement and `PATCH` on admin hosts or
+services also require `Content-Type: application/json` and answer
+`415 unsupported_media_type` otherwise.
 
 ### Production in the Threadripper guest
+
+Production still runs the last Node release, built from master before this
+change, until the coordinated iac change lands; the guest needs `xsh`
+installed before the XSH release can run there.
 
 Threadripper terminates HTTPS for `stats.17166969.xyz` on its Tailscale address.
 Caddy uses the identity sidecar and forwards authenticated traffic with
 `Stats-Gateway-Secret` to `127.0.0.1:18489`. The local SSH forward reaches
 `127.0.0.1:8080` in `stats-recovery-vm`. The guest runs `stats-node.main`
-and owns the SQLite data. The same hostname on port 18467 accepts only
+and owns the SQLite data. `deploy/node/stats-node.openrc` starts `/usr/bin/xsh`
+on `packages/xsh-server/server.xsh`, and its `supervise-daemon` restarts the
+server 3 seconds after it exits. The same hostname on port 18467 accepts only
 signed application-event and deployment-marker POSTs. The IaC stats-edge
 unit translates the source of local container traffic to that port on
 Threadripper's tailnet address. The gateway verifies identity and Stats
@@ -333,7 +372,7 @@ origin returned 502. The guest was rebuilt fresh at 21:07 UTC from the Alpine
 `2d848e680d70`, and an empty installation with no host or service registrations.
 All telemetry before 2026-11-28 21:09 UTC is gone. At 21:25 UTC the four
 remote producers (`threadripper`, `lisa`, `tim`, `m1-max`) were re-registered
-with `deploy/node/restore-registrations.mjs` from SHA-256 verifiers computed on
+with `deploy/node/restore-registrations.xsh` from SHA-256 verifiers computed on
 each host. `sentry` is this Mac: its host and the nine services in
 `~/.config/stats/services/` were restored at 21:37 UTC from their own token
 verifiers, with `statsctl check hosts --hosts lisa,threadripper,sentry,tim,m1-max` passing for all five expected hosts. The
@@ -343,18 +382,18 @@ has a new SSH host key: Lisa's and the host's `known_hosts` entries for
 `/etc/ssh/sshd_config.d/01-rehearsal-forward.conf` permits the loopback forward
 to 8080. The overlay disk now names the copied `base.qcow2` beside it in the
 recovery directory, so it no longer depends on the build tree. The rebase was
-done during a planned guest stop at 21:28 UTC; the Node unit came back without
-intervention and public health stayed 200.
+done during a planned guest stop at 21:28 UTC; the receiver unit came back
+without intervention and public health stayed 200.
 
 The default OpenRC runlevel starts `stats-recovery-vm` and its watchdog,
 `stats-local-tunnel`, `stats-edge-identity`, and `stats-edge` on Threadripper.
 The guest starts `stats-node.main`. The VM unit fails loudly if its disk
-or seed ISO is missing, and the Node unit retries without limit. On 2026-11-28
+or seed ISO is missing, and the receiver unit retries without limit. On 2026-11-28
 each entry's runlevel link and started status were verified without a host
 reboot; no reboot was performed as part of the repair. Durable roots are
 declared in `/etc/conf.d/stats-recovery-vm`; never remove the recovery
 directory while QEMU holds its disk or a backing file. Run
-`deploy/native/cleanup-guard.sh DIR [CONFIG]` first: it refuses when the
+`deploy/native/cleanup-guard.xsh DIR [CONFIG]` first: it refuses when the
 unit's `recovery_dir`, a QEMU process's cwd/command line, or an open file
 still points into that directory.
 
@@ -373,10 +412,10 @@ used.
 
 | Piece | Location |
 | --- | --- |
-| Unit | `/etc/init.d/stats-node` ([source](../deploy/node/stats-node.openrc)), instance `stats-node.main`, user `stats-node` |
-| Release | `/opt/stats-node/releases/<commit12>/cloudflare/src/node/main.mjs`, the built assets beside it and `REVISION`; `/opt/stats-node/current` links to the active release |
+| Unit | `/etc/init.d/stats-node` ([source](../deploy/node/stats-node.openrc)), instance `stats-node.main`, user `stats-node`; runs `/usr/bin/xsh` on `packages/xsh-server/server.xsh` |
+| Release | `/opt/stats-node/releases/<commit12>/packages/{xsh-receiver,xsh-observe,xsh-server,xsh-dashboard}`, `xsht-config.ini` and `REVISION`; `/opt/stats-node/current` links to the active release |
 | Configuration | `/etc/conf.d/stats-node.main` (`stats_data`, `stats_listen`) |
-| Secrets | `/etc/stats-node/gateway-secret`, `/etc/stats-node/verifiers.env` (`INFRA_METRICS_TOKEN_SHA256`; its `PLATFORM_BRIDGE_TOKEN_SHA256` is read only by the Cloudflare adapter), root:stats-node 0640 |
+| Secrets | `/etc/stats-node/gateway-secret`, `/etc/stats-node/verifiers.env` (`INFRA_METRICS_TOKEN_SHA256`), root:stats-node 0640 |
 | Data | `/var/lib/stats-node/main/`: `stats.sqlite`, `stats.sqlite.observe/`, `stats.sqlite.metrics/`, `RESET.json` |
 
 OpenRC creates a cgroup for each instance. The startup hook gives group
@@ -407,32 +446,24 @@ canonical health.
 
 `xsh tasks.xsh -- stats-rollback` (`deploy/native/deploy.xsh --rollback [RELEASE]`; `--release <release>` names one) first reads `iac status stats:production --json` and changes nothing until it passes four checks. The target is the named release or `rollback_to`, with an optional `stats-node-` prefix removed, and must be 12 lowercase hex characters, which is how iac names a release. It must also appear in `recorded_releases`, differ from the live release, and the status must report no `in_progress` run (settle one with `iac settle stats:production` first). Then it runs `iac rollback stats:production <release> --yes`.
 
-A target that predates frame digests (commit 722d6e1, first deployed in `stats-node-5ca0b420ddce`) needs one step before that, because the store keeps the digest table and both triggers, the older release keeps writing digest rows into them, and it rejects a snapshot that includes the table. When the repository cannot show that the target contains 722d6e1, the script stops `stats-node.main` in the guest and runs [`drop-frame-digests.mjs`](../deploy/native/drop-frame-digests.mjs) through `guest-ssh.sh` as `stats-node`. The script opens `stats.sqlite` and every `stats.sqlite.observe/*.sqlite` in turn and takes each store's exclusive lock first, so a store still in use changes nothing and the script exits 2. It then drops `observe_frame_digest_insert`, `observe_frame_digest_delete` and `observe_frame_digests` with one transaction per store, committed one store after another. A crash between commits leaves some stores dropped and some not, which is safe: the drop is idempotent, so rerun the command. An unknown or unresolvable target counts as older, and dropping the digests for a target that has them is harmless because the current release rebuilds them from the stored frames at its first open. A target that contains 722d6e1 leaves the stores alone.
+A target that predates frame digests (commit 722d6e1, first deployed in `stats-node-5ca0b420ddce`) needs one step before that, because the store keeps the digest table and both triggers, the older release keeps writing digest rows into them, and it rejects a snapshot that includes the table. When the repository cannot show that the target contains 722d6e1, the script stops `stats-node.main` in the guest and pipes [`drop-frame-digests.xsh`](../deploy/native/drop-frame-digests.xsh) to `xsh` through `guest-ssh.xsh` as `stats-node`. The script opens `stats.sqlite` and every `stats.sqlite.observe/*.sqlite` in turn and takes each store's exclusive lock first, so a store still in use changes nothing and the script exits 2. It then drops `observe_frame_digest_insert`, `observe_frame_digest_delete` and `observe_frame_digests` with one transaction per store, committed one store after another. A crash between commits leaves some stores dropped and some not, which is safe: the drop is idempotent, so rerun the command. An unknown or unresolvable target counts as older, and dropping the digests for a target that has them is harmless because the current release rebuilds them from the stored frames at its first open. A target that contains 722d6e1 leaves the stores alone.
 
-If the drop fails, `iac rollback` never ran, so the script starts `stats-node.main` again at once. If `iac rollback` exits non-zero after the receiver was stopped, the script prints `checking iac status (up to ~5 min)` and reads `iac status` again, which waits on the readiness probe, so do not interrupt it. It starts the receiver (a no-op when it is running) unless iac reports an interrupted run, then exits with iac's status. With an interrupted run or an unreadable status it prints the recovery instead (`iac settle stats:production`, then rerun or start the receiver with `sh deploy/native/guest-ssh.sh 'rc-service stats-node.main start'`). The [rollback caveats](roadmap.md#stuff-production-qualification-2026-12-20) about the retention cap still apply.
+If the drop fails, `iac rollback` never ran, so the script starts `stats-node.main` again at once. If `iac rollback` exits non-zero after the receiver was stopped, the script prints `checking iac status (up to ~5 min)` and reads `iac status` again, which waits on the readiness probe, so do not interrupt it. It starts the receiver (a no-op when it is running) unless iac reports an interrupted run, then exits with iac's status. With an interrupted run or an unreadable status it prints the recovery instead (`iac settle stats:production`, then rerun or start the receiver with `xsh deploy/native/guest-ssh.xsh 'rc-service stats-node.main start'`). The [rollback caveats](roadmap.md#stuff-production-qualification-2026-12-20) about the retention cap still apply.
 
-### The Node origin
-
-The Vite SSR build bundles its runtime dependencies. The packaging regression
-stages only that bundle and its assets, then denies workspace reads.
+### The tailnet origin
 
 `tailscale serve` attaches the caller's identity to every tailnet request, so
 `deploy/deployed-smoke.xsh` reports its no-credentials check as a failure against
-the tailnet origin; the rejection paths are covered by `xsh tasks.xsh -- node-e2e`.
+the tailnet origin; the rejection paths are covered by `xsht test tools/tests`,
+where `tools/tests/agent_test.xsh` runs `deploy/deployed-smoke.xsh` and both
+agents against a loopback server (`xsh tasks.xsh -- local-stack --state DIR`).
 
 Provision a host with
 `POST /api/v1/admin/hosts` and `{"name": "<label>"}`; the token is shown once. Set or
 change a profile with `PATCH /api/v1/admin/hosts/<id>` and
 `{"collection": {"profile": "economical"}}`, and change the agent's config to match. Register a virtual machine under the machine it runs on with
 `PATCH /api/v1/admin/hosts/<id>` and `{"guestOf": "<machine id>"}`, so the Hosts page does not count
-its hardware twice; [guests](architecture.md#guests) has the rules. Schema version 16 adds that
-field. The release before it ignores the field and lists guests as ordinary hosts.
-
-Schema version 14 adds the profile and the service lifecycle. The release before it
-(`4ec18abadc83`) opens such a database and ignores both: every host goes back to the
-45-second rule, so an economical host reads offline between uploads, and a finite service
-without a health URL reads `missing`. The registrations are still there after rolling
-forward again.
+its hardware twice; [guests](architecture.md#guests) has the rules.
 
 Retire a machine that is gone for good, by ID because names repeat:
 
@@ -442,12 +473,7 @@ statsctl host retire --host h_... --reason worker-destroyed
 statsctl hosts --retired --json
 ```
 
-[Host retirement](architecture.md#host-retirement) says what that keeps and refuses. Schema
-version 15 adds it. Release `4ec18abadc83` opens such a database, lists retired hosts as
-revoked and refuses their tokens. If that release rotates such a token, the token works until
-the newer release runs again, which refuses it.
-`xsh tasks.xsh -- node-e2e` runs `deploy/deployed-smoke.xsh` and the real agent against a
-local instance.
+[Host retirement](architecture.md#host-retirement) says what that keeps and refuses.
 
 `statsctl` sends no credential to either origin: the gateway and `tailscale serve`
 both add the identity.
@@ -456,7 +482,7 @@ Verify the expected online roster with an authenticated read from the
 service that accepts production ingest.
 
 ```sh
-pnpm --dir cloudflare -s statsctl check hosts --hosts threadripper --max-age 2m --json
+statsctl check hosts --hosts threadripper --max-age 2m --json
 ```
 
 Exit 7 means at least one expected host is missing, ambiguous, revoked,
@@ -465,8 +491,7 @@ snapshot can return HTTP 200 while this check fails. A host with a
 [collection profile](architecture.md#collection-profiles) is judged by its registered
 interval, and can also be `offline`, `awaiting-first-observation` or `unknown`. An explicit
 `--max-age` applies to every host, so leave it out when the list has an economical
-host. A `statsctl` older than the profiles always uses its own age; give it
-`--max-age 8m` for such a host. Repeat across two
+host. Repeat across two
 reporting intervals during recovery and verify history for the affected
 range separately.
 
@@ -501,8 +526,8 @@ the file, and `--marker-id` defaults to `v-<version>`, so repeating a deploy is
 idempotent:
 
 ```sh
-pnpm --dir cloudflare -s statsctl deploy mark --service stats-node --version COMMIT --message release --token-file .work/credentials/stats-node-deploy.json --origin http://threadripper.tailcf741.ts.net:18790
-pnpm --dir cloudflare -s statsctl service deployments --service stats-node --origin http://threadripper.tailcf741.ts.net:18790
+statsctl deploy mark --service stats-node --version COMMIT --message release --token-file .work/credentials/stats-node-deploy.json --origin http://threadripper.tailcf741.ts.net:18790
+statsctl service deployments --service stats-node --origin http://threadripper.tailcf741.ts.net:18790
 ```
 
 Replace `COMMIT` with the version, such as `git rev-parse --short=12 HEAD`.
@@ -527,13 +552,13 @@ mark with the token; the readback stays on `/api/v1` and needs identity.
 
 Once a service has two markers more than the window apart and its hosts have
 reported across both, the dashboard's Services page and `verify` compare
-them. The Services page is `#/services`. It lists each service once, worst first; use on each
-host is under the service's Resources. A service page is `#/service/NAME`, with
+them. The Services page is `/services`. It lists each service once, worst first; use on each
+host is under the service's Resources. A service page is `/service/NAME`, with
 the deployments timeline and the before and after table. A source the service
 lacks (no health URL, no host data in a window) shows as unavailable, never zero.
 
 ```sh
-pnpm --dir cloudflare -s statsctl verify --service stats-node --deployment latest --policy bench/policies/service-example.json --origin http://threadripper.tailcf741.ts.net:18790 --json
+statsctl verify --service stats-node --deployment latest --policy bench/policies/service-example.json --origin http://threadripper.tailcf741.ts.net:18790 --json
 ```
 
 The policy is strict JSON, schema `statsctl-policy/1`, with `id`, `hypothesis`,
@@ -563,6 +588,6 @@ service's cgroup in both windows, `service.cpu`, `service.memory`, and
 stay in the response after the rest, marked `supersededBy`, so a policy on a
 host metric is still judged and carries a reason naming the better measure.
 
-The Node server probes each service's `healthUrl` every 60 seconds. Configure a
+The server probes each service's `healthUrl` every 60 seconds. Configure a
 reachable endpoint for every service. A container without access to an
 endpoint records the probe as down.

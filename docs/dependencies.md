@@ -1,36 +1,44 @@
 # Dependencies and toolchain
 
-Toolchain pins live in `rust-toolchain.toml`, `.node-version`, `package.json`,
-`agent/scripts/build-static.sh` and `agent/build/Dockerfile`. `make node-ready`
-checks Node and pnpm. Exact frontend dependencies live in `cloudflare/package.json`.
-Vite builds the dashboard assets and the Node and CLI bundles.
+Toolchain pins live in `rust-toolchain.toml`, `agent/build/Dockerfile` and
+`agent/scripts/build-static.xsh`. The XSH packages run on the installed `xsh`
+interpreter and are tested with `xsht`; `xsht-config.ini` files list each
+suite's module path and test roots. The guest that runs the server needs `xsh`
+installed (`/usr/bin/xsh`); the observer needs the host's `xsh` and `openssl`.
+This repository has no JavaScript toolchain or package lockfile.
 
 ## Agent crates
 
-The agent uses `deser` 0.10.2 and `deser-json` for its JSON config, the
-block-latency snapshot, and `--once` output (`deser-value` is now a test-only
-dev-dependency), and `h12tiny-client-sync` 0.9.0 with its `tls` feature for
-HTTPS, replacing
-`serde`, `serde_json`, `ureq`, `rustls` with `ring`, and `rustls-native-certs`.
-TLS runs on Graviola through `h12tiny-tls-system`. The direct client comes
-from the `mycrates` registry configured in `agent/.cargo/config.toml`.
-`rustc-hash` 2 provides the hash collections of `agent/src/parse.rs`, because
-the fleet bans `BTreeMap` and `BTreeSet`. The two parsers whose order is
-observable, `parse_diskstats` and `parse_mounts`, sort their `Vec` by the key
-the map used to order, so output order is unchanged.
-The binary ingest codec (`agent/src/wire.rs`, `cloudflare/src/ingest/`) is
-written by hand against `docs/protocol.md` and adds no dependency on either
+The agent uses `laputa-deser` 0.10.3, `laputa-deser-json` 0.10.3 and
+`laputa-deser-value` 0.10.3 (a dev-dependency) for its JSON config and
+`--once` output, and `h12tiny-client-sync` 0.10.0 with its `tls` feature for
+HTTPS. TLS runs on Graviola through `h12tiny-tls-system` 0.10.0. The direct
+client comes from the `mycrates` registry configured in
+`agent/.cargo/config.toml`. `rustc-hash` 2.1.3 provides the hash collections
+of `agent/src/parse.rs`, because the fleet bans `BTreeMap` and `BTreeSet`. The
+two parsers whose order is observable, `parse_diskstats` and `parse_mounts`,
+sort their `Vec` by the key the map used to order, so output order is
+unchanged. `libc` 0.2.191 and `rustix` 1.1.6 provide the Linux process and
+filesystem calls; `aya` 0.16.0 is the optional `block-latency` feature.
+The binary ingest codec (`agent/src/wire.rs`, `packages/xsh-receiver/wire.xsh`)
+is written by hand against `docs/protocol.md` and adds no dependency on either
 side: no serialization framework, schema compiler, WASM, or compression
 library.
 
 The normalize and TLS packages resolve through the crates.io mirror; all three
-are locked at 0.9.0 in `agent/Cargo.lock`. Check the exact transitive closure in
-both registries when upgrading; changing the direct dependency's registry does
-not change those transitive sources.
+are locked at 0.10.0 in `agent/Cargo.lock`. Check the exact transitive closure
+in both registries when upgrading; changing the direct dependency's registry
+does not change those transitive sources.
 
 The client bounds the request write and response-header read with the request
 timeout; the agent bounds the body read to the remainder of the same deadline.
 Connection setup is bounded separately by the same duration.
+
+The Rust producer in `packages/stats-producer/` is a workspace member in the
+root `Cargo.toml` and uses the same `mycrates` dependencies (`laputa-deser`,
+`laputa-deser-json`, `h12tiny-client-sync`) at the versions above.
+`packages/stats-producer/README.md` lists the registry entries a consumer
+needs.
 
 ## Menu bar crates
 
@@ -49,45 +57,24 @@ fails at link time: add it with Buildlib's
 which writes these files, and do not edit them by hand. A build started outside `menu-bar/`
 does not read that configuration and uses Apple's linker.
 
-## Node server
+## XSH packages
 
-The Node adapter uses `node:http`, `node:sqlite`, `node:zlib` and timers, with
-`--experimental-strip-types` under the pinned Node. Its observation service
-also imports `@jridgewell/trace-mapping` at runtime. Source runs need the
-workspace dependencies installed. The Vite SSR build bundles runtime packages,
-including this resolver, while leaving Node built-ins external. The packaging
-regression test stages only the bundle and assets and denies workspace reads.
-A new dependency needs a written reason, including build-time and bundle-size
-effects.
+The server, receiver, observe store, dashboard, statsctl, pilot agent and XSH
+producer import only modules inside this repository and the `xsh` standard
+library. `xsh-server` uses SQLite through the interpreter's embedded SQLite,
+so no package install or lockfile is involved. A new module import stays inside
+the packages listed in `module_path` in `xsht-config.ini`.
 
-## Build tools
+## External tools
 
-The dashboard, CLI and Node server use Vite, configured by
-`cloudflare/vite.assets.config.ts`, `cloudflare/vite.statsctl.config.ts` and
-`cloudflare/vite.node.config.ts`.
-
-Package scripts select `/bin/sh` explicitly. In the observed host configuration,
-pnpm's default user shell resets `PATH` and runs Node 26.13.0 despite the caller
-selecting 26.13.1. The explicit shell preserves the caller's toolchain and local
-package binaries. A regression runs package scripts with a hostile host shell.
-Remove this setting only after pnpm preserves the selected runtime with that
-shell. `.node-version` pins the exact Node patch; `make node-ready` and the
-build/test entrypoints enforce it. The doctor reports the pin from `.node-version`.
-Stuff owns the shared pins in `fleet/policy/typescript-tools.toml` and
-`fleet/policy/frontend-toolchain.toml`. Oxlint loads type-aware linting from
-`tsrs-lint` in the same `tsrs` package; there is no direct `oxlint-tsgolint` dependency.
-
-## Platform binaries in lockfiles
-
-Lockfiles keep every optional platform package. Neither
-`npm install --package-lock-only --omit=optional` nor pnpm 11's
-`supportedArchitectures` removes foreign entries; both managers filter what
-they install, not what they resolve. Hand-pruning the lockfile is regenerated
-by the next install and breaks frozen installs elsewhere. Leave it.
-
-## Runtime dependencies
-
-Node and pnpm pins live in `.node-version` and `package.json`.
+- `xsh` and `xsht` from the installed XSH release; `xsh tasks.xsh -- lint`
+  type-checks every XSH file.
+- `git`, `cargo`, `docker` and `curl` for the agent builds
+  (`agent/scripts/build-static.xsh`).
+- `iac` from `IAC_ROOT` or `PATH` for receiver, agent, observer and watchdog
+  deployment (`deploy/native/deploy.xsh`, `deploy/deploy-host.xsh`,
+  `deploy/observer/deploy.xsh`, `deploy/native/recovery-deploy.xsh`).
+- `openssl` on the observer host for GitHub App signing.
 
 ## Advisory and release audit (2026-11-13)
 
@@ -105,25 +92,3 @@ direct dependencies in stuff (`deser-value`/`deser-json` 0.10, `tempfile`
 upgrades were made; no advisory justifies churn, and the pinned Rust nightly
 is unchanged. The commands and results are reproducible with `cargo audit` in
 each workspace root.
-
-## uPlot 1.6.32 rectangle getter retention
-
-`patches/uplot@1.6.32.patch` changes the chart instance allocation from an
-object literal to `Object.create(Object.prototype)` in the ESM and CommonJS
-builds. The instance keeps its ordinary prototype, fields and API. No package
-or version was added.
-
-A Chromium 158 production heap snapshot traced a destroyed chart through
-`AllocationSite → Map → DescriptorArray → rect getter → uPlot scope → custom
-cursor binding → project owner`. The retained getter kept one detached project
-view alive: 458 DOM nodes and 22 event listeners. Allocating the instance
-without the literal's allocation-site boilerplate removes that retaining path.
-The unchanged 30-navigation check then reported zero added nodes/listeners and
-1,271 KiB heap growth, below its 2 MiB limit.
-
-[V8 documents accessor descriptors stored in maps](https://github.com/v8/v8/blob/main/docs/objects/fields-and-elements.md);
-[uPlot's pinned constructor and getter](https://github.com/leeoniya/uPlot/blob/1.6.32/src/uPlot.js)
-provide the corresponding upstream implementation. Remove the patch when an
-upstream release avoids the retaining allocation or the same production-build
-navigation check passes without it. The patch is verified through
-`cloudflare/scripts/bench-native-retention.mjs`, rather than a source-text test.

@@ -404,7 +404,7 @@ work. The candidate's completed-run check also uses process data.
 Stats `b8ea1cdf` passed the Linux agent suite and static x86-64 build.
 The shipped-format binary had SHA-256
 `c53732c90eec7a7a2bce67fcb1529d916bf42fae7d8590f7792a9a3192ef4329`.
-Run `make agent-build AGENT_ARCH=x86_64` and, from `agent`, run
+Run `xsh tasks.xsh -- agent-build --agent-arch x86_64` and, from `agent`, run
 `cargo run --release --example awareness_contention -- pressure 5` twice
 and `cargo run --release --example awareness_contention -- growth 1` once.
 Use the default VM mode. Never run these loads directly on a shared host.
