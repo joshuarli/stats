@@ -12,7 +12,7 @@ on:
         default: 'v0.1.0'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
@@ -61,6 +61,8 @@ jobs:
 
   publish:
     needs: [build-agent-linux, build-agent-macos]
+    permissions:
+      contents: write
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7.0.1
