@@ -852,7 +852,6 @@ proc bundle_digest() -> Result[Str, Error] {
   } |> sort()
   var listing = ""
   for name in names {
-    guard name != "" else { fail "empty bundle file name" }
     let bytes_value = (directory / Path(name)).read_bytes()?
     listing += bytes_value.sha256().hex() + "  " + name + "\n"
   }
@@ -928,18 +927,10 @@ proc write_receipt(directory: Str, destination: Str, evidence: Evidence, recorde
     createdAtMs: created_at,
   }
   let text = json.encode(receipt, pretty: true)? + "\n"
-  if requested_name == "" or requested_name == "/" or requested_name == "." or requested_name == ".." {
-    return Err(remote.usage("cannot create --receipt-out; destination must not exist"))
-  }
   let temporary = parent / Path("." + requested_name + "." + random.bytes(12)?.hex() + ".tmp")
-  if temporary.name() == "" or !temporary.starts_with(parent) or temporary.parent() != parent {
-    return Err(remote.usage("cannot create --receipt-out; destination must not exist"))
-  }
   var created = false
   defer {
-    if created and (temporary.exists() ?? false) and temporary.name() != "" and temporary.parent() == parent and temporary.starts_with(parent) {
-      let _ = temporary.remove()
-    }
+    if created { let _ = temporary.remove() }
   }
   match temporary.write_new(text) {
     Ok(_) => { created = true }
