@@ -255,3 +255,52 @@ loop {
   assert "demand unknown" not in ((state / "evidence.jsonl").read_text()?)
   observer.cancel(signal: "TERM", kill_after: 1s)
 }
+
+test empty_http_and_tcp_options_fail_and_trailing_options_use_defaults {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  let candidate = dir / "candidate"
+  candidate.mkdir()
+  let xsh = process.which("xsh")?
+  for option in ["--http", "--tcp"] {
+    let state = dir / ("state-" + option[2..])
+    state.mkdir()
+    let result = process.capture(process.command_argv(xsh, [xsh, p"deploy/observer/observer.xsh", "--state-dir", state, "--candidate-dir", candidate,
+      "--hosts", "alpha", "--health", "http://127.0.0.1:1/health", "--interval-s", "60", option, ""], timeout: 10s))?
+    assert !result.status.ok and result.status.exit_code()? == 1
+    assert f"invalid {option} check name in \"\"" in result.stderr.decode_lossy()
+  }
+  let trailing_options: List[List[Str]] = [
+    ["--http"],
+    ["--tcp"],
+    ["--content-interval-s"],
+    ["--retained-count"],
+    ["--incident-services"],
+    ["--content-file"],
+  ]
+  for index in range(trailing_options.len()) {
+    let extra = trailing_options[index]
+    let state = dir / f"trailing-{index}"
+    state.mkdir()
+    let argv: List[Str] = [xsh.display(), p"deploy/observer/observer.xsh".display(), "--state-dir", state.display(), "--candidate-dir", candidate.display(),
+      "--hosts", "alpha", "--health", "http://127.0.0.1:1/health", "--interval-s", "60", @extra]
+    let handle = process.spawn_duplex(process.command_argv(xsh, argv), lifetime: 10s)?
+    var running = false
+    match handle.read_stderr(4096, timeout: 600ms) {
+      Err(_) => running = true,
+      else => (),
+    }
+    if running {
+      handle.cancel(signal: "TERM", kill_after: 1s)
+    } else {
+      let _ = wait handle?
+    }
+    assert running, f"trailing option {extra[0]} did not run"
+  }
+  let state = dir / "hook"
+  state.mkdir()
+  let hook = process.capture(process.command_argv(xsh, [xsh, p"deploy/observer/observer.xsh", "--state-dir", state, "--candidate-dir", candidate,
+    "--hosts", "alpha", "--health", "http://127.0.0.1:1/health", "--interval-s", "60", "--runner-webhook-file"], timeout: 10s))?
+  assert !hook.status.ok and hook.status.exit_code()? == 1
+  assert "invalid runner webhook file" in hook.stderr.decode_lossy()
+}

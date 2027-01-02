@@ -203,7 +203,7 @@ proc load(url: Str) -> Result[Loaded, Error] {
   guard let header = media else { fail "missing content type" }
   fail "unsupported content type" unless header.split(";")[0].trim().lower() == "application/json"
   fail "body too large" if response.truncated
-  let text = response.body as Str
+  let text = response.body.utf8() ?? ""
   let body = json.decode(text)?
   Ok(Loaded(status: response.status, body:))
 }

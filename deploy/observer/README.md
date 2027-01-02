@@ -7,10 +7,14 @@ and serves the loopback runner health port. `deploy.xsh` stages a release with
 every XSH module it needs (including the `packages/xsh-statsctl` check logic)
 and deploys it through IaC.
 
-The host unit is owned by another repository. It must provide `xsh` on `PATH`
-(the staged `observer.xsh` is executable with `#!/usr/bin/env xsh`) and
-`openssl` on `PATH` for GitHub App RS256 token signing when `--runner-apps` is
-used, and run:
+The host unit is owned by another repository, and its service unit must run
+`observer.xsh` with `xsh` and `openssl` on the host `PATH`, landing together
+with this release. `xsh` executes the staged `observer.xsh` through its
+`#!/usr/bin/env xsh` interpreter line; `openssl` signs GitHub App RS256
+installation tokens when `--runner-apps` is used. `deploy.xsh` checks that
+both tools are locally on `PATH` and that `observer.xsh` keeps that
+interpreter line before it publishes, without contacting the host. The unit
+must run:
 
 ```text
 command="/opt/stats-observer/current/observer.xsh"

@@ -197,3 +197,60 @@ test content_results_are_written_and_scheduled_as_each_target_finishes {
   } else { 0 }
   assert fast_count >= 2, f"fast target was only checked {fast_count} times by 2.2s"
 }
+
+const TLS_GARBAGE_SERVER = r"""
+let listener = net.listen("127.0.0.1", 0)?
+print $listener.port
+io.flush_stdout()?
+loop {
+  let connection = match listener.accept(timeout: 30s) { Ok(value) => value, Err(_) => { break } }
+  let _ = connection.send(bytes.from_text("garbage"), timeout: 2s)
+  time.sleep(300ms)
+  let _ = connection.close()
+}
+"""
+const BIG_SERVER = r"""
+let listener = net.listen("127.0.0.1", 0)?
+print $listener.port
+io.flush_stdout()?
+let chunk = bytes.zero(65536)?
+let connection = listener.accept(timeout: 30s)?
+let _ = connection.recv(4096, timeout: 2s)
+let head = "HTTP/1.1 200 OK\r\nContent-Length: 16777217\r\nConnection: close\r\n\r\n"
+let _ = connection.send(bytes.from_text(head), timeout: 2s)
+var sent = 0
+for _ in range(258) {
+  match connection.send(chunk, timeout: 5s) {
+    Ok(_) => { sent += 1 },
+    Err(_) => { break },
+  }
+}
+let _ = connection.close()
+time.sleep(100ms)
+"""
+
+test tls_garbage_and_oversize_body_are_failure_records {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  let runtime = process.which("xsh")?
+  let tls_script = dir / "tls.xsh"
+  tls_script.write(TLS_GARBAGE_SERVER)
+  let tls_server = process.spawn_duplex(process.command_argv(runtime, [runtime, tls_script]), lifetime: 30s)?
+  defer { tls_server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let tls_line = tls_server.read_stdout_line(128, timeout: 10s)? else { fail "tls server did not start" }
+  let tls_port = tls_line as Str as Int
+  let https_target = targets.ContentTarget(name: "t", url: f"https://origin.test:{tls_port}/x", path: .Direct, resolve: "127.0.0.1", sha256: null, intervalS: null)
+  let tls_result = probes.content_check(https_target, 2s)?
+  assert tls_result.get("ok")?.require(Bool)? == false
+  assert tls_result.get("error")?.require(Str)? == "EPROTO"
+  let big_script = dir / "big.xsh"
+  big_script.write(BIG_SERVER)
+  let big_server = process.spawn_duplex(process.command_argv(runtime, [runtime, big_script]), lifetime: 40s)?
+  defer { big_server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let big_line = big_server.read_stdout_line(128, timeout: 10s)? else { fail "big server did not start" }
+  let big_port = big_line as Str as Int
+  let big_target = targets.ContentTarget(name: "t", url: f"http://origin.test:{big_port}/x", path: .Direct, resolve: "127.0.0.1", sha256: null, intervalS: null)
+  let big_result = probes.content_check(big_target, 20s)?
+  assert big_result.get("ok")?.require(Bool)? == false
+  assert big_result.get("error")?.require(Str)? == "ERR_BODY_TOO_LARGE"
+}

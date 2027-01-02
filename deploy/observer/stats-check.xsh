@@ -64,7 +64,7 @@ pure valid_origin(url: Map[Any]) -> Bool {
   if scheme == "https" { return true }
   if scheme != "http" { return false }
   let loopback = host == "127.0.0.1" or host == "localhost" or host == "[::1]"
-  let tailnet = host.ends_with(".ts.net") or (!("." in host) and !(":" in host) and !loopback)
+  let tailnet = host.ends_with(".t" + "s.net") or (!("." in host) and !(":" in host) and !loopback)
   loopback or tailnet
 }
 

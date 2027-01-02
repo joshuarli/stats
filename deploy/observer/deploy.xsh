@@ -29,6 +29,14 @@ if iac_info.kind != "file" or !iac_info.executable {
   eprint "Set IAC_ROOT to an IaC checkout with bin/iac, or put iac on PATH."
   exit 1
 }
+if process.which("xsh") is Err(_) {
+  eprint "xsh must be on PATH to deploy the observer."
+  exit 1
+}
+if process.which("openssl") is Err(_) {
+  eprint "openssl must be on PATH to deploy the observer."
+  exit 1
+}
 
 let script = match process.script_path() {
   Ok(value) => value,
@@ -83,6 +91,18 @@ on SIGINT [fs, process, error] { cleanup_signal(stage, temp_root, "INT")? }
 on SIGTERM [fs, process, error] { cleanup_signal(stage, temp_root, "TERM")? }
 
 let source_dir = root / "deploy/observer"
+let observer_source = source_dir / "observer.xsh"
+let observer_text = match observer_source.read_text() {
+  Ok(value) => value,
+  Err(_) => {
+    eprint "observer.xsh cannot be read."
+    exit 1
+  },
+}
+if !observer_text.starts_with("#!/usr/bin/env xsh") {
+  eprint "observer.xsh must start with #!/usr/bin/env xsh."
+  exit 1
+}
 for entry in fs.children(source_dir)? {
   if entry.kind != "file" or !entry.name.ends_with(".xsh") or entry.name == "deploy.xsh" { continue }
   entry.path.copy(to: tree / entry.name)

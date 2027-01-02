@@ -1,5 +1,5 @@
 # Expected envelopes were recorded once from the Node statsctl CLI under Node
-# 26.13.1 before the TypeScript CLI is retired. No Node runs here.
+# 26.13.1 at revision c7a90118 before the reference was retired. No Node runs here.
 const HOST_CHILD = r"""
 use stats-check as stats_check
 cli main(names: Str, timeout_ms: Int) {
@@ -237,5 +237,47 @@ test plain_http_is_refused_for_non_loopback_origins {
     let error = actual.get("result")?.require(Map[Any])?.get("error")?.require(Map[Any])?
     assert error.get("code")?.require(Str)? == "usage"
     assert error.get("message")?.require(Str)? == "origin must be https, or http on loopback or the tailnet"
+  }
+}
+
+test service_unexpected_json_is_a_failure_not_an_exit {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  root.write(p"child.xsh", SERVICE_CHILD)
+  let config = r"""{"name":"worker","hostIds":["h_0123456789abcdef0123456789abcdef"],"healthUrl":"https://example.invalid/health","unit":"worker.service","createdAtMs":1,"health":{"status":"ok","atMs":1000,"ms":5,"httpStatus":200,"reason":null,"checks":[]}}"""
+  let history = r"""{"projectId":"worker","worker":"worker","deployments":[{"id":"00000000-0000-4000-8000-000000000001","atMs":1000,"source":"marker","message":"release","versions":[{"id":"v1","percentage":100}],"deferred":false}],"markers":[{"deploymentId":"00000000-0000-4000-8000-000000000001","markerId":"m-v1","hostIds":[]}]}"""
+  let changes = r"""{"service":"worker","retentionMs":604800000,"limit":200,"transitions":[]}"""
+  let incident = r"""{"state":"ok","reason":"test","atMs":1000,"fromMs":0,"toMs":1000,"rule":{"lookbackMinutes":1440,"maxHistoryFrames":15000,"currentMinutes":5,"maxCurrentMinutes":30,"minEvents":20,"minFailed":10,"minBadMinutes":3,"minBaselineEvents":100,"minRise":0.1,"unprovenShare":0.5,"recoveryMinutes":15,"silentAfterMs":420000},"operations":[],"moreOperations":false,"producers":{"state":"reporting","reporting":1,"stopped":0,"silentCount":0,"expected":1,"silent":[]},"coverage":null,"gaps":[],"notDetected":"edge failures"}"""
+  for mode in ["config-array", "incident-array"] {
+    let listener = net.listen("127.0.0.1", 0)?
+    let origin = f"http://127.0.0.1:{listener.port}"
+    let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", "worker"], env: {XSH_MODULE_PATH: "deploy/observer", STATS_URL: origin})
+    let child = process.spawn_duplex(command, lifetime: 15s)?
+    for _ in range(4) {
+      let connection = listener.accept(timeout: 5s)?
+      let target = request_target(connection)?
+      if target == "/api/v1/services/worker" {
+        respond(connection, if mode == "config-array" { "[]" } else { config })
+      } else if target == "/api/v1/services/worker/deployments" {
+        respond(connection, history)
+      } else if target == "/api/v1/services/worker/health/transitions" {
+        respond(connection, changes)
+      } else if target == "/api/observe/worker/external/incident" {
+        respond(connection, if mode == "incident-array" { "[]" } else { incident })
+      } else { fail f"unexpected request {target}" }
+    }
+    var output = b""
+    while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+    let status = wait child?
+    assert status.ok, output as Str
+    let envelope = json.decode(output as Str)?.require(Map[Any])?
+    if mode == "config-array" {
+      let error = envelope.get("error")?.require(Map[Any])?
+      assert error.get("code")?.require(Str)? == "contract"
+    } else {
+      assert "error" not in envelope
+      let payload = envelope.get("payload")?.require(Map[Any])?
+      assert payload.get("incident")? == null
+    }
   }
 }

@@ -89,7 +89,7 @@ test deploy_stages_and_runs_release_tree_from_another_directory [fs, process, en
   assert (packaged / "observer.xsh").metadata()?.executable ?? false
   for entry in fs.children(packaged)? {
     if entry.kind == "file" {
-      assert !entry.name.ends_with(".mjs") and !entry.name.ends_with(".mts") and !entry.name.ends_with(".sh"), entry.name
+      assert entry.name.ends_with(".xsh") or entry.name == "stuff-content.json" or entry.name == "REVISION", entry.name
     }
   }
   # Run the staged tree from a directory outside both the repository and the release.
@@ -198,4 +198,40 @@ test staged_tree_runs_loopback_observer_from_elsewhere [fs, process, env, time, 
   let conditions = [json.decode(line)?.require(Map[Any])?.get("condition")?.require(Str)? for line in (state / "evidence.jsonl").read_lines()?]
   assert conditions == ["hosts", "health"]
   observer.cancel(signal: "TERM", kill_after: 1s)
+}
+
+test deploy_requires_xsh_and_openssl_before_packaging [fs, process, env, time, error] {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  let setup = setup_repo(dir)?
+  let repo = setup.get("repo")?.require(Path)?
+  let iac_root = setup.get("iac_root")?.require(Path)?
+  let log = dir / "iac.log"
+  let packaged = dir / "packaged"
+  let xsh = process.which("xsh")?
+  let support = ["realpath", "uname", "ls"]
+  let missing_xsh = dir / "bin-missing-xsh"
+  missing_xsh.mkdir()
+  for name in support {
+    let target = process.which(name)?
+    (missing_xsh / name).symlink(to: target)
+  }
+  (missing_xsh / "sh").symlink(to: p"/bin/sh")
+  let first = process.capture(process.command_argv(xsh, [xsh, deploy_script(repo)],
+    env: {IAC_ROOT: iac_root.display(), IAC_LOG: log.display(), IAC_PACKAGED: packaged.display(), PATH: missing_xsh.display()}, timeout: 20s))?
+  assert !first.status.ok and first.status.exit_code()? == 1
+  assert "xsh must be on PATH to deploy the observer." in first.stderr.decode_lossy()
+  let missing_openssl = dir / "bin-missing-openssl"
+  missing_openssl.mkdir()
+  (missing_openssl / "xsh").symlink(to: xsh)
+  for name in support {
+    let target = process.which(name)?
+    (missing_openssl / name).symlink(to: target)
+  }
+  (missing_openssl / "sh").symlink(to: p"/bin/sh")
+  let second = process.capture(process.command_argv(xsh, [xsh, deploy_script(repo)],
+    env: {IAC_ROOT: iac_root.display(), IAC_LOG: log.display(), IAC_PACKAGED: packaged.display(), PATH: missing_openssl.display()}, timeout: 20s))?
+  assert !second.status.ok and second.status.exit_code()? == 1
+  assert "openssl must be on PATH to deploy the observer." in second.stderr.decode_lossy()
+  assert !log.exists()?
 }

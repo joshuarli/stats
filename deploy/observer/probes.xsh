@@ -249,6 +249,7 @@ proc content_check_inner(target: targets.ContentTarget, timeout: Duration, start
         var done = false
         while !done and request_error == null and !aborted {
           while buffer.find(b"\r\n") == null and request_error == null and !aborted {
+            if buffer.len() > MAX_HEAD { request_error = "HPE_INVALID_CHUNK_SIZE"; break }
             match recv_some(connection, 65536, timeout) {
               Ok(part) => { if part.is_empty() { aborted = true } else { buffer = bytes.concat([buffer, part]) } },
               Err(problem) => { request_error = probe_code(problem) },
@@ -263,6 +264,7 @@ proc content_check_inner(target: targets.ContentTarget, timeout: Duration, start
           buffer = buffer[line_end + 2..]
           if size == 0 {
             while buffer.find(b"\r\n\r\n") == null and !buffer.starts_with(b"\r\n") and request_error == null and !aborted {
+              if buffer.len() > MAX_HEAD { request_error = "HPE_INVALID_CHUNK_SIZE"; break }
               match recv_some(connection, 65536, timeout) {
                 Ok(part) => { if part.is_empty() { aborted = true } else { buffer = bytes.concat([buffer, part]) } },
                 Err(problem) => { request_error = probe_code(problem) },

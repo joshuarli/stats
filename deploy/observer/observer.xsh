@@ -224,7 +224,10 @@ proc observe_incident(service: Str) -> Result[incident.Observation, Error] {
     Err(_) => null,
   }
   if envelope == null { return incident.interpret(null) }
-  incident.interpret(envelope)
+  match incident.interpret(envelope) {
+    Ok(value) => Ok(value),
+    Err(_) => incident.interpret(null),
+  }
 }
 
 proc evaluate_check(def: CheckDef, cfg: Config) -> Result[CheckOutcome, Error] {
