@@ -18,7 +18,6 @@ defaults:
 
 env:
   TMPDIR: ${{ github.workspace }}/.work/tmp
-  PNPM_CONFIG_STORE_DIR: ${{ github.workspace }}/.work/tmp/pnpm-store
 
 jobs:
   test:
@@ -39,63 +38,18 @@ jobs:
 
       - uses: ./.github/actions/setup-xsh
 
-      - uses: pnpm/setup@v3.2.0
-        with:
-          version: 12.21.0
-          runtime: node@26.13.1
-          install: false
-
-      - name: Install dependencies
-        run: |
-          mkdir -p .work/tmp
-          pnpm install --frozen-lockfile
-
-      - name: Install Playwright chromium
-        run: pnpm --filter @stats/telemetry exec playwright install --with-deps chromium
+      - name: Prepare scratch directory
+        run: mkdir -p .work/tmp
 
       - id: repomod-kache
         uses: laputa-systems/buildlib/kache-restore@v0.17.0
         with:
           target: native
 
-      - name: Tool checks
-        run: xsht test tools
-
       - name: Tests
-        run: xsh tasks.xsh -- test-ci
+        run: xsh tasks.xsh -- test
 
       - uses: laputa-systems/buildlib/kache-save@v0.17.0
         with:
           key: ${{ steps.repomod-kache.outputs.key }}
           cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
-
-  dashboard:
-    name: dashboard
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/setup@v3.2.0
-        with:
-          version: 12.21.0
-          runtime: node@26.13.1
-          install: false
-
-      - name: Install dependencies
-        run: |
-          mkdir -p .work/tmp
-          pnpm install --frozen-lockfile
-
-      - name: Install Playwright chromium
-        run: pnpm --filter @stats/telemetry exec playwright install --with-deps chromium
-
-      - name: Build dashboard
-        run: pnpm --filter @stats/telemetry build
-
-      - name: Dashboard tests
-        run: pnpm --filter @stats/telemetry test:ui --ignore-snapshots

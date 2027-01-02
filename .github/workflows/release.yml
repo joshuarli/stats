@@ -23,11 +23,6 @@ defaults:
     shell: sh -eu {0}
 
 jobs:
-  dashboard-macos:
-    uses: ./.github/workflows/dashboard-macos.yml
-    permissions:
-      contents: read
-
   build-agent-linux:
     runs-on: ubuntu-26.04-arm
     steps:
@@ -121,33 +116,8 @@ jobs:
             agent/dist/stats-*-aarch64-apple-darwin
             agent/dist/SHA256SUMS.macos
 
-  build-statsctl:
-    runs-on: ubuntu-26.04-arm
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-xsh
-      - name: Setup Node
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .node-version
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6.1.1
-        with:
-          version: 12.21.0
-      - name: Install dependencies
-        run: cd cloudflare && pnpm install --frozen-lockfile
-      - name: Build statsctl
-        run: xsh scripts/build-statsctl.xsh
-      - name: Upload statsctl
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: statsctl
-          path: |
-            dist/statsctl-*.mjs
-            dist/SHA256SUMS.statsctl
-
   publish:
-    needs: [build-agent-linux, build-agent-linux-x86_64, build-agent-macos, build-statsctl, dashboard-macos]
+    needs: [build-agent-linux, build-agent-linux-x86_64, build-agent-macos]
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7.0.1
@@ -177,9 +147,8 @@ jobs:
           find artifacts/agent-linux -type f -name 'stats-*' -exec cp {} release/ \;
           find artifacts/agent-linux-x86_64 -type f -name 'stats-*' -exec cp {} release/ \;
           find artifacts/agent-macos -type f -name 'stats-*' -exec cp {} release/ \;
-          find artifacts/statsctl -type f -name 'statsctl-*' -exec cp {} release/ \;
-          cp install.sh release/
-          (cd release && sha256sum stats-* statsctl-*.mjs install.sh > ../SHA256SUMS.new)
+          cp install.xsh release/
+          (cd release && sha256sum stats-* install.xsh > ../SHA256SUMS.new)
           if curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag/SHA256SUMS" -o SHA256SUMS.old; then
             while read -r digest name; do
               [ -n "$digest" ] || continue

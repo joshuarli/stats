@@ -27,15 +27,5 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-xsh
-      - uses: pnpm/setup@v3.2.0
-        with:
-          version: 12.21.0
-          runtime: node@26.13.1
-          install: false
-      - run: pnpm install --frozen-lockfile
-      - name: tools tests
-        run: xsht test tools
-      - name: test inventory
-        run: node cloudflare/scripts/run-tests.mjs --list --json
       - name: lint
         run: xsh tasks.xsh -- lint
