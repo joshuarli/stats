@@ -1,3 +1,4 @@
+use frame_error
 use system_record
 
 const NODE = """import {decodeFrame} from './cloudflare/src/ingest/frame.ts'; import {readFileSync} from 'node:fs'; const r=decodeFrame(readFileSync(process.argv[1])); if(!r.ok) process.exit(1); process.stdout.write(JSON.stringify(r.batch.system));"""
@@ -30,9 +31,9 @@ test exact_bytes_and_invalid_controls [error] {
   assert system_record.decode(bytes.from_ints([0, 1, 97, 1, 98, 1, 107, 1, 120, 0])?, 0) is Err(_)
   assert system_record.decode(bytes.from_ints([0, 129, 0, 97])?, 0) is Err(_)
   assert system_record.decode(minimal, -1) is Err(_)
-  assert system_record.decode(bytes.from_ints([32])?, 0) is Err(system_record.SystemError.InvalidFrame {..})
-  assert system_record.decode(bytes.from_ints([0, 1, 0, 1, 98, 1, 107, 1, 120, 1])?, 0) is Err(system_record.SystemError.InvalidBatch {..})
-  assert system_record.decode(bytes.from_ints([0, 1, 97, 1, 98, 1, 107, 1, 120, 0])?, 0) is Err(system_record.SystemError.InvalidBatch {..})
+  assert system_record.decode(bytes.from_ints([32])?, 0) is Err(frame_error.FrameError.InvalidFrame {..})
+  assert system_record.decode(bytes.from_ints([0, 1, 0, 1, 98, 1, 107, 1, 120, 1])?, 0) is Err(frame_error.FrameError.InvalidBatch {..})
+  assert system_record.decode(bytes.from_ints([0, 1, 97, 1, 98, 1, 107, 1, 120, 0])?, 0) is Err(frame_error.FrameError.InvalidBatch {..})
 }
 
 test malformed_records_match_node_rejection [fs, process, error] { |ctx|

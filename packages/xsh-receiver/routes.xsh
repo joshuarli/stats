@@ -22,7 +22,6 @@ use service_list
 use services_admin
 use snapshot
 use storage
-use system_record
 use transport
 use wire
 
@@ -249,7 +248,6 @@ proc handle_ingest(request: transport.Request, db: SqliteDb, now_ms: Int) -> Res
     Err(frame_error.FrameError.UnknownVersion {message, ..}) => { return Ok(problem(400, "unknown_version", message)) }
     Err(frame_error.FrameError.InvalidFrame {message, ..}) => { return Ok(problem(400, "invalid_frame", message)) }
     Err(frame_error.FrameError.InvalidBatch {message, ..}) => { return Ok(problem(400, "invalid_batch", message)) }
-    Err(system_record.SystemError.InvalidBatch {..}) => { return Ok(problem(400, "invalid_batch", "invalid system data")) }
     Err(_) => { return Ok(problem(400, "invalid_frame", "invalid or unsupported STB2 frame")) }
   }
   let result = storage.ingest_open(db, services_admin.bearer_token(request.authorization) ?? "", batch, now_ms)

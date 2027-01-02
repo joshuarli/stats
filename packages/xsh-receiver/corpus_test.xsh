@@ -1,5 +1,4 @@
 use frame_error
-use system_record
 use wire
 
 type ExpectedSample = {seq: Str, payload: Str?}
@@ -40,7 +39,7 @@ test every_stb2_frame_matches_node_decode_and_sample_validation [process, fs, er
           Ok(_) => "accepted"
           Err(frame_error.FrameError.UnknownVersion {..}) => "unknown_version"
           Err(frame_error.FrameError.InvalidBatch {..}) => "invalid_batch"
-          Err(system_record.SystemError.InvalidBatch {..}) => "invalid_batch"
+          Err(frame_error.FrameError.InvalidBatch {..}) => "invalid_batch"
           Err(frame_error.FrameError.InvalidFrame {..}) => "invalid_frame"
           Err(_) => "unexpected_error"
         }

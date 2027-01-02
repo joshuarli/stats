@@ -12,7 +12,6 @@ use operation
 use service_detail
 use service_list
 use storage
-use system_record
 use transport
 use wire
 
@@ -76,7 +75,6 @@ proc ingest(request: transport.Request, database: Path, now_ms: Int, tally: Sqli
     Err(frame_error.FrameError.UnknownVersion {message, ..}) => { return Handled(response: problem(400, .UnknownVersion, message)?, work:) }
     Err(frame_error.FrameError.InvalidFrame {message, ..}) => { return Handled(response: problem(400, .InvalidFrame, message)?, work:) }
     Err(frame_error.FrameError.InvalidBatch {message, ..}) => { return Handled(response: problem(400, .InvalidBatch, message)?, work:) }
-    Err(system_record.SystemError.InvalidBatch {..}) => { return Handled(response: problem(400, .InvalidBatch, "invalid system data")?, work:) }
     Err(_) => { return Handled(response: problem(400, .InvalidFrame, "invalid or unsupported STB2 frame")?, work:) }
   }
   let result = storage.ingest(database, header[7..], batch, now_ms, tally:)

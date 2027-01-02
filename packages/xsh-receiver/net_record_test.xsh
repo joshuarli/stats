@@ -1,3 +1,4 @@
+use frame_error
 use net_record
 
 proc node_result(groups: List[List[Int]]) -> Result[Str, Error] {
@@ -32,8 +33,8 @@ proc native_result(groups: List[List[Int]]) -> Result[Str, Error] {
         }
         Err(error) => {
           match error {
-            net_record.NetworkRecordError.InvalidFrame {..} => return Ok("invalid_frame")
-            net_record.NetworkRecordError.InvalidBatch {..} => return Ok("invalid_batch")
+            frame_error.FrameError.InvalidFrame {..} => return Ok("invalid_frame")
+            frame_error.FrameError.InvalidBatch {..} => return Ok("invalid_batch")
             else => fail "unexpected error"
           }
         }

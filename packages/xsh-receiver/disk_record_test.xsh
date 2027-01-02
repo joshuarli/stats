@@ -1,5 +1,6 @@
 use disk_metrics
 use disk_record
+use frame_error
 use varint
 
 const NODE = """import {readFileSync} from 'node:fs'; import {decodeFrame} from './cloudflare/src/ingest/frame.ts'; import {validateSample} from './cloudflare/src/ingest/sample.ts'; import {canonicalJson} from './cloudflare/src/protocol.ts'; const h=readFileSync('fixtures/v2/frames/minimal.stb2').subarray(0,39); const r=decodeFrame(Buffer.concat([h,Buffer.from([1,2,3,32,0,...JSON.parse(process.argv[1])])])); if(!r.ok) process.stdout.write(r.code); else { const s=validateSample(r.batch.samples[0]); process.stdout.write(s.ok ? canonicalJson(s.sample.disks) : 'sample-error'); }"""
@@ -24,7 +25,7 @@ test disk_delta_and_absent_previous {
   let next = disk_record.decode(bytes.from_ints([1, 1, 3, 1, 1, 1, 1, 1])?, 0, first.state)?
   assert next.payload == """[{"id":"8:0","ioMs":"6","name":"sda","reads":"2","readSectors":"3","writes":"4","writeSectors":"5"}]"""
   let absent = disk_record.State(entries: first.state.entries, previous: null)
-  assert disk_record.decode(bytes.from_ints([1, 1, 3, 1, 1, 1, 1, 1])?, 0, absent) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints([1, 1, 3, 1, 1, 1, 1, 1])?, 0, absent) is Err(frame_error.FrameError.InvalidFrame {..})
   let absolute = disk_record.decode(bytes.from_ints([1, 1, 0, 1, 2, 3, 4])?, 0, absent)?
   assert absolute.state.entries.len() == 1
 }
@@ -41,7 +42,7 @@ test disk_rejections_match_node {
   ] {
     let expected = node(record)?
     let got = disk_record.decode(bytes.from_ints(record)?, 0, disk_record.empty())
-    if expected == "invalid_batch" { assert got is Err(disk_record.DiskError.InvalidBatch {..}) } else { assert expected == "invalid_frame"; assert got is Err(disk_record.DiskError.InvalidFrame {..}) }
+    if expected == "invalid_batch" { assert got is Err(frame_error.FrameError.InvalidBatch {..}) } else { assert expected == "invalid_frame"; assert got is Err(frame_error.FrameError.InvalidFrame {..}) }
   }
 }
 
@@ -109,8 +110,8 @@ test disk_shapes_deltas_and_overflow {
   assert "18446744073709551615" in first.payload
   let values = json.decode(first.payload)?.require_exact(List[disk_metrics.Disk])?
   assert first.payload == disk_metrics.canonical(values)?
-  assert disk_record.decode(bytes.from_ints([1, 1, 2, 1, 0, 0, 0])?, 0, first.state) is Err(disk_record.DiskError.InvalidFrame {..})
-  assert disk_record.decode(bytes.from_ints([1, 1, 3, 0, 0, 0, 0, 0])?, 0, first.state) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints([1, 1, 2, 1, 0, 0, 0])?, 0, first.state) is Err(frame_error.FrameError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints([1, 1, 3, 0, 0, 0, 0, 0])?, 0, first.state) is Err(frame_error.FrameError.InvalidFrame {..})
   let reset = disk_record.decode(bytes.from_ints([1, 1, 33, 1, 2, 3, 4, 5, 7])?, 0, first.state)?
   assert "\"inFlight\":\"7\"" in reset.payload
   assert "\"ioMs\":\"5\"" in reset.payload
@@ -118,12 +119,12 @@ test disk_shapes_deltas_and_overflow {
 
 test dictionary_and_duplicate_identity_controls {
   let first = disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 97, 0, 1, 2, 3, 4])?, 0, disk_record.empty())?
-  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 97, 0, 1, 2, 3, 4])?, 0, first.state) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 97, 0, 1, 2, 3, 4])?, 0, first.state) is Err(frame_error.FrameError.InvalidFrame {..})
   let duplicate = [2, 0, 8, 0, 1, 97, 0, 1, 2, 3, 4, 0, 8, 0, 1, 98, 0, 1, 2, 3, 4]
-  assert disk_record.decode(bytes.from_ints(duplicate)?, 0, disk_record.empty()) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints(duplicate)?, 0, disk_record.empty()) is Err(frame_error.FrameError.InvalidFrame {..})
   assert node(duplicate)? == "invalid_frame"
-  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 255])?, 0, disk_record.empty()) is Err(disk_record.DiskError.InvalidFrame {..})
-  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 47])?, 0, disk_record.empty()) is Err(disk_record.DiskError.InvalidBatch {..})
+  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 255])?, 0, disk_record.empty()) is Err(frame_error.FrameError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 47])?, 0, disk_record.empty()) is Err(frame_error.FrameError.InvalidBatch {..})
 }
 
 test all_disk_shapes_match_node {
@@ -153,7 +154,7 @@ test missing_group_preserves_dictionary_not_previous {
   let absent = disk_record.State(entries: decoded.state.entries, previous: null)
   let delta = [1, 1, 2, 1, 1, 1, 1]
   assert node_multi([@prefix, @delta])? == "invalid_frame"
-  assert disk_record.decode(bytes.from_ints(delta)?, 0, absent) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints(delta)?, 0, absent) is Err(frame_error.FrameError.InvalidFrame {..})
   let absolute = [1, 1, 0, 5, 6, 7, 8]
   assert disk_record.decode(bytes.from_ints(absolute)?, 0, absent)?.payload == node_multi([@prefix, @absolute])?
 }
@@ -179,6 +180,6 @@ test overflow_matches_node {
   let delta = [1, 1, 2, 1, 0, 0, 0]
   let frame = [2, 1, 2, 3, 32, 0, @first, 2, 3, 4, 32, 0, @delta]
   let initial = disk_record.decode(bytes.from_ints(first)?, 0, disk_record.empty())?
-  assert disk_record.decode(bytes.from_ints(delta)?, 0, initial.state) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints(delta)?, 0, initial.state) is Err(frame_error.FrameError.InvalidFrame {..})
   assert node_multi(frame)? == "invalid_frame"
 }
