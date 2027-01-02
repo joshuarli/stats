@@ -34,7 +34,7 @@ test recorded_fixture_scenarios_match_the_reference {
 }
 
 test repository_fixture_command_succeeds {
-  let output = run.capture --text xsh scripts/check-fixtures.xsh
+  let output = run.capture --text xsh tasks.xsh -- fixtures
   assert output.status.exit_code()? == 0, output.stderr
   assert output.stderr == ""
   assert output.stdout.starts_with("fixtures: ")

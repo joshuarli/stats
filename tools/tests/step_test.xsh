@@ -6,11 +6,13 @@ test recorded_step_scenarios_match_reference {
   let expected = json.read(p"tools/fixtures/step_expected.json")?.require(Map[Any])?
   let scenarios = expected.get("scenarios")?.require(Map[Any])?
   let log_dir = p".work/tmp/step-golden"
+  let runner = p".work/tmp/step-runner.xsh"
+  runner.write("use step\nexit step.execute(p\".\", args)?\n")?
   for name in ["ok", "show", "fail", "token"] {
     log_dir.remove()?
     let scenario = scenarios.get(name)?.require(Map[Any])?
     let argv = [item.require(Str)? for item in scenario.get("args")?.require(List[Any])?]
-    let plan = process.command_argv("xsh", ["xsh", "scripts/step.xsh", "--", @argv], env: {STEP_LOG_DIR: ".work/tmp/step-golden"})
+    let plan = process.command_argv("xsh", ["xsh", runner.display(), "--", @argv], env: {STEP_LOG_DIR: ".work/tmp/step-golden"})
     let result = process.capture(plan)?
     let stdout = rx"""\([0-9]+s""".replace(result.stdout.decode_lossy(), with: "(0s")
     let stderr = result.stderr.decode_lossy()

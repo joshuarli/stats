@@ -42,14 +42,14 @@ export proc execute(repo: Path, argv: List[Str]) -> Result[Int, Error] {
   var remaining = argv
   if !remaining.is_empty() and remaining[0] == "-s" {
     if remaining.len() < 2 {
-      eprint "usage: scripts/step.xsh [-s REGEX] <label> <command> [args...]"
+      eprint "usage: step [-s REGEX] <label> <command> [args...]"
       return Ok(2)
     }
     show = remaining[1]
     remaining = remaining[2..]
   }
   if remaining.len() < 2 {
-    eprint "usage: scripts/step.xsh [-s REGEX] <label> <command> [args...]"
+    eprint "usage: step [-s REGEX] <label> <command> [args...]"
     return Ok(2)
   }
   let label = remaining[0]
