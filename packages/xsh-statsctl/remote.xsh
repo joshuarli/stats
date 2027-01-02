@@ -159,7 +159,8 @@ pure server_message(body: Bytes) -> Str {
   guard let root = parsed.require(Map[Any]) else { return "" }
   guard let error_value = root.get("error") else { return "" }
   guard let error_map = error_value.require(Map[Any]) else { return "" }
-  guard let message = error_map.get("message")?.require(Str) ?? null else { return "" }
+  guard let message_value = error_map.get("message") else { return "" }
+  guard let message = message_value.require(Str) else { return "" }
   if !rx"^[\x20-\x7e]{1,200}$".matches(message) { return "" }
   ": " + message
 }

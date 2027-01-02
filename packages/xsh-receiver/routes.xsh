@@ -34,6 +34,8 @@ type MarkerPayload = {id: Str, atMs: Int, versions: List[Any]}
 type PresentRow = {present: Int}
 type VersionRow = {version: Int}
 
+const HOST_ID = rx"\Ah_[0-9a-f]{32}\z"
+
 ## Whether a path belongs to the observe package rather than this receiver.
 export pure observe_path(path: Str) -> Bool {
   path == "/api/observe" or path.starts_with("/api/observe/") or path.starts_with("/ingest/observe/")
@@ -167,11 +169,20 @@ proc handle_snapshot(request: transport.Request, db: SqliteDb, path: Str, now_ms
       guard let fenced = record.get("fenced")?.require(Bool) else {
         return Err(snapshot.SnapshotError.Invalid("fenced must be a boolean"))
       }
+      if fenced and snapshot.state(db)? == "open" {
+        var failure: Str? = null
+        while true {
+          let outcome = rollups.finalize_hours_isolated(db, null)?
+          if let problem = outcome.failure {
+            failure = problem
+            break
+          }
+          break when outcome.processed < 1000
+        }
+        if let problem = failure { fail problem }
+      }
       db.begin(mode: .Immediate)
       defer { if db.in_transaction() { let _ = db.rollback() } }
-      if fenced and snapshot.state(db)? == "open" {
-        while rollups.finalize_hours(db, null)? > 0 {}
-      }
       let state = snapshot.set_fence(db, fenced)?
       db.commit()
       return Ok(response(200, f"{{\"object\":\"installation\",\"state\":{json.encode(state)?}}}"))
@@ -180,7 +191,7 @@ proc handle_snapshot(request: transport.Request, db: SqliteDb, path: Str, now_ms
   }
   if rest == "/export/manifest" {
     if method != "GET" { return Ok(problem(405, "invalid_request", "method not allowed")) }
-    let body = snapshot.export_manifest(db, "installation", now_ms, null)?
+    let body = snapshot.export_manifest(db, "installation", now_ms)?
     return Ok(response(200, body))
   }
   if rest == "/export/rows" {
@@ -188,12 +199,7 @@ proc handle_snapshot(request: transport.Request, db: SqliteDb, path: Str, now_ms
     let table = query_value(request, "table") ?? ""
     let after = query_value(request, "after")
     let limit_text = query_value(request, "limit")
-    var limit_value = 2000
-    if let text = limit_text {
-      if let parsed = query.number_value(text) {
-        if parsed >= -2147483648 and parsed <= 2147483647 { limit_value = parsed }
-      }
-    }
+    let limit_value = snapshot.export_limit(limit_text)
     let body = snapshot.export_page(db, table, after, limit_value)?
     return Ok(response(200, body))
   }
@@ -442,6 +448,7 @@ proc handle_api(request: transport.Request, db: SqliteDb, metrics_db: SqliteDb?,
   }
   if parts.len() >= 5 and parts[1] == "api" and parts[2] == "v1" and parts[3] == "hosts" {
     let host_id = parts[4]
+    if !HOST_ID.matches(host_id) { return Ok(problem(404, "not_found", "unknown object route")) }
     if parts.len() == 5 {
       if method == "GET" { return host_admin.single(db, host_id, now_ms) }
       return Ok(problem(404, "not_found", "unknown object route"))

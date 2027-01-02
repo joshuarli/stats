@@ -86,7 +86,8 @@ export pure resource_window(target: Str, now_ms: Int, sample_interval_ms: Int = 
   let unit = if resolution == "1m" { MINUTE_MS } else { HOUR_MS }
   let span = (to_ms - from_ms).float() / SERVICE_RESOURCE_POINTS.float()
   let widest = if span > sample_interval_ms.float() { span } else { sample_interval_ms.float() }
-  var steps = (widest / unit.float()).ceil()?
+  guard let computed_steps = (widest / unit.float()).ceil() else { return null }
+  var steps = computed_steps
   if steps < 1 { steps = 1 }
   let step = steps * unit
   let aligned = (from_ms / step) * step
@@ -94,8 +95,6 @@ export pure resource_window(target: Str, now_ms: Int, sample_interval_ms: Int = 
 }
 
 pure number_json(value: Float) -> Str {
-  if value != value { return "null" }
-  if value > 1e308 or value < -1e308 { return "null" }
   linux_rollup.number_json(value)
 }
 
@@ -296,7 +295,8 @@ pure fs_used(point: FsPoint) -> Float? {
 pure busiest_fs(whole: Map[Any], samples: List[FsSample], ids: List[Str]) -> FsBest? {
   var best: FsBest? = null
   for id in ids {
-    let acc = whole.get(id)?.require(FsAcc)?
+    guard let raw_acc = whole.get(id) else { continue }
+    guard let acc = raw_acc.require(FsAcc) else { continue }
     let whole_point = fs_point_combined(acc)
     let points = [sample.point for sample in samples if sample.id == id]
     let values = [fs_used(point) for point in points]

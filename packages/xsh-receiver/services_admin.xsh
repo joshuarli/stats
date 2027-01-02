@@ -132,13 +132,16 @@ pure parse_definition_value(value: Any) -> Result[Definition, Error] {
   }
   var lifecycle = "continuous"
   if "lifecycle" in record {
-    guard let item = record.get("lifecycle")?.require(Str) else {
-      return Err(refused(400, "invalid_request", "lifecycle must be continuous or finite"))
+    let raw_lifecycle = record.get("lifecycle") ?? null
+    if raw_lifecycle != null {
+      guard let item = raw_lifecycle.require(Str) else {
+        return Err(refused(400, "invalid_request", "lifecycle must be continuous or finite"))
+      }
+      if item != "continuous" and item != "finite" {
+        return Err(refused(400, "invalid_request", "lifecycle must be continuous or finite"))
+      }
+      lifecycle = item
     }
-    if item != "continuous" and item != "finite" {
-      return Err(refused(400, "invalid_request", "lifecycle must be continuous or finite"))
-    }
-    lifecycle = item
   }
   var url: Str? = null
   var url_present = false
@@ -553,12 +556,25 @@ export pure marker_deployment_id(service: Str, marker_id: Str) -> Str {
 
 pure same_marker(stored_hosts: List[Str], stored_payload: Any, request: MarkerRequest) -> Bool {
   guard let deployment = stored_payload.require(Map[Any]) else { return false }
-  guard let versions = deployment.get("versions")?.require(List[Any]) else { return false }
+  guard let versions_value = deployment.get("versions") else { return false }
+  guard let versions = versions_value.require(List[Any]) else { return false }
   if versions.is_empty() { return false }
-  guard let version = versions[0].require(Map[Any])?.get("id")?.require(Str) else { return false }
-  let message_value = deployment.get("message")?
-  let stored_message: Str? = if message_value != null { message_value.require(Str)? } else { null }
-  let stored_at = deployment.get("atMs")?.require(Int)?
+  guard let version_record = versions[0].require(Map[Any]) else { return false }
+  guard let version_id_value = version_record.get("id") else { return false }
+  guard let version = version_id_value.require(Str) else { return false }
+  if !("message" in deployment) { return false }
+  let message_value = deployment.get("message") ?? null
+  var stored_message: Str? = null
+  if message_value != null {
+    guard let parsed_message = message_value.require(Str) else { return false }
+    stored_message = parsed_message
+  }
+  var stored_at: Int? = null
+  if request.atMs != null {
+    guard let stored_at_value = deployment.get("atMs") else { return false }
+    guard let parsed_at = stored_at_value.require(Int) else { return false }
+    stored_at = parsed_at
+  }
   let stored_joined = stored_hosts.join(",")
   let request_joined = request.hostIds.join(",")
   version == request.version and stored_message == request.message and stored_joined == request_joined and (request.atMs == null or stored_at == request.atMs)

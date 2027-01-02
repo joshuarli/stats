@@ -38,7 +38,7 @@ pure average(gauges: Map[Any], key: Str) -> Result[Float?, Error] {
   fail "invalid rollup gauge" unless item.keys().len() == 2 and "sum" in item and "count" in item
   let sum = numeric(item.get("sum")?)?
   let count = item.get("count")?.require(Int)?
-  fail "invalid rollup count" if count < 0 or count > 9007199254740991
+  fail "invalid rollup count" if count < 0
   if count == 0 { Ok(null) } else { Ok(sum / count.float()) }
 }
 

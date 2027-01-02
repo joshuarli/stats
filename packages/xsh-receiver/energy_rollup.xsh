@@ -1,6 +1,7 @@
 ##! Accumulate GPU and energy intervals in one minute bucket.
 use counters
 use energy_metrics
+use linux_rollup
 use sample_record
 
 type Power = {cpu: Str?, cpu_covered: Int, battery_sum: Str?, battery_count: Str?, gpu: Str?, gpu_covered: Int, system_sum: Str?, system_count: Str?}
@@ -32,8 +33,8 @@ export pure advance(state: State, sample: sample_record.Sample, raw: Record, gpu
   if power_delta != null {
     fail "invalid power delta" unless energy_metrics.valid_power(power_delta, delta_fields.get("power")?.require(Record)?)
     let old = power ?? Power(cpu: null, cpu_covered: 0, battery_sum: null, battery_count: null, gpu: null, gpu_covered: 0, system_sum: null, system_count: null)
-    let cpu_covered = old.cpu_covered + (if power_delta.cpuNj == null { 0 } else { interval })
-    let gpu_covered = old.gpu_covered + (if power_delta.gpuNj == null { 0 } else { interval })
+    let cpu_covered = linux_rollup.js_add(old.cpu_covered, if power_delta.cpuNj == null { 0 } else { interval })
+    let gpu_covered = linux_rollup.js_add(old.gpu_covered, if power_delta.gpuNj == null { 0 } else { interval })
     power = Power(cpu: sum(old.cpu, power_delta.cpuNj)?, cpu_covered:, battery_sum: sum(old.battery_sum, power_delta.batteryMwSum)?, battery_count: sum(old.battery_count, power_delta.batteryReadings)?, gpu: sum(old.gpu, power_delta.gpuNj)?, gpu_covered:, system_sum: sum(old.system_sum, power_delta.systemMwSum)?, system_count: sum(old.system_count, power_delta.systemReadings)?)
   }
   Ok(State(gpu:, power:))
@@ -46,9 +47,9 @@ export pure render(state: State) -> Str {
   if state.power != null {
     let power = state.power
     var fields = []
-    if power.cpu != null { fields += [f"""\"cpuNj\":\"{power.cpu}\",\"cpuCoveredMs\":{power.cpu_covered}"""] }
+    if power.cpu != null { fields += [f"""\"cpuNj\":\"{power.cpu}\",\"cpuCoveredMs\":{linux_rollup.js_int(power.cpu_covered)}"""] }
     if power.battery_sum != null and power.battery_count != null { fields += [f"""\"batteryMwSum\":\"{power.battery_sum}\",\"batteryReadings\":\"{power.battery_count}\""""] }
-    if power.gpu != null { fields += [f"""\"gpuNj\":\"{power.gpu}\",\"gpuCoveredMs\":{power.gpu_covered}"""] }
+    if power.gpu != null { fields += [f"""\"gpuNj\":\"{power.gpu}\",\"gpuCoveredMs\":{linux_rollup.js_int(power.gpu_covered)}"""] }
     if power.system_sum != null and power.system_count != null { fields += [f"""\"systemMwSum\":\"{power.system_sum}\",\"systemReadings\":\"{power.system_count}\""""] }
     result += ",\"power\":{" + fields.join(",") + "}"
   }

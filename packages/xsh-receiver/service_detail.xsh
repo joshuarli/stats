@@ -1,4 +1,5 @@
 ##! Read service details, health history, deployment markers and probe transitions.
+use linux_rollup
 use maintenance
 use service_list
 use transport
@@ -173,11 +174,7 @@ pure numeric(value: Any) -> Result[Float, Error] {
 }
 
 pure number_json(value: Float) -> Result[Str, Error] {
-  let whole = value.floor()?
-  if whole.float() == value and whole >= -9007199254740991 and whole <= 9007199254740991 {
-    return Ok(f"{whole}")
-  }
-  Ok(f"{value}")
+  Ok(linux_rollup.number_json(value))
 }
 
 proc health_history(db: SqliteDb, name: Str, window: HealthWindow) -> Result[Str, Error] {

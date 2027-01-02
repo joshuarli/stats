@@ -14,18 +14,57 @@ export type State = {groups: List[Group], filesystems: List[List[filesystem_metr
 ## Empty Linux accumulators for a new bucket.
 export pure empty() -> State { State(groups: [], filesystems: [], block: null) }
 
-## Encode finite gauge sums with Node's decimal notation.
+## Encode a finite number as JavaScript's JSON.stringify does, or null when non-finite.
 export pure number_json(value: Float) -> Str {
-  let negative = value < 0.0
-  let magnitude = if negative { -value } else { value }
-  let sign = if negative { "-" } else { "" }
-  let digits = f"{magnitude}"
-  return sign + digits when digits.byte_len() <= 21
-  var end = digits.byte_len()
-  while end > 1 and digits[end - 1..end] == "0" { end -= 1 }
-  let exponent = digits.byte_len() - 1
-  return f"{sign}{digits[0..1]}e+{exponent}" when end == 1
-  f"{sign}{digits[0..1]}.{digits[1..end]}e+{exponent}"
+  if value != value { return "null" }
+  let encoded = json.encode(value) ?? "null"
+  if encoded == "null" { return "null" }
+  if encoded == "-0.0" or encoded == "0.0" { return "0" }
+  var sign = ""
+  var rest = encoded
+  if rest.starts_with("-") {
+    sign = "-"
+    rest = rest[1..]
+  }
+  let parts = rest.split("e")
+  if parts.len() == 2 {
+    let mantissa = parts[0]
+    let exponent = parts[1].parse_int() ?? 0
+    let digits = if "." in mantissa { mantissa.replace(".", with: "") } else { mantissa }
+    if exponent >= 21 or exponent <= -7 {
+      let shown = if digits.count_chars() < 2 { digits } else { digits[0..1] + "." + digits[1..] }
+      let suffix = if exponent >= 0 { f"e+{exponent}" } else { f"e{exponent}" }
+      return sign + shown + suffix
+    }
+    if exponent >= 0 {
+      let count = digits.count_chars()
+      let whole = exponent + 1
+      if count <= whole {
+        let zeros = "0".repeat(whole - count) ?? ""
+        return sign + digits + zeros
+      }
+      return sign + digits[0..whole] + "." + digits[whole..]
+    }
+    let zeros = "0".repeat(0 - exponent - 1) ?? ""
+    return sign + "0." + zeros + digits
+  }
+  var text = rest
+  if text.ends_with(".0") { text = text[..text.count_chars() - 2] }
+  sign + text
+}
+
+## Add two integer counts with JavaScript's binary64 rounding, as Node stores rollup counts.
+export pure js_add(a: Int, b: Int) -> Int {
+  let sum = a.float() + b.float()
+  match sum.floor() {
+    Ok(whole) => whole
+    Err(_) => a + b
+  }
+}
+
+## Render an integer count the way JavaScript's JSON.stringify renders its number.
+export pure js_int(value: Int) -> Str {
+  number_json(value.float())
 }
 
 pure group_add(groups: List[Group], resource: Resource, value: psi_metrics.Group?) -> List[Group] {

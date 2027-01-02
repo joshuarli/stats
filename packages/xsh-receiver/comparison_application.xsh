@@ -88,11 +88,7 @@ pure max_int(left: Int, right: Int) -> Int { if left > right { left } else { rig
 pure quote(text: Str) -> Str { json.encode(text) ?? "\"\"" }
 
 pure render_float(value: Float?) -> Str {
-  if let item = value {
-    if item != item or item > 1e308 or item < -1e308 { return "null" }
-    return linux_rollup.number_json(item)
-  }
-  "null"
+  if let item = value { linux_rollup.number_json(item) } else { "null" }
 }
 
 pure render_bool(value: Bool) -> Str { if value { "true" } else { "false" } }
@@ -585,6 +581,14 @@ pure sender_count(events: List[observe_store.ExternalEventRecord], framed: Map[A
   senders.keys().len()
 }
 
+pure newest_item(newest_map: Map[Any], producer_id: Str) -> NewestLifetime? {
+  guard let found = newest_map.get(producer_id) else { return null }
+  match found.require(NewestLifetime) {
+    Ok(value) => value
+    Err(_) => null
+  }
+}
+
 pure judge_producer_window(frames: List[observe_store.IntervalFrameRecord], spans: List[observe_incident.ProducerSpan], events: List[observe_store.ExternalEventRecord], framed: Map[Any], bounds_from: Int, bounds_to: Int, basis: Str, expected: Int?, now_ms: Int) -> observe_incident.ProducerCoverage {
   let to_ms = max_int(bounds_from, min_int(bounds_to, now_ms))
   var newest: Map[Any] = {}
@@ -593,10 +597,8 @@ pure judge_producer_window(frames: List[observe_store.IntervalFrameRecord], span
     let frame = record.frame
     if frame.fromMs < to_ms {
       var current_sequence = 0
-      if frame.producer.id in newest {
-        if let current = newest.get(frame.producer.id)?.require(NewestLifetime) ?? null {
-          current_sequence = current.sequence
-        }
+      if let current = newest_item(newest, frame.producer.id) {
+        current_sequence = current.sequence
       }
       if frame.sequence > current_sequence {
         if !(frame.producer.id in newest) { newest_order += [frame.producer.id] }
@@ -606,7 +608,7 @@ pure judge_producer_window(frames: List[observe_store.IntervalFrameRecord], span
   }
   var lifetimes: List[observe_incident.ProducerLifetime] = []
   for id in newest_order {
-    if let item = newest.get(id)?.require(NewestLifetime) ?? null {
+    if let item = newest_item(newest, id) {
       lifetimes += [observe_incident.ProducerLifetime(id: item.id, startedAtMs: item.startedAtMs, lastReportedMs: item.lastReportedMs, final: item.final)]
     }
   }

@@ -16,6 +16,8 @@ type Raw = {payload: Str, delta: Str}
 type Host = {collection: Str?}
 type PendingHour = {host_id: Str, hour_ms: Int}
 type StoredMinute = {payload: Str}
+## Outcome of isolated hour finalization; failure keeps the error to report after commits.
+export type Finalization = {processed: Int, failure: Str?}
 
 const UPSERT = "INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (host_id, resolution, bucket_ms) DO UPDATE SET coverage_ms = excluded.coverage_ms, partial = excluded.partial, payload = excluded.payload"
 
@@ -115,13 +117,14 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int, interval_ms: Int?, tally: S
         let difference = delta.swap
         fail "invalid swap delta" unless sample_record.valid_swap(difference)
         if swap == null { swap = difference } else { swap = sample_record.Swap(swapIn: counters.add(swap.swapIn, difference.swapIn)?, swapOut: counters.add(swap.swapOut, difference.swapOut)?) }
-        swap_covered += delta.intervalMs
+        swap_covered = linux_rollup.js_add(swap_covered, delta.intervalMs)
       }
       fail "negative interval" if delta.intervalMs < 0
       energy = energy_rollup.advance(energy, sample, fields, delta.gpu, delta.power, delta_fields, delta.intervalMs)?
       services = service_rollup.advance(services, sample.services, fields, row.delta, delta_fields, delta.intervalMs)?
       devices = device_rollup.advance(devices, row.delta, delta.intervalMs)?
-      coverage += if interval_ms != null and delta.intervalMs > interval_ms { interval_ms } else { delta.intervalMs }
+      let step = if interval_ms != null and delta.intervalMs > interval_ms { interval_ms } else { delta.intervalMs }
+      coverage = linux_rollup.js_add(coverage, step)
       if delta.cpu != null {
         if cpu == null { cpu = delta.cpu } else { cpu = sum_cpu(cpu, delta.cpu)? }
       }
@@ -136,7 +139,7 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int, interval_ms: Int?, tally: S
     cpu_json = f""",\"cpu\":{{\"user\":\"{cpu.user}\",\"system\":\"{cpu.system}\",\"idle\":\"{cpu.idle}\",\"total\":\"{cpu.total}\"{optional}}}"""
   }
   var swap_json = ""
-  if swap != null { swap_json = f""",\"swap\":{{\"swapIn\":\"{swap.swapIn}\",\"swapOut\":\"{swap.swapOut}\",\"coveredMs\":{swap_covered}}}""" }
+  if swap != null { swap_json = f""",\"swap\":{{\"swapIn\":\"{swap.swapIn}\",\"swapOut\":\"{swap.swapOut}\",\"coveredMs\":{linux_rollup.js_int(swap_covered)}}}""" }
   let partial_json = if partial { "true" } else { "false" }
   let count = rows.len()
   let uptime_value = linux_rollup.number_json(uptime_sum)
@@ -164,7 +167,7 @@ proc minute(db: SqliteDb, host_id: Str, bucket: Int, interval_ms: Int?, tally: S
   let block = linux_rollup.block(linux)?
   let energy_json = energy_rollup.render(energy)
   let services_json = service_rollup.render(services)?
-  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{count},\"coverageMs\":{coverage},\"partial\":{partial_json}{cpu_json}{swap_json}{energy_json},\"gauges\":{gauges},\"psi\":{psi},\"disks\":{disks},\"nets\":{nets},\"filesystems\":{filesystems}{block}{services_json}}}"""
+  let payload = f"""{{\"v\":1,\"bucketMs\":{bucket},\"samples\":{linux_rollup.js_int(count)},\"coverageMs\":{linux_rollup.js_int(coverage)},\"partial\":{partial_json}{cpu_json}{swap_json}{energy_json},\"gauges\":{gauges},\"psi\":{psi},\"disks\":{disks},\"nets\":{nets},\"filesystems\":{filesystems}{block}{services_json}}}"""
   let partial_int = if partial { 1 } else { 0 }
   let _ = meter.execute(db, tally, UPSERT, [host_id, "1m", bucket, coverage, partial_int, payload])?
 }
@@ -175,30 +178,61 @@ proc sample_interval(db: SqliteDb, host_id: Str, tally: SqliteDb?) -> Result[Int
   collection.interval(hosts[0].collection)
 }
 
-## Drain a host's queue for a history read, or one bounded maintenance pass for all hosts.
-export proc finalize_hours(db: SqliteDb, host_id: Str?, tally: SqliteDb? = null) -> Result[Int, Error] {
-  fail "hour finalization requires a transaction" unless db.in_transaction()
+proc finalize_one(db: SqliteDb, tally: SqliteDb?, item: PendingHour) -> Result[Unit, Error] {
+  let start = item.hour_ms
+  fail "invalid hour bucket" if start < 0 or start > 9007199254740991 or start % 3600000 != 0
+  let minutes = meter.rows(db, tally, "SELECT payload FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms >= ? AND bucket_ms < ?", [item.host_id, start, start + 3600000])?.require(List[StoredMinute])?
+  let interval = sample_interval(db, item.host_id, tally)?
+  let combined = hour.combine([row.payload for row in minutes], start, interval)?
+  if let value = combined {
+    let partial = if value.partial { 1 } else { 0 }
+    let _ = meter.execute(db, tally, UPSERT, [item.host_id, "1h", start, value.coverage_ms, partial, value.payload])?
+  } else {
+    let _ = meter.execute(db, tally, "DELETE FROM rollups WHERE host_id = ? AND resolution = '1h' AND bucket_ms = ?", [item.host_id, start])?
+  }
+  let _ = meter.execute(db, tally, "DELETE FROM rollup_pending_hours WHERE host_id = ? AND hour_ms = ?", [item.host_id, start])?
+  Ok(())
+}
+
+proc pending_hours(db: SqliteDb, host_id: Str?, tally: SqliteDb?) -> Result[List[PendingHour], Error] {
   let rows = if let host = host_id {
     meter.rows(db, tally, "SELECT host_id, hour_ms FROM rollup_pending_hours WHERE host_id = ?", [host])?
   } else {
     meter.rows(db, tally, "SELECT host_id, hour_ms FROM rollup_pending_hours LIMIT ?", [1000])?
   }
-  let pending = rows.require(List[PendingHour])?
+  rows.require(List[PendingHour])
+}
+
+## Drain a host's queue for a history read, or one bounded maintenance pass for all hosts.
+export proc finalize_hours(db: SqliteDb, host_id: Str?, tally: SqliteDb? = null) -> Result[Int, Error] {
+  fail "hour finalization requires a transaction" unless db.in_transaction()
+  let pending = pending_hours(db, host_id, tally)?
   for item in pending {
-    let start = item.hour_ms
-    fail "invalid hour bucket" if start < 0 or start > 9007199254740991 or start % 3600000 != 0
-    let minutes = meter.rows(db, tally, "SELECT payload FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms >= ? AND bucket_ms < ?", [item.host_id, start, start + 3600000])?.require(List[StoredMinute])?
-    let interval = sample_interval(db, item.host_id, tally)?
-    let combined = hour.combine([row.payload for row in minutes], start, interval)?
-    if let value = combined {
-      let partial = if value.partial { 1 } else { 0 }
-      let _ = meter.execute(db, tally, UPSERT, [item.host_id, "1h", start, value.coverage_ms, partial, value.payload])?
-    } else {
-      let _ = meter.execute(db, tally, "DELETE FROM rollups WHERE host_id = ? AND resolution = '1h' AND bucket_ms = ?", [item.host_id, start])?
-    }
-    let _ = meter.execute(db, tally, "DELETE FROM rollup_pending_hours WHERE host_id = ? AND hour_ms = ?", [item.host_id, start])?
+    finalize_one(db, tally, item)?
   }
   Ok(pending.len())
+}
+
+## Finalize pending hours one host-hour transaction at a time so one failure keeps the others.
+export proc finalize_hours_isolated(db: SqliteDb, host_id: Str?, tally: SqliteDb? = null) -> Result[Finalization, Error] {
+  fail "isolated hour finalization requires no transaction" if db.in_transaction()
+  let pending = pending_hours(db, host_id, tally)?
+  var processed = 0
+  var failure: Str? = null
+  for item in pending {
+    db.begin(mode: .Immediate)
+    match finalize_one(db, tally, item) {
+      Ok(_) => {
+        db.commit()
+        processed += 1
+      }
+      Err(problem) => {
+        db.rollback()
+        if failure == null { failure = problem.message }
+      }
+    }
+  }
+  Ok(Finalization(processed:, failure:))
 }
 
 ## Rebuilds minute buckets and schedules hours in the caller's transaction.
