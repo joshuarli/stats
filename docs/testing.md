@@ -589,6 +589,12 @@ pnpm exec playwright test test/ui/replay.spec.ts --update-snapshots
 Inspect the new images before committing. Do not refresh a golden just to make
 the suite pass.
 
+Helium as the Playwright browser can reload a page once, about 1.5 seconds after
+it opens, and lose a click made before that. The reload comes from Helium's
+built-in uBlock Origin, which reloads tabs that loaded before its filters did.
+It happens mostly in the first test of a worker. A failure that leaves the page
+on its starting route is this case, not a dashboard defect.
+
 ## Playwright compared with odiff
 
 odiff is faster on large images, slower on small ones, and neither comparator
