@@ -1,4 +1,5 @@
 ##! Schedulable retention, hour finalization, and probe cadence jobs.
+use alarm_state
 use maintenance
 use probes
 use rollups
@@ -68,17 +69,34 @@ export proc purge_service_deployments(db: SqliteDb, now_ms: Int) -> Result[Int, 
   Ok(changed)
 }
 
+proc record_alarm(db: SqliteDb, at_ms: Int?) {
+  match alarm_state.write(db, at_ms) {
+    Ok(_) => {}
+    Err(_) => {}
+  }
+}
+
 ## Run one maintenance alarm: deployment and probe expiry, pending hours, and row retention.
 export proc alarm(db: SqliteDb, now_ms: Int) -> Result[RetentionReport, Error] {
   if maintenance_state(db)? != "open" {
+    record_alarm(db, null)
     return Ok(RetentionReport(ran: false, expired: 0, backlog: 0, pendingHours: 0, raw: 0, minute: 0, hour: 0, projectSamples: 0, projectHours: 0, nextAtMs: null))
   }
   let _ = purge_service_deployments(db, now_ms)?
   let _ = probes.purge_probe_transitions(db, now_ms)?
 
+  var finalized = 0
+  var finalize_failure: Str? = null
+  match rollups.finalize_hours_isolated(db, null) {
+    Ok(outcome) => {
+      finalized = outcome.processed
+      finalize_failure = outcome.failure
+    }
+    Err(problem) => { finalize_failure = problem.message }
+  }
+
   db.begin(mode: .Immediate)
   defer { if db.in_transaction() { let _ = db.rollback() } }
-  let finalized = rollups.finalize_hours(db, null)?
   let raw_cutoff = now_ms - RAW_RETENTION_MS
   let minute_cutoff = now_ms - MINUTE_RETENTION_MS
   let hour_cutoff = now_ms - HOUR_RETENTION_MS
@@ -107,5 +125,11 @@ export proc alarm(db: SqliteDb, now_ms: Int) -> Result[RetentionReport, Error] {
     if count >= RETENTION_BACKLOG_ROWS { backlog += 1 }
   }
   let delay = retention_delay_ms({raw: raw_count, minute: minute_count, hour: hour_count, project: project_count, pendingHours: finalized})
-  Ok(RetentionReport(ran: true, expired:, backlog:, pendingHours: finalized, raw: raw_count, minute: minute_count, hour: hour_count, projectSamples: project_samples, projectHours: project_hours, nextAtMs: now_ms + delay))
+  let report = RetentionReport(ran: true, expired:, backlog:, pendingHours: finalized, raw: raw_count, minute: minute_count, hour: hour_count, projectSamples: project_samples, projectHours: project_hours, nextAtMs: now_ms + delay)
+  if let problem = finalize_failure {
+    record_alarm(db, now_ms + 60000)
+    fail problem
+  }
+  record_alarm(db, report.nextAtMs)
+  Ok(report)
 }

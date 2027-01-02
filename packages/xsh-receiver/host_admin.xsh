@@ -96,7 +96,9 @@ export pure parse_collection(value: Any) -> Result[Collection?, Error] {
       return Err(refused(400, "invalid_request", f"collection does not take {json.encode(shown)?}"))
     }
   }
-  let profile_value = row.get("profile")?
+  guard let profile_value = row.get("profile") else {
+    return Err(refused(400, "invalid_request", "collection.profile must be one of persistent, economical, ephemeral"))
+  }
   guard let profile = profile_value.require(Str) else {
     return Err(refused(400, "invalid_request", "collection.profile must be one of persistent, economical, ephemeral"))
   }
@@ -240,13 +242,15 @@ export proc create_host(db: SqliteDb, request: transport.Request, now_ms: Int) -
   db.begin(mode: .Immediate)
   defer { if db.in_transaction() { let _ = db.rollback() } }
   maintenance.check(db, true)?
-  let text = request.body.utf8()?
-  let parsed = json.decode(text)
-  if parsed is Err(_) { return Ok(refusal(400, "invalid_request", "body must be valid JSON")) }
-  guard let body = parsed?.require(Map[Any]) else {
+  guard let text = request.body.utf8() else { return Ok(refusal(400, "invalid_request", "body must be valid JSON")) }
+  guard let parsed = json.decode(text) else { return Ok(refusal(400, "invalid_request", "body must be valid JSON")) }
+  guard let body = parsed.require(Map[Any]) else {
     return Ok(refusal(400, "invalid_request", "name is required"))
   }
-  guard let raw_name = body.get("name")?.require(Str) else {
+  guard let raw_name_value = body.get("name") else {
+    return Ok(refusal(400, "invalid_request", "name is required"))
+  }
+  guard let raw_name = raw_name_value.require(Str) else {
     return Ok(refusal(400, "invalid_request", "name is required"))
   }
   let name = raw_name.trim()
@@ -278,14 +282,11 @@ export proc patch_host(db: SqliteDb, host_id: Str, request: transport.Request, n
   db.begin(mode: .Immediate)
   defer { if db.in_transaction() { let _ = db.rollback() } }
   maintenance.check(db, true)?
-  let text = request.body.utf8()?
-  let parsed = json.decode(text)
-  if parsed is Err(_) { return Ok(refusal(400, "invalid_request", "body must be valid JSON")) }
-  let body = parsed?.require(Map[Any])
-  if body is Err(_) {
+  guard let text = request.body.utf8() else { return Ok(refusal(400, "invalid_request", "body must be valid JSON")) }
+  guard let parsed = json.decode(text) else { return Ok(refusal(400, "invalid_request", "body must be valid JSON")) }
+  guard let fields = parsed.require(Map[Any]) else {
     return Ok(refusal(400, "invalid_request", "body must be an object with collection, an object or null, or guestOf, a host id or null"))
   }
-  let fields = body?
   if fields.keys().len() != 1 or !("collection" in fields or "guestOf" in fields) {
     return Ok(refusal(400, "invalid_request", "body must be an object with collection, an object or null, or guestOf, a host id or null"))
   }
@@ -372,11 +373,11 @@ export proc rotate_host(db: SqliteDb, host_id: Str) -> Result[transport.Response
 ## Parse and trim the retirement reason from a bounded body.
 export pure retirement_reason(text: Str?) -> Str? {
   guard let body_text = text else { return null }
-  let parsed = json.decode(body_text)
-  if parsed is Err(_) { return null }
-  guard let row = parsed?.require(Map[Any]) else { return null }
+  guard let parsed = json.decode(body_text) else { return null }
+  guard let row = parsed.require(Map[Any]) else { return null }
   if row.keys().len() != 1 or !("reason" in row) { return null }
-  guard let raw = row.get("reason")?.require(Str) else { return null }
+  guard let raw_value = row.get("reason") else { return null }
+  guard let raw = raw_value.require(Str) else { return null }
   let reason = raw.trim()
   if !printable(reason, MAX_REASON_LENGTH) { return null }
   reason
@@ -387,7 +388,12 @@ export proc retire_host(db: SqliteDb, host_id: Str, request: transport.Request, 
   db.begin(mode: .Immediate)
   defer { if db.in_transaction() { let _ = db.rollback() } }
   maintenance.check(db, true)?
-  let text = if request.body.len() > MAX_RETIREMENT_BODY_BYTES { null } else { request.body.utf8()? }
+  let text = if request.body.len() > MAX_RETIREMENT_BODY_BYTES { null } else {
+    match request.body.utf8() {
+      Ok(value) => value
+      Err(_) => { return Ok(refusal(400, "invalid_request", RETIREMENT_RULE)) }
+    }
+  }
   guard let reason = retirement_reason(text) else {
     return Ok(refusal(400, "invalid_request", RETIREMENT_RULE))
   }

@@ -24,8 +24,8 @@ enum DeviceKind { Disk, Net }
 pure valid_counter(value: Str) -> Bool { rx"\A(0|[1-9][0-9]*)\z".matches(value) }
 
 pure safe_add(a: Int, b: Int) -> Result[Int, Error] {
-  fail "invalid rollup count" when a < 0 or b < 0 or a > 9007199254740991 - b
-  Ok(a + b)
+  fail "invalid rollup count" when a < 0 or b < 0
+  Ok(linux_rollup.js_add(a, b))
 }
 
 pure keys(text: Str, path: List[Str]) -> Result[List[Str], Error] {
@@ -49,7 +49,7 @@ pure gauge(name: Str, value: Any) -> Result[Gauge, Error] {
   let item = value.require(Record)?
   fail "invalid gauge" unless item.keys().len() == 2 and "sum" in item and "count" in item
   let count = item.get("count")?.require(Int)?
-  fail "invalid gauge count" when count < 0 or count > 9007199254740991
+  fail "invalid gauge count" when count < 0
   Ok(Gauge(name, numeric(item.get("sum")?)?, count))
 }
 
@@ -227,7 +227,7 @@ pure ordered(names: List[Str]) -> List[Str] {
 }
 
 pure quote(value: Str) -> Str { json.encode(value) ?? "\"\"" }
-pure render_gauge(value: Gauge) -> Str { f"{{\"sum\":{linux_rollup.number_json(value.sum)},\"count\":{value.count}}}" }
+pure render_gauge(value: Gauge) -> Str { f"{{\"sum\":{linux_rollup.number_json(value.sum)},\"count\":{linux_rollup.js_int(value.count)}}}" }
 
 pure gauges_json(values: List[Gauge]) -> Str {
   var entries: List[Str] = [
@@ -276,9 +276,9 @@ pure services_json(values: List[Service]) -> Str {
   for name in ordered([value.name for value in values]) {
     for service in values { if service.name == name {
       let fields: List[Str] = collect {
-        if let cpu = service.cpu { yield f"\"cpu\":{{\"usec\":\"{cpu.usec}\",\"coveredMs\":{cpu.coveredMs}}}" }
+        if let cpu = service.cpu { yield f"\"cpu\":{{\"usec\":\"{cpu.usec}\",\"coveredMs\":{linux_rollup.js_int(cpu.coveredMs)}}}" }
         if let io = service.io {
-          yield f"\"io\":{{\"readBytes\":\"{io.readBytes}\",\"writeBytes\":\"{io.writeBytes}\",\"coveredMs\":{io.coveredMs}}}"
+          yield f"\"io\":{{\"readBytes\":\"{io.readBytes}\",\"writeBytes\":\"{io.writeBytes}\",\"coveredMs\":{linux_rollup.js_int(io.coveredMs)}}}"
         }
 
         if let memory = service.memory { yield "\"memoryCurrent\":" + render_gauge(memory) }
@@ -345,23 +345,23 @@ export pure combine(rows: List[Str], bucket_ms: Int, interval_ms: Int?) -> Resul
   }
   let incomplete = collection.partial(coverage, 3600000, interval_ms)
   let partial = if incomplete { "true" } else { "false" }
-  var out = f"{{\"v\":1,\"bucketMs\":{bucket_ms},\"samples\":{samples},\"coverageMs\":{coverage},\"partial\":{partial}"
+  var out = f"{{\"v\":1,\"bucketMs\":{bucket_ms},\"samples\":{linux_rollup.js_int(samples)},\"coverageMs\":{linux_rollup.js_int(coverage)},\"partial\":{partial}"
   if let value = cpu {
     out += f",\"cpu\":{{\"user\":\"{value.user}\",\"system\":\"{value.system}\",\"idle\":\"{value.idle}\",\"total\":\"{value.total}\""
     if let n = value.iowait { out += f",\"iowait\":\"{n}\"" }
     if let n = value.steal { out += f",\"steal\":\"{n}\"" }
     out += "}"
   }
-  if let value = swap { out += f",\"swap\":{{\"swapIn\":\"{value.swapIn}\",\"swapOut\":\"{value.swapOut}\",\"coveredMs\":{value.coveredMs}}}" }
+  if let value = swap { out += f",\"swap\":{{\"swapIn\":\"{value.swapIn}\",\"swapOut\":\"{value.swapOut}\",\"coveredMs\":{linux_rollup.js_int(value.coveredMs)}}}" }
   if let value = gpu { out += f",\"gpu\":{{\"active\":\"{value.active}\",\"total\":\"{value.total}\"}}" }
   if let value = power {
     let parts: List[Str] = collect {
       if let n = value.cpuNj { yield f"\"cpuNj\":\"{n}\"" }
-      if let n = value.cpuCoveredMs { yield f"\"cpuCoveredMs\":{n}" }
+      if let n = value.cpuCoveredMs { yield f"\"cpuCoveredMs\":{linux_rollup.js_int(n)}" }
       if let n = value.batteryMwSum { yield f"\"batteryMwSum\":\"{n}\"" }
       if let n = value.batteryReadings { yield f"\"batteryReadings\":\"{n}\"" }
       if let n = value.gpuNj { yield f"\"gpuNj\":\"{n}\"" }
-      if let n = value.gpuCoveredMs { yield f"\"gpuCoveredMs\":{n}" }
+      if let n = value.gpuCoveredMs { yield f"\"gpuCoveredMs\":{linux_rollup.js_int(n)}" }
       if let n = value.systemMwSum { yield f"\"systemMwSum\":\"{n}\"" }
       if let n = value.systemReadings { yield f"\"systemReadings\":\"{n}\"" }
     }

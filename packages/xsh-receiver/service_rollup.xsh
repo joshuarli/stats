@@ -59,9 +59,9 @@ export pure advance(state: State, samples: List[service_metrics.Service]?, raw: 
       if change.ioReadBytes != null and change.ioWriteBytes != null {
         read = counters.add(read ?? "0", change.ioReadBytes)?
         written = counters.add(written ?? "0", change.ioWriteBytes)?
-        io_covered += interval
+        io_covered = linux_rollup.js_add(io_covered, interval)
       }
-      values[at] = {...old, cpu: counters.add(old.cpu ?? "0", change.cpuUsec)?, cpu_covered: old.cpu_covered + interval, read: read, written: written, io_covered: io_covered}
+      values[at] = {...old, cpu: counters.add(old.cpu ?? "0", change.cpuUsec)?, cpu_covered: linux_rollup.js_add(old.cpu_covered, interval), read: read, written: written, io_covered: io_covered}
     }
   }
   Ok(State(values))
@@ -73,11 +73,11 @@ export pure render(state: State) -> Result[Str, Error] {
   let entries: List[Str] = collect {
     for item in state.services {
       var fields = []
-      if item.cpu != null { fields += [f"""\"cpu\":{{\"usec\":\"{item.cpu}\",\"coveredMs\":{item.cpu_covered}}}"""] }
-      if item.read != null and item.written != null { fields += [f"""\"io\":{{\"readBytes\":\"{item.read}\",\"writeBytes\":\"{item.written}\",\"coveredMs\":{item.io_covered}}}"""] }
+      if item.cpu != null { fields += [f"""\"cpu\":{{\"usec\":\"{item.cpu}\",\"coveredMs\":{linux_rollup.js_int(item.cpu_covered)}}}"""] }
+      if item.read != null and item.written != null { fields += [f"""\"io\":{{\"readBytes\":\"{item.read}\",\"writeBytes\":\"{item.written}\",\"coveredMs\":{linux_rollup.js_int(item.io_covered)}}}"""] }
       if item.memory_count > 0 {
         let total = linux_rollup.number_json(item.memory)
-        fields += [f"""\"memoryCurrent\":{{\"sum\":{total},\"count\":{item.memory_count}}}"""]
+        fields += [f"""\"memoryCurrent\":{{\"sum\":{total},\"count\":{linux_rollup.js_int(item.memory_count)}}}"""]
       }
       yield json.encode(item.name)? + ":{" + fields.join(",") + "}"
     }

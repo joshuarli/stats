@@ -15,7 +15,7 @@ type Gauge = {sum: Any, count: Int}
 pure average(value: Any) -> Result[Float, Error] {
   let gauge = value.require_exact(Gauge)?
   let amount = if let Ok(integer) = gauge.sum.require(Int) { integer.float() } else { gauge.sum.require(Float)? }
-  fail "invalid filesystem gauge" if amount < 0.0 or amount > 1e100 or gauge.count < 0 or gauge.count > 9007199254740991
+  fail "invalid filesystem gauge" if amount < 0.0 or amount > 1e100 or gauge.count < 0
   Ok(amount / (if gauge.count < 1 { 1.0 } else { gauge.count.float() }))
 }
 

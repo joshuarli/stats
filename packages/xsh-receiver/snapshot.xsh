@@ -250,14 +250,13 @@ pure row_json(table: Str, values: List[Any]) -> Result[Str, Error] {
 }
 
 type RowDigest = {rows: Int, sha256: Str}
+type CountRow = {n: Int}
 
-proc digest_rows(table: Str, shapes_list: List[Shape], db: SqliteDb) -> Result[RowDigest, Error] {
+stream digest_chunks(table: Str, shapes_list: List[Shape], db: SqliteDb) -> Stream[Bytes] {
   let shape = shape_by_name(shapes_list, table)?
   let columns = select_list(shape)?
   let keys = key_columns(shape)?
   var after: KeyList? = null
-  var rows = 0
-  var lines: List[Str] = []
   while true {
     let clause = after_clause(shape, after)?
     var params: ValueList = []
@@ -266,14 +265,31 @@ proc digest_rows(table: Str, shapes_list: List[Shape], db: SqliteDb) -> Result[R
     let found = sqlite.rows(db, f"SELECT {columns} FROM {quote(shape.name)?} {clause} ORDER BY {keys} LIMIT ?", params)?
     for row in found {
       let values = row_values(shape, row)?
-      lines += [row_json(shape.name, values)? + "\n"]
-      rows += 1
+      yield bytes.from_text(row_json(shape.name, values)? + "\n")
     }
     if found.len() < MAX_PAGE_ROWS { break }
     after = key_of(shape, found[-1])?
   }
-  let digest = hash.sha256(bytes.from_text(lines.join(""))).hex()
-  Ok(RowDigest(rows: rows, sha256: digest))
+}
+
+proc digest_rows(table: Str, shapes_list: List[Shape], db: SqliteDb) -> Result[RowDigest, Error] {
+  let shape = shape_by_name(shapes_list, table)?
+  let digest = hash.digest_stream(digest_chunks(shape.name, shapes_list, db), "sha256")?.hex()
+  let counts = sqlite.rows(db, f"SELECT count(*) AS n FROM {quote(shape.name)?}")?.require(List[CountRow])?
+  let rows = if counts.is_empty() { 0 } else { counts[0].n }
+  Ok(RowDigest(rows:, sha256: digest))
+}
+
+## Parse the export limit as Node's Number does, then clamp it like exportPage.
+export pure export_limit(text: Str?) -> Int {
+  guard let raw = text else { return MAX_PAGE_ROWS }
+  let trimmed = raw.trim()
+  if trimmed == "" { return 1 }
+  guard let parsed = trimmed.parse_float() else { return MAX_PAGE_ROWS }
+  guard let whole = parsed.floor() else { return MAX_PAGE_ROWS }
+  if whole < 1 { return 1 }
+  if whole > MAX_PAGE_ROWS { return MAX_PAGE_ROWS }
+  whole
 }
 
 pure schema_version(db: SqliteDb, shapes_list: List[Shape]) -> Result[Str, Error] {
@@ -397,7 +413,18 @@ export proc begin_import(db: SqliteDb, manifest_json: Any, object_name: Str) -> 
   }
   let shapes_list = shapes(db)?
   let names = [shape.name for shape in shapes_list]
-  let expected_names = [table.name for table in manifest.tables]
+  var expected_names: List[Str] = []
+  for table in manifest.tables {
+    if table.name in names {
+      expected_names += [table.name]
+    } else if table.name.starts_with("observe_") {
+      if table.rows != 0 {
+        return Err(SnapshotError.Incompatible("export tables do not match this object's tables"))
+      }
+    } else {
+      expected_names += [table.name]
+    }
+  }
   if json.encode(names)? != json.encode(expected_names)? {
     return Err(SnapshotError.Incompatible("export tables do not match this object's tables"))
   }
@@ -526,12 +553,6 @@ export proc import_rows_body(db: SqliteDb, body: Any) -> Result[Str, Error] {
   }
   let fresh_count = current - offset
   let fresh = rows[fresh_count..]
-  if table in REPLACED_TABLES {
-    let total = current + fresh.len()
-    let _ = db.execute("UPDATE stats_import SET rows = ? WHERE table_name = ?", [total, table])?
-    db.commit()
-    return Ok(f"{{\"table\":{json.encode(table)?},\"rows\":{total}}}")
-  }
   let shapes_list = shapes(db)?
   let shape = shape_by_name(shapes_list, table)?
   var column_list: List[Str] = []
@@ -576,8 +597,10 @@ export proc finish_import(db: SqliteDb, object_name: Str) -> Result[Str, Error] 
     Err(_) => { return Err(SnapshotError.Integrity("the import has no manifest")) }
   }
   let shapes_list = shapes(db)?
+  let local_names = [shape.name for shape in shapes_list]
   for table in manifest.tables {
     if table.name in INTERNAL_TABLES { continue }
+    if table.name.starts_with("observe_") and !(table.name in local_names) and table.rows == 0 { continue }
     let actual = digest_rows(table.name, shapes_list, db)?
     if actual.rows != table.rows or actual.sha256 != table.sha256 {
       let got = if actual.sha256.count_chars() >= 12 { actual.sha256[0..12] } else { actual.sha256 }

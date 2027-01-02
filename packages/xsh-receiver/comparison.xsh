@@ -99,8 +99,6 @@ pure gauge_pair(value: Any) -> Result[GaugePair, Error] {
 }
 
 pure number_json(value: Float) -> Str {
-  if value != value { return "null" }
-  if value > 1e308 or value < -1e308 { return "null" }
   linux_rollup.number_json(value)
 }
 
@@ -418,8 +416,13 @@ pure bucket_rows(rows: List[MetricRow]) -> Map[Any] {
     let key = f"{row.bucket_ms}"
     var bucket: Map[Any] = {}
     if key in buckets {
-      match buckets.get(key)?.require(Map[Any]) {
-        Ok(found) => { bucket = found }
+      match buckets.get(key) {
+        Ok(raw) => {
+          match raw.require(Map[Any]) {
+            Ok(found) => { bucket = found }
+            Err(_) => { bucket = {} }
+          }
+        }
         Err(_) => { bucket = {} }
       }
     }
@@ -438,16 +441,26 @@ pure present_mean(buckets: Map[Any], bounds: Bounds, metric: Str) -> Float? {
     expected += 1
     let key = f"{at}"
     if key in buckets {
-      match buckets.get(key)?.require(Map[Any]) {
-        Ok(bucket) => {
-          if metric in bucket {
-            match bucket.get(metric)?.require(Float) {
-              Ok(value) => {
-                sum += value
-                present += 1
+      match buckets.get(key) {
+        Ok(raw) => {
+          match raw.require(Map[Any]) {
+            Ok(bucket) => {
+              if metric in bucket {
+                match bucket.get(metric) {
+                  Ok(metric_raw) => {
+                    match metric_raw.require(Float) {
+                      Ok(value) => {
+                        sum += value
+                        present += 1
+                      }
+                      Err(_) => {}
+                    }
+                  }
+                  Err(_) => {}
+                }
               }
-              Err(_) => {}
             }
+            Err(_) => {}
           }
         }
         Err(_) => {}

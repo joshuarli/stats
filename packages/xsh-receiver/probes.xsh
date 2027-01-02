@@ -49,28 +49,36 @@ pure integral(value: Any) -> Int? {
 ## Decode a service health body, matching decodeHealthBody's checks.
 export pure decode_health(value: Any, name: Str, order: List[Str]?) -> DecodedHealth? {
   guard let row = value.require(Map[Any]) else { return null }
-  guard let service = row.get("service")?.require(Str) else { return null }
+  guard let service_raw = row.get("service") else { return null }
+  guard let service = service_raw.require(Str) else { return null }
   if service != name { return null }
-  guard let status = row.get("status")?.require(Str) else { return null }
+  guard let status_raw = row.get("status") else { return null }
+  guard let status = status_raw.require(Str) else { return null }
   if !status_valid(status) { return null }
   if "release" in row {
-    guard let _ = row.get("release")?.require(Str) else { return null }
+    guard let release_raw = row.get("release") else { return null }
+    guard let _ = release_raw.require(Str) else { return null }
   }
   guard "checks" in row else { return null }
-  guard let checks_map = row.get("checks")?.require(Map[Any]) else { return null }
+  guard let checks_raw = row.get("checks") else { return null }
+  guard let checks_map = checks_raw.require(Map[Any]) else { return null }
   let names = order ?? checks_map.keys()
   var checks: List[Check] = []
   for check_name in names {
     if check_name == "" { return null }
-    guard let item = checks_map.get(check_name)?.require(Map[Any]) else { return null }
-    guard let item_status = item.get("status")?.require(Str) else { return null }
+    guard let item_raw = checks_map.get(check_name) else { return null }
+    guard let item = item_raw.require(Map[Any]) else { return null }
+    guard let item_status_raw = item.get("status") else { return null }
+    guard let item_status = item_status_raw.require(Str) else { return null }
     if !status_valid(item_status) { return null }
     if "ms" in item {
-      guard let raw = integral(item.get("ms")?) else { return null }
+      guard let ms_raw = item.get("ms") else { return null }
+      guard let raw = integral(ms_raw) else { return null }
       if raw < 0 { return null }
     }
     if "detail" in item {
-      guard let detail = item.get("detail")?.require(Str) else { return null }
+      guard let detail_raw = item.get("detail") else { return null }
+      guard let detail = detail_raw.require(Str) else { return null }
       if detail.count_chars() > 256 { return null }
     }
     if item_status != "ok" {
@@ -82,13 +90,12 @@ export pure decode_health(value: Any, name: Str, order: List[Str]?) -> DecodedHe
 
 ## Decode health JSON from a bounded response body.
 export pure decode_health_text(text: Str, name: Str) -> DecodedHealth? {
-  let parsed = json.decode(text)
-  if parsed is Err(_) { return null }
+  guard let parsed = json.decode(text) else { return null }
   let names: List[Str]? = match json.declared_keys(text, path: ["checks"]) {
     Ok(found) => found
     Err(_) => null
   }
-  decode_health(parsed?, name, names)
+  decode_health(parsed, name, names)
 }
 
 pure body_text(body: Bytes?) -> Str {

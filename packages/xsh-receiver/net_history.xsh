@@ -46,7 +46,7 @@ pure rolled_points(rows: List[Str]) -> Result[List[history_data.Point], Error] {
   let points: List[history_data.Point] = collect {
     for row in rows {
       let payload = gauge_json.decode(row)?.value.require(Rollup)?
-      fail "invalid network rollup" if payload.bucketMs < 0 or payload.bucketMs > 9007199254740991 or payload.coverageMs < 0 or payload.coverageMs > 9007199254740991
+      fail "invalid network rollup" if payload.bucketMs < 0 or payload.bucketMs > 9007199254740991 or payload.coverageMs < 0
       for {key: id, value} in payload.nets {
         fail "invalid network id" unless net_metrics.valid_id(id)
         let fields = value.require(Record)?

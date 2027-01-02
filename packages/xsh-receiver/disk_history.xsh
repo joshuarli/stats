@@ -69,8 +69,7 @@ pure rolled_points(payloads: List[Str]) -> Result[List[history_data.Point], Erro
   let points: List[history_data.Point] = collect {
     for payload in payloads {
       let value = gauge_json.decode(payload)?.value.require(Rollup)?
-      fail "invalid disk rollup" if value.v != 1 or value.bucketMs < 0 or value.bucketMs > 9007199254740991 or value.coverageMs < 0 or value.coverageMs > 9007199254740991
-      fail "too many disk rollups" if value.disks.keys().len() > 16
+      fail "invalid disk rollup" if value.v != 1 or value.bucketMs < 0 or value.bucketMs > 9007199254740991 or value.coverageMs < 0
       for {key: id, value: raw} in value.disks {
         fail "invalid disk id" unless disk_metrics.valid_id(id)
         let fields = raw.require(Record)?

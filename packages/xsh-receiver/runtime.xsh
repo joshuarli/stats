@@ -29,11 +29,6 @@ export pure make_snapshot(at_ms: Int, identity: Any, process: ProcessInfo, activ
   RuntimeSnapshot(atMs: at_ms, identity:, process:, eventLoop: empty_event_loop(), gc: {}, activeRequests: active_requests, inflightStreams: inflight_streams, responseBytes: response_bytes, sqlite:, telemetry:, exportFailures: export_failures)
 }
 
-pure optional_int(value: Any) -> Int? {
-  if value == null { return null }
-  value.require(Int)?
-}
-
 pure render_sqlite(db: SqliteState) -> Result[Map[Any], Error] {
   var checkpoint: Any = null
   if let item = db.checkpoint {
@@ -178,13 +173,6 @@ export proc native_payload(snapshot: RuntimeSnapshot) -> Result[Str, Error] {
 export proc sample_snapshot(db: SqliteDb, state: metrics_store.StoreState, snapshot: RuntimeSnapshot) -> Result[metrics_store.StoreState, Error] {
   let payload = native_payload(snapshot)?
   metrics_store.record(db, state, snapshot.atMs, payload)
-}
-
-proc read_number(path: Path) -> Int? {
-  match path.read_text() {
-    Ok(text) => text.trim().parse_int()?
-    Err(_) => null
-  }
 }
 
 ## Measure this process on Linux from procfs, with honest fallbacks elsewhere.
