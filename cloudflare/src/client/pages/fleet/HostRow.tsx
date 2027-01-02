@@ -16,10 +16,10 @@ import type { Machine, Scale } from "./machine";
 /** Sparklines keep this much of their 40 units clear above and below the plotted range. */
 const SPARK_INSET = 4, SPARK_RANGE = 30, SPARK_UNITS = 40;
 
-function Trend(props: { readonly label: string; readonly machine: Machine; readonly track: Track; readonly high: number; readonly mirror?: { readonly track: Track; readonly high: number }; readonly capacity?: number | undefined; readonly limits?: Limits | undefined }): JSX.Element {
+function Trend(props: { readonly label: string; readonly machine: Machine; readonly track: Track; readonly high: number; readonly mirror?: { readonly track: Track; readonly high: number }; readonly capacity?: number | undefined; readonly limits?: Limits | undefined; readonly compact?: boolean }): JSX.Element {
   const well = () => props.capacity === undefined ? 0 : (SPARK_INSET + SPARK_RANGE * Math.min(1, props.capacity / props.high)) / SPARK_UNITS * 100;
   return (
-    <span class="trend-plot" style={`--well:${well().toFixed(2)}%`}>
+    <span class={["trend-plot", { "trend-plot-compact": props.compact === true }]} style={`--well:${well().toFixed(2)}%`}>
       <Sparkline
         series={props.mirror === undefined ? [{ values: props.track.values }] : [{ values: props.track.values, class: "viz-blue" }, { values: props.mirror.track.values, class: "viz-aqua", mirror: true }]}
         times={props.track.times} window={props.machine.window} zeroBased domain={{ low: -(props.mirror?.high ?? 0), high: props.high }} limits={props.limits} label={`${props.machine.name} ${props.label}`} />
@@ -68,14 +68,17 @@ export function HostRow(props: {
       <td>
         <Trend label="CPU" machine={own()} track={own().cpu.track} high={props.scale.cores} capacity={own().cores} limits={cpuLimits()} />
         <div class="trend-read"><b>{count(own().cpu.now)}</b><span class="cell-note">of {count(own().cores)} cores</span><span class="trend-end">{percent(own().cpuPercent)}</span></div>
+        <div class="trend-minor"><span class="cell-note">Load</span><b>{count(own().load.now)}</b><Trend label="load" machine={own()} track={own().load.track} high={props.scale.load} limits={loadLimits(own().cores)} compact /></div>
+      </td>
+      <td>
+        <Show when={own().gpuPercent.track.values.some(value => value !== null)} fallback={<span class="trend-none">Not reported</span>}>
+          <Trend label="GPU" machine={own()} track={own().gpuPercent.track} high={100} capacity={100} />
+          <div class="trend-read"><b>{percent(own().gpuPercent.now)}</b><span class="cell-note">busy</span></div>
+        </Show>
       </td>
       <td>
         <Trend label="memory" machine={own()} track={own().memory.track} high={props.scale.memory} capacity={own().memoryBytes} limits={memoryUsedLimits(own().memoryBytes)} />
         <div class="trend-read"><b>{bytes(own().memory.now)}</b><span class="cell-note">of {bytes(own().memoryBytes)}</span><span class="trend-end">{percent(memoryPercent())}</span></div>
-      </td>
-      <td>
-        <Trend label="load" machine={own()} track={own().load.track} high={props.scale.load} limits={loadLimits(own().cores)} />
-        <div class="trend-read"><b>{count(own().load.now)}</b></div>
       </td>
       <td>
         <Trend label="disk traffic" machine={own()} track={own().read.track} high={props.scale.read} mirror={{ track: own().write.track, high: props.scale.write }} />

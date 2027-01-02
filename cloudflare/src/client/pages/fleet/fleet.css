@@ -1,6 +1,8 @@
 .fleet-trends .data-table { min-width: 860px; }
 .fleet-trends th:first-child { width: 15%; }
-.fleet-trends th:nth-child(3) { width: 16%; }
+.fleet-trends th:nth-child(2) { width: 17%; }
+.fleet-trends th:nth-child(3) { width: 11%; }
+.fleet-trends th:nth-child(4) { width: 16%; }
 .fleet-trends .entity-cell { align-items: flex-start; }
 .trend-guest { padding-left: 28px; }
 .trend-guests { position: relative; z-index: 1; margin-left: 32px; padding: 0; font-size: var(--fs-meta); }

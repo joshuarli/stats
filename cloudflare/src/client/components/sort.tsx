@@ -1,4 +1,4 @@
-import { createSignal, type Accessor } from "solid-js";
+import { createSignal, For, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Icon } from "@laputa-systems/ui-dashboard";
 import { SortableHeader } from "@laputa-systems/ui-dashboard/data";
@@ -31,4 +31,23 @@ export function SortHeader<K extends string>(props: {
   readonly class?: string | undefined;
 }): JSX.Element {
   return <SortableHeader label={props.label} class={props.class} buttonClass="sort-button" direction={props.sort.key === props.sortKey ? (props.sort.direction === 1 ? "ascending" : "descending") : undefined} onSort={() => props.onSort(props.sortKey)} indicator={direction => <Icon name={direction === "ascending" ? "sortUp" : "sortDown"} size={10} />} />;
+}
+
+/** One header for a column that stacks two measures. `aria-sort` describes the cell, so the pressed button names the measure it applies to. */
+export function PairedSortHeader<K extends string>(props: {
+  readonly measures: readonly [{ readonly label: string; readonly sortKey: K }, { readonly label: string; readonly sortKey: K }];
+  readonly sort: Sort<K>;
+  readonly onSort: (key: K) => void;
+}): JSX.Element {
+  const direction = () => props.sort.direction === 1 ? "ascending" : "descending";
+  return (
+    <th scope="col" aria-sort={props.measures.some(measure => measure.sortKey === props.sort.key) ? direction() : undefined}>
+      <span class="sort-pair">
+        <For each={props.measures}>{measure => {
+          const active = () => measure.sortKey === props.sort.key;
+          return <button type="button" class="sort-button" aria-pressed={active() ? "true" : "false"} onClick={() => props.onSort(measure.sortKey)}>{measure.label}<Icon name={props.sort.direction === 1 ? "sortUp" : "sortDown"} size={10} /></button>;
+        }}</For>
+      </span>
+    </th>
+  );
 }

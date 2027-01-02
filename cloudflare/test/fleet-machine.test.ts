@@ -29,6 +29,11 @@ describe("a host in the fleet", () => {
     expect([quiet.cores, quiet.cpu.now, quiet.memory.now, quiet.read.now, quiet.disk, quiet.fullest]).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
   });
 
+  it("sorts by GPU use, and a host without a GPU reading has none", () => {
+    const busy = machine(row("busy", { "gpu.busyPct": [10, 35] })), none = machine(row("none", { "cpu.user": [1, 2] }));
+    expect([headline(busy, "gpu"), headline(none, "gpu")]).toEqual([35, undefined]);
+  });
+
   it("adds up its filesystems and still names the fullest", () => {
     const disks = machine(row("disks", {}, [["/", 100, 5], ["/data", 900, 800]]));
     expect(disks.disk).toEqual({ totalBytes: 1000, usedBytes: 195 });
