@@ -230,13 +230,8 @@ proc table_lines(file: Path) -> Result[List[Str], Error] {
 }
 
 proc rows_digest(lines: List[Str]) -> Result[Map[Any], Error] {
-  var data = b""
-  var rows = 0
-  for line in lines {
-    data = bytes.concat([data, bytes.from_text(line + "\n")])
-    rows += 1
-  }
-  Ok({rows: rows, sha256: hash.sha256(data).hex()})
+  let data = bytes.concat([bytes.from_text(line + "\n") for line in lines])
+  Ok({rows: lines.len(), sha256: hash.sha256(data).hex()})
 }
 
 proc read_index(directory: Path) -> Result[IndexData, Error] {
