@@ -1,0 +1,17 @@
+{
+  "about": "Recorded once with Node 26.13.1 from scripts/check-fixtures.mjs at c7a90118 against the fixture trees now stored in tools/fixtures/check_fixtures/valid.json and fail.json. <ROOT> stands for the temporary checkout path. The fixtures-write command in the reference message was updated to the tasks.xsh command because the Makefile is removed.",
+  "scenarios": {
+    "valid": {
+      "root": "<ROOT>",
+      "exitCode": 0,
+      "stdout": "fixtures: 1 batches, 1 malformed frames, 1 acknowledgments, 1 annotated vectors checked\n",
+      "stderr": ""
+    },
+    "fail": {
+      "root": "<ROOT>",
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "request media type differs: server application/vnd.stats.ingest.v3; agent application/vnd.stats.ingest.v2\nack media type differs: server application/vnd.stats.ingest-ack.v3; agent application/vnd.stats.ingest-ack.v2\ningest path differs: server /ingest/v3/batches; agent /ingest/v2/batches\nfilesystem type list differs: server ext4,btrfs; agent ext4,xfs\nblock bucket bounds differ: server 100,1000; probe 100,2000\nblock bucket count differs: limits 3; bounds 3; agent 2\nbody cap differs: server 5; agent 6\nbad: sample count\nbad: per-sample outcomes\nframes/missing.stb2: missing; run xsh tasks.xsh -- fixtures-write\nframes/missing.absolute.stb2: missing; run xsh tasks.xsh -- fixtures-write\nbudget: 4 bytes exceeds its 2 byte budget\nbad-outcome: per-sample outcomes\nframes/unlisted.stb2: not listed in the manifest\nframes/acks/unlisted.sta2: not listed in acks.json\nunknown: unknown expected code nope\nbig: larger than the body cap\nvector: unknown batch missing-batch\n"
+    }
+  }
+}

@@ -6,7 +6,7 @@ for deployment and recovery.
 
 ## Release build
 
-`make agent-build` runs `agent/scripts/build-static.sh`. It requires Docker
+`xsh tasks.xsh -- agent-build` runs `agent/scripts/build-static.xsh`. It requires Docker
 and `curl`. It downloads the pinned
 [llvm-prebuilt-musl](https://github.com/laputa-systems/llvm-prebuilt-musl/releases)
 release `llvm-musl-23.1.5-c4f9b08` for each architecture into
@@ -18,15 +18,15 @@ is the linker and C compiler and `llvm-ar` the archiver. The non-native
 architecture runs under emulation. The script copies
 `stats-<version>-<target>` into `agent/dist/` and rewrites `SHA256SUMS` plus
 an `.elf.txt` program-header dump per binary. Older artifacts are left in
-place. `make agent-build AGENT_ARCH=x86_64` or `aarch64` builds only that one, as
-`make add-host` does for its target. It fails if an ELF has `PT_INTERP` or `NEEDED`. Each container compiles
+place. `xsh tasks.xsh -- agent-build --agent-arch x86_64` or `aarch64` builds only that one, as
+`xsh tasks.xsh -- add-host --name LABEL` does for its target. It fails if an ELF has `PT_INTERP` or `NEEDED`. Each container compiles
 into `.work/llvm-agent-build/target-<arch>`, never `agent/target`.
 
 ## Deployment
 
 [IaC's Stats inventory](https://github.com/joshuarli/iac/blob/master/inventory/services/stats.toml)
 owns host placement and service configuration. For host-agent deployment,
-`deploy/deploy-host.sh <key>` refuses an uncommitted tracked tree, reads the
+`deploy/deploy-host.xsh <key>` refuses an uncommitted tracked tree, reads the
 Rust target for `<key>` from `deploy/hosts.json`, stages `agent/dist/stats-<version>-<target>`
 as `stats` with a `REVISION` file holding HEAD, and runs `iac package` and
 `iac deploy` for `stats:agent-<key>` (`iac` from `IAC_ROOT` or `PATH`). IaC installs
@@ -35,38 +35,38 @@ as `stats` with a `REVISION` file holding HEAD, and runs `iac package` and
 is the new release. It preserves `/etc/stats/agent.json` and the token.
 
 ```sh
-make deploy                # preflight, tests, Node release, then host agents
-make stats-deploy-check     # guest release configuration, service status, and health
-make deploy-host-<key>     # one host from deploy/hosts.json through iac (stats:agent-<key>)
-make deploy-hosts          # every host in the manifest
-make rollback-host-<key>   # iac rollback stats:agent-<key> --yes
-make observer-deploy       # the observer release through iac (stats:observer)
-make recovery-deploy       # the recovery VM watchdog release through iac (stats:recovery)
-make smoke-deployed        # read-only live check
+xsh tasks.xsh -- deploy                # preflight, tests, Node release, then host agents
+xsh tasks.xsh -- stats-deploy-check     # guest release configuration, service status, and health
+xsh tasks.xsh -- deploy-host --key <key> # one host from deploy/hosts.json through iac (stats:agent-<key>)
+xsh tasks.xsh -- deploy-hosts          # every host in the manifest
+xsh tasks.xsh -- rollback-host --key <key> # iac rollback stats:agent-<key> --yes
+xsh tasks.xsh -- observer-deploy       # the observer release through iac (stats:observer)
+xsh tasks.xsh -- recovery-deploy       # the recovery VM watchdog release through iac (stats:recovery)
+xsh tasks.xsh -- smoke-deployed        # read-only live check
 ```
 
-`make add-host NAME=<label> SSH=<user@host>` provisions a host end to end. On
+`xsh tasks.xsh -- add-host --name <label> --ssh <user@host>` provisions a host end to end. On
 macOS it builds the native binary and installs a launchd user agent under the
 login account. On Alpine it builds the static musl binary and installs the
 OpenRC service as the `stats` user, using passwordless `doas` or `sudo`. In
 both cases it creates the host when the label is new, rotates the token when
 the server has the host but the target has no config, installs the binary,
 config, token, and service unit, and waits for a fresh receipt. It needs a
-tailnet device and SSH access to the target; `SSH=local`
+tailnet device and SSH access to the target; `--ssh local`
 installs on the machine running the command. With the `ephemeral` profile, on the
 command line or registered, it refuses to rotate instead: a target without a config is
 a new machine, so retire the host that has its name and rerun. A rerun updates only the binary,
-config, or service unit that changed. `PROFILE=economical` registers that
+config, or service unit that changed. `--profile economical` registers that
 [collection profile](architecture.md#collection-profiles) and writes the settings the
-server resolved into the agent's config; a later run without `PROFILE` keeps the
+server resolved into the agent's config; a later run without `--profile` keeps the
 registered one. The script stops if the server does not echo the profile, because an
 older release ignores it. A Linux host also needs an entry in
-`deploy/hosts.json` to receive `make deploy-hosts` updates.
+`deploy/hosts.json` to receive `xsh tasks.xsh -- deploy-hosts` updates.
 
 With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
 privileges. Block-latency collection requires util-linux `setpriv` and tracefs.
 
-`make stats-deploy` builds a Node release (`pnpm --dir cloudflare build`: the dashboard assets and the Node bundle) and invokes
+`xsh tasks.xsh -- stats-deploy` builds a Node release (`pnpm --dir cloudflare build`: the dashboard assets and the Node bundle) and invokes
 `iac stats-deploy` to install it in the Threadripper guest.
 Observation storage ships with the Node
 receiver. The activator checks the current release before changing the
@@ -74,7 +74,7 @@ selection and verifies that health reports the expected release after restart.
 
 A host deploy keeps three releases under `/opt/stats-agent/releases/`; the
 previous one is the rollback target. `iac status stats:agent-<key>` shows the live
-release, its health and recent activations. `make add-host` still installs
+release, its health and recent activations. `xsh tasks.xsh -- add-host` still installs
 `/usr/local/bin/stats` for hosts that are not in `deploy/hosts.json`.
 
 The independent observer accepts `--smolrunners http://127.0.0.1:8787/operationalz`
@@ -128,9 +128,9 @@ These transitions stay local under STA-130. IaC passes
 `stuff,stats` in the observer's arguments.
 
 The observer and the recovery VM watchdog deploy the same way:
-`deploy/observer/deploy.sh` runs `make build-statsctl` and stages `observer.mjs`, `runners.mjs`,
+`deploy/observer/deploy.xsh` runs `xsh tasks.xsh -- build-statsctl` and stages `observer.mjs`, `runners.mjs`,
 `statsctl.mjs`, a `statsctl` wrapper around the host's Node, `stuff-content.json`
-and `REVISION` for `stats:observer`. The observer imports `statsctl.mjs` from the directory of its `--statsctl` path to run `check hosts` and `service check` in-process. `deploy/native/recovery-deploy.sh` stages
+and `REVISION` for `stats:observer`. The observer imports `statsctl.mjs` from the directory of its `--statsctl` path to run `check hosts` and `service check` in-process. `deploy/native/recovery-deploy.xsh` stages
 `stats-recovery-vm-watchdog` for `stats:recovery`. IaC holds the observer's
 arguments in its unit and writes `/etc/init.d/stats-recovery-vm` and
 `/etc/init.d/stats-recovery-vm-watchdog`. [Delegation](delegation.md) lists the environments.
@@ -140,13 +140,13 @@ arguments in its unit and writes `/etc/init.d/stats-recovery-vm` and
 Ingest has no negotiation or JSON fallback. Deploy a compatible receiver before
 updating agents, and include every host, not only `deploy/hosts.json`. Stage and
 verify both Linux architectures and each macOS binary before stopping agents.
-After deployment, run `make smoke-deployed` and check fresh receipts and retained
+After deployment, run `xsh tasks.xsh -- smoke-deployed` and check fresh receipts and retained
 history for every host. A pause longer than the in-memory queue loses samples.
 
 Roll back the receiver and affected agents together across a protocol break.
 See [Node recovery](#production-in-the-threadripper-guest) for receiver rollback
 and state recovery.
-`make rollback-host-<key>` reactivates the previous retained host release.
+`xsh tasks.xsh -- rollback-host --key <key>` reactivates the previous retained host release.
 
 ## Measuring a deployment with statsctl
 
@@ -213,7 +213,7 @@ failures and unexpected errors. `GET /api/v1/runtime` holds the live counters.
 
 ### Watch from outside Threadripper
 
-`.github/workflows/outside-watch.yml` runs [`outside-watch.ts`](../.github/workflows/scripts/outside-watch.ts)
+`.github/workflows/outside-watch.yml` runs [`outside-watch.xsh`](../.github/workflows/scripts/outside-watch.xsh)
 on a GitHub runner, so it still works when Threadripper is down. Two things start it:
 
 - **Stuff's registry watch**, a cron job on Threadripper, reads the same public endpoints every two
@@ -385,7 +385,7 @@ can collect CPU, memory and I/O counters after each restart.
 
 The server runs with `STATS_AUTH=gateway` and the guest's ordinary network, so
 service probes reach their health URLs. The authoritative deployment command is
-`make stats-deploy` ([source](../deploy/native/deploy.sh)): it refuses an
+`xsh tasks.xsh -- stats-deploy` ([source](../deploy/native/deploy.xsh)): it refuses an
 uncommitted tree, builds a release tree and hands it to `iac package stats:production`
 and `iac deploy stats:production` (see [delegation](delegation.md)). IaC reaches the
 guest through Threadripper's guest SSH route, installs and verifies the
@@ -405,7 +405,7 @@ canonical health.
 
 #### Rolling back the receiver
 
-`make stats-rollback` (`deploy/native/deploy.sh --rollback [RELEASE]`; `make stats-rollback RELEASE=<release>` names one) first reads `iac status stats:production --json` and changes nothing until it passes four checks. The target is the named release or `rollback_to`, with an optional `stats-node-` prefix removed, and must be 12 lowercase hex characters, which is how iac names a release. It must also appear in `recorded_releases`, differ from the live release, and the status must report no `in_progress` run (settle one with `iac settle stats:production` first). Then it runs `iac rollback stats:production <release> --yes`.
+`xsh tasks.xsh -- stats-rollback` (`deploy/native/deploy.xsh --rollback [RELEASE]`; `--release <release>` names one) first reads `iac status stats:production --json` and changes nothing until it passes four checks. The target is the named release or `rollback_to`, with an optional `stats-node-` prefix removed, and must be 12 lowercase hex characters, which is how iac names a release. It must also appear in `recorded_releases`, differ from the live release, and the status must report no `in_progress` run (settle one with `iac settle stats:production` first). Then it runs `iac rollback stats:production <release> --yes`.
 
 A target that predates frame digests (commit 722d6e1, first deployed in `stats-node-5ca0b420ddce`) needs one step before that, because the store keeps the digest table and both triggers, the older release keeps writing digest rows into them, and it rejects a snapshot that includes the table. When the repository cannot show that the target contains 722d6e1, the script stops `stats-node.main` in the guest and runs [`drop-frame-digests.mjs`](../deploy/native/drop-frame-digests.mjs) through `guest-ssh.sh` as `stats-node`. The script opens `stats.sqlite` and every `stats.sqlite.observe/*.sqlite` in turn and takes each store's exclusive lock first, so a store still in use changes nothing and the script exits 2. It then drops `observe_frame_digest_insert`, `observe_frame_digest_delete` and `observe_frame_digests` with one transaction per store, committed one store after another. A crash between commits leaves some stores dropped and some not, which is safe: the drop is idempotent, so rerun the command. An unknown or unresolvable target counts as older, and dropping the digests for a target that has them is harmless because the current release rebuilds them from the stored frames at its first open. A target that contains 722d6e1 leaves the stores alone.
 
@@ -417,8 +417,8 @@ The Vite SSR build bundles its runtime dependencies. The packaging regression
 stages only that bundle and its assets, then denies workspace reads.
 
 `tailscale serve` attaches the caller's identity to every tailnet request, so
-`deploy/deployed-smoke.sh` reports its no-credentials check as a failure against
-the tailnet origin; the rejection paths are covered by `make node-e2e`.
+`deploy/deployed-smoke.xsh` reports its no-credentials check as a failure against
+the tailnet origin; the rejection paths are covered by `xsh tasks.xsh -- node-e2e`.
 
 Provision a host with
 `POST /api/v1/admin/hosts` and `{"name": "<label>"}`; the token is shown once. Set or
@@ -446,7 +446,7 @@ statsctl hosts --retired --json
 version 15 adds it. Release `4ec18abadc83` opens such a database, lists retired hosts as
 revoked and refuses their tokens. If that release rotates such a token, the token works until
 the newer release runs again, which refuses it.
-`make node-e2e` runs `deploy/deployed-smoke.sh` and the real agent against a
+`xsh tasks.xsh -- node-e2e` runs `deploy/deployed-smoke.xsh` and the real agent against a
 local instance.
 
 `statsctl` sends no credential to either origin: the gateway and `tailscale serve`

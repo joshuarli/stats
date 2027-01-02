@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-xsh
       - name: Install the pinned Rust toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -39,7 +40,7 @@ jobs:
       - name: Fetch the macOS dependency sources for the macOS job
         run: cd agent && cargo fetch --locked --target aarch64-apple-darwin
       - name: Build agent (Linux musl)
-        run: make agent-build AGENT_ARCH=aarch64
+        run: xsh tasks.xsh -- agent-build --agent-arch aarch64
       - name: Save the cargo registry for the macOS job
         run: |
           cargo_registry=
@@ -74,8 +75,9 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-xsh
       - name: Build agent (Linux musl)
-        run: make agent-build AGENT_ARCH=x86_64
+        run: xsh tasks.xsh -- agent-build --agent-arch x86_64
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -123,6 +125,7 @@ jobs:
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-xsh
       - name: Setup Node
         uses: actions/setup-node@v7.2.0
         with:
@@ -134,7 +137,7 @@ jobs:
       - name: Install dependencies
         run: cd cloudflare && pnpm install --frozen-lockfile
       - name: Build statsctl
-        run: ./scripts/build-statsctl.sh
+        run: xsh scripts/build-statsctl.xsh
       - name: Upload statsctl
         uses: actions/upload-artifact@v7.0.2
         with:

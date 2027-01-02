@@ -1,0 +1,26 @@
+{
+  "files": {
+    "agent/bpf/block_latency.bpf.c": "#define BOUND1 100ULL\n#define BOUND2 2000ULL\n",
+    "agent/src/model.rs": "pub const BLOCK_BUCKETS: usize = 2;\npub const FILESYSTEM_TYPES: [&str; 2] = [\"ext4\", \"xfs\"];\n",
+    "agent/src/transport.rs": "pub const INGEST_PATH: &str = \"/ingest/v2/batches\";\n",
+    "agent/src/wire.rs": "pub const REQUEST_MEDIA_TYPE: &str = \"application/vnd.stats.ingest.v2\";\npub const ACK_MEDIA_TYPE: &str = \"application/vnd.stats.ingest-ack.v2\";\npub const MAX_BODY: usize = 6;\n",
+    "cloudflare/src/codes.ts": "export const ERROR_CODES = [\n  \"invalid_request\",\n  \"too_old\"\n] as const;\n",
+    "cloudflare/src/ingest/ack.ts": "export const ACK_MEDIA_TYPE = \"application/vnd.stats.ingest-ack.v3\";\n",
+    "cloudflare/src/ingest/http.ts": "export const INGEST_MEDIA_TYPE = \"application/vnd.stats.ingest.v3\";\nexport const INGEST_PATH = \"/ingest/v3/batches\";\n",
+    "cloudflare/src/limits.ts": "export const MAX_BODY_BYTES = 5;\nexport const BLOCK_BUCKETS = 3;\nexport const BLOCK_BOUNDS_US = [100, 1_000] as const;\n",
+    "cloudflare/src/protocol.ts": "export const FS_TYPES = [\"ext4\", \"btrfs\"] as const;\n",
+    "fixtures/v2/acks.json": "{\"cases\":[{\"name\":\"a\",\"frame\":\"frames/acks/all-accepted.sta2\"}]}\n",
+    "fixtures/v2/annotated.json": "{\"vectors\":[{\"name\":\"vector\",\"batch\":\"missing-batch\"}]}\n",
+    "fixtures/v2/frames/acks/all-accepted.sta2": "STA2",
+    "fixtures/v2/frames/acks/unlisted.sta2": "STA2",
+    "fixtures/v2/frames/minimal.absolute.stb2": "STB2",
+    "fixtures/v2/frames/minimal.stb2": "STB2",
+    "fixtures/v2/frames/too-big.absolute.stb2": "STB2",
+    "fixtures/v2/frames/too-big.stb2": "STB2",
+    "fixtures/v2/frames/unlisted.stb2": "STB2",
+    "fixtures/v2/malformed.json": "{\"cases\":[{\"name\":\"unknown\",\"code\":\"nope\",\"hex\":\"00\"},{\"name\":\"big\",\"code\":\"too_old\",\"hex\":\"001122334455\"}]}\n",
+    "fixtures/v2/manifest.json": "{\"batches\":[{\"name\":\"bad\",\"samples\":[\"accept\"],\"source\":\"sources/empty.json\",\"frame\":\"frames/missing.stb2\"},{\"name\":\"budget\",\"samples\":[\"accept\"],\"source\":\"sources/ok.json\",\"frame\":\"frames/too-big.stb2\",\"budget\":2},{\"name\":\"bad-outcome\",\"samples\":[\"other\"],\"source\":\"sources/ok.json\",\"frame\":\"frames/minimal.stb2\"}]}\n",
+    "fixtures/v2/sources/empty.json": "{\"samples\":[]}\n",
+    "fixtures/v2/sources/ok.json": "{\"samples\":[{\"seq\":1}]}\n"
+  }
+}

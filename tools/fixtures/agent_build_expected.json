@@ -1,0 +1,19 @@
+{
+  "about": "Recorded once from agent/scripts/build-probe.sh at c7a90118. <ROOT> stands for the temporary checkout path.",
+  "scenarios": {
+    "missing-clang": {
+      "args": [],
+      "exitCode": 2,
+      "stdout": "",
+      "stderr": "no clang with the BPF backend found\npass a clang with the BPF backend as the first argument, or set LLVM_CLANG\n(the pinned llvm-prebuilt-musl release needs the BPF backend)\n"
+    },
+    "true-clang": {
+      "args": [
+        "/usr/bin/true"
+      ],
+      "exitCode": 0,
+      "stdout": "<ROOT>/.work/bpf/block_latency.bpf.o\n",
+      "stderr": ""
+    }
+  }
+}
