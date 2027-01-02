@@ -241,36 +241,30 @@ proc close_listener(listener: Listener) [net, process, error] {
   }
 }
 
-proc drain_observations() [fs, time, io, process, error] {
+proc drain_observations() -> Int {
   let environment = match config.environment() {
     Ok(value) => value
-    Err(error) => { eprint f"stats: {error.message}"; exit 1 }
+    Err(error) => { eprint f"stats: {error.message}"; return 1 }
   }
   let directory = match config.data_directory(environment) {
     Ok(value) => value
-    Err(error) => { eprint f"stats: {error.message}"; exit 2 }
+    Err(error) => { eprint f"stats: {error.message}"; return 2 }
   }
-  let started = match time.monotonic() { Ok(value) => value, Err(_) => 0 }
-  let locked = fs.lock(directory, nonblocking: true)
-  if locked is Err(is WouldBlock) {
-    eprint f"stats: STATS_DATA_DIR {directory.display()} is in use by another server"
-    exit 2
-  }
-  let held = match locked {
+  let started = time.monotonic() ?? 0
+  let _held = match fs.lock(directory, nonblocking: true) {
     Ok(value) => value
     Err(_) => {
       eprint f"stats: STATS_DATA_DIR {directory.display()} is in use by another server"
-      exit 2
+      return 2
     }
   }
   let drained = match observations.drain(observations.directory(config.database_file(directory)), time.now()) {
     Ok(value) => value
-    Err(problem) => { eprint f"stats: drain failed: {problem.message}"; exit 1 }
+    Err(problem) => { eprint f"stats: drain failed: {problem.message}"; return 1 }
   }
-  let elapsed = ((match time.monotonic() { Ok(value) => value, Err(_) => started }) - started + 500000) / 1000000
-  let _ = held
+  let elapsed = ((time.monotonic() ?? started) - started + 500000) / 1000000
   print --flush f"""{{"event":"observe_drained","ms":{elapsed},"stores":{json.encode(drained) ?? "[]"}}}"""
-  exit 0
+  0
 }
 
 proc prepare_storage(database: Path, metrics_database: Path, observe_dir: Path, state_path: Path) -> Result[Int, Error] {
@@ -284,12 +278,12 @@ proc prepare_storage(database: Path, metrics_database: Path, observe_dir: Path, 
   }
 }
 
-proc main() {
+proc main(...arguments: List[Str]) {
   let environment = match config.environment() {
     Ok(value) => value
     Err(error) => { eprint f"stats: {error.message}"; exit 1 }
   }
-  if args.len() > 0 and args[0] == "drain" { drain_observations() }
+  if arguments.len() > 0 and arguments[0] == "drain" { exit drain_observations() }
 
   let settings = match config.parse(environment) {
     Ok(value) => value

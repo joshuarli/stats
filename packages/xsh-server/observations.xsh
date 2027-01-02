@@ -80,24 +80,23 @@ export proc maintain(root: Path, now_ms: Int) -> Result[Int, Error] {
   Ok(if next < now_ms + MINIMUM_WAIT_MS { now_ms + MINIMUM_WAIT_MS } else { next })
 }
 
+proc drain_store(store: Store, now_ms: Int) -> Result[Drained, Error] {
+  with db = configure(store.path)? {
+    initialize(db)?
+    var total = Drained(service: store.name, passes: 0, deleted: 0, evicted: 0)
+    var more = true
+    while more {
+      let pass = observe_store.cleanup(db, now_ms)?
+      total = {...total, passes: total.passes + 1, deleted: total.deleted + pass.deleted, evicted: total.evicted + pass.evicted}
+      more = pass.more
+    }
+    total
+  }?
+}
+
 ## Remove every expired or evicted row from every store.
 export proc drain(root: Path, now_ms: Int) -> Result[List[Drained], Error] {
-  let drained: List[Drained] = collect {
-    for store in stores(root)? {
-      with db = configure(store.path)? {
-        initialize(db)?
-        var total = Drained(service: store.name, passes: 0, deleted: 0, evicted: 0)
-        var more = true
-        while more {
-          let pass = observe_store.cleanup(db, now_ms)?
-          total = {...total, passes: total.passes + 1, deleted: total.deleted + pass.deleted, evicted: total.evicted + pass.evicted}
-          more = pass.more
-        }
-        yield total
-      }
-    }
-  }
-  Ok(drained)
+  Ok([drain_store(store, now_ms)? for store in stores(root)?])
 }
 
 ## Database entries for the runtime snapshot.
