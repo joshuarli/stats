@@ -18,22 +18,23 @@ type Options = {
   stats_url: Str,
   secrets_file: Str,
   native_deploy: Str,
+  state: Str,
 }
 
 const TARGETS = [
-  "work-ready", "node-ready", "native-test", "fixtures", "fixtures-write",
-  "agent-test", "agent-build", "agent-build-macos", "add-host", "add-host-check",
-  "cloudflare-test", "dashboard-test", "lint", "stats-deploy-check", "stats-deploy",
-  "stats-rollback", "deploy", "deploy-hosts", "push-hosts", "deploy-host",
-  "rollback-host", "observer-deploy", "recovery-deploy", "smoke-deployed",
-  "node-e2e", "release", "build-statsctl", "publish-producer",
-  "publish-producer-crate", "release-artifacts", "test-ci", "test", "check",
-  "clean",
+  "work-ready", "fixtures", "fixtures-write", "agent-test", "agent-build",
+  "agent-build-macos", "packages-test", "deploy-test", "tools-test", "lint",
+  "test", "check", "local-stack", "add-host", "add-host-check",
+  "stats-deploy-check", "stats-deploy", "stats-rollback", "deploy",
+  "deploy-hosts", "push-hosts", "deploy-host", "rollback-host",
+  "observer-deploy", "recovery-deploy", "smoke-deployed",
+  "publish-producer-crate", "release-artifacts", "clean",
 ]
 
 const VALUE_FLAGS = [
   "--key", "--name", "--ssh", "--profile", "--agent-arch", "--release",
   "--stuff", "--stats-domain", "--stats-url", "--secrets-file", "--native-deploy",
+  "--state",
 ]
 
 let script = process.script_path()?
@@ -48,18 +49,20 @@ let xsh = match process.which("xsh") {
 proc print_targets() {
   print "targets:"
   print "  work-ready           prepare the git exclude and .work/tmp"
-  print "  node-ready           require the pinned Node and pnpm versions"
   print "  fixtures             validate the fixture corpus and cross-language constants"
   print "  fixtures-write       re-encode golden frames and revalidate fixtures"
   print "  agent-test           run cargo test --all-targets in agent/"
   print "  agent-build          build static Linux binaries [--agent-arch ARCH]..."
   print "  agent-build-macos    build the macOS release agent"
-  print "  native-test          run the deploy and observer tests"
+  print "  packages-test        test the receiver, dashboard, statsctl and XSH producer"
+  print "  deploy-test          test the deploy scripts and the observer"
+  print "  tools-test           test the repository tools, the local stack and both producers"
+  print "  lint                 type-check every XSH file and reject tracked PNG files"
+  print "  test                 run fixtures and every test target"
+  print "  check                run lint, test and the static agent build"
+  print "  local-stack          serve a loopback Stats with one host [--state DIR]"
   print "  add-host             provision one host [--name LABEL] [--ssh HOST|local] [--profile PROFILE]"
   print "  add-host-check       check that --name is present"
-  print "  cloudflare-test      typecheck and test the Node receiver"
-  print "  dashboard-test       build the dashboard and run its Playwright suite"
-  print "  lint                 run type-aware Oxlint"
   print "  stats-deploy-check   check the guest release configuration and health"
   print "  stats-deploy         deploy the Node receiver to stats:production"
   print "  stats-rollback       roll back the receiver [--release RELEASE]"
@@ -71,15 +74,8 @@ proc print_targets() {
   print "  observer-deploy      deploy the observer"
   print "  recovery-deploy      deploy the recovery watchdog"
   print "  smoke-deployed       run the read-only deployed smoke check"
-  print "  node-e2e             run the Node end-to-end suite"
-  print "  release              build the release agent"
-  print "  build-statsctl       build the Node statsctl bundle"
-  print "  publish-producer     publish the npm producer package [--stuff TOOL]"
   print "  publish-producer-crate publish the Rust producer crate [--stuff TOOL]"
   print "  release-artifacts    build all release artifacts"
-  print "  test-ci              run the CI test suites"
-  print "  test                 run test-ci and dashboard-test"
-  print "  check                run every test, lint and release gate"
   print "  clean                remove local Cargo and release build output"
 }
 
@@ -130,7 +126,8 @@ proc parse_options(argv: List[Str]) -> Result[Options, Str] {
   let stats_url = option_value(values, "--stats-url", "STATS_URL", f"https://{stats_domain}")
   let secrets_file = option_value(values, "--secrets-file", "SECRETS_FILE", "")
   let native_deploy = option_value(values, "--native-deploy", "NATIVE_DEPLOY", "deploy/native/deploy.xsh")
-  Ok(Options(target:, key:, name:, ssh:, profile:, agent_arch:, release:, stuff:, stats_domain:, stats_url:, secrets_file:, native_deploy:))
+  let state = option_value(values, "--state", "STATS_STATE", "")
+  Ok(Options(target:, key:, name:, ssh:, profile:, agent_arch:, release:, stuff:, stats_domain:, stats_url:, secrets_file:, native_deploy:, state:))
 }
 
 if args.is_empty() {
@@ -178,45 +175,16 @@ proc target_work_ready() -> Result[Int, Error] {
   Ok(0)
 }
 
-proc target_node_ready() -> Result[Int, Error] {
-  let node_version = match process.capture(process.command_argv("node", ["node", "--version"], cwd: root)) {
-    Ok(result) => if result.status.ok { result.stdout.decode_lossy().trim_end() } else { "" }
-    Err(_) => ""
-  }
-  let pinned_node = (root / ".node-version").read_text()?.trim_end()
-  if node_version != "v" + pinned_node {
-    eprint "use the Node version in .node-version"
-    return Ok(1)
-  }
-  let pnpm_version = match process.capture(process.command_argv("pnpm", ["pnpm", "--version"], cwd: root)) {
-    Ok(result) => if result.status.ok { result.stdout.decode_lossy().trim_end() } else { "" }
-    Err(_) => ""
-  }
-  let package = json.read(root / "package.json")?.require(Map[Any])?
-  let manager = package.get("packageManager")?.require(Str)?
-  let expected_pnpm = manager.split("@")[1]
-  if pnpm_version != expected_pnpm {
-    eprint "use the pnpm version in package.json"
-    return Ok(1)
-  }
-  Ok(0)
-}
-
 proc target_fixtures() -> Result[Int, Error] {
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
   fixtures.check_and_report(root)
 }
 
 proc target_fixtures_write() -> Result[Int, Error] {
   let work = target_work_ready()?
   if work != 0 { return Ok(work) }
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
   let cargo = execute.status(process.command_argv("cargo", ["cargo", "test", "--test", "conformance", "the_encoder_reproduces_every_golden_frame_from_its_semantic_source"], cwd: root / "agent", env: {TMPDIR: tmp.display(), STATS_WRITE_FIXTURES: "1"}))?
   if cargo != 0 { return Ok(cargo) }
-  let node = execute.status(process.command_argv("node", ["node", "--experimental-strip-types", "--test", "test/ingest/acks.test.ts"], cwd: root / "cloudflare", env: {TMPDIR: tmp.display(), STATS_WRITE_FIXTURES: "1"}))?
-  if node != 0 { return Ok(node) }
+  fixtures.write_acknowledgments(root)?
   fixtures.check_and_report(root)
 }
 
@@ -245,42 +213,28 @@ proc target_agent_build_macos() -> Result[Int, Error] {
   run_tmp(["cargo", "build", "--release"], root / "agent")
 }
 
-proc target_native_test() -> Result[Int, Error] {
+proc test_directory(name: Str) -> Result[Int, Error] {
   let work = target_work_ready()?
   if work != 0 { return Ok(work) }
-  run_tmp(["xsht", "test", "deploy"], root)
-}
-
-proc target_cloudflare_test() -> Result[Int, Error] {
-  let work = target_work_ready()?
-  if work != 0 { return Ok(work) }
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
-  let typecheck = run_tmp(["pnpm", "--filter", "@stats/telemetry", "typecheck"], root)?
-  if typecheck != 0 { return Ok(typecheck) }
-  run_tmp(["pnpm", "--filter", "@stats/telemetry", "test"], root)
-}
-
-proc target_dashboard_test() -> Result[Int, Error] {
-  let work = target_work_ready()?
-  if work != 0 { return Ok(work) }
-  let listed = process.capture(process.command_argv("git", ["git", "ls-files", "*.png"], cwd: root))?
-  let pngs = listed.stdout.decode_lossy()
-  if listed.status.ok and pngs.trim() != "" {
-    eprint "PNG files must not be tracked; use webp"
-    io.write_stderr(pngs)?
-    io.flush_stderr()?
-    return Ok(1)
-  }
-  let build = run_tmp(["pnpm", "--filter", "@stats/telemetry", "build"], root)?
-  if build != 0 { return Ok(build) }
-  run_tmp(["pnpm", "--filter", "@stats/telemetry", "test:ui"], root)
+  run_tmp(["xsht", "test", name], root)
 }
 
 proc target_lint() -> Result[Int, Error] {
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
-  run_plain(["pnpm", "--filter", "@stats/telemetry", "lint"], root)
+  let listed = process.capture(process.command_argv("git", ["git", "ls-files", "*.png"], cwd: root))?
+  let pngs = listed.stdout.decode_lossy()
+  if pngs.trim() != "" {
+    eprint f"PNG files must not be tracked; use webp\n{pngs.trim_end()}"
+    return Ok(1)
+  }
+  run_plain(["xsht", "check", "."], root)
+}
+
+proc target_local_stack() -> Result[Int, Error] {
+  let work = target_work_ready()?
+  if work != 0 { return Ok(work) }
+  let state = if opts.state == "" { tmp / "local-stack" } else { Path(opts.state) }
+  unix.exec(process.command_argv(xsh, [xsh, (root / "tools/local_stack.xsh").display(), "--", state.display()]))?
+  Ok(0)
 }
 
 proc native_deploy_script() -> Path {
@@ -290,24 +244,18 @@ proc native_deploy_script() -> Path {
 proc target_stats_deploy_check() -> Result[Int, Error] {
   let work = target_work_ready()?
   if work != 0 { return Ok(work) }
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
   run_xsh_plain(native_deploy_script(), ["--check"], root)
 }
 
 proc target_stats_deploy() -> Result[Int, Error] {
   let work = target_work_ready()?
   if work != 0 { return Ok(work) }
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
   run_xsh_plain(native_deploy_script(), [], root)
 }
 
 proc target_stats_rollback() -> Result[Int, Error] {
   let work = target_work_ready()?
   if work != 0 { return Ok(work) }
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
   var extra = ["--rollback"]
   if opts.release != "" { extra += [opts.release] }
   run_xsh_plain(native_deploy_script(), extra, root)
@@ -325,51 +273,6 @@ proc target_smoke_deployed() -> Result[Int, Error] {
   run_xsh_plain(root / "deploy/deployed-smoke.xsh", [], root)
 }
 
-proc target_node_e2e() -> Result[Int, Error] {
-  let work = target_work_ready()?
-  if work != 0 { return Ok(work) }
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
-  run_tmp(["pnpm", "run", "test:node-e2e"], root / "cloudflare")
-}
-
-proc target_release() -> Result[Int, Error] {
-  target_agent_build()
-}
-
-proc target_build_statsctl() -> Result[Int, Error] {
-  let work = target_work_ready()?
-  if work != 0 { return Ok(work) }
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
-  let built = run_xsh_plain(root / "scripts/build-statsctl.xsh", [], root)?
-  if built != 0 { return Ok(built) }
-  let cargo_toml = root / "agent/Cargo.toml"
-  let version = if cargo_toml.exists()? { project.cargo_version(cargo_toml.read_text()?) ?? "" } else { "" }
-  let source = root / "dist" / f"statsctl-{version}.mjs"
-  let destination = root / "dist/statsctl.mjs"
-  let _ = source.copy(to: destination, overwrite: true)
-  Ok(0)
-}
-
-proc total_producer_version() -> Str {
-  let package = json.read(root / "packages/producer/package.json")?.require(Map[Any])?
-  package.get("version")?.require(Str)?
-}
-
-proc target_publish_producer() -> Result[Int, Error] {
-  let work = target_work_ready()?
-  if work != 0 { return Ok(work) }
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
-  let pack_dir = tmp / "producer-pack"
-  pack_dir.mkdir(parents: true)?
-  let packed = run_plain(["pnpm", "pack", "--pack-destination", pack_dir.display()], root / "packages/producer")?
-  if packed != 0 { return Ok(packed) }
-  let tarball = pack_dir / f"stats-producer-{total_producer_version()}.tgz"
-  run_plain([opts.stuff, "publish", "npm", "--tarball", tarball.display()], root)
-}
-
 proc target_publish_producer_crate() -> Result[Int, Error] {
   let work = target_work_ready()?
   if work != 0 { return Ok(work) }
@@ -379,8 +282,6 @@ proc target_publish_producer_crate() -> Result[Int, Error] {
 proc target_release_artifacts() -> Result[Int, Error] {
   let work = target_work_ready()?
   if work != 0 { return Ok(work) }
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
   let dist = root / "dist"
   dist.mkdir(parents: true)?
   let host = system.uname()?
@@ -394,8 +295,6 @@ proc target_release_artifacts() -> Result[Int, Error] {
     eprint "unsupported platform for agent release build"
     return Ok(1)
   }
-  let built = target_build_statsctl()?
-  if built != 0 { return Ok(built) }
   match (root / "install.xsh").copy(to: dist / "install.xsh", overwrite: true) {
     Ok(_) => {}
     Err(error) => {
@@ -410,16 +309,9 @@ proc target_release_artifacts() -> Result[Int, Error] {
     }
     let agent_sums = agent_dist / "SHA256SUMS"
     if agent_sums.exists()? {
-      let _ = agent_sums.copy(to: dist / "SHA256SUMS.agent", overwrite: true)
+      let _ = agent_sums.copy(to: dist / "SHA256SUMS", overwrite: true)
     }
   }
-  var sums_bytes = b""
-  for candidate in [dist / "SHA256SUMS.agent", dist / "SHA256SUMS.statsctl"] {
-    if candidate.exists()? {
-      sums_bytes = bytes.concat([sums_bytes, candidate.read_bytes()?])
-    }
-  }
-  (dist / "SHA256SUMS").write(sums_bytes)?
   run_plain(["ls", "-lh", "dist/"], root)
 }
 
@@ -535,14 +427,11 @@ proc run_step(label: Str, command: List[Str]) -> Result[Int, Error] {
 proc target_deploy() -> Result[Int, Error] {
   let work = target_work_ready()?
   if work != 0 { return Ok(work) }
-  let ready = target_node_ready()?
-  if ready != 0 { return Ok(ready) }
   let checked = target_stats_deploy_check()?
   if checked != 0 { return Ok(checked) }
   let steps = [
     {label: "fixtures", target: "fixtures"},
-    {label: "receiver tests", target: "cloudflare-test"},
-    {label: "dashboard tests", target: "dashboard-test"},
+    {label: "package tests", target: "packages-test"},
     {label: "agent tests", target: "agent-test"},
     {label: "agent build", target: "agent-build"},
   ]
@@ -563,40 +452,24 @@ proc target_deploy_hosts() -> Result[Int, Error] {
   target_push_hosts()
 }
 
-proc target_test_ci() -> Result[Int, Error] {
-  for name in ["fixtures", "agent-test", "cloudflare-test", "node-e2e"] {
-    let code = match name {
-      "fixtures" => target_fixtures()?
-      "agent-test" => target_agent_test()?
-      "cloudflare-test" => target_cloudflare_test()?
-      else => target_node_e2e()?
-    }
+proc target_test() -> Result[Int, Error] {
+  let corpus = target_fixtures()?
+  if corpus != 0 { return Ok(corpus) }
+  let agent = target_agent_test()?
+  if agent != 0 { return Ok(agent) }
+  for directory in ["packages", "deploy", "tools"] {
+    let code = test_directory(directory)?
     if code != 0 { return Ok(code) }
   }
   Ok(0)
-}
-
-proc target_test() -> Result[Int, Error] {
-  let ci = target_test_ci()?
-  if ci != 0 { return Ok(ci) }
-  target_dashboard_test()
 }
 
 proc target_check() -> Result[Int, Error] {
-  for name in ["fixtures", "agent-test", "release", "native-test", "cloudflare-test", "node-e2e", "dashboard-test", "lint"] {
-    let code = match name {
-      "fixtures" => target_fixtures()?
-      "agent-test" => target_agent_test()?
-      "release" => target_release()?
-      "native-test" => target_native_test()?
-      "cloudflare-test" => target_cloudflare_test()?
-      "node-e2e" => target_node_e2e()?
-      "dashboard-test" => target_dashboard_test()?
-      else => target_lint()?
-    }
-    if code != 0 { return Ok(code) }
-  }
-  Ok(0)
+  let linted = target_lint()?
+  if linted != 0 { return Ok(linted) }
+  let tested = target_test()?
+  if tested != 0 { return Ok(tested) }
+  target_agent_build()
 }
 
 proc target_clean() -> Result[Int, Error] {
@@ -625,8 +498,10 @@ proc target_clean() -> Result[Int, Error] {
 
 let code = match opts.target {
   "work-ready" => target_work_ready()?
-  "node-ready" => target_node_ready()?
-  "native-test" => target_native_test()?
+  "packages-test" => test_directory("packages")?
+  "deploy-test" => test_directory("deploy")?
+  "tools-test" => test_directory("tools")?
+  "local-stack" => target_local_stack()?
   "fixtures" => target_fixtures()?
   "fixtures-write" => target_fixtures_write()?
   "agent-test" => target_agent_test()?
@@ -634,8 +509,6 @@ let code = match opts.target {
   "agent-build-macos" => target_agent_build_macos()?
   "add-host" => target_add_host()?
   "add-host-check" => target_add_host_check()?
-  "cloudflare-test" => target_cloudflare_test()?
-  "dashboard-test" => target_dashboard_test()?
   "lint" => target_lint()?
   "stats-deploy-check" => target_stats_deploy_check()?
   "stats-deploy" => target_stats_deploy()?
@@ -648,13 +521,8 @@ let code = match opts.target {
   "observer-deploy" => target_observer_deploy()?
   "recovery-deploy" => target_recovery_deploy()?
   "smoke-deployed" => target_smoke_deployed()?
-  "node-e2e" => target_node_e2e()?
-  "release" => target_release()?
-  "build-statsctl" => target_build_statsctl()?
-  "publish-producer" => target_publish_producer()?
   "publish-producer-crate" => target_publish_producer_crate()?
   "release-artifacts" => target_release_artifacts()?
-  "test-ci" => target_test_ci()?
   "test" => target_test()?
   "check" => target_check()?
   else => target_clean()?
