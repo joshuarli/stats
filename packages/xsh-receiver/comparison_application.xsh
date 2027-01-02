@@ -26,7 +26,8 @@ type WorkBucketAcc = {successes: Int, failures: Int}
 type WorkOpAcc = {successes: Int, failures: Int, durationMs: Int, work: Map[Any], buckets: Map[Any]}
 type FrameOpAcc = {successes: Int, failures: Int, successDurationMsSum: Int, work: Map[Any], buckets: Map[Any]}
 type ProducerResult = {before: observe_incident.ProducerCoverage, after: observe_incident.ProducerCoverage}
-type JudgeValues = {delta: Float?, deltaPercent: Float?, verdict: Str}
+## Change between two levels and its verdict.
+export type JudgeValues = {delta: Float?, deltaPercent: Float?, verdict: Str}
 type NewestLifetime = {id: Str, startedAtMs: Int, lastReportedMs: Int, final: Bool, sequence: Int}
 
 ## Inputs for one application comparison.
@@ -317,24 +318,8 @@ pure summarize_frame_work_side(operations: Map[Any], from_ms: Int, to_ms: Int, c
   Ok(result)
 }
 
-pure sort_deliveries(records: List[observe_store.ExternalEventRecord]) -> Result[List[observe_store.ExternalEventRecord], Error] {
-  var remaining = records
-  var ordered: List[observe_store.ExternalEventRecord] = []
-  while !remaining.is_empty() {
-    var least = 0
-    guard let least_delivery = remaining[0].event.delivery else { fail "missing producer delivery" }
-    var least_sequence = least_delivery.sequence
-    for index in range(remaining.len()) {
-      guard let delivery = remaining[index].event.delivery else { fail "missing producer delivery" }
-      if delivery.sequence < least_sequence {
-        least = index
-        least_sequence = delivery.sequence
-      }
-    }
-    ordered += [remaining[least]]
-    remaining = remaining[0..least] + remaining[least + 1..]
-  }
-  Ok(ordered)
+pure delivery_sequence(record: observe_store.ExternalEventRecord) -> Int {
+  if let delivery = record.event.delivery { delivery.sequence } else { 0 }
 }
 
 pure reconciled_delivery(events: List[observe_store.ExternalEventRecord], from_ms: Int, to_ms: Int) -> Result[Bool, Error] {
@@ -352,7 +337,7 @@ pure reconciled_delivery(events: List[observe_store.ExternalEventRecord], from_m
   }
   for producer in producers.keys() {
     guard let records = producers.get(producer)?.require(List[observe_store.ExternalEventRecord]) else { fail "invalid producer deliveries" }
-    let deliveries = sort_deliveries(records)?
+    let deliveries = records |> sort-by { |record| delivery_sequence(record) }
     guard let first = deliveries[0].event.delivery else { fail "missing producer delivery" }
     for index in range(deliveries.len()) {
       guard let delivery = deliveries[index].event.delivery else { fail "missing producer delivery" }
@@ -671,7 +656,8 @@ pure observed_side_map(frames: List[observe_store.IntervalFrameRecord], events: 
   Ok({})
 }
 
-pure judge_values(before: Float?, after: Float?, floor: Float, blocked: Bool) -> JudgeValues {
+## Judge one before/after pair against its absolute floor and the ten percent threshold.
+export pure judge(before: Float?, after: Float?, floor: Float, blocked: Bool) -> JudgeValues {
   var delta: Float? = null
   var delta_percent: Float? = null
   if let left = before {
@@ -689,14 +675,15 @@ pure judge_values(before: Float?, after: Float?, floor: Float, blocked: Bool) ->
     }
     pass
   } else { false }
-  let verdict = if delta == null {
-    "insufficient-data"
-  } else if blocked {
-    "confounded"
-  } else if changed {
-    if (delta ?? 0.0) > 0.0 { "regressed" } else { "improved" }
-  } else {
-    "unchanged"
+  var verdict = "insufficient-data"
+  if let value = delta {
+    if blocked {
+      verdict = "confounded"
+    } else if changed {
+      verdict = if value > 0.0 { "regressed" } else { "improved" }
+    } else {
+      verdict = "unchanged"
+    }
   }
   JudgeValues(delta:, deltaPercent: delta_percent, verdict:)
 }
@@ -766,7 +753,7 @@ pure render_producer_coverage(value: observe_incident.ProducerCoverage) -> Str {
 }
 
 pure render_metric_comparison(item: ApplicationWorkMetric, blocked: Bool) -> Str {
-  let judged = judge_values(item.before, item.after, item.floor, blocked)
+  let judged = judge(item.before, item.after, item.floor, blocked)
   var extra = ""
   if let reason = item.reason { extra += ",\"reason\":" + quote(reason) }
   if let basis = item.basis { extra += ",\"basis\":" + quote(basis) }

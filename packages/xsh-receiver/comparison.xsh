@@ -49,7 +49,6 @@ type ServiceIo = {readBytes: Str, writeBytes: Str, coveredMs: Int}
 type ServiceGauge = {sum: Float, count: Int}
 type MergedService = {cpu: ServiceCpu?, io: ServiceIo?, memory: ServiceGauge?}
 type SourceStatus = {source: Str, status: Str, detail: Str}
-type JudgeResult = {delta: Float?, deltaPercent: Float?, verdict: Str}
 type DeploymentHistoryLocal = {deployments: List[DeploymentRec], markers: List[MarkerRec]}
 
 pure metric_specs() -> List[MetricSpec] {
@@ -461,37 +460,6 @@ pure present_mean(buckets: Map[Any], bounds: Bounds, metric: Str) -> Float? {
   sum / present.float()
 }
 
-pure judge(before: Float?, after: Float?, floor: Float, blocked: Bool) -> JudgeResult {
-  var delta: Float? = null
-  var delta_percent: Float? = null
-  if let left = before {
-    if let right = after {
-      delta = right - left
-      if left != 0.0 { delta_percent = (right - left) / left * 100.0 }
-    }
-  }
-  let changed = if let value = delta {
-    let magnitude = if value < 0.0 { -value } else { value }
-    var pass = magnitude >= floor
-    if let percent = delta_percent {
-      let percent_magnitude = if percent < 0.0 { -percent } else { percent }
-      if percent_magnitude < 10.0 { pass = false }
-    }
-    pass
-  } else { false }
-  var verdict = "insufficient-data"
-  if let value = delta {
-    if blocked {
-      verdict = "confounded"
-    } else if changed {
-      verdict = if value > 0.0 { "regressed" } else { "improved" }
-    } else {
-      verdict = "unchanged"
-    }
-  }
-  JudgeResult(delta:, deltaPercent: delta_percent, verdict:)
-}
-
 proc iso_time(ms: Int) -> Result[Str, Error] {
   let base = time.format_ms(ms, "%Y-%m-%dT%H:%M:%S", utc: true)?
   let calendar = time.to_calendar_ms(ms, utc: true)?
@@ -796,13 +764,13 @@ export proc compare_route(db: SqliteDb, service_name: Str, deployment_id: Str, t
         if replaced_metric == item.spec.metric and other.metric in usable { replacement = other.metric }
       }
     }
-    let judged = judge(item.before, item.after, item.spec.floor, is_blocked)
+    let judged = comparison_application.judge(item.before, item.after, item.spec.floor, is_blocked)
     let result = MetricResult(metric: item.spec.metric, label: item.spec.label, unit: item.spec.unit, before: item.before, after: item.after, delta: judged.delta, deltaPercent: judged.deltaPercent, verdict: judged.verdict, supersededBy: replacement, reason: null, reasonCode: null, basis: null)
     if replacement == null { chosen_items += [result] } else { superseded_items += [result] }
   }
   var metrics: List[MetricResult] = [@chosen_items, @superseded_items]
   for item in application.workMetrics {
-    let judged = judge(item.before, item.after, item.floor, is_blocked)
+    let judged = comparison_application.judge(item.before, item.after, item.floor, is_blocked)
     metrics += [MetricResult(metric: item.metric, label: item.label, unit: item.unit, before: item.before, after: item.after, delta: judged.delta, deltaPercent: judged.deltaPercent, verdict: judged.verdict, supersededBy: null, reason: item.reason, reasonCode: item.reasonCode, basis: item.basis)]
   }
   var cgroup_used = false
