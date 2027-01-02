@@ -1,27 +1,7 @@
 use health
 
-# The incumbent fetch receives only in-memory responses.
-const ORACLE = r"""
-import {readFileSync} from 'node:fs';
-const cases = JSON.parse(readFileSync(process.argv[1], 'utf8'));
-process.argv[1] = './deploy/observer/runner-health.xsh';
-const {healthCheck} = await import('./deploy/observer/observer.mjs');
-const results = [];
-for (const c of cases) {
-  globalThis.fetch = async () => ({
-    status: c.response.status,
-    headers: new Headers(c.response.content_type === null ? {} : {'content-type': c.response.content_type}),
-    body: c.response.body === null ? null : new ReadableStream({start(controller) {
-      const bytes = new TextEncoder().encode(c.response.body);
-      const split = Math.floor(bytes.length / 2);
-      controller.enqueue(bytes.slice(0, split)); controller.enqueue(bytes.slice(split)); controller.close();
-    }})
-  });
-  results.push(await healthCheck('http://synthetic.invalid/health'));
-}
-console.log(JSON.stringify(results));
-"""
-
+# Expected results were recorded once from observer.mjs healthCheck under Node 26.13.1
+# before the Node implementation was deleted. No Node runs here.
 type Case = {response: health.Response, expected: Bool, supported: Bool}
 
 pure example(body: Str?, expected: Bool, status = 200, content_type: Str? = "application/json", supported = true) -> Case {
@@ -34,8 +14,7 @@ pure repeated(value: Str, count: Int) -> Str {
   result
 }
 
-test captured_health_matches_node { |ctx|
-  let root = test.temp_dir(ctx, name: "health")?
+test captured_health_matches_recorded_node_results {
   let valid = """{"service":"stats","status":"ok","checks":{}}"""
   let prefix = """{"service":"stats","status":"ok","checks":{"db":{"status":"ok","detail": """ + "\""
   let suffix = "\"}}}"
@@ -80,15 +59,11 @@ test captured_health_matches_node { |ctx|
     example(prefix + repeated("\\uD83D\\uDE00", 128) + suffix, true),
     example(prefix + repeated("\\uD83D\\uDE00", 129) + suffix, false),
   ]
-  let file = root / "cases.json"
-  file.write(json.encode(cases)?)
-  let node = run.capture --text --timeout=10s node --input-type=module -e $ORACLE $file
-  assert node.status.ok, node.stderr
-  let expected = json.decode(node.stdout)?.require(List[health.HealthResult])?
+  let expected = json.read(p"deploy/observer/tests/fixtures/health.json")?.require(List[health.HealthResult])?
   let observed = [health.interpret(case.response) for case in cases]
   assert observed.len() == cases.len() and expected.len() == cases.len()
   for index in range(cases.len()) {
-    assert expected[index].ok == cases[index].expected, f"Node case {index}"
+    assert expected[index].ok == cases[index].expected, f"recorded case {index}"
     if cases[index].supported {
       assert observed[index].ok == expected[index].ok, f"parity case {index}"
     } else {

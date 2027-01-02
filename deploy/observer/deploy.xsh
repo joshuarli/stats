@@ -1,0 +1,114 @@
+#!/usr/bin/env xsh
+##! Stage the observer release tree and deploy it through IaC.
+
+if args.len() != 0 {
+  eprint "usage: deploy/observer/deploy.xsh"
+  exit 2
+}
+
+let iac_root = env.get("IAC_ROOT") ?? ""
+var iac: Path = p""
+if iac_root != "" {
+  iac = fp"{iac_root}/bin/iac"
+} else {
+  let found = process.which("iac")
+  if found is Err(_) {
+    eprint "Set IAC_ROOT to an IaC checkout with bin/iac, or put iac on PATH."
+    exit 1
+  }
+  iac = found?
+}
+let iac_info = match iac.metadata() {
+  Ok(value) => value,
+  Err(_) => {
+    eprint "Set IAC_ROOT to an IaC checkout with bin/iac, or put iac on PATH."
+    exit 1
+  },
+}
+if iac_info.kind != "file" or !iac_info.executable {
+  eprint "Set IAC_ROOT to an IaC checkout with bin/iac, or put iac on PATH."
+  exit 1
+}
+
+let script = match process.script_path() {
+  Ok(value) => value,
+  Err(_) => {
+    eprint "cannot resolve deploy script path"
+    exit 1
+  },
+}
+let root = script.resolve()?.parent().parent().parent()
+
+let git_status = process.capture(process.command_argv("git", ["git", "-C", root.display(), "status", "--porcelain", "--untracked-files=no"], cwd: root, timeout: 15s))?
+if !git_status.status.ok {
+  eprint "git status failed"
+  exit 1
+}
+if !(git_status.stdout.utf8() ?? "").trim().is_empty() {
+  eprint "Commit tracked changes before deploying the observer."
+  exit 1
+}
+let revision_result = process.capture(process.command_argv("git", ["git", "-C", root.display(), "rev-parse", "HEAD"], cwd: root, timeout: 15s))?
+if !revision_result.status.ok {
+  eprint "git rev-parse failed"
+  exit 1
+}
+let source_commit = (revision_result.stdout.utf8() ?? "").trim()
+if source_commit == "" {
+  eprint "git rev-parse failed"
+  exit 1
+}
+
+let temp_root = root / ".work/tmp"
+temp_root.mkdir()?
+let stage_scope = fs.tempdir_in(temp_root)?
+defer { let _ = stage_scope.close() }
+let stage = stage_scope.host_path()?
+let tree = stage / "tree"
+tree.mkdir()?
+let artifact = stage / "artifact"
+
+proc cleanup_signal(stage: Path, root: Path, signal: Str) [fs, process, error] {
+  let stage_text = stage.display()
+  let root_text = root.display()
+  if stage_text != "" and stage_text != root_text and stage_text.starts_with(root_text + "/") {
+    let _ = stage.remove()
+  }
+  process.set_signal_action(signal, "default")
+  process.kill(process.current_pid()?, signal)
+  Ok(())
+}
+on SIGHUP [fs, process, error] { cleanup_signal(stage, temp_root, "HUP")? }
+on SIGINT [fs, process, error] { cleanup_signal(stage, temp_root, "INT")? }
+on SIGTERM [fs, process, error] { cleanup_signal(stage, temp_root, "TERM")? }
+
+let source_dir = root / "deploy/observer"
+for entry in fs.children(source_dir)? {
+  if entry.kind != "file" or !entry.name.ends_with(".xsh") { continue }
+  entry.path.copy(to: tree / entry.name)
+  (tree / entry.name).chmod(if entry.name == "observer.xsh" { 0o755 } else { 0o644 })
+}
+let statsctl_dir = root / "packages/xsh-statsctl"
+for name in ["check_hosts.xsh", "service_check.xsh", "service_incident.xsh", "services.xsh", "display.xsh"] {
+  let source = statsctl_dir / name
+  source.copy(to: tree / name)
+  (tree / name).chmod(0o644)
+}
+(source_dir / "stuff-content.json").copy(to: tree / "stuff-content.json")
+(tree / "stuff-content.json").chmod(0o644)
+(tree / "REVISION").write(source_commit + "\n", mode: 0o644)
+tree.chmod(0o755)
+
+let package_status = process.run(process.command_argv(iac,
+  [iac.display(), "package", "stats:observer", "--tree", tree.display(), "--out", artifact.display(),
+   "--revision", source_commit, "--executable", "observer.xsh"], cwd: root))?
+if !package_status.ok {
+  if package_status.exited() { exit package_status.exit_code()? }
+  exit 1
+}
+let deploy_status = process.run(process.command_argv(iac,
+  [iac.display(), "deploy", "stats:observer", "--artifact", artifact.display(), "--yes"], cwd: root))?
+if !deploy_status.ok {
+  if deploy_status.exited() { exit deploy_status.exit_code()? }
+  exit 1
+}

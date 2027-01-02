@@ -1,37 +1,8 @@
 use content
 use targets
 
-# Actual incumbent makes requests only to this private synthetic loopback server.
-const ORACLE = r"""
-import {readFileSync} from 'node:fs';
-import {createServer} from 'node:http';
-const cases = JSON.parse(readFileSync(process.argv[1], 'utf8'));
-process.argv[1] = './deploy/observer/runner-health.xsh';
-const {contentCheck} = await import('./deploy/observer/observer.mjs');
-const server = createServer((req, res) => {
-  const c = cases[Number(req.url.slice(1))];
-  const headers = {};
-  if (c.length !== null) headers['content-length'] = String(c.length);
-  if (c.etag !== null) headers.etag = c.etag;
-  res.writeHead(c.status, headers);
-  for (const chunk of c.chunks) res.write(Buffer.from(chunk));
-  if (c.abort) { res.flushHeaders(); setTimeout(() => res.destroy(), 60); }
-  else res.end();
-});
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const results = [];
-try {
-  for (let i = 0; i < cases.length; i++) {
-    const c = cases[i];
-    const target = {name:'test', path:'direct', url:`http://origin.test:${server.address().port}/${i}`, resolve:'127.0.0.1'};
-    if (c.digest !== null) target.sha256 = c.digest;
-    const r = await contentCheck(target, 2000);
-    results.push({ok:r.ok, status:r.status, bytes:r.bytes, sha256:r.sha256 ?? null, complete:r.complete ?? null, digestOk:r.digestOk ?? null, etag:r.etag ?? null, error:r.error ?? null});
-  }
-} finally { await new Promise(resolve => server.close(resolve)); }
-console.log(JSON.stringify(results));
-"""
-
+# Expected results were recorded once from observer.mjs contentCheck under Node 26.13.1
+# before the Node implementation was deleted. No Node runs here.
 type Case = {status: Int, chunks: List[List[Int]], length: Int?, etag: Str?, digest: Str?, abort: Bool}
 
 pure captured(item: Case) -> Result[content.Response, Error] {
@@ -41,7 +12,7 @@ pure captured(item: Case) -> Result[content.Response, Error] {
   Ok(content.Response(status: item.status, chunks:, content_length: item.length, response_complete: !item.abort, completion: if item.abort { .Aborted } else { .End }, error: null, etag: item.etag))
 }
 
-test content_matches_actual_node_on_private_loopback { |ctx|
+test captured_content_matches_recorded_node_results { |ctx|
   let root = test.temp_dir(ctx, name: "content")?
   let empty_digest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   let abc_digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -55,18 +26,14 @@ test content_matches_actual_node_on_private_loopback { |ctx|
     Case(status: 200, chunks: [[97, 98, 99]], length: 20, etag: "\"partial\"", digest: abc_digest, abort: true),
     Case(status: 503, chunks: [[0, 255]], length: 10, etag: null, digest: null, abort: true),
   ]
-  let file = root / "cases.json"
-  file.write(json.encode(cases)?)
-  let node = run.capture --text --timeout=10s node --input-type=module -e $ORACLE $file
-  assert node.status.ok, node.stderr
-  let reference = json.decode(node.stdout)?.require(List[content.ContentResult])?
+  let reference = json.read(p"deploy/observer/tests/fixtures/content.json")?.require(List[content.ContentResult])?
   let target = targets.parse_content(r"""[{"name":"test","url":"http://origin.test","path":"direct","resolve":"127.0.0.1"}]""")?[0]
   assert reference.len() == cases.len()
   for i in range(cases.len()) {
     let item = cases[i]
     let typed = targets.ContentTarget(name: target.name, url: target.url, path: target.path, resolve: target.resolve, sha256: item.digest, intervalS: target.intervalS)
     let actual = content.interpret(typed, captured(item)?)?
-    assert actual == reference[i], f"Node parity case {i}"
+    assert actual == reference[i], f"recorded parity case {i}"
   }
   assert reference[0].ok and reference[1].ok and reference[2].ok
   assert !reference[3].ok and !reference[4].ok and reference[5].error == "aborted" and reference[6].error == "aborted"

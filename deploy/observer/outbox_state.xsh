@@ -169,3 +169,20 @@ export proc flush(dir: Path, outcomes: List[DeliveryOutcome], at: Str) -> Result
   }
   Ok(true)
 }
+
+## Record the outcome of one delivery attempt for the first pending runner alert.
+## A failed attempt leaves the record pending; a success appends its receipt.
+export proc complete(dir: Path, succeeded: Bool, at: Str) -> Result[Bool, Error] {
+  guard dir.exists(follow_symlinks: false) and dir.is_dir() else { fail "invalid outbox directory" }
+  let lock = fs.lock(dir)?
+  defer fs.unlock(lock)
+  let state = read_state(dir)?
+  if state.snapshot.pending.is_empty() { return Ok(true) }
+  if !succeeded { return Ok(false) }
+  let alert = state.snapshot.pending[0]
+  let receipt = DeliveryRecord(id: alert.id, at: at)
+  validate_delivery(receipt)
+  fail "too many records" if state.receipt_count >= 10000
+  append(dir, "runner-delivered.jsonl", json.encode(receipt)? + "\n")
+  Ok(true)
+}

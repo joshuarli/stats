@@ -1,0 +1,375 @@
+{
+  "observations": [
+    {
+      "state": "ok"
+    },
+    {
+      "state": "incident",
+      "reason": "synthetic",
+      "operations": [
+        {
+          "operation": "one",
+          "state": "failing",
+          "current": {
+            "events": 2,
+            "share": 0.5
+          }
+        },
+        {
+          "operation": "three",
+          "state": "cancelling"
+        }
+      ],
+      "silent": [
+        {
+          "id": "s1",
+          "silentMs": 12
+        }
+      ],
+      "coverage": {
+        "state": "insufficient",
+        "reason": "synthetic",
+        "expected": 2,
+        "basis": "declared",
+        "missing": {
+          "count": 1,
+          "producers": []
+        }
+      }
+    },
+    {
+      "state": "incident",
+      "reason": null,
+      "silent": null,
+      "coverage": null
+    },
+    {
+      "state": "unknown"
+    },
+    {
+      "state": null
+    },
+    {
+      "state": null
+    },
+    {
+      "state": null
+    },
+    {
+      "state": null
+    },
+    {
+      "state": null
+    },
+    {
+      "state": null
+    },
+    {
+      "state": null
+    },
+    {
+      "state": null
+    },
+    {
+      "state": "incident",
+      "reason": "present",
+      "operations": [
+        {
+          "operation": "full",
+          "state": "failing",
+          "reason": "diagnostic",
+          "source": "frames",
+          "current": {
+            "events": 4,
+            "failed": 2,
+            "cancelled": 0,
+            "share": 0.5,
+            "cancelledShare": 0,
+            "fromMs": 1,
+            "toMs": 2
+          },
+          "baseline": null,
+          "threshold": 0.25,
+          "sinceOnset": null,
+          "cancellationRise": false,
+          "cancellationBaseline": null,
+          "cancellationThreshold": null
+        }
+      ],
+      "silent": [
+        {
+          "id": "sample",
+          "startedAtMs": 1,
+          "lastReportedMs": 2,
+          "silentMs": 3
+        }
+      ],
+      "coverage": {
+        "state": "sufficient",
+        "reason": "sample",
+        "fromMs": 1,
+        "toMs": 2,
+        "expected": null,
+        "basis": null,
+        "reported": 1,
+        "unframed": 0,
+        "missing": {
+          "count": 0,
+          "unidentified": 0,
+          "producers": []
+        }
+      }
+    },
+    {
+      "state": "silent"
+    },
+    {
+      "state": "insufficient-coverage"
+    },
+    {
+      "state": "cancelling"
+    },
+    {
+      "state": "incident"
+    },
+    {
+      "state": "stopped"
+    },
+    {
+      "state": "cancelling"
+    },
+    {
+      "state": "idle"
+    },
+    {
+      "state": "ok"
+    }
+  ],
+  "calls": [
+    {
+      "condition": "incident:stuff",
+      "failed": false
+    },
+    {
+      "condition": "silent:stuff",
+      "failed": false
+    },
+    {
+      "condition": "coverage:stuff",
+      "failed": false
+    },
+    {
+      "condition": "cancelling:stuff",
+      "failed": false
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": true
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": true
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": true
+    },
+    {
+      "condition": "silent:stuff",
+      "failed": true
+    },
+    {
+      "condition": "coverage:stuff",
+      "failed": true
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": false
+    },
+    {
+      "condition": "silent:stuff",
+      "failed": false
+    },
+    {
+      "condition": "coverage:stuff",
+      "failed": false
+    },
+    {
+      "condition": "cancelling:stuff",
+      "failed": true
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": true
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": false
+    },
+    {
+      "condition": "silent:stuff",
+      "failed": false
+    },
+    {
+      "condition": "coverage:stuff",
+      "failed": false
+    },
+    {
+      "condition": "cancelling:stuff",
+      "failed": false
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": false
+    },
+    {
+      "condition": "silent:stuff",
+      "failed": false
+    },
+    {
+      "condition": "coverage:stuff",
+      "failed": false
+    },
+    {
+      "condition": "cancelling:stuff",
+      "failed": true
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": false
+    },
+    {
+      "condition": "silent:stuff",
+      "failed": false
+    },
+    {
+      "condition": "coverage:stuff",
+      "failed": false
+    },
+    {
+      "condition": "cancelling:stuff",
+      "failed": false
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": false
+    },
+    {
+      "condition": "silent:stuff",
+      "failed": false
+    },
+    {
+      "condition": "coverage:stuff",
+      "failed": false
+    },
+    {
+      "condition": "cancelling:stuff",
+      "failed": false
+    }
+  ],
+  "emitted": [
+    {
+      "condition": "incident:stuff",
+      "failed": true
+    },
+    {
+      "condition": "silent:stuff",
+      "failed": true
+    },
+    {
+      "condition": "coverage:stuff",
+      "failed": true
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": false
+    },
+    {
+      "condition": "silent:stuff",
+      "failed": false
+    },
+    {
+      "condition": "coverage:stuff",
+      "failed": false
+    },
+    {
+      "condition": "cancelling:stuff",
+      "failed": true
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": true
+    },
+    {
+      "condition": "incident:stuff",
+      "failed": false
+    },
+    {
+      "condition": "cancelling:stuff",
+      "failed": false
+    },
+    {
+      "condition": "cancelling:stuff",
+      "failed": true
+    },
+    {
+      "condition": "cancelling:stuff",
+      "failed": false
+    }
+  ],
+  "services": [
+    {
+      "ok": true,
+      "names": []
+    },
+    {
+      "ok": true,
+      "names": [
+        "a"
+      ]
+    },
+    {
+      "ok": true,
+      "names": [
+        "stuff",
+        "tansu"
+      ]
+    },
+    {
+      "ok": false,
+      "names": []
+    },
+    {
+      "ok": false,
+      "names": []
+    },
+    {
+      "ok": false,
+      "names": []
+    },
+    {
+      "ok": true,
+      "names": [
+        "a-"
+      ]
+    },
+    {
+      "ok": false,
+      "names": []
+    },
+    {
+      "ok": true,
+      "names": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    {
+      "ok": false,
+      "names": []
+    },
+    {
+      "ok": false,
+      "names": []
+    }
+  ]
+}

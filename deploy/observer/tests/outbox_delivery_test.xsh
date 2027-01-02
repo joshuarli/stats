@@ -3,24 +3,8 @@ use outbox_state as outbox
 const A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 const B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 const DATE = "2024-01-01T00:00:00.123Z"
-const NODE = r"""
-import { Outbox } from './deploy/observer/observer.mjs';
-const dir = process.argv[1];
-const results = [true, false];
-const original = globalThis.fetch;
-let unexpected = false;
-globalThis.fetch = async url => {
-  if (url !== 'http://127.0.0.1:1') { unexpected = true; throw new Error('unexpected fixture destination'); }
-  return {ok:results.shift(), body:null};
-};
-try {
-const box = new Outbox(dir, 'http://127.0.0.1:1');
-const ok = await box.flush();
-if (unexpected) throw new Error('unexpected fixture destination');
-const fresh = new Outbox(dir);
-console.log(JSON.stringify({ok,open:[...fresh.open],pending:fresh.pending.map(({id,at,condition,transition})=>({id,at,condition,transition}))}));
-} finally { globalThis.fetch = original; }
-"""
+# Expected flush result and receipt were recorded once from observer.mjs
+# Outbox under Node 26.13.1 before the Node implementation was deleted.
 type Pending = {id: Str, at: Str, condition: Str, transition: Str}
 type ResultSnapshot = {ok: Bool, open: List[Str], pending: List[Pending]}
 type Receipt = {id: Str, at: Str}
@@ -32,26 +16,20 @@ cli main(dir: Path) {
 }
 """
 
-test receipt_restart_and_node_parity [fs, process, env, net, time, error] { |ctx|
+test receipt_restart_and_recorded_parity [fs, process, env, net, time, error] { |ctx|
   let root = test.temp_dir(ctx, name: "delivery")?
-  let node_dir = root / "node"
   let local = root / "local"
-  node_dir.mkdir()
   local.mkdir()
-  for dir in [node_dir, local] {
-    outbox.transition(dir, "smolrunners", true, true, DATE, A)
-    outbox.transition(dir, "smolrunners-worker", true, true, DATE, B)
-  }
-  let node = process.which("node")?
-  let expected = process.capture(process.command_argv(node, [node, p"--input-type=module", p"-e", fp"{NODE}", node_dir], env: {PATH: e"PATH"}, env_clear: true, timeout: 10s))?
-  assert expected.status.ok
-  let reference = json.decode(expected.stdout as Str)?.require(ResultSnapshot)?
-  let receipt = json.decode((node_dir / "runner-delivered.jsonl").read_text()?)?.require_exact(Receipt)?
+  outbox.transition(local, "smolrunners", true, true, DATE, A)
+  outbox.transition(local, "smolrunners-worker", true, true, DATE, B)
+  let fixture = json.read(p"deploy/observer/tests/fixtures/outbox_delivery.json")?.require(Map[Any])?
+  let reference = ResultSnapshot(ok: fixture.get("ok")?.require(Bool)?, open: fixture.get("open")?.require(List[Str])?, pending: fixture.get("pending")?.require(List[Pending])?)
+  let receipt = fixture.get("receipt")?.require(Receipt)?
   let ok = outbox.flush(local, [.Success, .Failure], receipt.at)?
   let snapshot = outbox.reconstruct(local)?
   assert ok == reference.ok and snapshot.open == reference.open
   assert json.encode(snapshot.pending)? == json.encode(reference.pending)?
-  assert json.decode((local / "runner-delivered.jsonl").read_text()?)? == json.decode((node_dir / "runner-delivered.jsonl").read_text()?)?
+  assert json.decode((local / "runner-delivered.jsonl").read_text()?)? == json.decode(json.encode(receipt)?)?
   assert outbox.flush(local, [.Success], DATE)?
   assert outbox.reconstruct(local)?.pending.is_empty()
   let prior = (local / "runner-delivered.jsonl").read_text()?

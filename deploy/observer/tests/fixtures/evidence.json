@@ -1,0 +1,13 @@
+{
+  "rotate": {
+    "content-20240101T000000123Z.jsonl": "{\"at\":\"2024-01-01T00:00:00.123Z\",\"checkpoint\":{\"rotatedTo\":\"content-20240101T000000123Z.jsonl\",\"bytes\":307,\"sha256\":\"7a5348b2d3337581c883a8efac2f054cad455d7320f3aa1de8278523e9505f15\"}}\n{\"index\":22,\"pad\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}\n",
+    "content-20240101T000000123Z0.jsonl": "{\"at\":\"2024-01-01T00:00:00.123Z\",\"checkpoint\":{\"rotatedTo\":\"content-20240101T000000123Z.jsonl\",\"bytes\":363,\"sha256\":\"78b3740f1d5eb58ae0fb3aeb871dc61392d429d766479894b10359fd7bf81313\"}}\n{\"index\":3,\"pad\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}\n",
+    "content-20240101T000000123Z00.jsonl": "{\"at\":\"2024-01-01T00:00:00.123Z\",\"checkpoint\":{\"rotatedTo\":\"content-20240101T000000123Z0.jsonl\",\"bytes\":306,\"sha256\":\"a4e05d6ec0016872397b31028e2d599074e27e7636c475b642094bf28cdc2926\"}}\n{\"index\":4,\"pad\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}\n",
+    "content.jsonl": "{\"at\":\"2024-01-01T00:00:00.123Z\",\"checkpoint\":{\"rotatedTo\":\"content-20240101T000000123Z.jsonl\",\"bytes\":307,\"sha256\":\"111f51773771b80591ac0a1062cf2d3cb4a0b237c25bcdd2567b2b77bf41a06f\"}}\n{\"index\":23,\"pad\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}\n"
+  },
+  "relative": {
+    "content-20240101T000000123Z.jsonl": "{\"at\":\"2024-01-01T00:00:00.123Z\",\"checkpoint\":{\"rotatedTo\":\"ntent-20240101T000000123Z.jsonl\",\"bytes\":304,\"sha256\":\"5d60f973bacccf92caf510609890f47a05b4c5203b5c072e56a37a72f653eb78\"}}\n{\"index\":6,\"pad\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}\n",
+    "content.jsonl": "{\"at\":\"2024-01-01T00:00:00.123Z\",\"checkpoint\":{\"rotatedTo\":\"ntent-20240101T000000123Z.jsonl\",\"bytes\":304,\"sha256\":\"75e63dce7d5c620356acb7ee218f9d1389e3248300c4eacf32c49b7bc4ce827e\"}}\n{\"index\":7,\"pad\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}\n"
+  },
+  "unordered_node": "{\"z\":1,\"a\":2}\n"
+}

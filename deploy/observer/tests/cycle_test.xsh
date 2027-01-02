@@ -15,45 +15,8 @@ const FIXTURE = r"""[
 # Uses the actual exported append, outbox and incident routines. The private
 # main-loop closure is reproduced only as the reference driver, not as an oracle
 # substitute for those routines. No observer loop or network client is started.
-const NODE = r"""
-import {readFileSync, writeFileSync, existsSync} from 'node:fs';
-import {resolve} from 'node:path';
-const dir = process.argv[1], input = process.argv[2];
-const {appendRotating, appendDurable, EvidenceExhausted, Outbox, recordIncident, incidentCheck} = await import('./deploy/observer/observer.mjs');
-writeFileSync(resolve(dir, 'statsctl.mjs'), `import {readFileSync} from 'node:fs';
-export async function main(args, {io}) { io.stdout(readFileSync(new URL('./current.json', import.meta.url), 'utf8')); return 0; }`);
-const phases = JSON.parse(readFileSync(input, 'utf8'));
-const box = new Outbox(dir, undefined);
-let exhausted = false;
-function record(value, reserveBytes) {
-  try { appendRotating(resolve(dir, 'evidence.jsonl'), {at:new Date().toISOString(), ...value}, {reserveBytes}); exhausted = false; }
-  catch (e) {
-    if (!(e instanceof EvidenceExhausted)) throw e;
-    if (!exhausted) appendDurable(resolve(dir, 'exhaustion.jsonl'), {at:new Date().toISOString(), condition:'evidence', ok:false, exhausted:e.message});
-    exhausted = true;
-  }
-}
-function rows(name) {
-  const p = resolve(dir, name);
-  return existsSync(p) ? readFileSync(p, 'utf8').trim().split('\n').filter(Boolean).map(line => { const {at, ...rest} = JSON.parse(line); return rest; }) : [];
-}
-const snapshots = [];
-for (const phase of phases) {
-  box.transition('evidence-space', phase.low);
-  for (const c of phase.checks) {
-    record({condition:c.condition, ok:c.ok, ...(c.has_result ? {result:c.result} : {}), ...(c.runner ?? {})}, phase.reserve);
-    box.transition(c.condition, !c.ok);
-  }
-  for (const i of phase.incidents) {
-    writeFileSync(resolve(dir, 'current.json'), JSON.stringify(i.envelope));
-    const result = await incidentCheck(resolve(dir, 'statsctl'), i.service);
-    record({condition:`incident:${i.service}`, ...result}, phase.reserve);
-    recordIncident(box, i.service, result.state);
-  }
-  snapshots.push({exhausted, evidence:rows('evidence.jsonl'), exhaustion:rows('exhaustion.jsonl'), alerts:rows('alerts.jsonl')});
-}
-console.log(JSON.stringify(snapshots));
-"""
+# Expected snapshots were recorded once from observer.mjs and cycle semantics under
+# Node 26.13.1 before the Node implementation was deleted. No Node runs here.
 
 type RunnerInput = {verified: Bool?, disconnected: List[Str]?, pending: Int?, active: Int?, capacity: Int?, reason: cycle.RunnerReason?}
 type CheckInput = {condition: Str, ok: Bool, has_result: Bool, result: Any?, runner: RunnerInput?}
@@ -77,20 +40,13 @@ proc check(condition: Str, ok: Bool) -> cycle.CapturedCheck {
   cycle.CapturedCheck(condition:, result: cycle.CheckResult(ok:, wire: {ok}))
 }
 
-test ordinary_rounds_match_node [fs, process, env, time, net, error] { |ctx|
+test ordinary_rounds_match_recorded_node [fs, process, env, time, net, error] { |ctx|
   let _ = module.load(p"deploy/observer/evidence.xsh")?
   let _ = module.load(p"deploy/observer/incident.xsh")?
   let root = test.temp_dir(ctx, name: "cycle-parity")?
-  let node_dir = root / "node"
   let actual_dir = root / "actual"
-  node_dir.mkdir()
   actual_dir.mkdir()
-  let input = root / "fixture.json"
-  input.write(FIXTURE)
-  let node = process.which("node")?
-  let reference = process.capture(process.command_argv(node, [node, p"--input-type=module", p"-e", fp"{NODE}", node_dir, input], env: {PATH: e"PATH"}, env_clear: true, timeout: 15s))?
-  assert reference.status.ok
-  let expected = json.decode(reference.stdout as Str)?.require(List[Any])?
+  let expected = json.read(p"deploy/observer/tests/fixtures/cycle.json")?.require(List[Any])?
   let phases = json.decode(FIXTURE)?.require(List[Phase])?
   var state = cycle.State(false)
   var snapshots: List[Any] = []

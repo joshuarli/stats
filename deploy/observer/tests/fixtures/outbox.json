@@ -1,0 +1,263 @@
+[
+  {
+    "ok": true,
+    "open": [
+      "smolrunners-worker",
+      "health"
+    ],
+    "pending": [
+      {
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "at": "2024-01-01T00:00:00.123Z",
+        "condition": "smolrunners",
+        "transition": "open"
+      },
+      {
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "at": "2024-01-01T00:00:00.123Z",
+        "condition": "smolrunners",
+        "transition": "open"
+      },
+      {
+        "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "at": "2024-01-01T00:00:00.123Z",
+        "condition": "smolrunners",
+        "transition": "resolve"
+      },
+      {
+        "id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+        "at": "2024-01-01T00:00:00.123Z",
+        "condition": "smolrunners-worker",
+        "transition": "open"
+      }
+    ]
+  },
+  {
+    "ok": true,
+    "open": [
+      "smolrunners-worker",
+      "health"
+    ],
+    "pending": [
+      {
+        "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "at": "2024-01-01T00:00:00.123Z",
+        "condition": "smolrunners",
+        "transition": "resolve"
+      },
+      {
+        "id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+        "at": "2024-01-01T00:00:00.123Z",
+        "condition": "smolrunners-worker",
+        "transition": "open"
+      }
+    ]
+  },
+  {
+    "ok": true,
+    "open": [
+      "smolrunners-worker",
+      "health"
+    ],
+    "pending": [
+      {
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "at": "2024-01-01T00:00:00.123Z",
+        "condition": "smolrunners",
+        "transition": "open"
+      },
+      {
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "at": "2024-01-01T00:00:00.123Z",
+        "condition": "smolrunners",
+        "transition": "open"
+      }
+    ]
+  },
+  {
+    "ok": true,
+    "open": [
+      "smolrunners"
+    ],
+    "pending": [
+      {
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "at": "2024-01-01T00:00:00.123Z",
+        "condition": "smolrunners",
+        "transition": "open"
+      }
+    ]
+  },
+  {
+    "ok": true,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": true,
+    "open": [
+      "smolrunners"
+    ],
+    "pending": [
+      {
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "at": "2024-02-29T23:59:59.999Z",
+        "condition": "smolrunners",
+        "transition": "open"
+      }
+    ]
+  },
+  {
+    "ok": false,
+    "open": [],
+    "pending": []
+  },
+  {
+    "ok": true,
+    "open": [
+      "smolrunners"
+    ],
+    "pending": [
+      {
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "at": "2024-01-01T01:00:00+01:00",
+        "condition": "smolrunners",
+        "transition": "open"
+      }
+    ]
+  },
+  {
+    "ok": true,
+    "open": [
+      "smolrunners"
+    ],
+    "pending": [
+      {
+        "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "at": "2024-02-30T00:00:00.000Z",
+        "condition": "smolrunners",
+        "transition": "open"
+      }
+    ]
+  },
+  {
+    "ok": true,
+    "open": [
+      "health"
+    ],
+    "pending": []
+  },
+  {
+    "ok": true,
+    "open": [
+      "health"
+    ],
+    "pending": []
+  },
+  {
+    "ok": true,
+    "open": [
+      "health"
+    ],
+    "pending": []
+  },
+  {
+    "ok": true,
+    "open": [
+      "health"
+    ],
+    "pending": []
+  },
+  {
+    "ok": true,
+    "open": [
+      "health"
+    ],
+    "pending": []
+  },
+  {
+    "ok": true,
+    "open": [],
+    "pending": []
+  }
+]

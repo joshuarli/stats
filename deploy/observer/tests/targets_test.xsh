@@ -1,29 +1,8 @@
 use incident
 use targets
 
-const ORACLE = r"""
-import {deepStrictEqual} from 'node:assert';
-import {readFileSync} from 'node:fs';
-const cases = JSON.parse(readFileSync(process.argv[1], 'utf8'));
-process.argv[1] = './deploy/observer/runner-health.xsh';
-const {parseServices, parseTargets, parseContentTargets} = await import('./deploy/observer/observer.mjs');
-const out = cases.map(({kind, present, value}) => {
-  try {
-    const input = present ? value : undefined;
-    let parsed;
-    if (kind === 'service') parsed = parseServices(input);
-    else if (kind === 'http') parsed = parseTargets(input, 'http').map(([name, url]) => ({name, url}));
-    else if (kind === 'tcp') parsed = parseTargets(input, 'tcp').map(([name, {host, port}]) => ({name, host, port}));
-    else parsed = parseContentTargets(input).map(({name, url, path, resolve, sha256 = null, intervalS = null}) => ({name, url, path, resolve, sha256, intervalS}));
-    return {ok: true, value: parsed};
-  } catch { return {ok: false, value: null}; }
-});
-const actual = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-deepStrictEqual(actual.length, out.length);
-for (let i = 0; i < out.length - 1; i++) deepStrictEqual(actual[i], out[i], 'target case ' + i);
-console.log(JSON.stringify(out));
-"""
-
+# Expected parse outcomes were recorded once from observer.mjs under Node 26.13.1
+# before the Node implementation was deleted. No Node runs here.
 type Case = {kind: Str, present: Bool, value: Any?}
 type Outcome = {ok: Bool, value: Any?}
 proc parse(item: Case) -> Result[Any?, Error] {
@@ -81,18 +60,14 @@ test target_configuration_matches_node_offline {
     cases += [Case(kind: "content", present: true, value: p"deploy/observer/stuff-content.json".read_text()?)]
     cases += [Case(kind: "http", present: true, value: "a=https://example.test/a^b")]
     root.write(p"cases.json", json.encode(cases)?)
-    let dir = root.host_path()?
     let observed = [if let Ok(value) = parse(item) {
       Outcome(ok: true, value:)
     } else {
       Outcome(ok: false, value: null)
     } for item in cases]
-    # Both integral and fractional intervals are JavaScript numbers in the observer.
-    root.write(p"actual.json", json.encode(observed)?)
-    let expected = run.capture --text --timeout=10s node --input-type=module -e $ORACLE (dir / "cases.json") (dir / "actual.json")
-    assert expected.status.ok, expected.stderr
-    let control = json.decode(expected.stdout)?.require(List[Outcome])?
+    let control = json.read(p"deploy/observer/tests/fixtures/targets.json")?.require(List[Outcome])?
     assert observed.len() == cases.len() and control.len() == cases.len()
+    assert observed[..cases.len() - 1] == control[..cases.len() - 1]
     # Node accepts the final caret path. XSH rejects it until URL normalization agrees.
     assert control[-1].ok and !observed[-1].ok
     assert observed[0].ok and observed[1].ok and !observed[2].ok
