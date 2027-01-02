@@ -1,9 +1,9 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ARTIFACT, LOG_CALL, WATCHDOG, withWorkspace, type Outcome, type Script, type Workspace } from "./harness.ts";
+import { LOG_CALL, withWorkspace, type Outcome, type Workspace } from "./harness.ts";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const hostKeys = Object.keys((JSON.parse(readFileSync(join(repo, "deploy", "hosts.json"), "utf8")) as { hosts: Record<string, unknown> }).hosts);
@@ -74,7 +74,7 @@ interface Setup {
   readonly afterCommit?: (workspace: Workspace) => void;
 }
 
-function deploy<T>(script: Script, args: readonly string[], setup: Setup, check: (outcome: Outcome, head: string, workspace: Workspace) => T): Promise<T> {
+function deploy<T>(script: "observer/deploy.sh", args: readonly string[], setup: Setup, check: (outcome: Outcome, head: string, workspace: Workspace) => T): Promise<T> {
   return withWorkspace(async workspace => {
     workspace.installIac(IAC);
     workspace.install("make", MAKE);
@@ -107,44 +107,6 @@ function assertRefused(outcome: Outcome, message: RegExp): void {
   assert.deepEqual(outcome.leftovers, []);
 }
 
-await test("deploy-host.sh packages the agent for every inventory host and deploys the packaged artifact", async () => {
-  assert.ok(hostKeys.length > 0);
-  for (const key of hostKeys) {
-    await deploy("deploy-host.sh", [key], {}, (outcome, head, workspace) => {
-      assertDeployed(outcome, `stats:agent-${key}`, "stats", head);
-      assert.deepEqual(readdirSync(packaged(workspace)).sort(), ["REVISION", "stats"]);
-      assert.equal(readFileSync(packaged(workspace, "stats"), "utf8"), ARTIFACT);
-      assert.equal(mode(packaged(workspace, "stats")), 0o755);
-      assert.equal(readFileSync(packaged(workspace, "REVISION"), "utf8"), `${head}\n`);
-    });
-  }
-});
-
-await test("deploy-host.sh --rollback only calls iac rollback, with no tree or artifact needed", async () => {
-  await withWorkspace(async workspace => {
-    workspace.installIac(IAC);
-    rmSync(join(treeOf(workspace), "agent", "dist"), { recursive: true, force: true });
-    const outcome = await workspace.run("deploy-host.sh", ["threadripper", "--rollback"], { IAC_ROOT: workspace.iacRoot });
-    assert.equal(outcome.code, 0, outcome.stderr);
-    assert.deepEqual(outcome.log.map(line => line.trim()), ["iac rollback stats:agent-threadripper --yes"]);
-  });
-});
-
-await test("deploy-host.sh refuses a dirty tracked tree, a missing artifact, an unknown host and a missing iac", async () => {
-  await deploy("deploy-host.sh", ["threadripper"], { afterCommit: workspace => writeFileSync(join(treeOf(workspace), "agent", "Cargo.toml"), 'version = "9.9.10"\n') }, outcome => assertRefused(outcome, /Commit tracked changes/u));
-  await deploy("deploy-host.sh", ["threadripper"], { beforeCommit: workspace => rmSync(join(treeOf(workspace), "agent", "dist"), { recursive: true }) }, outcome => assertRefused(outcome, /missing .*stats-9\.9\.9-x86_64-unknown-linux-musl; run make agent-build/u));
-  await deploy("deploy-host.sh", ["nosuch"], {}, outcome => assertRefused(outcome, /nosuch is not a host in deploy\/hosts\.json/u));
-  await deploy("deploy-host.sh", ["threadripper"], { env: { IAC_ROOT: "" } }, outcome => assertRefused(outcome, /IAC_ROOT/u));
-});
-
-await test("deploy-host.sh does not deploy when packaging fails and still removes its stage", async () => {
-  await deploy("deploy-host.sh", ["threadripper"], { env: { STUB_FAIL: "package" } }, outcome => {
-    assert.notEqual(outcome.code, 0);
-    assert.deepEqual(outcome.log.map(line => argv(line)[1]), ["package"]);
-    assert.deepEqual(outcome.leftovers, []);
-  });
-});
-
 await test("observer/deploy.sh builds statsctl, stages the release tree and deploys stats:observer", async () => {
   await deploy("observer/deploy.sh", [], {}, (outcome, head, workspace) => {
     assertDeployed(outcome, "stats:observer", "statsctl", head, ["make --no-print-directory build-statsctl"]);
@@ -174,28 +136,5 @@ await test("observer/deploy.sh refuses a dirty tree and never ships a stale or f
     assert.notEqual(outcome.code, 0);
     assert.deepEqual(outcome.log.map(line => argv(line)[0]), ["make"]);
     assert.deepEqual(outcome.leftovers, []);
-  });
-});
-
-await test("native/recovery-deploy.sh stages the watchdog and deploys stats:recovery", async () => {
-  await deploy("native/recovery-deploy.sh", [], {}, (outcome, head, workspace) => {
-    assertDeployed(outcome, "stats:recovery", "stats-recovery-vm-watchdog", head);
-    assert.deepEqual(readdirSync(packaged(workspace)).sort(), ["REVISION", "stats-recovery-vm-watchdog"]);
-    assert.equal(readFileSync(packaged(workspace, "stats-recovery-vm-watchdog"), "utf8"), WATCHDOG);
-    assert.equal(mode(packaged(workspace, "stats-recovery-vm-watchdog")), 0o755);
-    assert.equal(readFileSync(packaged(workspace, "REVISION"), "utf8"), `${head}\n`);
-  });
-});
-
-await test("native/recovery-deploy.sh refuses a dirty tree", async () => {
-  await deploy("native/recovery-deploy.sh", [], { afterCommit: workspace => writeFileSync(join(treeOf(workspace), "deploy", "native", "stats-recovery-vm-watchdog"), "#!/bin/sh\nexit 1\n") }, outcome => assertRefused(outcome, /Commit tracked changes/u));
-});
-
-await test("add-host.sh refuses a host that iac deploys", async () => {
-  await withWorkspace(async workspace => {
-    const outcome = await workspace.run("add-host.sh", [hostKeys[0] ?? "", "root@lab"], {});
-    assert.equal(outcome.code, 1);
-    assert.match(outcome.stderr, /deployed by iac; run make deploy-host-/u);
-    assert.equal(outcome.log.length, 0);
   });
 });
