@@ -40,11 +40,12 @@ pub struct Segment {
     pub processes: Vec<ProcessUse>,
 }
 
+/// Each is absent when the host does not report that pressure, as on macOS.
 #[derive(Debug, Default, Clone, Copy, Serialize)]
 pub struct StalledSeconds {
-    pub cpu: f64,
-    pub memory: f64,
-    pub io: f64,
+    pub cpu: Option<f64>,
+    pub memory: Option<f64>,
+    pub io: Option<f64>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -78,11 +79,16 @@ fn seconds(micros: u64) -> f64 {
     micros as f64 / 1e6
 }
 
-fn add_stalled(total: &mut StalledSeconds, before: Stalled, after: Stalled) {
-    let moved = |before: Option<u64>, after: Option<u64>| after.map_or(0.0, |after| seconds(grown(before.unwrap_or(0), after)));
-    total.cpu += moved(before.cpu_us, after.cpu_us);
-    total.memory += moved(before.memory_us, after.memory_us);
-    total.io += moved(before.io_us, after.io_us);
+/// Without `before`, the counters started at zero inside this segment.
+fn add_stalled(total: &mut StalledSeconds, before: Option<Stalled>, after: Stalled) {
+    let add = |total: &mut Option<f64>, pick: fn(Stalled) -> Option<u64>| {
+        let Some(after) = pick(after) else { return };
+        let moved = before.map_or(Some(0), pick).map_or(0, |before| grown(before, after));
+        *total.get_or_insert(0.0) += seconds(moved);
+    };
+    add(&mut total.cpu, |stalled| stalled.cpu_us);
+    add(&mut total.memory, |stalled| stalled.memory_us);
+    add(&mut total.io, |stalled| stalled.io_us);
 }
 
 fn host_stalled(sample: &Sample) -> Stalled {
@@ -145,7 +151,7 @@ impl Segments {
             segment.cpu_steal_seconds += steal;
             segment.cpu_seconds += share(|cpu| cpu.user) + share(|cpu| cpu.system);
         }
-        add_stalled(&mut segment.stalled_seconds, host_stalled(before), host_stalled(after));
+        add_stalled(&mut segment.stalled_seconds, Some(host_stalled(before)), host_stalled(after));
         for disk in after.disks.iter().flatten().filter(physical) {
             let Some(before) = before.disks.iter().flatten().find(|other| other.id == disk.id) else { continue };
             segment.disk_read_bytes += grown(before.read_sectors, disk.read_sectors) * SECTOR_BYTES;
@@ -173,7 +179,7 @@ impl Segments {
             *total.read_bytes.get_or_insert(0) += grown(earlier.map_or(0, |io| io.read_bytes), io.read_bytes);
             *total.write_bytes.get_or_insert(0) += grown(earlier.map_or(0, |io| io.write_bytes), io.write_bytes);
         }
-        add_stalled(&mut total.stalled_seconds, before.map_or_else(Stalled::default, |before| before.stalled), group.stalled);
+        add_stalled(&mut total.stalled_seconds, before.map(|before| before.stalled), group.stalled);
     }
 
     fn add_process(&mut self, process: Process, first: bool) {
@@ -240,6 +246,10 @@ fn mib_if_known(bytes: Option<u64>) -> String {
     bytes.map_or_else(|| "-".to_owned(), |bytes| mib(bytes).to_string())
 }
 
+fn stall_percent(stalled: Option<f64>, elapsed: f64) -> String {
+    stalled.map_or_else(|| "-".to_owned(), |stalled| format!("{:.1}", if elapsed > 0.0 { stalled / elapsed * 100.0 } else { 0.0 }))
+}
+
 pub fn text(report: &Report) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{}: {} CPU threads, sampled every {} ms", printable(&report.hostname, 64), report.cpu_threads, report.interval_ms);
@@ -252,25 +262,29 @@ pub fn text(report: &Report) -> String {
         let per_second = |value: f64| if segment.seconds > 0.0 { value / segment.seconds } else { 0.0 };
         let _ = writeln!(
             out,
-            "{:<28} {:>8.1} {:>6.2} {:>7.1} {:>7.1} {:>7.1} {:>9} {:>8} {:>9} {:>9} {:>7.1}s",
+            "{:<28} {:>8.1} {:>6.2} {:>7} {:>7} {:>7} {:>9} {:>8} {:>9} {:>9} {:>7.1}s",
             printable(&segment.label, 28), segment.seconds, per_second(segment.cpu_seconds),
-            per_second(segment.stalled_seconds.cpu) * 100.0, per_second(segment.stalled_seconds.memory) * 100.0, per_second(segment.stalled_seconds.io) * 100.0,
+            stall_percent(segment.stalled_seconds.cpu, segment.seconds), stall_percent(segment.stalled_seconds.memory, segment.seconds), stall_percent(segment.stalled_seconds.io, segment.seconds),
             mib(segment.memory_used_peak_bytes), mib(segment.swap_used_peak_bytes), mib(segment.disk_read_bytes), mib(segment.disk_write_bytes), segment.longest_gap_seconds,
         );
     }
-    for segment in &report.segments {
+    for segment in report.segments.iter().filter(|segment| !(segment.groups.is_empty() && segment.processes.is_empty())) {
         let per_second = |value: f64| if segment.seconds > 0.0 { value / segment.seconds } else { 0.0 };
         let _ = writeln!(out, "\n{}", printable(&segment.label, 64));
-        let _ = writeln!(out, "  {:<32} {:>6} {:>8} {:>9} {:>9} {:>9} {:>7} {:>7}", "cgroup", "cores", "cpu s", "peak MiB", "read MiB", "write MiB", "cpu st%", "io st%");
+        if !segment.groups.is_empty() {
+            let _ = writeln!(out, "  {:<32} {:>6} {:>8} {:>9} {:>9} {:>9} {:>7} {:>7}", "cgroup", "cores", "cpu s", "peak MiB", "read MiB", "write MiB", "cpu st%", "io st%");
+        }
         for group in segment.groups.iter().take(TEXT_ROWS) {
             let _ = writeln!(
                 out,
-                "  {:<32} {:>6.2} {:>8.1} {:>9} {:>9} {:>9} {:>7.1} {:>7.1}",
+                "  {:<32} {:>6.2} {:>8.1} {:>9} {:>9} {:>9} {:>7} {:>7}",
                 printable(&group.name, 32), per_second(group.cpu_seconds), group.cpu_seconds, mib_if_known(group.memory_peak_bytes), mib_if_known(group.read_bytes), mib_if_known(group.write_bytes),
-                per_second(group.stalled_seconds.cpu) * 100.0, per_second(group.stalled_seconds.io) * 100.0,
+                stall_percent(group.stalled_seconds.cpu, segment.seconds), stall_percent(group.stalled_seconds.io, segment.seconds),
             );
         }
-        let _ = writeln!(out, "  {:<32} {:>6} {:>8} {:>9}", "process", "cores", "cpu s", "peak MiB");
+        if !segment.processes.is_empty() {
+            let _ = writeln!(out, "  {:<32} {:>6} {:>8} {:>9}", "process", "cores", "cpu s", "peak MiB");
+        }
         for process in segment.processes.iter().take(TEXT_ROWS) {
             let name = format!("{} [{}]", printable(&process.name, 20), process.pid);
             let _ = writeln!(out, "  {:<32} {:>6.2} {:>8.1} {:>9}", name, per_second(process.cpu_seconds), process.cpu_seconds, mib(process.rss_peak_bytes));
@@ -327,11 +341,33 @@ mod tests {
         let [before, one, two] = &report.segments[..] else { panic!("three segments") };
         assert_eq!((before.seconds, before.cpu_seconds, before.processes.len()), (0.0, 0.0, 0));
         assert_eq!((one.seconds, one.cpu_seconds, one.memory_used_peak_bytes >> 20), (2.0, 4.0, 13));
-        assert_eq!((one.groups[0].name.as_str(), one.groups[0].cpu_seconds, one.groups[0].stalled_seconds.cpu), ("db", 2.0, 1.0));
+        assert_eq!((one.groups[0].name.as_str(), one.groups[0].cpu_seconds, one.groups[0].stalled_seconds.cpu), ("db", 2.0, Some(1.0)));
         assert_eq!(one.processes.iter().map(|process| (process.pid, process.cpu_seconds)).collect::<Vec<_>>(), [(7, 1.0), (8, 0.5)]);
         assert_eq!((one.groups[0].memory_peak_bytes, one.groups[0].read_bytes), (Some(5 << 20), None));
         assert_eq!((two.seconds, two.cpu_seconds), (1.0, 4.0));
         assert_eq!(two.groups.iter().map(|group| (group.path.as_str(), group.cpu_seconds)).collect::<Vec<_>>(), [("docker/b", 3.0), ("docker/a", 1.0)]);
         assert_eq!(two.processes.iter().map(|process| (process.pid, process.cpu_seconds)).collect::<Vec<_>>(), [(8, 1.0)]);
+    }
+
+    #[test]
+    fn unmeasured_pressure_is_absent_and_a_missed_reading_adds_nothing() {
+        let measured = |cpu_us| Stalled { cpu_us, memory_us: None, io_us: None };
+        let mut total = StalledSeconds::default();
+        add_stalled(&mut total, Some(measured(None)), measured(None));
+        assert_eq!(total.cpu, None);
+        add_stalled(&mut total, Some(measured(None)), measured(Some(900_000_000)));
+        assert_eq!(total.cpu, Some(0.0));
+        add_stalled(&mut total, Some(measured(Some(900_000_000))), measured(Some(901_000_000)));
+        add_stalled(&mut total, None, measured(Some(2_000_000)));
+        assert_eq!((total.cpu, total.memory), (Some(3.0), None));
+    }
+
+    #[test]
+    fn a_host_only_recording_prints_no_empty_tables_or_zero_pressure() {
+        let segment = Segment { label: "build".into(), seconds: 2.0, ..Segment::default() };
+        let text = text(&Report { hostname: "mac".into(), cpu_threads: 8, interval_ms: 100, damaged_lines: 0, segments: vec![segment] });
+        let row: Vec<_> = text.lines().find(|line| line.starts_with("build")).unwrap().split_whitespace().collect();
+        assert_eq!(row[3..6], ["-", "-", "-"]);
+        assert!(!text.contains("cgroup") && !text.contains("process"), "{text}");
     }
 }

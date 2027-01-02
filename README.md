@@ -230,6 +230,8 @@ machine.
 
 - Every leaf cgroup is recorded without being listed anywhere. CPU used outside
   a leaf cgroup appears only in the segment row. macOS records the host only.
+- The stall columns show `-` when the host does not report pressure. macOS never
+  does.
 - A cgroup's memory and disk columns show `-` when the host does not enable
   those controllers for it.
 - A Docker container shows its name when the recorder can read
