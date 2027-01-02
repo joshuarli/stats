@@ -470,7 +470,9 @@ proc target_test() -> Result[Int, Error] {
   if corpus != 0 { return Ok(corpus) }
   let agent = target_agent_test()?
   if agent != 0 { return Ok(agent) }
-  for directory in ["packages", "deploy", "tools/tests"] {
+  let packages = target_packages_test()?
+  if packages != 0 { return Ok(packages) }
+  for directory in ["deploy", "tools/tests"] {
     let code = test_directory(directory)?
     if code != 0 { return Ok(code) }
   }
