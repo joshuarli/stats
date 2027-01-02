@@ -36,7 +36,7 @@ Start it with one of:
   `systemctl enable --now stats`.
 - OpenRC (Alpine): install `agent/contrib/openrc/stats`, then
   `rc-service stats start`.
-- No service manager: `agent/contrib/supervise.sh /etc/stats/agent.json`.
+- No service manager: `agent/contrib/supervise.xsh /etc/stats/agent.json`.
 
 Stop it with SIGTERM; the supervisor and service scripts stop the child and
 keep the configuration. [Retire the host](docs/architecture.md#host-retirement), or revoke its
@@ -47,7 +47,7 @@ credential if it may return, before removing the binary, configuration, and toke
 From a tailnet device with this repository, point it at the host:
 
 ```sh
-make add-host NAME=m1-max SSH=josh@m1-max
+xsh tasks.xsh -- add-host --name m1-max --ssh josh@m1-max
 ```
 
 The target detects the remote OS. On macOS it builds the native binary and
@@ -56,7 +56,7 @@ it builds the static musl binary and installs an OpenRC service that runs as
 the `stats` user, using passwordless `doas` or `sudo`. Either way it creates
 the host when the name is new, rotates the token when the server knows the host
 but the target has no config, installs the binary, config, token, and service
-unit, and waits for the first upload. Set `SSH=local`, or omit `SSH`, to set up
+unit, and waits for the first upload. Set `--ssh local`, or omit `--ssh`, to set up
 the machine running the command. Rerunning keeps the existing host, token and
 optional agent settings while updating the endpoint, host ID and token-file path.
 

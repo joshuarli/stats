@@ -197,7 +197,7 @@ test add_host_refuses_a_host_deployed_by_iac { |ctx|
   let env: Record = { PATH: h.tool_path(ws.bin), STATS_URL: "" }
   let result = h.run_script(ctx.xsh_bin, ws.tree / "deploy/add-host.xsh", ["threadripper", "root@lab"], env, p".", b"")?
   assert result.code == 1
-  assert rx"deployed by iac; run make deploy-host-".matches(result.stderr)
+  assert rx"deployed by iac; run xsh tasks.xsh -- deploy-host --key ".matches(result.stderr)
   let leftovers: List[Str] = collect { for entry in fs.children(ws.tree / ".work/tmp")? { yield entry.name } }
   assert leftovers.is_empty()
 }

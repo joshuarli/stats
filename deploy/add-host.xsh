@@ -339,7 +339,7 @@ if "hosts" in manifest_doc {
   match map_field(manifest_doc, "hosts") {
     Ok(hosts_map) => {
       if name in hosts_map {
-        die(name, f"this host is deployed by iac; run make deploy-host-{name}")
+        die(name, f"this host is deployed by iac; run xsh tasks.xsh -- deploy-host --key {name}")
       }
     }
     Err(_) => {}
@@ -375,7 +375,7 @@ with work_root = work_parent.tempdir(prefix: "add-host.")? {
   var elevate = ""
   var home = ""
   var artifact = repo / "agent/target/release/stats"
-  var build_hint = "make agent-build"
+  var build_hint = "xsh tasks.xsh -- agent-build"
   var remote_bin = ""
   var remote_dir = ""
   var remote_config = ""
@@ -417,7 +417,7 @@ with work_root = work_parent.tempdir(prefix: "add-host.")? {
       die(name, f"missing {plist_source.display()}")
     }
     artifact = repo / "agent/target/release/stats"
-    build_hint = "make agent-build-macos"
+    build_hint = "xsh tasks.xsh -- agent-build-macos"
     let artifact_kind = match artifact.kind(follow_symlinks: true) {
       Ok(kind) => kind ?? ""
       Err(_) => ""
@@ -468,7 +468,7 @@ with work_root = work_parent.tempdir(prefix: "add-host.")? {
       die(name, "cannot read the agent version")
     }
     artifact = repo / "agent/dist" / f"stats-{version}-{rust_target}"
-    build_hint = "make agent-build"
+    build_hint = "xsh tasks.xsh -- agent-build"
     let artifact_kind = match artifact.kind(follow_symlinks: true) {
       Ok(kind) => kind ?? ""
       Err(_) => ""

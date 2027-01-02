@@ -4,9 +4,9 @@ runs:
   using: composite
   steps:
     - name: Install pinned XSH binaries
-      shell: bash
+      shell: sh
       run: |
-        set -euo pipefail
+        set -eu
         case "$(uname -s) $(uname -m)" in
           "Darwin arm64") target=aarch64-apple-darwin ;;
           "Linux x86_64") target=x86_64-unknown-linux-musl ;;

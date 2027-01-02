@@ -14,7 +14,7 @@ concurrency:
 
 defaults:
   run:
-    shell: bash -euo pipefail {0}
+    shell: sh -eu {0}
 
 env:
   TMPDIR: ${{ github.workspace }}/.work/tmp

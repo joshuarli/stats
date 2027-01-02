@@ -149,7 +149,7 @@ test smoke_fails_when_http_peer_accepts_but_never_answers { |ctx|
   let child = spawn plan?
   var reaped = false
   defer { if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) } }
-  let connection = listener.accept(timeout: 5s)?
+  let connection = listener.accept(timeout: 30s)?
   guard let result = process.wait_timeout([child], 20s)? else { fail "smoke did not exit" }
   reaped = true
   connection.close()

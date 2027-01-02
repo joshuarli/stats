@@ -10,7 +10,7 @@
     "typecheck": "pnpm --filter @stats/telemetry --filter @stats/producer typecheck",
     "lint": "pnpm --filter @stats/telemetry --filter @stats/producer lint",
     "test": "pnpm run test:fixtures && pnpm run test:agent && pnpm --filter @stats/telemetry test",
-    "test:fixtures": "node scripts/check-fixtures.mjs",
+    "test:fixtures": "xsh scripts/check-fixtures.xsh",
     "test:agent": "cargo test --manifest-path agent/Cargo.toml --all-targets",
     "test:ui": "pnpm --filter @stats/telemetry test:ui",
     "build": "pnpm --filter @stats/telemetry build"

@@ -124,7 +124,7 @@ cd (repo) {
     Err(_) => ""
   }
   if artifact_kind != "file" {
-    eprint f"deploy: missing {artifact.display()}; run make agent-build"
+    eprint f"deploy: missing {artifact.display()}; run xsh tasks.xsh -- agent-build"
     exit 1
   }
 

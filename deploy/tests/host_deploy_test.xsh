@@ -140,7 +140,7 @@ test deploy_host_refusals_leave_no_state { |ctx|
     if scenario == "dirty" {
       assert rx"Commit tracked changes".matches(result.stderr)
     } else if scenario == "missing" {
-      assert rx"missing .*stats-9\.9\.9-x86_64-unknown-linux-musl; run make agent-build".matches(result.stderr)
+      assert rx"missing .*stats-9\.9\.9-x86_64-unknown-linux-musl; run xsh tasks.xsh -- agent-build".matches(result.stderr)
     } else if scenario == "unknown" {
       assert rx"nosuch is not a host in deploy/hosts\.json".matches(result.stderr)
     } else {

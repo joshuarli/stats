@@ -101,7 +101,7 @@ fn host(arguments: &[String]) -> Result<bool, Box<dyn Error>> {
     let package = Path::new(env!("CARGO_MANIFEST_DIR"));
     let target = format!("{arch}-unknown-linux-musl");
     let agent = arguments.get(2).map_or_else(|| package.join(format!("dist/stats-{}-{target}", env!("CARGO_PKG_VERSION"))), PathBuf::from);
-    let agent_binary = fs::read(&agent).map_err(|error| format!("{}: {error}; build it with make agent-build", agent.display()))?;
+    let agent_binary = fs::read(&agent).map_err(|error| format!("{}: {error}; build it with xsh tasks.xsh -- agent-build", agent.display()))?;
 
     let work = package.parent().ok_or("the package has no parent directory")?.join(".work/tmp/awareness-contention");
     if work.exists() {
