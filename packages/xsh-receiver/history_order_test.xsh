@@ -1,27 +1,6 @@
 use history_order
 
-const NODE = r"""
-import {readFileSync} from 'node:fs';
-import {pointsFromRows, rollupPoints} from './cloudflare/src/aggregate.ts';
-const names = JSON.parse(readFileSync(process.argv[1], 'utf8'));
-if (new Intl.Collator().resolvedOptions().locale !== 'en-US') throw new Error('unqualified Node locale');
-const values = names.map(id => ({id, point:{}}));
-const row = {disks:values, nets:values, filesystems:values};
-const gauge = {sum:1, count:1};
-const payload = {bucketMs:0, coverageMs:1000,
-  disks:Object.fromEntries(names.map(id => [id, {}])),
-  nets:Object.fromEntries(names.map(id => [id, {}])),
-  filesystems:Object.fromEntries(names.map(id => [id, {total:gauge, available:gauge}]))};
-const orders = ['disks','nets','filesystems'].flatMap(kind => [
-  pointsFromRows([row], kind).map(value => value.id),
-  rollupPoints([payload], kind).map(value => value.id)
-]);
-const expected = JSON.stringify(orders[0]);
-if (!orders.every(order => JSON.stringify(order) === expected)) throw new Error('Node aggregation order differs');
-console.log(expected);
-"""
-
-test printable_ascii_matches_node_raw_and_rollup_device_order { |ctx|
+test printable_ascii_matches_node_raw_and_rollup_device_order [fs, error] {
   let ascii = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
   let inputs: List[Str] = collect {
     yield ""
@@ -50,11 +29,7 @@ test printable_ascii_matches_node_raw_and_rollup_device_order { |ctx|
     }
   }
   let names = inputs |> unique-by .
-  let input = test.temp_dir(ctx, name: "id-order")? / "names.json"
-  input.write(json.encode(names)?)
-  let node = run.capture --text --timeout=20s node --input-type=module -e $NODE $input
-  assert node.status.ok, node.stderr
-  let expected = json.decode(node.stdout)?.require(List[Str])?
+  let expected = json.decode(p"packages/xsh-receiver/fixtures/node/history_order_test/expected.json".read_text()?)?.require(List[Str])?
   assert history_order.ids(names)? == expected
 }
 

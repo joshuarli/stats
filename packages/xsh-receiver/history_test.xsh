@@ -1,19 +1,14 @@
 use fixture
 
 type EnergyRow = {payload: Str, delta: Str}
+type FrameExpected = {expected: Str}
+type LoadExpected = {expected: Str, no_load: Str}
+type MemoryExpected = {expected: Str, no_memory: Str}
 
-test gpu_and_power_history_matches_node [fs, process, error] {
+test gpu_and_power_history_matches_node [fs, error] {
   tempdir dir {
     let database = dir / "energy.sqlite"
-    let generator = r"""
-import {readFileSync} from 'node:fs'; import {computeDelta} from './cloudflare/src/delta.ts';
-const files=['gpu-power','linux-power']; const cases=[]; let at=3601000;
-for(const file of files) { const samples=JSON.parse(readFileSync(`fixtures/v2/sources/${file}.json`)).samples; for(let i=0;i<samples.length;i++){const s={...samples[i],atMs:String(at)}; cases.push({payload:JSON.stringify(s),delta:JSON.stringify(computeDelta(i?samples[i-1]:undefined,s,1000))});at+=1000;} }
-for(const [sample,delta] of [[{services:[{name:'web',cpuUsec:'10'}],unavailable:['gpu']},{intervalMs:1000,disks:{},nets:{}}],[{cpu:{user:'1',system:'2',idle:'3',total:'6'},gpu:{active:'4',total:'8'}},{intervalMs:1000,cpu:{user:'1',system:'1',idle:'1',total:'3'},gpu:{active:'1',total:'3'},power:{cpuNj:'1',gpuNj:'18446744073709551615',systemMwSum:'1001',systemReadings:'2',batteryMwSum:'3333',batteryReadings:'3'},disks:{},nets:{}}],[{gpu:{active:'0',total:'0'}},{intervalMs:0,gpu:{active:'0',total:'0'},power:{cpuNj:'1',systemMwSum:'0',systemReadings:'0'},disks:{},nets:{}}]]) {cases.push({payload:JSON.stringify({...sample,atMs:String(at)}),delta:JSON.stringify(delta)});at+=1000;}
-process.stdout.write(JSON.stringify(cases));
-"""
-    let generated = run.text node --input-type=module -e $generator
-    let rows = json.decode(generated)?.require(List[EnergyRow])?
+    let rows = json.decode(p"packages/xsh-receiver/fixtures/node/history_test/gpu_rows.json".read_text()?)?.require(List[EnergyRow])?
     with db = sqlite.open(database)? {
       let _ = db.execute("CREATE TABLE stats_maintenance (id INTEGER PRIMARY KEY, state TEXT)")?
       let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
@@ -23,10 +18,7 @@ process.stdout.write(JSON.stringify(cases));
         let _ = db.execute("INSERT INTO samples VALUES (?, ?, ?, ?, ?)", ["host", 3601000 + i * 1000, i, rows[i].delta, rows[i].payload])?
       }
     }
-    let source = r"""
-import {DatabaseSync} from 'node:sqlite'; import {rowPoints} from './cloudflare/src/aggregate.ts'; import {hostHistoryColumns,encodeHostHistory} from './cloudflare/src/history-frame.ts'; const db=new DatabaseSync(process.argv[1],{readOnly:true}); const rows=db.prepare('SELECT payload,delta FROM samples WHERE host_id=? ORDER BY at_ms,mono_ms').all('host'); const points=rows.map(row=>rowPoints({sample:JSON.parse(row.payload),delta:JSON.parse(row.delta)}).summary); process.stdout.write(Buffer.from(encodeHostHistory(hostHistoryColumns({hostId:'host',range:'1h',kind:'summary',fromMs:15000,toMs:3615000,resolution:'raw',stepMs:15000,points}))).toString('hex'));
-"""
-    let expected = run.text node --input-type=module -e $source $database
+    let expected = json.decode(p"packages/xsh-receiver/fixtures/node/history_test/gpu_expected.json".read_text()?)?.require(FrameExpected)?.expected
     assert fixture.read_history(database, "host", 3615000)?.hex() == expected
     with db = sqlite.open(database)? {
       for invalid in ["""{"gpu":null}""", """{"power":{"cpuNj":null}}""", """{"services":null}""", """{"unavailable":null}"""] {
@@ -45,9 +37,7 @@ import {DatabaseSync} from 'node:sqlite'; import {rowPoints} from './cloudflare/
 test psi_history_matches_node_from_sql {
   tempdir dir {
     let database = dir / "psi.sqlite"
-    let fixture_source = r"""import {readFileSync} from 'node:fs'; process.stdout.write(JSON.stringify(['linux-normal','linux-normal-system'].map((name,i)=>JSON.stringify({atMs:String(3605000+i*1000),psi:JSON.parse(readFileSync(`fixtures/v2/sources/${name}.json`)).samples[0].psi}))));"""
-    let fixture_json = run.text node --input-type=module -e $fixture_source
-    let fixtures = json.decode(fixture_json)?.require(List[Str])?
+    let fixtures = json.decode(p"packages/xsh-receiver/fixtures/node/history_test/psi_rows.json".read_text()?)?.require(List[Str])?
     with db = sqlite.open(database)? {
       let _ = db.execute("CREATE TABLE stats_maintenance (id INTEGER PRIMARY KEY, state TEXT)")?
       let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
@@ -66,13 +56,7 @@ test psi_history_matches_node_from_sql {
         let _ = db.execute("INSERT INTO samples VALUES (?, ?, ?, ?, ?)", ["host", 3605000 + i * 1000, 4 + i, """{"intervalMs":1000,"disks":{},"nets":{}}""", fixtures[i]])?
       }
     }
-    let source = r"""
-import {DatabaseSync} from 'node:sqlite'; import {rowPoints} from './cloudflare/src/aggregate.ts'; import {hostHistoryColumns,encodeHostHistory} from './cloudflare/src/history-frame.ts';
-const db=new DatabaseSync(process.argv[1],{readOnly:true}); const rows=db.prepare('SELECT payload,delta FROM samples WHERE host_id=? ORDER BY at_ms,mono_ms').all('host');
-const points=rows.map(row=>rowPoints({sample:JSON.parse(row.payload),delta:JSON.parse(row.delta)}).summary);
-process.stdout.write(Buffer.from(encodeHostHistory(hostHistoryColumns({hostId:'host',range:'1h',kind:'summary',fromMs:15000,toMs:3615000,resolution:'raw',stepMs:15000,points}))).toString('hex'));
-"""
-    let expected = run.text node --input-type=module -e $source $database
+    let expected = json.decode(p"packages/xsh-receiver/fixtures/node/history_test/psi_expected.json".read_text()?)?.require(FrameExpected)?.expected
     assert fixture.read_history(database, "host", 3615000)?.hex() == expected
     with db = sqlite.open(database)? {
       for invalid in ["""{"psi":null}""", """{"psi":{}}""", """{"psi":{"cpu":null}}""", """{"psi":{"cpu":{"some10":"1.00","some60":"0.00","some300":"0.00","total":"0","full10":"0.00"}}}"""] {
@@ -143,17 +127,8 @@ test load_history_matches_node_from_sql {
         let _ = db.execute("INSERT INTO samples VALUES (?, ?, ?, ?, ?)", ["host", 3601000 + i * 1000, i, delta, values[i]])?
       }
     }
-    let source = r"""
-import {DatabaseSync} from 'node:sqlite';
-import {rowPoints} from './cloudflare/src/aggregate.ts';
-import {hostHistoryColumns, encodeHostHistory} from './cloudflare/src/history-frame.ts';
-const db = new DatabaseSync(process.argv[1], {readOnly: true});
-const rows = db.prepare('SELECT payload, delta FROM samples WHERE host_id = ? ORDER BY at_ms, mono_ms').all('host');
-const points = rows.map(row => rowPoints({sample: JSON.parse(row.payload), delta: JSON.parse(row.delta)}).summary);
-const frame = encodeHostHistory(hostHistoryColumns({hostId: 'host', range: '1h', kind: 'summary', fromMs: 15000, toMs: 3615000, resolution: 'raw', stepMs: 15000, points}));
-process.stdout.write(Buffer.from(frame).toString('hex'));
-"""
-    let expected = run.text node --input-type=module -e $source $database
+    let recorded = json.decode(p"packages/xsh-receiver/fixtures/node/history_test/load_expected.json".read_text()?)?.require(LoadExpected)?
+    let expected = recorded.expected
     assert fixture.read_history(database, "host", 3615000)?.hex() == expected
     with db = sqlite.open(database)? {
       for payload in [
@@ -172,7 +147,7 @@ process.stdout.write(Buffer.from(frame).toString('hex'));
       }
       let _ = db.execute("UPDATE samples SET payload = json_object('atMs', CAST(at_ms AS TEXT))")?
     }
-    let no_load_expected = run.text node --input-type=module -e $source $database
+    let no_load_expected = recorded.no_load
     assert fixture.read_history(database, "host", 3615000)?.hex() == no_load_expected
   }
 }
@@ -203,17 +178,8 @@ test memory_history_matches_node_from_sql {
         let _ = db.execute("INSERT INTO samples VALUES (?, ?, ?, ?, ?)", ["host", 3601000 + i * 1000, i, deltas[i], values[i]])?
       }
     }
-    let source = r"""
-import {DatabaseSync} from 'node:sqlite';
-import {rowPoints} from './cloudflare/src/aggregate.ts';
-import {hostHistoryColumns, encodeHostHistory} from './cloudflare/src/history-frame.ts';
-const db = new DatabaseSync(process.argv[1], {readOnly: true});
-const rows = db.prepare('SELECT payload, delta FROM samples WHERE host_id = ? ORDER BY at_ms, mono_ms').all('host');
-const points = rows.map(row => rowPoints({sample: JSON.parse(row.payload), delta: JSON.parse(row.delta)}).summary);
-const frame = encodeHostHistory(hostHistoryColumns({hostId: 'host', range: '1h', kind: 'summary', fromMs: 15000, toMs: 3615000, resolution: 'raw', stepMs: 15000, points}));
-process.stdout.write(Buffer.from(frame).toString('hex'));
-"""
-    let expected = run.text node --input-type=module -e $source $database
+    let recorded = json.decode(p"packages/xsh-receiver/fixtures/node/history_test/memory_expected.json".read_text()?)?.require(MemoryExpected)?
+    let expected = recorded.expected
     assert fixture.read_history(database, "host", 3615000)?.hex() == expected
     with db = sqlite.open(database)? {
       for invalid in [
@@ -235,7 +201,7 @@ process.stdout.write(Buffer.from(frame).toString('hex'));
       }
       let _ = db.execute("UPDATE samples SET delta = '{\"intervalMs\":1000,\"disks\":{},\"nets\":{}}'")?
     }
-    let no_memory = run.text node --input-type=module -e $source $database
+    let no_memory = recorded.no_memory
     assert fixture.read_history(database, "host", 3615000)?.hex() == no_memory
   }
 }

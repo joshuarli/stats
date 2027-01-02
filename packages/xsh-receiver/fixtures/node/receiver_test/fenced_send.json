@@ -1,0 +1,1 @@
+{"status":503,"body":"7b226572726f72223a7b22636f6465223a226d61696e74656e616e6365222c226d657373616765223a22777269746573206172652070617573656420666f72206d61696e74656e616e6365227d7d","contentType":"application/json","text":"{\"error\":{\"code\":\"maintenance\",\"message\":\"writes are paused for maintenance\"}}","retryAfter":"60","operations":[]}

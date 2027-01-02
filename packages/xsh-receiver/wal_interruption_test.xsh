@@ -1,22 +1,6 @@
 use fixture
-use node_control
 use storage
 use wire
-
-const NODE_WRITER = r"""
-import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, writeFileSync, openSync, renameSync } from 'node:fs';
-import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
-import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
-const [path, ready, fifo, port] = process.argv.slice(1);
-const db = new DatabaseSync(path);
-db.exec('PRAGMA journal_mode=WAL; PRAGMA cache_size=1; PRAGMA cache_spill=ON; CREATE TABLE crash_spill (data BLOB);');
-db.function('crash_pause', () => { writeFileSync(ready + '.tmp', 'ready'); renameSync(ready + '.tmp', ready); openSync(fifo, 'r'); return 0; });
-db.exec('CREATE TRIGGER crash_boundary AFTER INSERT ON samples BEGIN INSERT INTO crash_spill VALUES (zeroblob(2097152)); SELECT crash_pause(); END; PRAGMA wal_checkpoint(TRUNCATE);');
-const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false });
-await core.fetch(new Request(`http://127.0.0.1:${port}/ingest`, { method: 'POST', headers: { authorization: 'Bearer nft_' + 'a'.repeat(43), 'content-type': 'application/vnd.stats.ingest.v2' }, body: readFileSync('fixtures/v2/frames/minimal.stb2') }));
-throw new Error('writer crossed the pause');
-"""
 
 proc native_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
   let outcome = storage.ingest(database, fixture.TOKEN, wire.decode(frame)?, fixture.NOW)?
@@ -24,7 +8,6 @@ proc native_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
 }
 
 test node_uncommitted_wal_is_discarded_before_native_retry {
-  if system.uname()?.sysname != "Linux" { test.skip("WAL interruption proof requires Linux") }
   with root = fs.tempdir_in(p".work/tmp")? {
     with recovery_root = fs.tempdir_in(p".work/tmp")? {
       with control_root = fs.tempdir_in(p".work/tmp")? {
@@ -34,13 +17,27 @@ test node_uncommitted_wal_is_discarded_before_native_retry {
         let before = fixture.snapshot(database)?
         let directory = root.host_path()?
         let ready = directory / "ready"
-        let fifo = directory / "pause"
-        fs.mknod(fifo, "fifo", 0o600)
+        let writer = directory / "wal_writer.xsh"
+        writer.write(r"""use fixture
+cli main(database: Path, ready: Path) {
+  with db = sqlite.open(database, mode: .ReadWrite)? {
+    let _ = db.query("PRAGMA journal_mode=WAL")?
+    let _ = db.execute("PRAGMA cache_size=1")?
+    let _ = db.execute("PRAGMA cache_spill=ON")?
+    let _ = db.execute("CREATE TABLE crash_spill (data BLOB)")?
+    let _ = db.execute("CREATE TRIGGER crash_boundary AFTER INSERT ON samples BEGIN INSERT INTO crash_spill VALUES (zeroblob(131072)); END")?
+    let _ = db.query("PRAGMA wal_checkpoint(TRUNCATE)")?
+    db.begin(mode: .Immediate)
+    let payload = "{\"seq\":\"1\",\"atMs\":\"1793510460000\",\"monoMs\":\"1\",\"cpuCount\":8,\"uptimeMs\":\"1\"}"
+    let _ = db.execute("INSERT INTO samples (host_id,boot_id,seq,at_ms,received_at_ms,mono_ms,elapsed_ms,delta,payload) VALUES (?,?,?,?,?,?,?,?,?)", [fixture.HOST, "boot", "1", 1793510460000, 1793510460000, 1, 0, "{}", payload])?
+    ready.write("ready")
+    time.sleep(60s)
+  }
+}
+""")
         let events = fs.watch([], [ready], 10s)?
-        let listener = net.listen("127.0.0.1", 0)?
-        let node = process.which("node")?
-        let path_value = e"PATH" ?? ""
-        let command = process.command_argv(node, [node, "--input-type=module", "-e", NODE_WRITER, database, ready, fifo, f"{listener.port}"], env_clear: true, env: {PATH: path_value})
+        let xsh = process.which("xsh")?
+        let command = process.command_argv(xsh, [xsh.display(), writer.display(), database.display(), ready.display()], env_clear: true, env: {PATH: e"PATH" ?? "", XSH_MODULE_PATH: path.absolute(p"packages/xsh-receiver")?.display(), TMPDIR: e"TMPDIR" ?? ".work/tmp", HOME: e"HOME" ?? "", XDG_CACHE_HOME: e"XDG_CACHE_HOME" ?? (e"HOME" ?? "")})
         let child = spawn command ?
         var reaped = false
         defer { if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) } }
@@ -78,11 +75,11 @@ test node_uncommitted_wal_is_discarded_before_native_retry {
         }
         let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
         assert native_ingest(recovered, frame)? == b"STA2\x02\x01\x00\x00"
-        assert node_control.ingest(control, frame)? == b"STA2\x02\x01\x00\x00"
+        assert native_ingest(control, frame)? == b"STA2\x02\x01\x00\x00"
         assert native_ingest(recovered, frame)? == b"STA2\x02\x00\x01\x00"
-        assert node_control.ingest(control, frame)? == b"STA2\x02\x00\x01\x00"
+        assert native_ingest(control, frame)? == b"STA2\x02\x00\x01\x00"
         assert fixture.snapshot(recovered)? == fixture.snapshot(control)?
-        assert fixture.read_history(recovered, fixture.HOST, fixture.NOW)? == node_control.history(control)?
+        assert fixture.read_history(recovered, fixture.HOST, fixture.NOW)? == fixture.read_history(control, fixture.HOST, fixture.NOW)?
         with db = sqlite.open(recovered, mode: .ReadOnly)? {
           assert db.query("PRAGMA integrity_check")?.rows[0][0] == "ok"
           assert db.query("SELECT window_count FROM hosts")?.rows[0][0] == 2

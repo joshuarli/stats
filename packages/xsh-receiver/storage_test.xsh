@@ -173,25 +173,7 @@ test test_rejections_keep_validation_order_before_conflicts {
 }
 
 test uptime_payloads_keep_exact_identity_and_cpu_gaps {
-  let source = r"""
-import { validateSample } from './cloudflare/src/ingest/sample.ts';
-import { canonicalJson } from './cloudflare/src/protocol.ts';
-const cpu = value => ({ idle: value, system: value, total: value, user: value });
-const cases = [
-  { seq: 1n, atMs: 1000n, monoMs: 100n, cpu: cpu(10n), uptimeMs: 18446744073709551615n },
-  { seq: 2n, atMs: 1000n, monoMs: 200n, uptimeMs: 0n },
-  { seq: 3n, atMs: 1000n, monoMs: 300n, cpu: cpu(30n), uptimeMs: 1n }
-].map(value => {
-  const result = validateSample({ ...value, unavailable: 0 });
-  if (!result.ok) throw new Error(result.message);
-  return canonicalJson(result.sample);
-});
-process.stdout.write(JSON.stringify(cases));
-"""
-  let file = module.path()
-  assert file != null
-  let root = file.parent().parent().parent()
-  let expected = json.decode(cd (root) { run.text node --input-type=module -e $source }?)?.require(List[Str])?
+  let expected = json.decode(p"packages/xsh-receiver/fixtures/node/storage_test/uptime.json".read_text()?)?.require(List[Str])?
   tempdir dir {
     let path = dir / "stats.sqlite"
     setup(path)
@@ -234,27 +216,7 @@ test invalid_uptime_and_missing_metric_roll_back {
 }
 
 test memory_payloads_match_node_and_preserve_optional_fields_and_u64 {
-  let source = r"""
-import { validateSample } from './cloudflare/src/ingest/sample.ts';
-import { canonicalJson } from './cloudflare/src/protocol.ts';
-const maximum = 18446744073709551615n;
-const base = { available: 0n, swapTotal: maximum, swapFree: 1n };
-const cases = [
-  { seq: 1n, atMs: 1000n, monoMs: 100n, mem: { total: maximum, ...base } },
-  { seq: 2n, atMs: 1000n, monoMs: 200n, mem: { total: maximum, ...base, swap: { swapIn: 0n, swapOut: maximum }, pressure: 'normal' } },
-  { seq: 3n, atMs: 1000n, monoMs: 300n, mem: { total: maximum, ...base, pressure: 'warn' } },
-  { seq: 4n, atMs: 1000n, monoMs: 400n, mem: { total: maximum, ...base, pressure: 'critical' } }
-].map(value => {
-  const result = validateSample({ ...value, unavailable: 0 });
-  if (!result.ok) throw new Error(result.message);
-  return canonicalJson(result.sample);
-});
-process.stdout.write(JSON.stringify(cases));
-"""
-  let file = module.path()
-  assert file != null
-  let root = file.parent().parent().parent()
-  let expected = json.decode(cd (root) { run.text node --input-type=module -e $source }?)?.require(List[Str])?
+  let expected = json.decode(p"packages/xsh-receiver/fixtures/node/storage_test/memory.json".read_text()?)?.require(List[Str])?
   let samples = [
     memory_sample(1, 100, sample_record.Memory(total: "18446744073709551615", available: "0", swapTotal: "18446744073709551615", swapFree: "1", swapIn: null, swapOut: null, pressure: null))?,
     memory_sample(2, 200, sample_record.Memory(total: "18446744073709551615", available: "0", swapTotal: "18446744073709551615", swapFree: "1", swapIn: "0", swapOut: "18446744073709551615", pressure: "normal"))?,

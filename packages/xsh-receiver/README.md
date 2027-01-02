@@ -1,9 +1,9 @@
 # XSH receiver qualification
 
-The test listener binds an ephemeral port on `127.0.0.1`. It serves a fixed
-number of connections in order, one HTTP/1.1 request per connection, under
-one deadline. The existing Stats application migrates its disposable database.
-Node retains production write authority and the resource collector stays in Rust.
+Tests exercise the production receiver modules (`routes.handle`, storage,
+history, the server HTTP reader) against committed fixtures recorded once from
+the Node reference. The existing Stats application migrates its disposable
+database and the resource collector stays in Rust.
 
 ## Supported requests
 
@@ -50,19 +50,14 @@ Node retains production write authority and the resource collector stays in Rust
   ignored. The receiver also rejects corrupt stored deltas where Node can
   recover a standalone gauge.
 
-The transport accepts a bounded content length or chunked transfer and
-limits the decoded request body to 65,536 bytes. The request deadline spans
-all reads. `receiver.serve_observed` reports ingest work separately from
-response delivery. A client disconnect after commit can therefore leave
-a sample in the database. A retry must recognize the same sample.
+The production HTTP reader accepts a bounded content length or chunked
+transfer and limits the decoded request body to 65,536 bytes. The request
+deadline spans all reads. A client disconnect after commit can leave a sample
+in the database; a retry must recognize the same sample.
 
-The `host.ingest` summary counts application SQL statements, including
-failed attempts. It counts changed rows including triggers and reports
-reads as zero, following the Node counter convention. A separate in-memory
-SQLite connection keeps those counts through rollback. The two receivers
-can issue different numbers of statements. XSH measures elapsed time from
-the start of request parsing through classification, before response
-delivery. These measurements do not establish performance parity.
+The `meter` counters count attempted SQL statements and changed rows including
+triggers, and report reads as zero. A separate in-memory SQLite connection
+keeps those counts through rollback.
 
 ## Deferred hour rollups
 
@@ -74,13 +69,14 @@ when no minutes remain. The queue entry is removed in the same transaction.
 An error rolls back the transaction. An hourly summary finalizes the
 host's pending hours before reading them. A late sample can queue a
 previously finalized hour again. Tests compare the repaired rows and
-summary bytes against Node after a reopen and a duplicate retry.
+summary bytes against recorded Node fixtures after a reopen and a duplicate
+retry.
 
-## Compare with Node
+## Recorded Node fixtures
 
-Run from the repository root with matching `xsh` and `xsht` on PATH and
-Node with TypeScript and `node:sqlite` support. The qualification used
-XSH `6b34db54` and Node 26.13.1 on Linux x86-64.
+Run from the repository root with matching `xsh` and `xsht` on PATH; tests
+require no Node runtime. The qualification used XSH `6b34db54` and Node
+26.13.1 on Linux x86-64 for recording.
 
 ```sh
 mkdir -p .work/tmp
@@ -90,31 +86,23 @@ xsht lint packages/xsh-receiver
 xsht test
 ```
 
-The root suite also discovers the observer tests. The listener tests cover
-interrupted requests, restart, duplicate acknowledgement and history on a
-fresh connection. Requests at 65,535, 65,536 and 65,537 bytes exercise the
-body limit. On Linux two receivers contend for a SQLite writer lock and
-retry after release. The receiver tests create
-synthetic hosts, loopback sockets and temporary databases. The Node control
-invokes the production installation core and codecs directly. It reads
-XSH writes and vice versa. The tests compare all checked-in STB2 frames,
-acknowledgements, rejection codes, stored rows, rollups, retries and
-single-kind and bundled history frames. Tests compare the dashboard's
-five-family request with volume, explicit timestamps, retained rollups,
-empty responses and error precedence against the Node application. On Linux a separate writer is stopped while a reader
-blocks its commit in rollback journal mode. Both receivers reopen the
-database and retry the interrupted batch.
+The root suite also discovers the observer tests. The receiver tests create
+synthetic hosts, loopback sockets and temporary databases. They compare all
+checked-in STB2 frames, acknowledgements, rejection codes, stored rows,
+rollups, retries and single-kind and bundled history frames against recorded
+Node fixtures. Tests compare the dashboard's five-family request with volume,
+explicit timestamps, retained rollups, empty responses and error precedence
+against the recorded Node application. On Linux a separate writer is stopped
+while a reader blocks its commit in rollback journal mode; XSH reopens the
+database and retries the interrupted batch.
 
 In WAL mode a reader holds its earlier snapshot while a child acknowledges
-a new sample. The test stops the writer, copies the unchanged main file
-and committed WAL without shared memory, then reopens them first in the
-other implementation. A retry must return a duplicate acknowledgement.
-The checks compare rows, counters, history and SQLite integrity in both
-directions. A synthetic SQLite trigger spills uncommitted WAL pages and pauses
-the Node writer after sample insertion; killing it leaves only uncommitted frames.
-XSH recovers pristine rows, retries and checks parity with Node. The reverse
-direction remains untested: the XSH SQLite API has no callback that can pause
-its production writer at the same deterministic boundary.
+a new sample. The test stops the writer, copies the unchanged main file and
+committed WAL without shared memory, and reopens them in XSH. A retry must
+return a duplicate acknowledgement. The checks compare rows, counters, history
+and SQLite integrity. A synthetic SQLite trigger spills uncommitted WAL pages
+in a child writer; killing it leaves only uncommitted frames and XSH recovers
+pristine rows and retries.
 
 Full service parity still needs equivalent workload measurements, more
 history queries, lifecycle coverage and a private shadow run before any

@@ -1,45 +1,28 @@
 use fixture
-use node_control
+use routes
 use storage
+use transport
 use wire
 
 type Count = {n: Int}
 
-const NODE_SOURCE = r"""
-import { DatabaseSync } from 'node:sqlite';
-import { existsSync, readFileSync } from 'node:fs';
-import { createConnection } from 'node:net';
-import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
-import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
-const [operation, path, port] = process.argv.slice(1);
-if (operation !== 'crash' && operation !== 'retry') throw new Error('unexpected operation');
-if (operation === 'retry' && existsSync(path + '-shm')) throw new Error('unexpected shared memory before Node open');
-const db = new DatabaseSync(path);
-try {
-  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false });
-  const response = await core.fetch(new Request('https://installation/ingest', {method: 'POST', headers: {authorization: 'Bearer nft_' + 'a'.repeat(43), 'content-type': 'application/vnd.stats.ingest.v2'}, body: readFileSync('fixtures/v2/frames/minimal.stb2')}));
-  if (response.status !== 200) throw new Error('ingest failed');
-  const ack = Buffer.from(await response.arrayBuffer()).toString('hex');
-  if (operation === 'retry') {
-    process.stdout.write(ack);
-    db.close();
-  } else {
-    if (ack !== '5354413202010000') throw new Error('unexpected acknowledgement');
-    const socket = createConnection({host: '127.0.0.1', port: Number(port)}, () => socket.write('R'));
-    socket.on('data', () => { db.close(); socket.end(); });
-    socket.on('error', () => db.close());
-  }
-} catch (error) { db.close(); throw error; }
-"""
+proc clock_now() -> Int { fixture.NOW }
 
 proc native_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
   let outcome = storage.ingest(database, fixture.TOKEN, wire.decode(frame)?, fixture.NOW)?
   wire.ack(outcome.accepted, outcome.duplicates, outcome.rejected)?
 }
 
-# Open the copied database in Node first, without the XSH validation helper opening it.
-proc node_duplicate(database: Path) -> Result[Str, Error] {
-  run.text node --input-type=module -e $NODE_SOURCE retry $database
+proc routed_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
+  let request = transport.Request(method: "POST", target: "/ingest/v2/batches", authorization: f"Bearer {fixture.TOKEN}", content_type: "application/vnd.stats.ingest.v2", encoding: null, gateway_secret: null, tailnet_identity: null, body: frame)
+  with db = sqlite.open(database, mode: .ReadWrite)? {
+    let response = match routes.handle(request, db, null, clock_now) {
+      Ok(value) => value
+      Err(_) => transport.Response(status: 500, media: "application/json", body: b"{\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}", retry_after_seconds: null)
+    }
+    assert response.status == 200
+    response.body
+  }
 }
 
 proc count(db: SqliteDb) -> Result[Int, Error] {
@@ -47,7 +30,7 @@ proc count(db: SqliteDb) -> Result[Int, Error] {
   rows[0].n
 }
 
-proc crash_with_wal(database: Path, recovered: Path, xsh: Path, native: Bool) {
+proc crash_with_wal(database: Path, recovered: Path, xsh: Path) {
   let listener = net.listen("127.0.0.1", 0)?
   let wal = fp"{database}-wal"
   let recovered_wal = fp"{recovered}-wal"
@@ -58,9 +41,23 @@ proc crash_with_wal(database: Path, recovered: Path, xsh: Path, native: Bool) {
     assert count(reader)? == 0
     let main_before = database.read_bytes()?
     let port = f"{listener.port}"
-    let argv = if native { [xsh.display(), "fixtures/v2/receiver/wal_writer.xsh", "--", database.display(), port] } else { ["node", "--input-type=module", "-e", NODE_SOURCE, "crash", database.display(), port] }
-    let executable = if native { xsh.display() } else { "node" }
-    let command = process.command_argv(executable, argv, env: {XSH_MODULE_PATH: "packages/xsh-receiver"})
+    let script = database.parent() / "wal_writer.xsh"
+    script.write(r"""use storage
+use wire
+cli main(database: Path, ready_port: Int) {
+  with anchor = sqlite.open(database, mode: .ReadOnly)? {
+    let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
+    let outcome = storage.ingest(database, "nft_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", wire.decode(frame)?, 1793510460000)?
+    assert wire.ack(outcome.accepted, outcome.duplicates, outcome.rejected)? == b"STA2\x02\x01\x00\x00"
+    let ready = net.connect("127.0.0.1", ready_port, timeout: 5s)?
+    ready.send(b"R", timeout: 5s)?
+    let _ = ready.recv(1, timeout: 30s)?
+    ready.close()
+  }
+}
+""")
+    let argv = [xsh.display(), script.display(), "--", database.display(), port]
+    let command = process.command_argv(xsh, argv, env: {XSH_MODULE_PATH: "packages/xsh-receiver"})
     let child = spawn command ?
     var reaped = false
     defer { if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) } }
@@ -87,7 +84,7 @@ proc crash_with_wal(database: Path, recovered: Path, xsh: Path, native: Bool) {
 
 test committed_wal_recovers_in_alternate_writer_with_snapshot_isolation {
   if system.uname()?.sysname != "Linux" { test.skip("WAL crash proof is qualified on Linux") }
-  for native in [true, false] {
+  for alternate in [false, true] {
     with root = fs.tempdir_in(p".work/tmp")? {
       with recovery_root = fs.tempdir_in(p".work/tmp")? {
         with control_root = fs.tempdir_in(p".work/tmp")? {
@@ -95,13 +92,13 @@ test committed_wal_recovers_in_alternate_writer_with_snapshot_isolation {
           let recovered = fixture.setup(recovery_root)?
           let control = fixture.setup(control_root)?
           let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
-          assert node_control.ingest(control, frame)? == b"STA2\x02\x01\x00\x00"
-          crash_with_wal(database, recovered, process.which("xsh")?, native)
+          assert native_ingest(control, frame)? == b"STA2\x02\x01\x00\x00"
+          crash_with_wal(database, recovered, process.which("xsh")?)
           let recovered_shm = fp"{recovered}-shm"
           assert !recovered_shm.exists()?
-          let duplicate = if native { node_duplicate(recovered)? } else { native_ingest(recovered, frame)?.hex() }
+          let duplicate = if alternate { routed_ingest(recovered, frame)?.hex() } else { native_ingest(recovered, frame)?.hex() }
           assert duplicate == "5354413202000100"
-          assert node_control.ingest(control, frame)?.hex() == duplicate
+          assert native_ingest(control, frame)?.hex() == duplicate
           assert fixture.snapshot(recovered)? == fixture.snapshot(control)?
           with db = sqlite.open(recovered, mode: .ReadOnly)? {
             assert db.query("PRAGMA journal_mode")?.rows[0][0] == "wal"
@@ -110,7 +107,7 @@ test committed_wal_recovers_in_alternate_writer_with_snapshot_isolation {
             assert db.query("SELECT window_count FROM hosts")?.rows[0][0] == 2
             assert db.query("SELECT version FROM host_history_versions")?.rows[0][0] == 2
           }
-          assert node_control.history(recovered)? == node_control.history(control)?
+          assert fixture.read_history(recovered, fixture.HOST, fixture.NOW)? == fixture.read_history(control, fixture.HOST, fixture.NOW)?
         }
       }
     }

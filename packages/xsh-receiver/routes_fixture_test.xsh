@@ -4,8 +4,7 @@ use schema
 use transport
 
 # Fixtures under packages/xsh-receiver/fixtures were recorded once from the
-# production Node 26.13.1 receiver with package scripts by running:
-#   node packages/xsh-receiver/oracle/route_fixtures.mts
+# production Node 26.13.1 receiver at commit f10157c7d37b with package scripts.
 # They contain a Node-migrated database, Node route responses and row dumps.
 # xsh-created.sqlite was created by XSH schema creation and the XSH export/import
 # routes over node-seed.sqlite, then read by the same Node recorder to produce
