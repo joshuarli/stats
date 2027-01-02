@@ -16,7 +16,7 @@ export type QueryParam = {key: Str, value: Str}
 export type ParsedRequest = {method: Str, path: Str, query: List[QueryParam], content_type: Str?, content_length: Int?, body: Str}
 ## Registered service facts needed by reads.
 export type ServiceRegistration = {name: Str, expectedProducers: Int?, finite: Bool}
-## Clock values for one request.
+## Clock values for one request; `monotonic` reads nanoseconds.
 export type RouteClock = {nowMs: Int, monotonic: proc() -> Int}
 ## Response values returned to the caller, which applies security headers and compression.
 export type RouteResponse = {status: Int, headers: Map[Str], body: Str?}
@@ -258,8 +258,8 @@ proc workload_query(values: Map[Str]) -> Result[observe_workloads.WorkloadQuery,
   Ok(observe_workloads.WorkloadQuery(fromMs: from_ms, toMs: to_ms, by:, filter: observe_workloads.WorkloadFilter(host:, release:, backend:, operation:, outcome:)))
 }
 
-pure format_three(value_ms: Int) -> Str {
-  value_ms.float().format(precision: 3)
+pure milliseconds_text(nanoseconds: Int) -> Str {
+  (nanoseconds.float() / 1000000.0).format(precision: 3)
 }
 
 proc dispatch(request: ParsedRequest, db: SqliteDb, registration: ServiceRegistration, clock: RouteClock) -> Result[RouteResponse, Error] {
@@ -343,11 +343,11 @@ proc dispatch(request: ParsedRequest, db: SqliteDb, registration: ServiceRegistr
     }
     let started = clock.monotonic()
     let result = observe_telemetry.read_application_summary_timed(db, service, now_ms, from_ms, to_ms, clock.monotonic)?
-    let store_ms = clock.monotonic() - started
+    let store_ns = clock.monotonic() - started
     let encoding = clock.monotonic()
     let body = node_json(result.data)?
-    let encode_ms = clock.monotonic() - encoding
-    let timing = f"app-store;dur={format_three(store_ms)}, app-query;dur={format_three(result.queryMs)}, app-issues;dur={format_three(result.issuesMs)}, app-read;dur={format_three(result.readMs)}, app-encode;dur={format_three(encode_ms)}"
+    let encode_ns = clock.monotonic() - encoding
+    let timing = f"app-store;dur={milliseconds_text(store_ns)}, app-query;dur={milliseconds_text(result.queryNs)}, app-issues;dur={milliseconds_text(result.issuesNs)}, app-read;dur={milliseconds_text(result.readNs)}, app-encode;dur={milliseconds_text(encode_ns)}"
     return Ok(RouteResponse(status: 200, headers: {"Content-Type": "application/json", "Cache-Control": "no-store", "Server-Timing": timing}, body:))
   }
   if request.path == "/external/producers" {

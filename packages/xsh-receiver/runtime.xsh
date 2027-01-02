@@ -187,36 +187,20 @@ proc read_number(path: Path) -> Int? {
   }
 }
 
-proc boot_time_ms() -> Int? {
-  match p"/proc/stat".read_text() {
-    Ok(text) => {
-      var found: Int? = null
-      for line in text.lines() {
-        if line.starts_with("btime ") {
-          found = line[6..].trim().parse_int()? * 1000
-        }
-      }
-      found
-    }
-    Err(_) => null
-  }
-}
-
 ## Measure this process on Linux from procfs, with honest fallbacks elsewhere.
-export proc measure_process(now_ms: Int) -> ProcessInfo {
-  var start_time = now_ms
+export proc measure_process(start_time_ms: Int) -> ProcessInfo {
   let stat = match p"/proc/self/stat".read_text() {
     Ok(text) => text
     Err(_) => null
   }
   guard let content = stat else {
-    return empty_process(now_ms)
+    return empty_process(start_time_ms)
   }
   var close: Int? = null
   for i in range(content.count_chars()) {
     if content[i..i + 1] == ")" { close = i }
   }
-  guard let end = close else { return empty_process(now_ms) }
+  guard let end = close else { return empty_process(start_time_ms) }
   let tail = content[end + 1..].trim()
   let fields = tail.fields()
   var cpu_user = 0
@@ -228,16 +212,13 @@ export proc measure_process(now_ms: Int) -> ProcessInfo {
       if let Ok(utime) = fields[11].parse_int() { cpu_user = utime * 1000000 / ticks }
       if let Ok(stime) = fields[12].parse_int() { cpu_system = stime * 1000000 / ticks }
       if let Ok(pages) = fields[21].parse_int() { rss = pages * limit.page_size_bytes }
-      if let Ok(launched) = fields[19].parse_int() {
-        if let boot = boot_time_ms() { start_time = boot + launched * 1000 / ticks }
-      }
     }
   }
   let open_fds: Int? = match fs.children(p"/proc/self/fd") {
     Ok(items) => items |> count()
     Err(_) => null
   }
-  ProcessInfo(cpuUserUs: cpu_user, cpuSystemUs: cpu_system, rssBytes: rss, heapUsedBytes: 0, heapTotalBytes: 0, externalBytes: 0, arrayBuffersBytes: 0, openFds: open_fds, startTimeMs: start_time)
+  ProcessInfo(cpuUserUs: cpu_user, cpuSystemUs: cpu_system, rssBytes: rss, heapUsedBytes: 0, heapTotalBytes: 0, externalBytes: 0, arrayBuffersBytes: 0, openFds: open_fds, startTimeMs: start_time_ms)
 }
 
 ## File size matching Node's size(): 0 when missing, null on other errors.

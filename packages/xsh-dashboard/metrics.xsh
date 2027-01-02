@@ -150,8 +150,8 @@ pure same_times(left: List[Int], right: List[Int]) -> Bool {
 }
 
 pure strictly_increasing(times: List[Int]) -> Bool {
-  for i in range(1, times.len()) {
-    if times[i] <= times[i - 1] { return false }
+  for i in range(times.len()) {
+    if i > 0 and times[i] <= times[i - 1] { return false }
   }
   true
 }
@@ -194,8 +194,8 @@ export pure align_tracks(tracks: List[Track], step_ms: Int) -> Aligned {
   if all_same {
     let snapped = snapped_rows[0]
     var dense = true
-    for i in range(1, snapped.len()) {
-      if snapped[i] - snapped[i - 1] != step_ms { dense = false }
+    for i in range(snapped.len()) {
+      if i > 0 and snapped[i] - snapped[i - 1] != step_ms { dense = false }
     }
     if dense or snapped.is_empty() {
       var columns: List[List[Float?]] = []
@@ -334,6 +334,7 @@ export pure window_stats(values: List[Float?], first: Int, last: Int) -> WindowS
   var latest = 0.0
   let start = if first < 0 { 0 } else { first }
   let end = if last > values.len() - 1 { values.len() - 1 } else { last }
+  return null when end < start
   for index in range(start, end + 1) {
     if let value = values[index] {
       if count == 0 { low = value; high = value } else {
@@ -357,6 +358,7 @@ export pure window_mean(values: List[Float?], coverage: List[Float?], first: Int
   var found = false
   let start = if first < 0 { 0 } else { first }
   let end = if last > values.len() - 1 { values.len() - 1 } else { last }
+  return null when end < start
   for index in range(start, end + 1) {
     if let value = values[index] {
       let raw = coverage[index]

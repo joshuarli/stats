@@ -33,6 +33,9 @@ pure quoted(text: Str) -> Str {
   json.encode(text) ?? f"\"{text}\""
 }
 
+## Installation database inside a data directory.
+export pure database_file(data_dir: Path) -> Path { data_dir / DATABASE_FILE }
+
 ## Validate and resolve `STATS_DATA_DIR`.
 export proc data_directory(env_map: Map[Str]) -> Result[Path, ConfigError] {
   guard let raw = lookup(env_map, "STATS_DATA_DIR") else { return Err(invalid("STATS_DATA_DIR is required")) }
@@ -133,7 +136,7 @@ export proc parse(env_map: Map[Str]) -> Result[Config, ConfigError] {
   let auth = parse_auth(env_map)?
   let source_commit = parse_commit(env_map)?
   let release = parse_release(env_map)?
-  Ok(Config(source_commit:, release:, auth:, data_dir:, database_path: data_dir / DATABASE_FILE, listen:))
+  Ok(Config(source_commit:, release:, auth:, data_dir:, database_path: database_file(data_dir), listen:))
 }
 
 ## Build a plain string map from the current process environment.

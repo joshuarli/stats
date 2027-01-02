@@ -33,6 +33,7 @@ type RollupPayloadRow = {payload: Str}
 type ServiceHosts = {name: Str, host_ids: Str}
 type MarkerPayload = {id: Str, atMs: Int, versions: List[Any]}
 type PresentRow = {present: Int}
+type VersionRow = {version: Int}
 
 ## Whether a path belongs to the observe package rather than this receiver.
 export pure observe_path(path: Str) -> Bool {
@@ -99,7 +100,7 @@ pure manifest_object_text(value: Any) -> Result[Str, Error] {
   any_text(map.get("object")?)
 }
 
-proc api_failure(error: Error) -> transport.Response {
+proc api_failure(error: Error) -> Result[transport.Response, Error] {
   match error {
     snapshot.SnapshotError.Incompatible {..} => { snapshot_failure(error) }
     snapshot.SnapshotError.Conflict {..} => { snapshot_failure(error) }
@@ -108,7 +109,7 @@ proc api_failure(error: Error) -> transport.Response {
     snapshot.SnapshotError.Maintenance {..} => { snapshot_failure(error) }
     maintenance.Denied.Importing {..} => problem(503, "maintenance", "an import is in progress", retry_after_seconds: 60)
     maintenance.Denied.Fenced {..} => problem(503, "maintenance", "writes are paused for maintenance", retry_after_seconds: 60)
-    else => problem(500, "internal", "internal error")
+    else => Err(error)
   }
 }
 
@@ -301,6 +302,7 @@ proc history_route(request: transport.Request, db: SqliteDb, host_id: Str, now_m
   defer { if db.in_transaction() { let _ = db.rollback() } }
   maintenance.check(db, false)?
   let hosts = sqlite.rows(db, "SELECT 1 AS present FROM hosts WHERE host_id = ?", [host_id])?.require(List[PresentRow])?
+  let versions = sqlite.rows(db, "SELECT version FROM host_history_versions WHERE host_id = ?", [host_id])?.require(List[VersionRow])?
   db.commit()
   if hosts.is_empty() { return Ok(problem(404, "not_found", "host not found")) }
   var kinds: List[history_frame.Kind] = []
@@ -333,8 +335,15 @@ proc history_route(request: transport.Request, db: SqliteDb, host_id: Str, now_m
     kinds = [selected]
   }
   let selection: history.Selection = if bundle { .Bundle(kinds, include_volume) } else { .Single(kinds[0]) }
+  let version = if versions.is_empty() { 0 } else { versions[0].version }
+  let window_key = if let range = window.range { f"range={range}" } else { f"from={window.from_ms}&to={window.to_ms}" }
+  let kinds_key = ([f"{kind}" for kind in kinds]).join("+") + (if include_volume { "+volume" } else { "" })
+  let etag = f"\"host:{host_id}:{version}:{window_key}&to={window.to_ms}&res={window.resolution}:{kinds_key}:stc1\""
+  if transport.etag_matches(request.if_none_match, etag) {
+    return Ok(transport.Response(status: 304, media: "", body: b"", retry_after_seconds: null, cache_control: "no-store", etag:))
+  }
   let frame = history.read_open(db, host_id, now_ms, window, selection)?
-  Ok(transport.Response(status: 200, media: "application/vnd.stats.history.v1", body: frame, retry_after_seconds: null, cache_control: "no-store"))
+  Ok(transport.Response(status: 200, media: "application/vnd.stats.history.v1", body: frame, retry_after_seconds: null, cache_control: "no-store", etag:))
 }
 
 proc host_collection_interval(raw: Str?) -> Result[Int?, Error] {
@@ -551,11 +560,11 @@ proc dispatch(request: transport.Request, db: SqliteDb, identity: Str?, clock: p
   Ok(problem(404, "not_found", "unsupported receiver route"))
 }
 
-## Handle one parsed request against an opened installation database and clock.
+## Handle one parsed request against an opened installation database and clock; unexpected failures are returned for the caller to log.
 export proc handle(request: transport.Request, db: SqliteDb, identity: Str?, clock: proc() -> Int, metrics_db: SqliteDb? = null, snapshot_value: runtime.RuntimeSnapshot? = null) -> Result[transport.Response, Error] {
   let result = dispatch(request, db, identity, clock, metrics_db, snapshot_value)
   match result {
     Ok(response_value) => Ok(with_no_store(response_value))
-    Err(error) => Ok(api_failure(error))
+    Err(error) => api_failure(error)
   }
 }

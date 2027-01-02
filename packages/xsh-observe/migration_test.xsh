@@ -2,7 +2,7 @@ use observe_model
 use observe_schema
 use observe_store
 use observe_telemetry
-use routes
+use observe_routes
 use test_support
 
 const T0 = 1793707200000
@@ -69,16 +69,16 @@ test previous_release_store_migrates_to_the_fresh_schema {
   }
 }
 
-proc query_of(target: Str) -> Result[List[routes.QueryParam], Error] {
+proc query_of(target: Str) -> Result[List[observe_routes.QueryParam], Error] {
   let parts = target.split("?")
   if parts.len() < 2 { return Ok([]) }
-  var params: List[routes.QueryParam] = []
+  var params: List[observe_routes.QueryParam] = []
   for item in parts[1].split("&") {
     if item == "" { continue }
     let kv = item.split("=")
     let key = kv[0].percent_decode(plus_as_space: true) ?? kv[0]
     let value = if kv.len() > 1 { kv[1..].join("=").percent_decode(plus_as_space: true) ?? kv[1..].join("=") } else { "" }
-    params += [routes.QueryParam(key:, value:)]
+    params += [observe_routes.QueryParam(key:, value:)]
   }
   Ok(params)
 }
@@ -98,10 +98,10 @@ test node_created_store_reads_identically_through_xsh_routes {
         let target_text = observe_model.text_of(step.get("target") ?? null) ?? ""
         let status = observe_model.int_of(step.get("status") ?? null) ?? 0
         let body = step.get("body") ?? null
-        let request = routes.ParsedRequest(method: "GET", path: target_text.split("?")[0], query: query_of(target_text)?, content_type: null, content_length: null, body: "")
-        let clock = routes.RouteClock(nowMs: T, monotonic: zero_monotonic)
-        let registration = routes.ServiceRegistration(name: "tansu", expectedProducers: null, finite: false)
-        let response = routes.handle(request, db, registration, clock)?
+        let request = observe_routes.ParsedRequest(method: "GET", path: target_text.split("?")[0], query: query_of(target_text)?, content_type: null, content_length: null, body: "")
+        let clock = observe_routes.RouteClock(nowMs: T, monotonic: zero_monotonic)
+        let registration = observe_routes.ServiceRegistration(name: "tansu", expectedProducers: null, finite: false)
+        let response = observe_routes.handle(request, db, registration, clock)?
         assert response.status == status, f"{label}: status {response.status} != {status} {response.body ?? ""}"
         let expected_text = json.encode(body)?
         let actual_text = json.encode(json.decode(response.body ?? "")?)? 

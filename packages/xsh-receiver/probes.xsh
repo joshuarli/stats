@@ -258,12 +258,10 @@ export proc collect(db: SqliteDb, now_ms: Int) -> Result[Int, Error] {
   if !maintenance_open(db)? { return Ok(0) }
   let targets = sqlite.rows(db, "SELECT name, health_url FROM services ORDER BY name")?.require(List[ServiceTarget])?
   db.commit()
-  var entries: List[Observed] = []
-  for target in targets {
-    guard let url = target.health_url else { continue }
-    let result = probe_service(target.name, url, now_ms)?
-    entries += [Observed(name: target.name, url:, result:)]
-  }
+  let entries = targets |> where .health_url != null |> par-map(jobs: 8) { |target|
+    let url = target.health_url ?? ""
+    Observed(name: target.name, url:, result: probe_service(target.name, url, now_ms)?)
+  } |> collect()
   record_results(db, entries, now_ms)
 }
 

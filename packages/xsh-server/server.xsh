@@ -2,22 +2,24 @@
 use config
 use dispatch
 use http
-use jobs
-use metrics
-use runtime
+use metrics_store
+use observations
+use schedule
 use schema
+use worker_state
 
 const SOCKET_PROBE_TIMEOUT = 100ms
 const ACCEPT_TIMEOUT = 50ms
 const STOP_DEADLINE_NS = 9000000000
+const REQUEST_DEADLINE_NS = 5000000000
+const IMPORT_DEADLINE_NS = 60000000000
 
 type Listener = {
   tcp: TcpListener?, fd: Int, socket: Path?, loopback: Bool, transport: Str,
 }
-type Env = {
-  config: config.Config, listener: Listener, assets_dir: Path, state_path: Path,
-  metrics_database: Path, installation_version: Int, start_time_ms: Int,
-}
+type Env = {config: config.Config, listener: Listener, assets_dir: Path, subject: worker_state.Subject}
+type Connections = {db: SqliteDb, metrics_db: SqliteDb}
+type VersionRow = {version: Int}
 ## Configuration or startup failure with the exit status the Node release uses.
 error StartupError = ConfigProblem | Fatal
 
@@ -66,97 +68,97 @@ proc setup_listener(settings: config.Config) [fs, net, process, error] -> Result
   Ok(Listener(tcp: null, fd: descriptor, socket: socket, loopback: true, transport: "unix"))
 }
 
-proc serve_connection(wire: http.Wire, started: Int, worker_env: Env) [fs, env, net, process, time, io, error] -> Result[Int, Error] {
-  let request = match http.read_request(wire, started) {
+proc create_database(path: Path) -> Result[SqliteDb, Error] {
+  let db = sqlite.open(path, mode: .Create, busy_timeout: 1s)?
+  let journal = db.query("PRAGMA journal_mode = WAL")?
+  fail "SQLite could not enable WAL" unless journal.rows[0][0] == "wal"
+  let _ = db.execute("PRAGMA synchronous = FULL")?
+  Ok(db)
+}
+
+proc open_database(path: Path) -> Result[SqliteDb, Error] {
+  let db = sqlite.open(path, mode: .ReadWrite, busy_timeout: 1s)?
+  let _ = db.execute("PRAGMA synchronous = FULL")?
+  Ok(db)
+}
+
+proc read_request(wire: http.Wire, started: Int, context: dispatch.Context) -> Result[http.Request, Error] {
+  let pending = http.read_head(wire, started + REQUEST_DEADLINE_NS)?
+  let limit = dispatch.body_limit(pending.request, context)
+  http.read_body(wire, pending, limit, started + (if limit > http.MAX_BODY { IMPORT_DEADLINE_NS } else { REQUEST_DEADLINE_NS }))
+}
+
+proc serve_connection(wire: http.Wire, started: Int, worker_env: Env, connections: Connections) -> Result[Int, Error] {
+  let context = dispatch.Context(
+    db: connections.db, metrics_db: connections.metrics_db, subject: worker_env.subject, assets_dir: worker_env.assets_dir,
+    auth: worker_env.config.auth, loopback: worker_env.listener.loopback, transport: worker_env.listener.transport,
+    now_ms: time.now(), release: worker_env.config.release,
+  )
+  let request = match read_request(wire, started, context) {
     Ok(value) => value
     Err(_) => {
-      let failure = dispatch.framing_error()?
-      let _ = match http.write_response(wire, failure, "GET") { Ok(_) => 0, Err(_) => 0 }
+      http.write_response(wire, dispatch.framing_error()?, "GET")?
       return Ok(0)
     }
   }
-  let context = dispatch.Context(
-    database: worker_env.config.database_path, metrics_database: worker_env.metrics_database,
-    assets_dir: worker_env.assets_dir, state_path: worker_env.state_path, auth: worker_env.config.auth,
-    loopback: worker_env.listener.loopback, transport: worker_env.listener.transport,
-    now_ms: time.now(), release: worker_env.config.release, source_commit: worker_env.config.source_commit,
-    start_time_ms: worker_env.start_time_ms, installation_version: worker_env.installation_version,
-  )
-  let response = match dispatch.handle(request, context) {
-    Ok(value) => value
-    Err(error) => {
-      let message_json = json.encode(error.message) ?? "\"\""
-      eprint --flush f"""{{"event":"request_failed","method":{json.encode(request.method) ?? "\"\""},"path":{json.encode(request.path) ?? "\"\""},"message":{message_json}}}"""
-      let internal = dispatch.framing_error()?
-      let _ = match http.write_response(wire, http.Response(status: 500, media: "application/json", body: bytes.from_text(r"""{"error":{"code":"internal","message":"internal error"}}"""), headers: internal.headers), request.method) {
-        Ok(_) => 0
-        Err(_) => 0
-      }
-      return Ok(0)
-    }
-  }
-  let delivered = if request.method == "HEAD" or response.status == 204 or response.status == 304 { 0 } else { response.body.len() }
-  let _ = match http.write_response(wire, response, request.method) {
-    Ok(_) => 0
-    Err(_) => 0
-  }
-  Ok(delivered)
+  let response = dispatch.handle(request, context)?
+  http.write_response(wire, response, request.method)?
+  Ok(if request.method == "HEAD" { 0 } else { response.body.len() })
 }
 
-proc serve_tcp(connection: TcpConnection, slot: Int, worker_env: Env, state_map: SharedMap) [fs, env, net, process, time, io, error] {
+proc serve_tcp(connection: TcpConnection, slot: Int, worker_env: Env, connections: Connections, state_map: SharedMap) {
   let started = match time.monotonic() { Ok(value) => value, Err(_) => 0 }
-  let _ = runtime.worker_active(state_map, slot, true)
-  defer { let _ = runtime.worker_active(state_map, slot, false) }
+  let _ = worker_state.worker_active(state_map, slot, true)
+  defer { let _ = worker_state.worker_active(state_map, slot, false) }
   let wire = http.Wire(tcp: connection, fd: -1)
-  let delivered = match serve_connection(wire, started, worker_env) {
+  let delivered = match serve_connection(wire, started, worker_env, connections) {
     Ok(value) => value
-    Err(_) => 0
+    Err(problem) => { eprint --flush f"""{{"event":"connection_failed","message":{json.encode(problem.message) ?? "null"}}}"""; 0 }
   }
   let _ = match connection.close() { Ok(_) => 0, Err(_) => 0 }
-  let _ = runtime.worker_finish(state_map, slot, delivered, 1)
+  let _ = worker_state.worker_finish(state_map, slot, delivered)
 }
 
-proc serve_unix(descriptor: Int, slot: Int, worker_env: Env, state_map: SharedMap) [fs, env, net, process, time, io, error] {
+proc serve_unix(descriptor: Int, slot: Int, worker_env: Env, connections: Connections, state_map: SharedMap) {
   defer { let _ = unix.close_fd(descriptor) }
   let started = match time.monotonic() { Ok(value) => value, Err(_) => 0 }
-  let _ = runtime.worker_active(state_map, slot, true)
-  defer { let _ = runtime.worker_active(state_map, slot, false) }
+  let _ = worker_state.worker_active(state_map, slot, true)
+  defer { let _ = worker_state.worker_active(state_map, slot, false) }
   let wire = http.Wire(tcp: null, fd: descriptor)
-  let delivered = match serve_connection(wire, started, worker_env) {
+  let delivered = match serve_connection(wire, started, worker_env, connections) {
     Ok(value) => value
-    Err(_) => 0
+    Err(problem) => { eprint --flush f"""{{"event":"connection_failed","message":{json.encode(problem.message) ?? "null"}}}"""; 0 }
   }
-  let _ = runtime.worker_finish(state_map, slot, delivered, 1)
+  let _ = worker_state.worker_finish(state_map, slot, delivered)
 }
 
-proc request_worker(slot: Int, worker_env: Env) [fs, env, net, process, time, io, error] -> Result[Int, Error] {
-  with state_file = fs.open_file(worker_env.state_path)? {
-    with state_map = fs.map_shared(state_file, runtime.STATE_BYTES)? {
-      defer { let _ = runtime.mark_done(state_map, slot) }
-      with worker_db = sqlite.open(worker_env.config.database_path, mode: .ReadWrite, busy_timeout: 1s)? {
-        let _ = worker_db.execute("PRAGMA synchronous = FULL")?
-        let _ = worker_db.query("PRAGMA busy_timeout = 1000")?
+proc request_worker(slot: Int, worker_env: Env) -> Result[Int, Error] {
+  with state_file = fs.open_file(worker_env.subject.state_path)? {
+    with state_map = fs.map_shared(state_file, worker_state.STATE_BYTES)? {
+      defer { let _ = worker_state.mark_done(state_map, slot) }
+      with db = open_database(worker_env.subject.database)? { with metrics_db = open_database(worker_env.subject.metrics_database)? {
+        let connections = Connections(db:, metrics_db:)
         while true {
-          if runtime.shutdown_flag(state_map)? { break }
+          if worker_state.shutdown_flag(state_map)? { break }
           if let tcp = worker_env.listener.tcp {
             match tcp.accept(timeout: ACCEPT_TIMEOUT) {
-              Ok(connection) => { serve_tcp(connection, slot, worker_env, state_map) }
-              Err(_) => { if runtime.shutdown_flag(state_map)? { break } }
+              Ok(connection) => { serve_tcp(connection, slot, worker_env, connections, state_map) }
+              Err(_) => { if worker_state.shutdown_flag(state_map)? { break } }
             }
           } else {
             match unix.accept_stream(worker_env.listener.fd, ACCEPT_TIMEOUT) {
-              Ok(descriptor) => { serve_unix(descriptor, slot, worker_env, state_map) }
-              Err(_) => { if runtime.shutdown_flag(state_map)? { break } }
+              Ok(descriptor) => { serve_unix(descriptor, slot, worker_env, connections, state_map) }
+              Err(_) => { if worker_state.shutdown_flag(state_map)? { break } }
             }
           }
         }
-      }
+      } }
     }
   }
   Ok(slot)
 }
 
-proc scheduler_worker(worker_env: Env) [fs, env, net, process, time, io, error] -> Result[Int, Error] {
+proc scheduler_worker(worker_env: Env) -> Result[Int, Error] {
   match unix.signal_setup(["TERM", "INT"]) {
     Ok(_) => {}
     Err(error) => { return Err(error) }
@@ -166,117 +168,62 @@ proc scheduler_worker(worker_env: Env) [fs, env, net, process, time, io, error] 
   } else if let tcp = worker_env.listener.tcp {
     print --flush f"""{{"event":"listening","host":{json.encode(tcp.host) ?? "\"\""},"port":{tcp.port}}}"""
   }
-  with state_file = fs.open_file(worker_env.state_path)? {
-    with state_map = fs.map_shared(state_file, runtime.STATE_BYTES)? {
-      defer { let _ = runtime.mark_done(state_map, runtime.SCHEDULER_SLOT) }
-      with installation = sqlite.open(worker_env.config.database_path, mode: .ReadWrite, busy_timeout: 1s)? {
-        let _ = installation.execute("PRAGMA synchronous = FULL")?
-        let _ = installation.query("PRAGMA busy_timeout = 1000")?
-        with metric_store = sqlite.open(worker_env.metrics_database, mode: .ReadWrite, busy_timeout: 1s)? {
-          let _ = metric_store.execute("PRAGMA synchronous = FULL")?
-          let _ = metric_store.query("PRAGMA busy_timeout = 1000")?
-          let identity = runtime.Identity(
-            release: worker_env.config.release, sourceCommit: worker_env.config.source_commit, node: "xsh",
-            schemas: runtime.Schemas(installation: worker_env.installation_version, applicationEvents: 1, observations: null),
-          )
-          var sample_state = metrics.fresh()
-          match jobs.sample(worker_env.state_path, worker_env.config.database_path, worker_env.metrics_database, metric_store, identity, worker_env.start_time_ms, sample_state) {
-            Ok(value) => { sample_state = value }
-            Err(_) => { eprint --flush r"""{"event":"runtime_sample_failed","name":"sample"}""" }
-          }
-          var next_sample = time.now() + 10000
-          var next_checkpoint = time.now() + 60000
-          var next_probe = (time.now() / 60000 + 1) * 60000
-          var next_retain = time.now() + 60000
-          var stopping = false
-          while !stopping {
+  with state_file = fs.open_file(worker_env.subject.state_path)? {
+    with state_map = fs.map_shared(state_file, worker_state.STATE_BYTES)? {
+      defer { let _ = worker_state.mark_done(state_map, worker_state.SCHEDULER_SLOT) }
+      with db = open_database(worker_env.subject.database)? {
+        with metrics_db = open_database(worker_env.subject.metrics_database)? {
+          var plan = schedule.start(time.now())
+          while !worker_state.shutdown_flag(state_map)? {
             let signals = unix.take_signals()?
             if !signals.is_empty() {
-              let raw = signals[0]
-              let label = if raw == "TERM" or raw == "INT" { f"SIG{raw}" } else { raw }
-              runtime.request_shutdown(state_map)?
-              print --flush f"""{{"event":"stopping","signal":{json.encode(label) ?? "\"\""}}}"""
-              stopping = true
+              let label = if signals[0] in ["TERM", "INT"] { f"SIG{signals[0]}" } else { signals[0] }
+              worker_state.request_shutdown(state_map)?
+              print --flush f"""{{"event":"stopping","signal":{json.encode(label) ?? "null"}}}"""
               break
             }
-            if runtime.shutdown_flag(state_map)? {
-              stopping = true
-              break
-            }
-            let now = time.now()
-            if now >= next_sample {
-              match jobs.sample(worker_env.state_path, worker_env.config.database_path, worker_env.metrics_database, metric_store, identity, worker_env.start_time_ms, sample_state) {
-                Ok(value) => { sample_state = value }
-                Err(_) => { eprint --flush r"""{"event":"runtime_sample_failed","name":"sample"}""" }
-              }
-              next_sample = now + 10000
-            }
-            if now >= next_checkpoint {
-              match jobs.checkpoint(worker_env.state_path, worker_env.config.database_path, worker_env.metrics_database, installation, metric_store) {
-                Ok(_) => {}
-                Err(_) => { eprint --flush r"""{"event":"sqlite_checkpoint_failed","name":"SqliteError"}""" }
-              }
-              next_checkpoint = now + 60000
-            }
-            if now >= next_probe {
-              match jobs.collect_probes(installation, worker_env.config.database_path, now) {
-                Ok(_) => {}
-                Err(_) => { eprint --flush r"""{"event":"service_probes_failed","name":"Error"}""" }
-              }
-              next_probe = (now / 60000 + 1) * 60000
-            }
-            if now >= next_retain {
-              match jobs.retain(installation, worker_env.config.database_path, now) {
-                Ok(_) => {}
-                Err(_) => { eprint --flush r"""{"event":"alarm_failed","code":"internal"}""" }
-              }
-              next_retain = now + 60000
-            }
-            var next = next_sample
-            if next_checkpoint < next { next = next_checkpoint }
-            if next_probe < next { next = next_probe }
-            if next_retain < next { next = next_retain }
-            let wait_ms = next - time.now()
+            plan = schedule.run_due(db, metrics_db, worker_env.subject, state_map, plan, time.now())
+            let wait_ms = schedule.next_at(plan) - time.now()
             let delay = if wait_ms < 10 { 10 } else if wait_ms > 200 { 200 } else { wait_ms }
             let _ = try { unix.poll_fds([], timeout: time.millis(delay)) }
           }
-          if stopping {
-            let deadline = time.monotonic()? + STOP_DEADLINE_NS
-            while !runtime.accept_drained(worker_env.state_path)? {
-              if time.monotonic()? >= deadline {
-                eprint --flush r"""{"event":"stop_deadline_exceeded"}"""
-                exit 1
-              }
-              let _ = try { unix.poll_fds([], timeout: 5ms) }
-            }
-            close_listener(worker_env.listener)
-            while !runtime.request_workers_done(worker_env.state_path)? {
-              if time.monotonic()? >= deadline {
-                eprint --flush r"""{"event":"stop_deadline_exceeded"}"""
-                exit 1
-              }
-              let _ = try { unix.poll_fds([], timeout: 5ms) }
-            }
-          }
+          stop_listening(worker_env)?
         }
       }
     }
   }
-  Ok(runtime.SCHEDULER_SLOT)
+  Ok(worker_state.SCHEDULER_SLOT)
+}
+
+proc await_workers(state_path: Path, deadline: Int, ready: proc(path: Path) -> Result[Bool, Error]) -> Result[Unit, Error] {
+  while !ready(state_path)? {
+    if time.monotonic()? >= deadline {
+      eprint --flush r"""{"event":"stop_deadline_exceeded"}"""
+      exit 1
+    }
+    let _ = try { unix.poll_fds([], timeout: 5ms) }
+  }
+}
+
+proc stop_listening(worker_env: Env) -> Result[Unit, Error] {
+  let deadline = time.monotonic()? + STOP_DEADLINE_NS
+  await_workers(worker_env.subject.state_path, deadline, worker_state.accept_drained)?
+  close_listener(worker_env.listener)
+  await_workers(worker_env.subject.state_path, deadline, worker_state.request_workers_done)?
 }
 
 proc stop_workers(state_path: Path) -> Result[Unit, Error] {
   with state_file = fs.open_file(state_path)? {
-    with state_map = fs.map_shared(state_file, runtime.STATE_BYTES)? { runtime.request_shutdown(state_map)? }
+    with state_map = fs.map_shared(state_file, worker_state.STATE_BYTES)? { worker_state.request_shutdown(state_map)? }
   }
   Ok(())
 }
 
-proc serve_all(worker_env: Env) [fs, net, process, time, io, error] -> Result[Unit, Error] {
-  let slots = [slot for slot in range(runtime.WORKER_SLOTS)]
-  let results = slots |> par-map(jobs: runtime.WORKER_SLOTS) { |slot|
-    let outcome = if slot == runtime.SCHEDULER_SLOT { scheduler_worker(worker_env) } else { request_worker(slot, worker_env) }
-    if outcome is Err(_) { stop_workers(worker_env.state_path)? }
+proc serve_all(worker_env: Env) -> Result[Unit, Error] {
+  let slots = [slot for slot in range(worker_state.WORKER_SLOTS)]
+  let results = slots |> par-map(jobs: worker_state.WORKER_SLOTS) { |slot|
+    let outcome = if slot == worker_state.SCHEDULER_SLOT { scheduler_worker(worker_env) } else { request_worker(slot, worker_env) }
+    if outcome is Err(_) { stop_workers(worker_env.subject.state_path)? }
     outcome?
   } |> collect()
   let _ = results
@@ -314,13 +261,28 @@ proc drain_observations() [fs, time, io, process, error] {
       exit 2
     }
   }
+  let drained = match observations.drain(observations.directory(config.database_file(directory)), time.now()) {
+    Ok(value) => value
+    Err(problem) => { eprint f"stats: drain failed: {problem.message}"; exit 1 }
+  }
   let elapsed = ((match time.monotonic() { Ok(value) => value, Err(_) => started }) - started + 500000) / 1000000
   let _ = held
-  print --flush f"""{{"event":"observe_drained","ms":{elapsed},"stores":[]}}"""
+  print --flush f"""{{"event":"observe_drained","ms":{elapsed},"stores":{json.encode(drained) ?? "[]"}}}"""
   exit 0
 }
 
-proc main() [fs, env, net, process, time, io, error] {
+proc prepare_storage(database: Path, metrics_database: Path, observe_dir: Path, state_path: Path) -> Result[Int, Error] {
+  metrics_database.parent().mkdir(parents: true)?
+  with metrics_db = create_database(metrics_database)? { metrics_store.initialize(metrics_db)? }?
+  observations.prepare(observe_dir)?
+  worker_state.create_state(state_path)?
+  with db = create_database(database)? {
+    schema.initialize(db)?
+    sqlite.rows(db, "SELECT version FROM schema_version")?.require(List[VersionRow])?[0].version
+  }
+}
+
+proc main() {
   let environment = match config.environment() {
     Ok(value) => value
     Err(error) => { eprint f"stats: {error.message}"; exit 1 }
@@ -343,8 +305,11 @@ proc main() [fs, env, net, process, time, io, error] {
       exit 2
     }
   }
-  match schema.initialize(settings.database_path) {
-    Ok(_) => {}
+  let metrics_database = fp"{settings.database_path}.metrics/stats-infra.sqlite"
+  let observe_dir = observations.directory(settings.database_path)
+  let state_path = settings.data_dir / ".stats-server-state"
+  let installation_version = match prepare_storage(settings.database_path, metrics_database, observe_dir, state_path) {
+    Ok(value) => value
     Err(error) => {
       if "locked" in error.message.lower() or "busy" in error.message.lower() {
         eprint f"stats: STATS_DATA_DIR {settings.data_dir.display()} is in use by another server"
@@ -354,18 +319,8 @@ proc main() [fs, env, net, process, time, io, error] {
       exit 1
     }
   }
-  let metrics_database = fp"{settings.database_path}.metrics/stats-infra.sqlite"
-  match metrics.initialize(metrics_database) {
-    Ok(_) => {}
-    Err(error) => { eprint f"stats: startup failed: {error.message}"; exit 1 }
-  }
-  let state_path = settings.data_dir / ".stats-server-state"
-  match runtime.create_state(state_path) {
-    Ok(_) => {}
-    Err(error) => { eprint f"stats: startup failed: {error.message}"; exit 1 }
-  }
-  let start_time_ms = time.now()
-  let installation_version = schema.version_at(settings.database_path)
+  let identity = {release: settings.release, sourceCommit: settings.source_commit, node: "xsh", schemas: {installation: installation_version, applicationEvents: 1, observations: null}}
+  let subject = worker_state.Subject(state_path:, database: settings.database_path, metrics_database:, observe_dir:, identity:, start_time_ms: time.now())
   let listener = match setup_listener(settings) {
     Ok(value) => value
     Err(error) => {
@@ -383,15 +338,13 @@ proc main() [fs, env, net, process, time, io, error] {
   }
   let script = module.path() ?? p"packages/xsh-server/server.xsh"
   let assets_dir = script.parent().parent() / "xsh-dashboard/assets"
-  let worker_env = Env(config: settings, listener: listener, assets_dir: assets_dir, state_path: state_path, metrics_database: metrics_database, installation_version: installation_version, start_time_ms: start_time_ms)
-  let release_json = if let release = settings.release { json.encode(release) ?? "null" } else { "null" }
-  let commit_json = if let commit = settings.source_commit { json.encode(commit) ?? "null" } else { "null" }
-  print --flush f"""{{"event":"startup_identity","release":{release_json},"sourceCommit":{commit_json},"node":"xsh","schemas":{{"installation":{installation_version},"applicationEvents":1,"observations":null}}}}"""
+  let worker_env = Env(config: settings, listener:, assets_dir:, subject:)
+  print --flush f"""{{"event":"startup_identity",{(json.encode(identity) ?? "{}")[1..]}"""
   let served = serve_all(worker_env)
   match served {
     Ok(_) => {
-      let final_state = match state_path.read_bytes() { Ok(value) => value, Err(_) => bytes.zero(runtime.STATE_BYTES)? }
-      if runtime.shutdown_requested(final_state) {
+      let final_state = match state_path.read_bytes() { Ok(value) => value, Err(_) => bytes.zero(worker_state.STATE_BYTES)? }
+      if worker_state.shutdown_requested(final_state) {
         print --flush r"""{"event":"stopped"}"""
       }
       exit 0

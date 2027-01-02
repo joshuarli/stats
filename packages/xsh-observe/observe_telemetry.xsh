@@ -86,7 +86,7 @@ export type ApplicationTelemetry = {
   moreRecent: Bool,
 }
 ## Summary read with its measured query, issues and total times.
-export type ApplicationSummaryRead = {data: ApplicationSummary, queryMs: Int, issuesMs: Int, readMs: Int}
+export type ApplicationSummaryRead = {data: ApplicationSummary, queryNs: Int, issuesNs: Int, readNs: Int}
 ## Resolved rollup window resolution and bounds.
 export type RollupWindow = {fromMs: Int, toMs: Int, unitMs: Int}
 ## One rollup interval handed to SQL as a JSON array.
@@ -130,11 +130,6 @@ pure ceil_div(value: Int, divisor: Int) -> Int {
 }
 
 proc zero_monotonic() -> Int { 0 }
-
-## Monotonic clock in milliseconds for read timing.
-export proc monotonic_ms() -> Int {
-  time.monotonic() ?? 0
-}
 
 ## Resolves a rollup window, widening to whole minutes once removal begins.
 export pure rollup_window(now_ms: Int, from_ms: Int?, to_ms: Int?, removed_through: Int) -> Result[RollupWindow, Error] {
@@ -250,7 +245,7 @@ proc summarize(db: SqliteDb, service: Str, now_ms: Int, from_ms: Int?, to_ms: In
   let cutoff = now_ms - observe_model.RETENTION_MS
   let state_rows = sqlite.rows(db, sql.SUMMARY_STATE_SQL, [cutoff, service])?.require(List[StateRow])?
   let state = if state_rows.is_empty() { null } else { state_rows[0] }
-  let issues_ms = monotonic() - issues_started
+  let issues_ns = monotonic() - issues_started
   let removed_through = state?.removedThrough ?? 0
   let window = rollup_window(now_ms, from_ms, to_ms, removed_through)?
   let span = max_int(1, ceil_div(window.toMs - window.fromMs, observe_model.MAX_SUMMARY_BUCKETS * window.unitMs)) * window.unitMs
@@ -258,7 +253,7 @@ proc summarize(db: SqliteDb, service: Str, now_ms: Int, from_ms: Int?, to_ms: In
   let query_started = monotonic()
   let intervals = rollup_intervals(window, step_ms)
   let rows = sqlite.rows(db, sql.SUMMARY_SQL, [intervals_json(intervals), service, service])?.require(List[SummaryRow])?
-  let query_ms = monotonic() - query_started
+  let query_ns = monotonic() - query_started
   var buckets: List[ApplicationBucket] = []
   var operations: List[ApplicationOperation] = []
   for row in rows {
@@ -269,7 +264,7 @@ proc summarize(db: SqliteDb, service: Str, now_ms: Int, from_ms: Int?, to_ms: In
   let listed = all_operations[0..min_int(20, all_operations.len())]
   let totals = window_totals(buckets)?
   let data = ApplicationSummary(provenance: observe_model.PROVENANCE, fromMs: window.fromMs, toMs: window.toMs, stepMs: step_ms, totals:, openIssues: state?.openIssues ?? 0, buckets:, operations: listed, moreOperations: all_operations.len() > 20)
-  Ok(ApplicationSummaryRead(data:, queryMs: query_ms, issuesMs: issues_ms, readMs: monotonic() - started))
+  Ok(ApplicationSummaryRead(data:, queryNs: query_ns, issuesNs: issues_ns, readNs: monotonic() - started))
 }
 
 ## Reads the compact application summary for a service window.

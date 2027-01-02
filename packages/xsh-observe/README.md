@@ -8,9 +8,9 @@ XSH implementation of the Node observability receiver under `cloudflare/src/obse
 - Frame decisions: `observe_frames.xsh` (log4/1 histograms and coverage evaluation).
 - Store: `observe_schema.xsh` with generated schema SQL in `observe_schema_sql.xsh`, `observe_store.xsh`, `observe_retention.xsh`, and `observe_failures.xsh`. Each write owns one SQLite transaction.
 - Reads: `observe_telemetry.xsh`, `observe_workloads.xsh`, `observe_incident.xsh`, with captured SQL in `observe_telemetry_sql.xsh` and `observe_incident_sql.xsh`.
-- Entry: `routes.xsh` exports `handle(request, db, registration, clock)`. The caller parses the request, authenticates, verifies service existence and credentials, enforces CSRF, opens the service's SQLite store and handles compression/security headers. `observe_http.xsh` exposes the dispatch predicates and limits needed by that caller.
+- Entry: `observe_routes.xsh` exports `handle(request, db, registration, clock)`. The caller parses the request, authenticates, verifies service existence and credentials, enforces CSRF, opens the service's SQLite store and handles compression/security headers. `observe_http.xsh` exposes the dispatch predicates and limits needed by that caller.
 
-`routes.ParsedRequest` has `method`, path-only `path`, parsed `query` pairs, `content_type`, optional `content_length` and decoded `body`. `routes.RouteClock` has `nowMs` and a `monotonic` proc; `routes.ServiceRegistration` carries the service name, optional expected producer count and finite lifecycle flag.
+`observe_routes.ParsedRequest` has `method`, path-only `path`, parsed `query` pairs, `content_type`, optional `content_length` and decoded `body`. `observe_routes.RouteClock` has `nowMs` and a `monotonic` proc; `observe_routes.ServiceRegistration` carries the service name, optional expected producer count and finite lifecycle flag.
 
 ## Fixtures and goldens
 
@@ -18,7 +18,7 @@ Tests read the shared `fixtures/observe-ingest` corpus directly. `fixtures/route
 
 ## Interchange
 
-The schema, indexes, triggers and canonical stored payloads match the Node release byte-for-byte where SQLite stores them, so a store written by either implementation is read by the other. `migration_test.xsh` migrates a previous-release Node database and reads a current Node-created database through the XSH routes.
+The schema, indexes, triggers and canonical stored payloads match the Node release byte-for-byte where SQLite stores them, so a store written by either implementation is read by the other. `migration_test.xsh` migrates a previous-release Node database and reads a current Node-created database through the XSH observe_routes.
 
 ## Known differences
 

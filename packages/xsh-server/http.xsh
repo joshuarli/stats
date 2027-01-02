@@ -1,8 +1,10 @@
 ##! Bounded HTTP/1.1 request reader and response writer for TCP and Unix sockets.
 
 const MAX_HEAD = 16384
-const MAX_BODY = 65536
-const DEADLINE_NS = 5000000000
+## Largest body a route accepts without raising its own limit.
+export const MAX_BODY = 65536
+# Larger declared lengths are only compared with a route limit, so parsing stops here.
+const MAX_LENGTH = 1073741824
 const CHUNK_LINE = rx"""\A[0-9A-Fa-f]+([ \t]*;[ \t]*[!#$%&'*+.^_`|~0-9A-Za-z-]+([ \t]*=[ \t]*([!#$%&'*+.^_`|~0-9A-Za-z-]+|"([\t\x20-\x21\x23-\x5b\x5d-\x7e\x{80}-\x{10ffff}]|\\[\t\x20-\x7e\x{80}-\x{10ffff}])*"))?)*\z"""
 const FORBIDDEN_TRAILERS = ["transfer-encoding", "content-length", "host", "authorization", "content-type", "content-encoding", "stats-gateway-secret", "stats-tailnet-identity", "tailscale-user-login", "trailer"]
 
@@ -18,6 +20,9 @@ export type Header = {name: Str, value: Str}
 ## One HTTP response before serialization.
 export type Response = {status: Int, media: Str?, body: Bytes, headers: List[Header]}
 
+## A parsed head whose body is still unread.
+export type Pending = {request: Request, initial: Bytes, chunked: Bool, length: Int}
+
 type Line = {value: Bytes, rest: Bytes}
 type Chunked = {body: Bytes, too_large: Bool}
 type Target = {target: Str, path: Str, query: Str?, origin: Str}
@@ -32,13 +37,8 @@ export pure header(request: Request, name: Str) -> Str? {
   if name in request.headers { request.headers.get(name) ?? null } else { null }
 }
 
-proc remaining_ns(started: Int) -> Result[Int] {
-  let elapsed = time.monotonic()? - started
-  Ok(DEADLINE_NS - elapsed)
-}
-
-proc receive(wire: Wire, limit: Int, started: Int) -> Result[Bytes] {
-  let remaining = remaining_ns(started)?
+proc receive(wire: Wire, limit: Int, deadline: Int) -> Result[Bytes] {
+  let remaining = deadline - time.monotonic()?
   fail "request timed out" when remaining <= 0
   let millis = (remaining + 999999) / 1000000
   let timeout = time.millis(if millis < 1 { 1 } else { millis })
@@ -72,7 +72,7 @@ proc send_all(wire: Wire, data: Bytes, timeout_ms: Int) -> Result[Unit] {
   Ok(())
 }
 
-proc read_line(wire: Wire, initial: Bytes, budget: Int, started: Int) -> Result[Line] {
+proc read_line(wire: Wire, initial: Bytes, budget: Int, deadline: Int) -> Result[Line] {
   var buffer = initial
   while true {
     if let end = buffer.find(b"\r\n") {
@@ -80,20 +80,20 @@ proc read_line(wire: Wire, initial: Bytes, budget: Int, started: Int) -> Result[
       return Ok(Line(value: buffer[..end], rest: buffer[end + 2..]))
     }
     fail "chunk metadata too large" when buffer.len() >= budget
-    let part = receive(wire, budget - buffer.len(), started)?
+    let part = receive(wire, budget - buffer.len(), deadline)?
     fail "incomplete chunk metadata" when part.is_empty()
     buffer = bytes.concat([buffer, part])
   }
 }
 
-proc read_chunked(wire: Wire, initial: Bytes, started: Int) -> Result[Chunked] {
+proc read_chunked(wire: Wire, initial: Bytes, limit: Int, deadline: Int) -> Result[Chunked] {
   var buffer = initial
   var metadata = 0
   var size = 0
   var parts: List[Bytes] = []
   var too_large = false
   while true {
-    let line = read_line(wire, buffer, MAX_HEAD - metadata, started)?
+    let line = read_line(wire, buffer, MAX_HEAD - metadata, deadline)?
     metadata += line.value.len() + 2
     buffer = line.rest
     let text = line.value.decode_lossy()
@@ -103,7 +103,7 @@ proc read_chunked(wire: Wire, initial: Bytes, started: Int) -> Result[Chunked] {
     for i in range(digits.count_chars()) {
       guard let digit = "0123456789abcdef".find(digits[i..i + 1]) else { fail "invalid chunk size" }
       count = count * 16 + digit
-      if count > MAX_BODY - size {
+      if count > limit - size {
         too_large = true
         break
       }
@@ -113,7 +113,7 @@ proc read_chunked(wire: Wire, initial: Bytes, started: Int) -> Result[Chunked] {
     var remaining = count
     while remaining > 0 {
       if buffer.is_empty() {
-        buffer = receive(wire, remaining, started)?
+        buffer = receive(wire, remaining, deadline)?
         fail "incomplete chunk data" when buffer.is_empty()
       }
       let take = if buffer.len() < remaining { buffer.len() } else { remaining }
@@ -122,7 +122,7 @@ proc read_chunked(wire: Wire, initial: Bytes, started: Int) -> Result[Chunked] {
       remaining -= take
     }
     while buffer.len() < 2 {
-      let part = receive(wire, 2 - buffer.len(), started)?
+      let part = receive(wire, 2 - buffer.len(), deadline)?
       fail "incomplete chunk delimiter" when part.is_empty()
       buffer = bytes.concat([buffer, part])
     }
@@ -135,7 +135,7 @@ proc read_chunked(wire: Wire, initial: Bytes, started: Int) -> Result[Chunked] {
   if too_large { return Ok(Chunked(body: b"", too_large: true)) }
   var trailer = b"GET / HTTP/1.1\r\n"
   while true {
-    let line = read_line(wire, buffer, MAX_HEAD - metadata, started)?
+    let line = read_line(wire, buffer, MAX_HEAD - metadata, deadline)?
     metadata += line.value.len() + 2
     buffer = line.rest
     trailer = bytes.concat([trailer, line.value, b"\r\n"])
@@ -149,13 +149,13 @@ proc read_chunked(wire: Wire, initial: Bytes, started: Int) -> Result[Chunked] {
   Ok(Chunked(body: bytes.concat(parts), too_large: false))
 }
 
-proc read_body(wire: Wire, initial: Bytes, chunked: Bool, length: Int, started: Int) -> Result[Chunked] {
-  if length > MAX_BODY { return Ok(Chunked(body: b"", too_large: true)) }
-  if chunked { return read_chunked(wire, initial, started) }
+proc receive_body(wire: Wire, initial: Bytes, chunked: Bool, length: Int, limit: Int, deadline: Int) -> Result[Chunked] {
+  if length > limit { return Ok(Chunked(body: b"", too_large: true)) }
+  if chunked { return read_chunked(wire, initial, limit, deadline) }
   var chunks = [initial[..if initial.len() < length { initial.len() } else { length }]]
   var received = chunks[0].len()
   while received < length {
-    let chunk = receive(wire, length - received, started)?
+    let chunk = receive(wire, length - received, deadline)?
     fail "incomplete request body" when chunk.is_empty()
     chunks += [chunk]
     received += chunk.len()
@@ -187,13 +187,13 @@ proc parse_head(target: Str, base: Str) -> Result[Target] {
   Ok(Target(target: normalized, path: path, query: query, origin: url.origin ?? "null"))
 }
 
-## Read one bounded HTTP/1.1 request before the deadline.
-export proc read_request(wire: Wire, started: Int) -> Result[Request, Error] {
+## Read one bounded HTTP/1.1 request head before the monotonic deadline.
+export proc read_head(wire: Wire, deadline: Int) -> Result[Pending, Error] {
   var buffer = b""
   var head = net.parse_request_head(buffer)?
   while head == null {
     fail "request head too large" when buffer.len() >= MAX_HEAD
-    let chunk = receive(wire, MAX_HEAD - buffer.len(), started)?
+    let chunk = receive(wire, MAX_HEAD - buffer.len(), deadline)?
     fail "incomplete request head" when chunk.is_empty()
     buffer = bytes.concat([buffer, chunk])
     head = net.parse_request_head(buffer)?
@@ -222,8 +222,7 @@ export proc read_request(wire: Wire, started: Int) -> Result[Request, Error] {
       fail "invalid content length" when value == "" or value.delete("0123456789") != ""
       var n = 0
       for i in range(value.count_chars()) {
-        if n <= MAX_BODY { n = n * 10 + value[i..i + 1] as Int }
-        if n > MAX_BODY { n = MAX_BODY + 1 }
+        if n <= MAX_LENGTH { n = n * 10 + value[i..i + 1] as Int }
       }
       length = n
     } else if name == "host" {
@@ -235,18 +234,16 @@ export proc read_request(wire: Wire, started: Int) -> Result[Request, Error] {
   fail "ambiguous request framing" when transfer and length != null
   let base = origin_of(headers)
   let parsed_target = parse_head(parsed.target, base)?
-  let initial = buffer[parsed.consumed..]
-  var body = b""
-  var too_large = false
-  if parsed.method != "GET" and parsed.method != "HEAD" {
-    let size = length ?? 0
-    let result = if transfer or size > 0 {
-      read_body(wire, initial, transfer, size, started)?
-    } else { Chunked(body: b"", too_large: false) }
-    body = result.body
-    too_large = result.too_large
-  }
-  Ok(Request(method: parsed.method, target: parsed_target.target, path: parsed_target.path, query: parsed_target.query, origin: parsed_target.origin, headers:, body:, too_large:))
+  let request = Request(method: parsed.method, target: parsed_target.target, path: parsed_target.path, query: parsed_target.query, origin: parsed_target.origin, headers:, body: b"", too_large: false)
+  Ok(Pending(request:, initial: buffer[parsed.consumed..], chunked: transfer, length: length ?? 0))
+}
+
+## Read the body of a pending request, up to the limit its route allows.
+export proc read_body(wire: Wire, pending: Pending, limit: Int, deadline: Int) -> Result[Request, Error] {
+  let request = pending.request
+  if request.method == "GET" or request.method == "HEAD" or (!pending.chunked and pending.length == 0) { return Ok(request) }
+  let result = receive_body(wire, pending.initial, pending.chunked, pending.length, limit, deadline)?
+  Ok({...request, body: result.body, too_large: result.too_large})
 }
 
 pure reason(status: Int) -> Str {

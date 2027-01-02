@@ -17,11 +17,17 @@ type ExitResult = {code: Int?, output: Str}
 ## A started server with its measured spawn-to-listening time.
 export type TimedStart = {started: Started, startup_ms: Float}
 
+## Create or open a database the way the server does.
+export proc create_database(path: Path) -> Result[SqliteDb, Error] {
+  let db = sqlite.open(path, mode: .Create)?
+  let _ = db.query("PRAGMA journal_mode = WAL")?
+  Ok(db)
+}
+
 ## Create or reuse the migrated fixture database and synthetic host row.
 export proc seed(directory: Path) -> Result[Unit, Error] {
-  let database = directory / "stats.sqlite"
-  let _ = schema.initialize(database)?
-  with db = sqlite.open(database, mode: .ReadWrite)? {
+  with db = create_database(directory / "stats.sqlite")? {
+    schema.initialize(db)?
     let token_hash = hash.sha256(bytes.from_text(TOKEN)).hex()
     let _ = db.execute("INSERT OR IGNORE INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)", [HOST, "synthetic", token_hash, 1793510000000])?
     let _ = db.execute("INSERT OR IGNORE INTO host_history_versions (host_id, version) VALUES (?, 1)", [HOST])?

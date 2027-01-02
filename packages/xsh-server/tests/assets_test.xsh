@@ -1,6 +1,7 @@
 use config
 use dispatch
 use http
+use worker_state
 
 proc header(lines: List[Str]) -> Map[Str] {
   var values: Map[Str] = {}
@@ -19,13 +20,11 @@ proc request(method: Str, path: Str, lines: List[Str] = [], body: Bytes = b"") -
   http.Request(method: method, target: path, path: pieces[0], query: query, origin: "http://localhost", headers: header(lines), body: body, too_large: false)
 }
 
-proc context(assets_dir: Path) -> dispatch.Context {
+proc context(assets_dir: Path, db: SqliteDb) -> dispatch.Context {
   dispatch.Context(
-    database: assets_dir / "missing.sqlite", metrics_database: assets_dir / "missing.metrics.sqlite",
-    assets_dir: assets_dir, state_path: assets_dir / "missing.state",
-    auth: config.Auth(kind: .Tailscale, secret: ""), loopback: true, transport: "tcp",
-    now_ms: 1793510460000, release: "test-release", source_commit: null,
-    start_time_ms: 1793510460000, installation_version: 16,
+    db:, metrics_db: db, subject: worker_state.Subject(state_path: assets_dir / "missing.state", database: assets_dir / "missing.sqlite", metrics_database: assets_dir / "missing.metrics.sqlite", observe_dir: assets_dir / "missing.observe", identity: null, start_time_ms: 1793510460000),
+    assets_dir:, auth: config.Auth(kind: .Tailscale, secret: ""), loopback: true, transport: "tcp",
+    now_ms: 1793510460000, release: "test-release",
   )
 }
 
@@ -49,7 +48,8 @@ test static_assets_negotiate_etag_and_refuse_escapes {
       root.write(p"llms.txt", "# stats\n")?
       let escape = assets / "escape.txt"
       escape.symlink(to: secret)?
-      let ctx = context(assets)
+      with db = sqlite.open(assets / "stats.sqlite", mode: .Create)? {
+      let ctx = context(assets, db)
       let login = ["Tailscale-User-Login: owner@example.com"]
       let denied = dispatch.handle(request("GET", "/assets/app.js"), ctx)?
       assert denied.status == 401
@@ -81,8 +81,7 @@ test static_assets_negotiate_etag_and_refuse_escapes {
         assert status_of(reply, "Cache-Control") == "no-store"
       }
       assert dispatch.handle(request("POST", "/assets/app.js"), ctx)?.status == 405
-      assert dispatch.handle(request("GET", "/", login), ctx)?.status == 501
-      assert dispatch.handle(request("GET", "/host/h_0123456789abcdef0123456789abcdef", login), ctx)?.status == 501
+      }
     }
   }
 }

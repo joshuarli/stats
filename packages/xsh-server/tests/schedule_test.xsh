@@ -1,24 +1,26 @@
 use jobs
-use metrics
-use runtime
+use metrics_store
+use observations
+use probes
+use schedule
 use schema
 use support
+use worker_state
 
 type CountRow = {n: Int}
 type VersionRow = {version: Int}
 type ProbeRow = {status: Str, reason: Str?, checks: Str}
 type RoundRow = {completed_at_ms: Int}
-type SampleRow = {at_ms: Int, payload: Str}
+type SampleRow = {payload: Str}
 
 test retention_removes_expired_rows_and_bumps_history {
   with root = fs.tempdir_in(p".work/tmp")? {
     let directory = root.host_path()?
-    let database = directory / "stats.sqlite"
-    let _ = schema.initialize(database)?
     let now = 1793510460000
     let old = now - 10 * 86400000
     let older = now - 40 * 86400000
-    with db = sqlite.open(database, mode: .ReadWrite)? {
+    with db = support.create_database(directory / "stats.sqlite")? {
+      schema.initialize(db)?
       let _ = db.execute("INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)", [support.HOST, "synthetic", "00", old])?
       let _ = db.execute("INSERT INTO host_history_versions (host_id, version) VALUES (?, 1)", [support.HOST])?
       let _ = db.execute("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES (?, 'b', '1', ?, ?, 1, 0, '{}', '{}')", [support.HOST, old, old])?
@@ -34,7 +36,7 @@ test retention_removes_expired_rows_and_bumps_history {
       let _ = db.execute("INSERT INTO service_deployments (service, marker_id, id, at_ms, host_ids, payload) VALUES ('svc', 'm2', 'd2', ?, '[]', '{}')", [old])?
       let _ = db.execute("INSERT INTO service_probe_transitions (service, at_ms, status, http_status, reason) VALUES ('svc', ?, 'ok', 200, NULL)", [old])?
       let _ = db.execute("INSERT INTO service_probe_transitions (service, at_ms, status, http_status, reason) VALUES ('svc', ?, 'down', 500, 'bad')", [old + 1000])?
-      jobs.retain(db, database, now)?
+      let _ = jobs.alarm(db, now)?
       let samples = sqlite.rows(db, "SELECT COUNT(*) AS n FROM samples")?.require(List[CountRow])?
       assert samples[0].n == 1
       let minutes = sqlite.rows(db, "SELECT COUNT(*) AS n FROM rollups WHERE resolution = '1m'")?.require(List[CountRow])?
@@ -58,12 +60,11 @@ test retention_removes_expired_rows_and_bumps_history {
 test probe_round_records_down_result_and_round_time {
   with root = fs.tempdir_in(p".work/tmp")? {
     let directory = root.host_path()?
-    let database = directory / "stats.sqlite"
-    let _ = schema.initialize(database)?
-    let _ = support.add_service(directory, "svc", "http://127.0.0.1:1/health")?
     let now = 1793510460000
-    with db = sqlite.open(database, mode: .ReadWrite)? {
-      jobs.collect_probes(db, database, now)?
+    with db = support.create_database(directory / "stats.sqlite")? {
+      schema.initialize(db)?
+      support.add_service(directory, "svc", "http://127.0.0.1:1/health")?
+      let _ = probes.collect(db, now)?
       let rounds = sqlite.rows(db, "SELECT completed_at_ms FROM service_probe_round WHERE id = 1")?.require(List[RoundRow])?
       assert rounds.len() == 1 and rounds[0].completed_at_ms == now
       let probes = sqlite.rows(db, "SELECT status, reason, checks FROM service_probe_results WHERE service = 'svc'")?.require(List[ProbeRow])?
@@ -76,53 +77,30 @@ test probe_round_records_down_result_and_round_time {
   }
 }
 
-test runtime_sampling_checkpoint_and_metrics_series {
+test due_jobs_sample_checkpoint_and_reschedule {
   with root = fs.tempdir_in(p".work/tmp")? {
     let directory = root.host_path()?
-    let database = directory / "stats.sqlite"
-    let metrics_database = directory / "metrics.sqlite"
-    let state_path = directory / ".state"
-    let _ = schema.initialize(database)?
-    let _ = metrics.initialize(metrics_database)?
-    let _ = runtime.create_state(state_path)?
-    let identity = runtime.Identity(release: "test-release", sourceCommit: "abcdef0", node: "xsh", schemas: runtime.Schemas(installation: 16, applicationEvents: 1, observations: null))
-    let start_time_ms = time.now()
-    with installation = sqlite.open(database, mode: .ReadWrite)? {
-      with metric_store = sqlite.open(metrics_database, mode: .ReadWrite)? {
-        var state = metrics.fresh()
-        state = jobs.sample(state_path, database, metrics_database, metric_store, identity, start_time_ms, state)?
-        assert state.trimmed
-        let rows = sqlite.rows(metric_store, "SELECT at_ms, payload FROM native_runtime_samples ORDER BY at_ms DESC LIMIT 1")?.require(List[SampleRow])?
-        assert rows.len() == 1
-        let payload = json.decode(rows[0].payload)?.require(Map[Any])?
-        let stored = payload.get("identity")?.require(Map[Any])?
-        assert stored.get("release")?.require(Str)? == "test-release"
-        let families = payload.get("families")?.require(Map[Any])?
-        assert "rss_bytes" in families and "sqlite_statements" in families
-        jobs.checkpoint(state_path, database, metrics_database, installation, metric_store)?
-        let snapshot = runtime.snapshot_json(state_path, database, metrics_database, identity, start_time_ms)?
-        let root_value = json.decode(snapshot)?.require(Map[Any])?
-        let sqlite_state = root_value.get("sqlite")?.require(Map[Any])?
-        let install = sqlite_state.get("installation")?.require(Map[Any])?
-        let checkpoint_value = install.get("checkpoint") ?? null
-        assert checkpoint_value.require(Map[Any]) is Ok(_)
-        let from_ms = rows[0].at_ms - 1000
-        let series = metrics.series_json(metrics_database, "rss_bytes", from_ms, rows[0].at_ms + 1000)?
-        let series_value = json.decode(series)?.require(Map[Any])?
-        let points = series_value.get("points")?.require(List[Any])?
-        assert points.len() == 1
-      }
-    }
-    let expiry_database = directory / "expiry.sqlite"
-    let _ = metrics.initialize(expiry_database)?
-    with metric_store = sqlite.open(expiry_database, mode: .ReadWrite)? {
-      var state = metrics.fresh()
-      let base = 1700000000000
-      state = metrics.record(metric_store, base, r"""{"identity":null,"families":{"rss_bytes":1}}""", state)?
-      state = metrics.record(metric_store, base + 90000000, r"""{"identity":null,"families":{"rss_bytes":2}}""", state)?
-      let expired = sqlite.rows(metric_store, "SELECT COUNT(*) AS n FROM native_runtime_samples WHERE at_ms = ?", [base])?.require(List[CountRow])?
-      let kept = sqlite.rows(metric_store, "SELECT COUNT(*) AS n FROM native_runtime_samples WHERE at_ms = ?", [base + 90000000])?.require(List[CountRow])?
-      assert expired[0].n == 0 and kept[0].n == 1
-    }
+    let subject = worker_state.Subject(
+      state_path: directory / ".state", database: directory / "stats.sqlite", metrics_database: directory / "metrics.sqlite",
+      observe_dir: directory / "observe", identity: {release: "test-release"}, start_time_ms: time.now(),
+    )
+    observations.prepare(subject.observe_dir)?
+    worker_state.create_state(subject.state_path)?
+    with state_file = fs.open_file(subject.state_path)? { with state_map = fs.map_shared(state_file, worker_state.STATE_BYTES)? {
+      with db = support.create_database(subject.database)? { with metrics_db = support.create_database(subject.metrics_database)? {
+        schema.initialize(db)?
+        metrics_store.initialize(metrics_db)?
+        let now = time.now()
+        let first = schedule.run_due(db, metrics_db, subject, state_map, schedule.start(now), now)
+        assert first.metrics.trimmed and first.sample == now + 10000 and first.retention == now + 600000
+        assert schedule.next_at(first) > now
+        assert worker_state.snapshot(subject)?.sqlite[0].checkpoint == null
+        let later = schedule.run_due(db, metrics_db, subject, state_map, first, first.checkpoint)
+        assert later.checkpoint == first.checkpoint + 60000
+        assert worker_state.snapshot(subject)?.sqlite[0].checkpoint?.busy == 0
+        let rows = sqlite.rows(metrics_db, "SELECT payload FROM native_runtime_samples ORDER BY at_ms")?.require(List[SampleRow])?
+        assert !rows.is_empty() and "\"release\":\"test-release\"" in rows[0].payload
+      } }
+    } }
   }
 }

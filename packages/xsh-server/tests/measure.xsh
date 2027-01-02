@@ -23,9 +23,8 @@ pure percentile(sorted: List[Float], percent: Int) -> Float {
 }
 
 proc seed_hosts(directory: Path) -> Result[Unit, Error] {
-  let database = directory / "stats.sqlite"
-  let _ = schema.initialize(database)?
-  with db = sqlite.open(database, mode: .ReadWrite)? {
+  with db = support.create_database(directory / "stats.sqlite")? {
+    schema.initialize(db)?
     for i in range(HOSTS.len()) {
       let token_hash = hash.sha256(bytes.from_text(TOKENS[i])).hex()
       let _ = db.execute("INSERT OR IGNORE INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)", [HOSTS[i], f"bench-{i}", token_hash, 1793510000000])?

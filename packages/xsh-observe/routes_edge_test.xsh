@@ -2,7 +2,7 @@ use observe_codec
 use observe_model
 use observe_schema
 use observe_store
-use routes
+use observe_routes
 use test_support
 
 const T0 = 1793966400000
@@ -13,30 +13,30 @@ type ErrorDetail = {code: Str, message: Str}
 
 proc zero_monotonic() -> Int { 0 }
 
-proc query_of(target: Str) -> Result[List[routes.QueryParam], Error] {
+proc query_of(target: Str) -> Result[List[observe_routes.QueryParam], Error] {
   let parts = target.split("?")
   if parts.len() < 2 { return Ok([]) }
-  var params: List[routes.QueryParam] = []
+  var params: List[observe_routes.QueryParam] = []
   for item in parts[1].split("&") {
     if item == "" { continue }
     let kv = item.split("=")
     let key = kv[0].percent_decode(plus_as_space: true) ?? kv[0]
     let value = if kv.len() > 1 { kv[1..].join("=").percent_decode(plus_as_space: true) ?? kv[1..].join("=") } else { "" }
-    params += [routes.QueryParam(key:, value:)]
+    params += [observe_routes.QueryParam(key:, value:)]
   }
   Ok(params)
 }
 
 proc path_of(target: Str) -> Str { target.split("?")[0] }
 
-proc call(db: SqliteDb, target: Str, method: Str = "GET", body: Str = "", content_type: Str? = null, content_length: Int? = null, service: Str = "tansu", expected: Int? = null, finite: Bool = false) -> Result[routes.RouteResponse, Error] {
-  let request = routes.ParsedRequest(method:, path: path_of(target), query: query_of(target)?, content_type:, content_length:, body:)
-  let clock = routes.RouteClock(nowMs: T0, monotonic: zero_monotonic)
-  let registration = routes.ServiceRegistration(name: service, expectedProducers: expected, finite:)
-  routes.handle(request, db, registration, clock)
+proc call(db: SqliteDb, target: Str, method: Str = "GET", body: Str = "", content_type: Str? = null, content_length: Int? = null, service: Str = "tansu", expected: Int? = null, finite: Bool = false) -> Result[observe_routes.RouteResponse, Error] {
+  let request = observe_routes.ParsedRequest(method:, path: path_of(target), query: query_of(target)?, content_type:, content_length:, body:)
+  let clock = observe_routes.RouteClock(nowMs: T0, monotonic: zero_monotonic)
+  let registration = observe_routes.ServiceRegistration(name: service, expectedProducers: expected, finite:)
+  observe_routes.handle(request, db, registration, clock)
 }
 
-proc error_of(response: routes.RouteResponse) -> Result[ErrorDetail, Error] {
+proc error_of(response: observe_routes.RouteResponse) -> Result[ErrorDetail, Error] {
   let body = json.decode(response.body ?? "")?.require(ErrorBody)?
   Ok(body.error)
 }

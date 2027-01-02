@@ -1,5 +1,6 @@
 ##! Static dashboard assets served from one directory with gzip negotiation and ETags.
 use http
+use transport
 
 const COMPRESSIBLE = [".html", ".js", ".css", ".json", ".map", ".md", ".txt", ".svg"]
 
@@ -48,18 +49,6 @@ export pure accepted_coding(header: Str?) -> Str? {
   if weight > 0.0 { "gzip" } else { null }
 }
 
-## Weak and strong opaque tag comparison for If-None-Match.
-export pure etag_matches(header: Str?, etag: Str) -> Bool {
-  guard let raw = header else { return false }
-  for candidate in raw.split(",") {
-    let trimmed = candidate.trim()
-    if trimmed == "*" { return true }
-    let tag = if trimmed.starts_with("W/") { trimmed[2..] } else { trimmed }
-    if tag == etag { return true }
-  }
-  false
-}
-
 ## Serve one asset path from the dashboard assets directory.
 export proc serve(assets_dir: Path, request: http.Request) -> Result[http.Response, Error] {
   let missing = http.response(404, "text/plain; charset=utf-8", bytes.from_text("Not Found"))
@@ -93,7 +82,7 @@ export proc serve(assets_dir: Path, request: http.Request) -> Result[http.Respon
   let etag = f"\"{hash.sha256(data).hex()}\""
   var headers = [http.Header(name: "ETag", value: etag)]
   if negotiated { headers += [http.Header(name: "Vary", value: "Accept-Encoding")] }
-  if etag_matches(http.header(request, "if-none-match"), etag) {
+  if transport.etag_matches(http.header(request, "if-none-match"), etag) {
     return Ok(http.Response(status: 304, media: media, body: b"", headers:))
   }
   var body = data

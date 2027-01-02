@@ -265,8 +265,7 @@ proc parse_command(spec: commands.CommandSpec, rest: List[Str], json: Bool) -> D
 
 pure help_failure_for_duplicate(arguments: List[Str]) -> Str? {
   var seen: List[Str] = []
-  for i in range(1, arguments.len()) {
-    let argument = arguments[i]
+  for argument in arguments[1..] {
     if !argument.starts_with("-") { continue }
     let eq = argument.find("=")
     let head = if let at = eq { argument[..at] } else { argument }

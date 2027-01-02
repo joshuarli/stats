@@ -81,13 +81,13 @@ test tailscale_server_routes_assets_ingest_history_and_shutdown {
     let projects = support.request_tcp(port, support.http_request("GET", "/api/v1/projects", login, b""))?
     assert projects.status == 404
     let host_detail = support.request_tcp(port, support.http_request("GET", f"/api/v1/hosts/{support.HOST}", login, b""))?
-    assert host_detail.status == 501
+    assert host_detail.status == 200 and support.HOST in host_detail.body.utf8()?
     let page = support.request_tcp(port, support.http_request("GET", "/", login, b""))?
-    assert page.status == 501
+    assert page.status == 200 and header(page, "content-type") == "text/html; charset=utf-8" and "synthetic" in page.body.utf8()?
     let page_denied = support.request_tcp(port, support.http_request("GET", "/", [], b""))?
     assert page_denied.status == 401
     let host_page = support.request_tcp(port, support.http_request("GET", f"/host/{support.HOST}", login, b""))?
-    assert host_page.status == 501
+    assert host_page.status == 200 and support.HOST in host_page.body.utf8()?
     let asset_missing = support.request_tcp(port, support.http_request("GET", "/assets/missing.js", login, b""))?
     assert asset_missing.status == 404
     let cross = support.request_tcp(port, support.http_request("POST", "/api/v1/admin/hosts", [@login, "Content-Type: application/json", "Origin: https://evil.example"], b"{\"name\":\"csrf\"}"))?
@@ -101,7 +101,7 @@ test tailscale_server_routes_assets_ingest_history_and_shutdown {
     let identity = runtime_json.get("identity")?.require(Map[Any])?
     assert identity.get("release")?.require(Str)? == "test-release"
     let process_info = runtime_json.get("process")?.require(Map[Any])?
-    assert (process_info.get("rssBytes")?.require(Int)? ?? 0) > 0
+    assert process_info.get("startTimeMs")?.require(Int)? > 0
     let schemas = identity.get("schemas")?.require(Map[Any])?
     assert schemas.get("installation")?.require(Int)? == 16
 

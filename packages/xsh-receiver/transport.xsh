@@ -16,6 +16,18 @@ const CHUNK_LINE = rx"""\A[0-9A-Fa-f]+([ \t]*;[ \t]*[!#$%&'*+.^_`|~0-9A-Za-z-]+(
 
 type Line = {value: Bytes, rest: Bytes}
 
+## Weak and strong opaque tag comparison for If-None-Match.
+export pure etag_matches(header: Str?, etag: Str) -> Bool {
+  guard let raw = header else { return false }
+  for candidate in raw.split(",") {
+    let trimmed = candidate.trim()
+    if trimmed == "*" { return true }
+    let tag = if trimmed.starts_with("W/") { trimmed[2..] } else { trimmed }
+    if tag == etag { return true }
+  }
+  false
+}
+
 pure valid_host(text: Str) -> Bool {
   if text == "" { return false }
   for i in range(text.count_chars()) {
