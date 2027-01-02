@@ -407,7 +407,7 @@ proc read_release_evidence(directory: Str, replay: Bool) -> Result[Evidence, Err
     let path = root / Path(name)
     let read = read_evidence_file(path, name, replay)?
     let row = read.require(Map[Any])?
-    if row.get("present")?.require(Bool)? {
+    if "present" in row and (row.get("present")?.require(Bool)? ?? false) {
       hashes = hashes.set(name, row.get("sha256")?.require(Str)?)
       values = values.set(name, row.get("value")?)
     }

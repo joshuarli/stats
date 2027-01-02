@@ -573,7 +573,8 @@ proc decide_service(policy_map: Map[Any], comparison: Map[Any], now_ms: Int) -> 
     reasons += [{code: "confounded", message: f"the comparison is blocked by {blocked}"}]
   }
   if let chosen = row {
-    var superseded = as_str(chosen.get("supersededBy")?)
+    var superseded: Str? = null
+    if "supersededBy" in chosen { superseded = as_str(chosen.get("supersededBy")?) }
     if superseded != null {
       let pmetric = policy_map.get("metric")?.require(Str)? ?? ""
       reasons += [{code: "superseded", message: f"{pmetric} is judged as asked, but the service's cgroup reported in both windows, so {superseded ?? ""} is the better measure"}]
@@ -620,7 +621,8 @@ proc decide_service(policy_map: Map[Any], comparison: Map[Any], now_ms: Int) -> 
     }
   }
   if let chosen = row {
-    var detail = as_str(chosen.get("reason")?)
+    var detail: Str? = null
+    if "reason" in chosen { detail = as_str(chosen.get("reason")?) }
     if detail != null {
       reasons += [{code: "target-unavailable", message: f"{expected_name}: {detail ?? ""}"}]
     }
