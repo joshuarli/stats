@@ -53,6 +53,22 @@ jobs:
           test -n "$tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           printf 'releasing menu-bar in %s\n' "$tag"
+      - name: Merge into SHA256SUMS
+        run: |
+          tag="${{ steps.tag.outputs.tag }}"
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' menu-bar/Cargo.toml | head -n 1)
+          asset="stats-menu-bar-$version-aarch64-apple-darwin"
+          (cd menu-bar/dist && shasum -a 256 "$asset" > SHA256SUMS.new)
+          if curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag/SHA256SUMS" -o SHA256SUMS.old; then
+            while read -r digest name; do
+              [ -n "$digest" ] || continue
+              if [ "$name" != "$asset" ]; then
+                printf '%s  %s\n' "$digest" "$name" >> menu-bar/dist/SHA256SUMS.new
+              fi
+            done < SHA256SUMS.old
+          fi
+          sort -k2 menu-bar/dist/SHA256SUMS.new > menu-bar/dist/SHA256SUMS
+          rm -f menu-bar/dist/SHA256SUMS.new SHA256SUMS.old
       - name: Upload menu-bar assets
         uses: softprops/action-gh-release@v3.1.1
         with:
