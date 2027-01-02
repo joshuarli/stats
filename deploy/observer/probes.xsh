@@ -97,6 +97,7 @@ proc read_head(connection: TcpConnection, timeout: Duration) -> Result[HeadReply
       let block = buffer[..end]
       let rest = buffer[end + 4..]
       let head = block.decode_lossy().split("\r\n")
+      if head.is_empty() { return Err(ProbeError.Failed(code: "HPE_INVALID_CONSTANT")) }
       let first = head[0].split(" ")
       if first.len() < 2 or !first[0].starts_with("HTTP/1.") {
         return Err(ProbeError.Failed(code: "HPE_INVALID_CONSTANT"))
