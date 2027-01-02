@@ -93,12 +93,9 @@ export pure empty_state(title: Str, detail: Str, action: Str) -> Str {
 
 ## Split a formatted value into number and unit spans.
 export pure metric_value_html(text: Str) -> Str {
-  var split = -1
-  let count = text.count_chars()
-  for i in range(count) {
-    let ch = text[i..i + 1]
-    if split == -1 and !(ch in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", ",", "-"]) { split = i }
-  }
+  let matches = rx"[^0-9.,-]".find(text)
+  if matches.is_empty() { return html.escape(text) }
+  let split = matches[0].start
   if split <= 0 { return html.escape(text) }
   let number = text[..split]
   let unit = text[split..]

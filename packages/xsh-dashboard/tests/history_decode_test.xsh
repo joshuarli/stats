@@ -10,7 +10,7 @@ proc package_dir() -> Path {
 test every_capture_frame_decodes {
   let pkg = package_dir()
   for capture in ["lisa", "m1-max", "sentry", "threadripper"] {
-    let meta = json.decode(fp"{pkg}/../../cloudflare/test/ui/captures/{capture}/capture.json".read_text()?)?.require(Map[Any])?
+    let meta = json.decode(fp"{pkg}/captures/{capture}/capture.json".read_text()?)?.require(Map[Any])?
     let host_id = (meta.get("hostId") ?? null).require(Str)?
     for range in ["1h", "24h", "7d"] {
       for kind in ["host", "fleet"] {

@@ -1,5 +1,5 @@
 ##! Golden pages rendered from captured API responses, plus shared-interface checks.
-##! Host and fleet pages render responses built from cloudflare/test/ui/captures; service pages
+##! Host and fleet pages render responses built from packages/xsh-dashboard/captures; service pages
 ##! render committed responses recorded once from the reference Node server. Format expectations
 ##! were recorded once from the reference TypeScript code; tests do not run Node.
 use fixtures
@@ -38,7 +38,7 @@ proc check_golden(name: Str, capture: Str, target: Str) -> Result[Int, Error] {
 
 proc host_id(capture: Str) -> Result[Str, Error] {
   let pkg = pkg_dir()
-  let text = fp"{pkg}/../../cloudflare/test/ui/captures/{capture}/capture.json".read_text()?
+  let text = fp"{pkg}/captures/{capture}/capture.json".read_text()?
   let value = json.decode(text)?.require(Map[Any])?
   Ok((value.get("hostId") ?? null).require(Str)?)
 }

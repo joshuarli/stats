@@ -11,10 +11,6 @@ use routes
 
 const PAGE_SIZE = 10
 
-pure cmp_str(left: Str, right: Str) -> Int {
-  if left < right { -1 } else if left > right { 1 } else { 0 }
-}
-
 ## Whether a host passes the status and text filters.
 export pure host_matches(host: model.Host, params: List[routes.QueryParam]) -> Bool {
   let status_value = routes.param(params, "status") ?? ""
@@ -78,22 +74,11 @@ export pure needed_host_ids(hosts: List[model.Host], params: List[routes.QueryPa
   let matching = [host for host in hosts if host_matches(host, params)]
   let placed = place_hosts(matching)
   let key = sort_key(params)
-  var ordered = placed.rows
-  if key == "size" or key == "name" {
+  let ordered = if key == "size" or key == "name" {
     let descending = key == "name" and sort_direction(params) < 0
-    var sorted = ordered
-    let n = sorted.len()
-    for i in range(n) {
-      for j in range(0, n - i - 1) {
-        let order = cmp_str(sorted[j].name, sorted[j + 1].name)
-        if (order > 0 and !descending) or (order < 0 and descending) {
-          let temp = sorted[j]
-          sorted[j] = sorted[j + 1]
-          sorted[j + 1] = temp
-        }
-      }
-    }
-    ordered = sorted
+    placed.rows |> sort-by(desc: descending) { |host| host.name }
+  } else {
+    placed.rows
   }
   var ids: List[Str] = []
   if key not in ["size", "name"] {
@@ -108,40 +93,25 @@ export pure needed_host_ids(hosts: List[model.Host], params: List[routes.QueryPa
   ids
 }
 
-pure compare_host(left: model.Host, right: model.Host, machines: Map[hostdata.Machine], key: Str, direction: Int) -> Int {
-  let by_name = cmp_str(left.name, right.name)
-  if key == "size" { return by_name }
-  if key == "name" { return by_name * direction }
-  var left_value: Float? = null
-  var right_value: Float? = null
-  if left.hostId in machines { left_value = hostdata.headline(machines.get(left.hostId)?, key) }
-  if right.hostId in machines { right_value = hostdata.headline(machines.get(right.hostId)?, key) }
-  if left_value == null or right_value == null {
-    if left_value == null and right_value == null { return by_name }
-    if left_value == null { return 1 }
-    return -1
-  }
-  let lv = left_value ?? 0.0
-  let rv = right_value ?? 0.0
-  if lv < rv { return -1 * direction }
-  if lv > rv { return 1 * direction }
-  by_name
+pure host_headline(host: model.Host, machines: Map[hostdata.Machine], key: Str) -> Float? {
+  if host.hostId in machines { return hostdata.headline(machines.get(host.hostId)?, key) }
+  null
 }
 
 pure sort_hosts(rows: List[model.Host], machines: Map[hostdata.Machine], params: List[routes.QueryParam]) -> List[model.Host] {
   let key = sort_key(params)
   let direction = sort_direction(params)
-  var out = rows
-  let n = out.len()
-  for i in range(n) {
-    for j in range(0, n - i - 1) {
-      if compare_host(out[j], out[j + 1], machines, key, direction) > 0 {
-        let temp = out[j]
-        out[j] = out[j + 1]
-        out[j + 1] = temp
-      }
-    }
-  }
+  if key == "size" { return rows |> sort-by { |host| host.name } }
+  if key == "name" { return rows |> sort-by(desc: direction < 0) { |host| host.name } }
+  let present = [host for host in rows if host_headline(host, machines, key) != null]
+  let missing = [host for host in rows if host_headline(host, machines, key) == null]
+  let ordered_present = present
+    |> sort-by { |host| host.name }
+    |> sort-by(desc: direction < 0) { |host| host_headline(host, machines, key) ?? 0.0 }
+  let ordered_missing = missing |> sort-by { |host| host.name }
+  var out: List[model.Host] = []
+  for host in ordered_present { out += [host] }
+  for host in ordered_missing { out += [host] }
   out
 }
 
@@ -520,17 +490,7 @@ export pure render_fleet(target: Str, params: List[routes.QueryParam], now_ms: I
     }
   }
   if !placed.away.is_empty() {
-    var away_sorted = placed.away
-    let n = away_sorted.len()
-    for i in range(n) {
-      for j in range(0, n - i - 1) {
-        if cmp_str(away_sorted[j].name, away_sorted[j + 1].name) > 0 {
-          let temp = away_sorted[j]
-          away_sorted[j] = away_sorted[j + 1]
-          away_sorted[j + 1] = temp
-        }
-      }
-    }
+    let away_sorted = placed.away |> sort-by { |host| host.name }
     var links: List[Str] = []
     for host in away_sorted {
       let label = format.host_status_label(host, host.lastReceivedAtMs)

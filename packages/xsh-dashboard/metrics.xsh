@@ -24,9 +24,7 @@ export pure cells(table: history_decode.Table, name: Str) -> List[Float?] {
   if name in table.columns {
     return table.columns.get(name)?
   }
-  var out: List[Float?] = []
-  for _ in range(table.rows) { out += [null] }
-  out
+  [null for _ in range(table.rows)]
 }
 
 ## Whether a column exists and has at least one present value.
@@ -59,90 +57,84 @@ export pure last_value(values: List[Float?]) -> Float? {
 export pure cpu_used(table: history_decode.Table) -> List[Float?] {
   let user = cells(table, "cpu.user")
   let system = cells(table, "cpu.system")
-  var out: List[Float?] = []
-  for i in range(user.len()) {
-    if let a = user[i] {
-      if let b = system[i] { out += [a + b] } else { out += [null] }
-    } else { out += [null] }
-  }
-  out
+  [if user[i] != null and system[i] != null { (user[i] ?? 0.0) + (system[i] ?? 0.0) } else { null } for i in range(user.len())]
 }
 
 ## Memory used as a percent of total.
 export pure memory_used(table: history_decode.Table) -> List[Float?] {
   let total = cells(table, "mem.total")
   let available = cells(table, "mem.available")
-  var out: List[Float?] = []
-  for i in range(total.len()) {
-    let value = format.percent_used(total[i], available[i])
-    out += [value]
-  }
-  out
+  [format.percent_used(total[i], available[i]) for i in range(total.len())]
 }
 
 ## Memory used in bytes.
 export pure memory_used_bytes(table: history_decode.Table) -> List[Float?] {
   let total = cells(table, "mem.total")
   let available = cells(table, "mem.available")
-  var out: List[Float?] = []
-  for i in range(total.len()) {
-    if let whole = total[i] {
-      if let free = available[i] { out += [whole - free] } else { out += [null] }
-    } else { out += [null] }
-  }
-  out
+  [if total[i] != null and available[i] != null { (total[i] ?? 0.0) - (available[i] ?? 0.0) } else { null } for i in range(total.len())]
 }
 
 ## Receive plus transmit drop rates.
 export pure net_drops(table: history_decode.Table) -> List[Float?] {
   let rx = cells(table, "rxDropsPerSec")
   let tx = cells(table, "txDropsPerSec")
-  var out: List[Float?] = []
-  for i in range(rx.len()) {
-    if let a = rx[i] { out += [a + (tx[i] ?? 0.0)] } else { out += [null] }
-  }
-  out
+  [if rx[i] != null { (rx[i] ?? 0.0) + (tx[i] ?? 0.0) } else { null } for i in range(rx.len())]
 }
 
 ## Receive plus transmit error rates.
 export pure net_errors(table: history_decode.Table) -> List[Float?] {
   let rx = cells(table, "rxErrorsPerSec")
   let tx = cells(table, "txErrorsPerSec")
-  var out: List[Float?] = []
-  for i in range(rx.len()) {
-    if let a = rx[i] {
-      if let b = tx[i] { out += [a + b] } else { out += [null] }
-    } else { out += [null] }
-  }
-  out
+  [if rx[i] != null and tx[i] != null { (rx[i] ?? 0.0) + (tx[i] ?? 0.0) } else { null } for i in range(rx.len())]
 }
 
-## Drops plus errors per second.
-export pure net_faults(table: history_decode.Table) -> List[Float?] {
-  let drops = net_drops(table)
-  let errors = net_errors(table)
-  var out: List[Float?] = []
-  for i in range(drops.len()) {
-    if let a = drops[i] {
-      if let b = errors[i] { out += [a + b] } else { out += [null] }
-    } else { out += [null] }
+## Network drop, error and fault rates.
+export type NetRates = {drops: List[Float?], errors: List[Float?], faults: List[Float?]}
+
+## Network drop, error and fault rates from one pass over the table.
+export pure net_rates(table: history_decode.Table, complete: Bool = false) -> NetRates {
+  let rxd = cells(table, "rxDropsPerSec")
+  let txd = cells(table, "txDropsPerSec")
+  let rxe = cells(table, "rxErrorsPerSec")
+  let txe = cells(table, "txErrorsPerSec")
+  var drops: List[Float?] = []
+  var errors: List[Float?] = []
+  var faults: List[Float?] = []
+  if complete {
+    for i in range(rxd.len()) {
+      let rd = rxd[i] ?? 0.0
+      let td = txd[i] ?? 0.0
+      let re = rxe[i] ?? 0.0
+      let te = txe[i] ?? 0.0
+      drops += [rd + td]
+      errors += [re + te]
+      faults += [rd + td + re + te]
+    }
+  } else {
+    for i in range(rxd.len()) {
+      let rd = rxd[i]
+      let re = rxe[i]
+      let te = txe[i]
+      let drop_value = if rd == null { null } else { (rd ?? 0.0) + (txd[i] ?? 0.0) }
+      let error_value = if re == null or te == null { null } else { (re ?? 0.0) + (te ?? 0.0) }
+      drops += [drop_value]
+      errors += [error_value]
+      faults += [if drop_value == null or error_value == null { null } else { (drop_value ?? 0.0) + (error_value ?? 0.0) }]
+    }
   }
-  out
+  NetRates(drops:, errors:, faults:)
 }
 
 ## Filesystem used share.
 export pure used_share(table: history_decode.Table) -> List[Float?] {
   let total = cells(table, "total")
   let available = cells(table, "available")
-  var out: List[Float?] = []
-  for i in range(total.len()) {
-    out += [format.percent_used(total[i], available[i])]
-  }
-  out
+  [format.percent_used(total[i], available[i]) for i in range(total.len())]
 }
 
 pure same_times(left: List[Int], right: List[Int]) -> Bool {
   if left.len() != right.len() { return false }
+  if left == right { return true }
   for i in range(left.len()) {
     if left[i] != right[i] { return false }
   }
@@ -150,8 +142,10 @@ pure same_times(left: List[Int], right: List[Int]) -> Bool {
 }
 
 pure strictly_increasing(times: List[Int]) -> Bool {
-  for i in range(times.len()) {
-    if i > 0 and times[i] <= times[i - 1] { return false }
+  if times.len() > 1 {
+    for i in range(1, times.len()) {
+      if times[i] <= times[i - 1] { return false }
+    }
   }
   true
 }
@@ -181,36 +175,105 @@ export pure align_tracks(tracks: List[Track], step_ms: Int) -> Aligned {
     return Aligned(times:, columns:)
   }
   let first = tracks[0]
+  let half = step_ms / 2
   var all_same = true
-  for track in tracks {
-    if !same_times(track.times, first.times) { all_same = false }
-  }
-  var snapped_rows: List[List[Int]] = []
-  for track in tracks {
-    var snapped: List[Int] = []
-    for time in track.times { snapped += [((time + step_ms / 2) / step_ms) * step_ms] }
-    snapped_rows += [snapped]
+  for i in range(1, tracks.len()) {
+    if !same_times(tracks[i].times, first.times) { all_same = false; break }
   }
   if all_same {
-    let snapped = snapped_rows[0]
+    var snapped: List[Int] = []
     var dense = true
-    for i in range(snapped.len()) {
-      if i > 0 and snapped[i] - snapped[i - 1] != step_ms { dense = false }
+    var ascending = true
+    var gap_starts: List[Int] = []
+    var gap_counts: List[Int] = []
+    var last_slot = 0
+    if !first.times.is_empty() {
+      var previous = ((first.times[0] + half) / step_ms) * step_ms
+      snapped += [previous]
+      for i in range(1, first.times.len()) {
+        let at = ((first.times[i] + half) / step_ms) * step_ms
+        if at <= previous {
+          dense = false
+          ascending = false
+        } else if at - previous != step_ms {
+          dense = false
+          let delta = (at - previous) / step_ms
+          if ascending {
+            gap_starts += [last_slot + 1]
+            gap_counts += [delta - 1]
+          }
+          last_slot = last_slot + delta
+        } else {
+          last_slot = last_slot + 1
+        }
+        snapped += [at]
+        previous = at
+      }
     }
-    if dense or snapped.is_empty() {
+    if dense {
       var columns: List[List[Float?]] = []
       for track in tracks { columns += [track.values] }
       return Aligned(times: snapped, columns:)
     }
+    if ascending {
+      let low = snapped[0]
+      let count = last_slot + 1
+      let times = [low + i * step_ms for i in range(count)]
+      var columns: List[List[Float?]] = []
+      for track in tracks {
+        let values = track.values
+        var column: List[Float?] = []
+        var value_pos = 0
+        var grid_pos = 0
+        for gi in range(gap_starts.len()) {
+          let gap_start = gap_starts[gi]
+          let gap_len = gap_counts[gi]
+          let take = gap_start - grid_pos
+          if take > 0 {
+            column += values[value_pos..value_pos + take]
+            value_pos = value_pos + take
+            grid_pos = grid_pos + take
+          }
+          column += [null for _ in range(gap_len)]
+          grid_pos = grid_pos + gap_len
+        }
+        let remaining = count - grid_pos
+        if remaining > 0 { column += values[value_pos..value_pos + remaining] }
+        columns += [column]
+      }
+      return Aligned(times:, columns:)
+    }
+    var low = snapped[0]
+    var high = snapped[0]
+    for at in snapped {
+      if at < low { low = at }
+      if at > high { high = at }
+    }
+    let count = (high - low) / step_ms + 1
+    let times = [low + i * step_ms for i in range(count)]
+    let slots = [(at - low) / step_ms for at in snapped]
+    var columns: List[List[Float?]] = []
+    for t in range(tracks.len()) {
+      var column: List[Float?] = [null for _ in range(count)]
+      let values = tracks[t].values
+      for i in range(snapped.len()) { column[slots[i]] = values[i] }
+      columns += [column]
+    }
+    return Aligned(times:, columns:)
   }
-  var low = -1
-  var high = -1
+  var snapped_rows: List[List[Int]] = []
+  for track in tracks {
+    snapped_rows += [[((time + half) / step_ms) * step_ms for time in track.times]]
+  }
+  var low = 0
+  var high = 0
   var seen = false
   for snapped in snapped_rows {
     for time in snapped {
-      if !seen or time < low { low = time }
-      if !seen or time > high { high = time }
-      seen = true
+      if !seen { low = time; high = time; seen = true } else {
+        if time < low { low = time }
+        if time > high { high = time }
+      }
     }
   }
   if !seen {
@@ -219,12 +282,10 @@ export pure align_tracks(tracks: List[Track], step_ms: Int) -> Aligned {
     return Aligned(times: [], columns:)
   }
   let count = (high - low) / step_ms + 1
-  var times: List[Int] = []
-  for i in range(count) { times += [low + i * step_ms] }
+  let times = [low + i * step_ms for i in range(count)]
   var columns: List[List[Float?]] = []
   for t in range(tracks.len()) {
-    var column: List[Float?] = []
-    for _ in range(count) { column += [null] }
+    var column: List[Float?] = [null for _ in range(count)]
     let snapped = snapped_rows[t]
     let values = tracks[t].values
     for i in range(snapped.len()) {
@@ -237,23 +298,38 @@ export pure align_tracks(tracks: List[Track], step_ms: Int) -> Aligned {
 }
 
 ## Sum tracks ignoring absent cells, keeping gap times.
-export pure sum_tracks(tracks: List[Track]) -> Track {
+export pure sum_tracks(tracks: List[Track], complete: Bool = false) -> Track {
   if tracks.is_empty() { return Track(times: [], values: []) }
   let first = tracks[0]
   var shared = strictly_increasing(first.times)
-  for track in tracks {
-    if !same_times(track.times, first.times) { shared = false }
+  if shared {
+    for i in range(1, tracks.len()) {
+      if !same_times(tracks[i].times, first.times) { shared = false; break }
+    }
   }
   if shared {
-    var values: List[Float?] = []
-    for row in range(first.times.len()) {
-      var total: Float? = null
-      for track in tracks {
-        if let value = track.values[row] {
-          total = (total ?? 0.0) + value
-        }
+    if tracks.len() == 1 { return Track(times: first.times, values: first.values) }
+    let columns = [track.values for track in tracks]
+    let rows = first.times.len()
+    var values: List[Float?] = [value for value in columns[0]]
+    if complete {
+      for ci in range(1, columns.len()) {
+        let column = columns[ci]
+        var merged: List[Float?] = []
+        for i in range(rows) { merged += [(values[i] ?? 0.0) + (column[i] ?? 0.0)] }
+        values = merged
       }
-      values += [total]
+    } else {
+      for ci in range(1, columns.len()) {
+        let column = columns[ci]
+        var merged: List[Float?] = []
+        for i in range(rows) {
+          let left = values[i]
+          let right = column[i]
+          if left == null { merged += [right] } else if right == null { merged += [left] } else { merged += [(left ?? 0.0) + (right ?? 0.0)] }
+        }
+        values = merged
+      }
     }
     return Track(times: first.times, values:)
   }
@@ -281,20 +357,43 @@ export pure sum_tracks(tracks: List[Track]) -> Track {
   Track(times: ordered, values:)
 }
 
+## Worst value across aligned columns with its range and latest present value.
+export type WorstSummary = {values: List[Float?], low: Float?, high: Float?, last: Float?}
+
+## Summarize the worst value across aligned columns.
+export pure worst_summary(aligned: Aligned) -> WorstSummary {
+  let columns = aligned.columns
+  if columns.is_empty() {
+    return WorstSummary(values: [], low: null, high: null, last: null)
+  }
+  var values: List[Float?] = if columns.len() == 1 { columns[0] } else { [value for value in columns[0]] }
+  if columns.len() > 1 {
+    let rows = aligned.times.len()
+    for ci in range(1, columns.len()) {
+      let column = columns[ci]
+      values = [if values[i] == null { column[i] } else if column[i] == null { values[i] } else if (column[i] ?? 0.0) > (values[i] ?? 0.0) { column[i] } else { values[i] } for i in range(rows)]
+    }
+  }
+  var low: Float? = null
+  var high: Float? = null
+  var last: Float? = null
+  var present: List[Float] = []
+  for value in values {
+    if value != null { present += [value ?? 0.0] }
+  }
+  if !present.is_empty() {
+    last = present[-1]
+    let ordered = present |> sort()
+    low = ordered[0]
+    high = ordered[-1]
+  }
+  WorstSummary(values:, low:, high:, last:)
+}
+
 ## One track holding the worst value across tracks on a shared aligned grid.
 export pure worst_track(tracks: List[Track], step_ms: Int) -> Track {
   let aligned = align_tracks(tracks, step_ms)
-  var values: List[Float?] = []
-  for index in range(aligned.times.len()) {
-    var worst: Float? = null
-    for column in aligned.columns {
-      if let value = column[index] {
-        if worst == null or value > (worst ?? value) { worst = value }
-      }
-    }
-    values += [worst]
-  }
-  Track(times: aligned.times, values:)
+  Track(times: aligned.times, values: worst_summary(aligned).values)
 }
 
 ## Row range inside a zoom window.
@@ -390,13 +489,21 @@ export pure reboot_times(times: List[Int], uptime_ms: List[Float?]) -> List[Int]
 export pure evaluate(times: List[Int], columns: List[List[Float?]], limits: format.Limits?) -> Evaluation {
   if limits == null { return Evaluation(healths: [], episodes: []) }
   let found_limits = limits ?? format.LIMITS_CPU
+  let above = found_limits.direction == "above"
   var healths: List[Str?] = []
   for index in range(times.len()) {
-    var worst: Str? = null
+    var worst_rank = -1
     for column in columns {
-      worst = format.worse_health(worst, format.health_of(column[index], found_limits))
+      if let value = column[index] {
+        let rank = if above {
+          if value >= found_limits.critical { 2 } else if value >= found_limits.elevated { 1 } else { 0 }
+        } else {
+          if value <= found_limits.critical { 2 } else if value <= found_limits.elevated { 1 } else { 0 }
+        }
+        if rank > worst_rank { worst_rank = rank }
+      }
     }
-    healths += [worst]
+    if worst_rank < 0 { healths += [null] } else if worst_rank == 2 { healths += ["critical"] } else if worst_rank == 1 { healths += ["elevated"] } else { healths += ["ok"] }
   }
   var episodes: List[Episode] = []
   var active = false
@@ -437,17 +544,35 @@ export pure evaluate(times: List[Int], columns: List[List[Float?]], limits: form
   Evaluation(healths:, episodes:)
 }
 
-## Latest non-null health state of monitored tracks.
-export pure monitor_state(tracks: List[Track], limits: format.Limits?, step_ms: Int) -> Str? {
-  if limits == null or tracks.is_empty() { return null }
-  let aligned = align_tracks(tracks, step_ms)
-  let evaluation = evaluate(aligned.times, aligned.columns, limits)
-  var index = evaluation.healths.len() - 1
+## Latest non-null health state of an already aligned monitor.
+export pure monitor_state_aligned(aligned: Aligned, limits: format.Limits?) -> Str? {
+  guard let found = limits else { return null }
+  let above = found.direction == "above"
+  var index = aligned.times.len() - 1
   while index >= 0 {
-    if let health = evaluation.healths[index] { return health }
+    var worst_rank = -1
+    for column in aligned.columns {
+      if let value = column[index] {
+        let rank = if above {
+          if value >= found.critical { 2 } else if value >= found.elevated { 1 } else { 0 }
+        } else {
+          if value <= found.critical { 2 } else if value <= found.elevated { 1 } else { 0 }
+        }
+        if rank > worst_rank { worst_rank = rank }
+      }
+    }
+    if worst_rank == 2 { return "critical" }
+    if worst_rank == 1 { return "elevated" }
+    if worst_rank == 0 { return "ok" }
     index = index - 1
   }
   null
+}
+
+## Latest non-null health state of monitored tracks.
+export pure monitor_state(tracks: List[Track], limits: format.Limits?, step_ms: Int) -> Str? {
+  if limits == null or tracks.is_empty() { return null }
+  monitor_state_aligned(align_tracks(tracks, step_ms), limits)
 }
 
 ## Track values that have at least one present cell.

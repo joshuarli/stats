@@ -32,23 +32,16 @@ proc write_page(out: Path, relative: Str, capture: Str, target: Str, now_ms: Int
 }
 
 proc host_capture_id(name: Str) -> Result[Str, Error] {
-  let root = repo_root_for_preview()
-  let text = fp"{root}/cloudflare/test/ui/captures/{name}/capture.json".read_text()?
+  let here = module.path()?.parent() ?? p"packages/xsh-dashboard"
+  let text = fp"{here}/captures/{name}/capture.json".read_text()?
   let value = json.decode(text)?.require(Map[Any])?
   let raw = value.get("hostId")?
   Ok(raw.require(Str)?)
 }
 
-proc repo_root_for_preview() -> Path {
-  let here = module.path()?.parent() ?? p"packages/xsh-dashboard"
-  here.parent().parent()
-}
-
 cli main(out: Path) {
   out.mkdir()?
   copy_assets(out)?
-  let root = repo_root_for_preview()
-  let captures = fp"{root}/cloudflare/test/ui/captures"
   var links: List[Str] = []
   for capture in ["lisa", "m1-max", "sentry", "threadripper"] {
     let host_id = host_capture_id(capture)?
