@@ -321,3 +321,68 @@ test bare_line_feeds_cannot_add_request_headers {
     assert support.stop(started, "SIGTERM")? == 0
   }
 }
+
+test invalid_and_oversized_framing_is_refused_and_service_continues {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let directory = root.host_path()?
+    let _ = support.seed(directory)?
+    let started = support.start_tcp(directory)?
+    defer { let _ = started.child.cancel(signal: "KILL", kill_after: 0ms) }
+    let head = f"POST /ingest/v2/batches HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {support.TOKEN}\r\nContent-Type: application/vnd.stats.ingest.v2\r\n"
+    for framing in [
+      "Content-Length: 65537\r\n\r\n",
+      "Transfer-Encoding: chunked\r\n\r\n10001\r\n",
+      "Transfer-Encoding: chunked\r\n\r\nfffffffffffffffffffffffff\r\n",
+    ] {
+      let reply = support.request_tcp(started.port, bytes.from_text(head + framing))?
+      assert reply.status == 413 and "\"code\":\"too_large\"" in reply.body.utf8()?
+    }
+    let accumulated = bytes.concat([bytes.from_text(head + "Transfer-Encoding: chunked\r\n\r\n10000\r\n"), b"z".repeat(65536)?, b"\r\n1\r\n"])
+    assert support.request_tcp(started.port, accumulated)?.status == 413
+    for framing in [
+      "Content-Length: 65537\r\nTransfer-Encoding: chunked\r\n\r\n",
+      "Transfer-Encoding: gzip\r\n\r\n",
+      "Transfer-Encoding: chunked\r\n\r\ng\r\n",
+    ] {
+      let reply = support.request_tcp(started.port, bytes.from_text(head + framing))?
+      assert reply.status == 400 and header(reply, "content-security-policy") != null
+    }
+    assert support.request_tcp(started.port, support.http_request("GET", "/health", [], b""))?.status == 200
+    assert support.stop(started, "SIGTERM")? == 0
+  }
+}
+
+test internal_failures_hide_details_and_roll_back {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let directory = root.host_path()?
+    let _ = support.seed(directory)?
+    let started = support.start_tcp(directory)?
+    defer { let _ = started.child.cancel(signal: "KILL", kill_after: 0ms) }
+    let frame = support.minimal_frame(time.now())?
+    with db = sqlite.open(directory / "stats.sqlite", busy_timeout: 5s)? {
+      let _ = db.execute("CREATE TRIGGER abort_rollup BEFORE INSERT ON rollups BEGIN SELECT RAISE(ABORT, 'private detail'); END")?
+      let failed = post_ingest(started.port, support.TOKEN, frame)?
+      assert failed.status == 500
+      assert failed.body == b"{\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}"
+      assert sqlite.rows(db, "SELECT COUNT(*) AS n FROM samples", [])?.require(List[CountRow])?[0].n == 0
+      let _ = db.execute("DROP TRIGGER abort_rollup")?
+    }
+    let retried = post_ingest(started.port, support.TOKEN, frame)?
+    assert retried.status == 200 and retried.body == p"packages/xsh-server/fixtures/ingest_ack.bin".read_bytes()?
+    assert support.stop(started, "SIGTERM")? == 0
+  }
+}
+
+test rate_limited_hosts_are_told_when_to_retry {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let directory = root.host_path()?
+    let _ = support.seed(directory)?
+    let started = support.start_tcp(directory)?
+    defer { let _ = started.child.cancel(signal: "KILL", kill_after: 0ms) }
+    let frame = support.minimal_frame(time.now())?
+    for _ in range(6) { assert post_ingest(started.port, support.TOKEN, frame)?.status == 200 }
+    let limited = post_ingest(started.port, support.TOKEN, frame)?
+    assert limited.status == 429 and header(limited, "retry-after") == "60"
+    assert support.stop(started, "SIGTERM")? == 0
+  }
+}
