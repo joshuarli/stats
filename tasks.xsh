@@ -2,7 +2,6 @@
 
 use execute
 use fixtures
-use project
 use step
 
 type Options = {
@@ -54,7 +53,7 @@ proc print_targets() {
   print "  agent-test           run cargo test --all-targets in agent/"
   print "  agent-build          build static Linux binaries [--agent-arch ARCH]..."
   print "  agent-build-macos    build the macOS release agent"
-  print "  packages-test        test the receiver, dashboard, statsctl and XSH producer"
+  print "  packages-test        run every XSH package suite"
   print "  deploy-test          test the deploy scripts and the observer"
   print "  tools-test           test the repository tools, the local stack and both producers"
   print "  lint                 type-check every XSH file and reject tracked PNG files"
@@ -217,6 +216,19 @@ proc test_directory(name: Str) -> Result[Int, Error] {
   let work = target_work_ready()?
   if work != 0 { return Ok(work) }
   run_tmp(["xsht", "test", name], root)
+}
+
+# The producer, statsctl and the agent are their own module trees, and their tests run from their directories.
+proc target_packages_test() -> Result[Int, Error] {
+  for package in ["xsh-receiver", "xsh-observe", "xsh-server", "xsh-dashboard"] {
+    let tested = test_directory(f"packages/{package}")?
+    if tested != 0 { return Ok(tested) }
+  }
+  for package in ["xsh-producer", "xsh-statsctl", "xsh-wire"] {
+    let tested = run_tmp(["xsht", "test", "tests"], root / "packages" / package)?
+    if tested != 0 { return Ok(tested) }
+  }
+  Ok(0)
 }
 
 proc target_lint() -> Result[Int, Error] {
@@ -498,7 +510,7 @@ proc target_clean() -> Result[Int, Error] {
 
 let code = match opts.target {
   "work-ready" => target_work_ready()?
-  "packages-test" => test_directory("packages")?
+  "packages-test" => target_packages_test()?
   "deploy-test" => test_directory("deploy")?
   "tools-test" => test_directory("tools/tests")?
   "local-stack" => target_local_stack()?

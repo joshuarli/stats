@@ -1,8 +1,7 @@
 # stats-xsh
 
 Sends the finished operations of an XSH program to Stats as application events. It is one file without
-dependencies, [`stats_producer.xsh`](stats_producer.xsh), which a consumer copies. It checks and runs on both XSH
-releases in [`tests/xsh-pins.json`](tests/xsh-pins.json). The wire contract is
+dependencies, [`stats_producer.xsh`](stats_producer.xsh), which a consumer copies. The wire contract is
 [section 5](../../docs/integration.md#5-telemetry-protocol-version).
 
 ```text
@@ -101,5 +100,5 @@ test the_stats_producer_is_the_pinned_copy {
 
 ## Tests
 
-`make cloudflare-test` runs everything on both XSH releases, which it downloads once and verifies. To run only
-these: `pnpm --dir cloudflare exec node scripts/run-tests.mjs --file test/producer/xsh-producer.test.ts`.
+`cd packages/xsh-producer && xsht test` covers the module. From the root, `xsht test tools/tests/producer_test.xsh` runs it against a real
+receiver on the local stack. Both use the installed XSH release.
