@@ -9,6 +9,15 @@ const SCAN_FRESH_MS = 55000
 const STALL_MS = 60000
 
 type Scan = {key: Str, lane: Map[Any], labels: List[Str], next: Int?, running: Bool, completed: Bool, jobs: List[Map[Any]]?, expires: Int?}
+## One active lane key and its policy labels.
+export type LaneSpec = {key: Str, lane: Map[Any], labels: List[Str], name: Str}
+## One published scan status written by a scan worker.
+export type ScanStatus = {key: Str, lane_name: Str, next_ms: Int, has_result: Bool, jobs: List[Map[Any]]?, expires_ms: Int?}
+## Queue demand computed from published scan statuses.
+export type SnapshotOutcome = {sample: Map[Any], waiting: Map[Int], lane_order: List[Str]}
+## One lane scan result and its updated in-memory token cache.
+export type ActionsOutcome = {state: ActionsState, jobs: List[Map[Any]]}
+type ActionPage = {rows: List[Map[Any]], state: ActionsState}
 type Token = {owner: Str, token: Str, until: Int}
 type Started = {index: Int, at: Int}
 type Header = {name: Str, value: Str}
@@ -27,6 +36,11 @@ type TokenResult = {tokens: List[Token], token: Str}
 export type Reader = proc(repo: Str, path: Str, timeout: Duration) [fs, net, process, time, error] -> Result[Any, Error]
 ## Result of one Actions API read and its updated token cache.
 export type ActionRead = {state: ActionsState, value: Any}
+
+## Write one diagnostic line to the process standard error descriptor.
+export proc warn(text: Str) [net, process] -> Result[Unit, Error] {
+  unix.write_all_fd(2, bytes.from_text(text + "\n"))
+}
 
 pure member(fields: Map[Any], key: Str) -> Any? {
   (fields.get(key) ?? null).require(Any?) ?? null
@@ -164,11 +178,11 @@ export proc delivery_loop(dir: Path, webhook: Str) [fs, net, process, time, erro
   loop {
     let result = flush(dir, webhook)
     if result is Err(_) {
-      eprint "runner receipt write failed"
+      let _ = warn("runner receipt write failed")
       exit 1
     }
     let ok = result?
-    if !ok { eprint "runner alert delivery failed, retrying" }
+    if !ok { let _ = warn("runner alert delivery failed, retrying") }
     time.sleep(if ok { 2s } else { 30s })
   }
 }
@@ -235,9 +249,19 @@ proc github_request(base: Str, path: Str, token: Str, method: Str, body: Any?, t
   Ok(value)
 }
 
+pure installation_text(value: Any?) -> Result[Str, Error] {
+  guard value != null else { fail "invalid installation" }
+  if let Ok(number) = value.require(Int) { return Ok(f"{number}") }
+  if let Ok(text) = value.require(Str) {
+    guard text != "" else { fail "invalid installation" }
+    return Ok(text)
+  }
+  fail "invalid installation"
+}
+
 proc renew_grant(base: Str, app: Map[Any]) -> Result[Map[Any], Error] {
   let client = as_str(member(app, "client"))? ?? ""
-  let installation = as_int(member(app, "installation"))? ?? 0
+  let installation = installation_text(member(app, "installation"))?
   let key = as_str(member(app, "key"))? ?? ""
   let now_s = time.now() / 1000
   let header = b64url(bytes.from_text("{\"alg\":\"RS256\",\"typ\":\"JWT\"}"))
@@ -478,6 +502,254 @@ export proc queued_jobs(lane: Map[Any], labels: List[Str], read: Reader) [fs, ne
   Ok(pending)
 }
 
+proc list_rows_actions(state: ActionsState, repo: Str, path: Str, key: Str, deadline: Int) [net, process, time, error] -> Result[ActionPage, Error] {
+  var rows: Map[Map[Any]] = {}
+  var keys: List[Str] = []
+  var total: Int? = null
+  var current = state
+  for page in range(1, 10001) {
+    let left = deadline - time.monotonic()?
+    if left <= 0 { fail f"timeout reading {key}" }
+    let remaining = time.millis((left + 999999) / 1000000)
+    let suffix = if page == 1 { "" } else { f"&page={page}" }
+    let outcome = match actions_read(current, repo, path + suffix, remaining) {
+      Ok(value) => value,
+      Err(_) => { fail f"incomplete {key}" },
+    }
+    current = outcome.state
+    let fields = match outcome.value.require(Map[Any]) {
+      Ok(value) => value,
+      Err(_) => { fail f"incomplete {key}" },
+    }
+    let raw_total_value = member(fields, "total_count")
+    guard raw_total_value != null else { fail f"incomplete {key}" }
+    let raw_total = match raw_total_value.require(Int) {
+      Ok(value) => value,
+      Err(_) => { fail f"incomplete {key}" },
+    }
+    if total == null { total = raw_total }
+    if !safe_id(raw_total) or raw_total < 0 or raw_total != (total ?? -1) { fail f"incomplete {key}" }
+    let values_value = member(fields, key)
+    guard values_value != null else { fail f"incomplete {key}" }
+    let values = match values_value.require(List[Any]) {
+      Ok(value) => value,
+      Err(_) => { fail f"incomplete {key}" },
+    }
+    for entry in values {
+      let row = match entry.require(Map[Any]) {
+        Ok(value) => value,
+        Err(_) => { fail f"incomplete {key}" },
+      }
+      let id_value = member(row, "id")
+      guard id_value != null else { fail f"invalid {key}" }
+      let ident = match id_value.require(Int) {
+        Ok(value) => value,
+        Err(_) => { fail f"invalid {key}" },
+      }
+      let row_key = f"{ident}"
+      if !safe_id(ident) or row_key in rows { fail f"invalid {key}" }
+      rows[row_key] = row
+      keys += [row_key]
+    }
+    if keys.len() == (total ?? 0) {
+      var output: List[Map[Any]] = []
+      for row_key in keys { output += [rows[row_key]?] }
+      return Ok({rows: output, state: current})
+    }
+    if keys.len() > (total ?? 0) or values.len() != 100 { fail f"incomplete {key}" }
+  }
+  fail f"incomplete {key}"
+}
+
+## Scan one trusted lane through GitHub with a private in-memory token cache.
+export proc queued_jobs_actions(lane: Map[Any], labels: List[Str], initial: ActionsState) [net, process, time, error] -> Result[ActionsOutcome, Error] {
+  let deadline = time.monotonic()? + 15000000000
+  let lane_name = as_str(member(lane, "name"))? ?? ""
+  let repositories = as_str_list(member(lane, "trusted_repositories"))?
+  let workflows = as_str_list(member(lane, "trusted_workflows"))?
+  let refs = as_str_list(member(lane, "trusted_refs"))?
+  let events = as_str_list(member(lane, "trusted_events"))?
+  var pending: List[Map[Any]] = []
+  var positions: Map[Int] = {}
+  var branch = ""
+  if refs.len() == 1 and refs[0].starts_with("refs/heads/") {
+    branch = "&branch=" + encode_branch(refs[0][11..])?
+  }
+  var state = initial
+  for repo in repositories {
+    for status in ["queued", "in_progress"] {
+      let path = f"runs?status={status}{branch}&per_page=100"
+      let run_page = list_rows_actions(state, repo, path, "workflow_runs", deadline)?
+      state = run_page.state
+      for run_row in run_page.rows {
+        let event = as_str(member(run_row, "event"))? ?? ""
+        let workflow = as_str(member(run_row, "path"))? ?? ""
+        if !(event in events) or !(workflow in workflows) { continue }
+        if !refs.is_empty() {
+          let branch_name = as_str(member(run_row, "head_branch"))? ?? ""
+          if !(f"refs/heads/{branch_name}" in refs) { continue }
+        }
+        let run_id_value = member(run_row, "id")
+        guard run_id_value != null else { fail "invalid runs" }
+        let run_id = match run_id_value.require(Int) {
+          Ok(value) => value,
+          Err(_) => { fail "invalid runs" },
+        }
+        let job_page = list_rows_actions(state, repo, f"runs/{run_id}/jobs?per_page=100", "jobs", deadline)?
+        state = job_page.state
+        for job in job_page.rows {
+          let job_status = as_str(member(job, "status"))? ?? ""
+          if job_status != "queued" { continue }
+          let job_labels_value = member(job, "labels")
+          guard job_labels_value != null else { fail "invalid job labels" }
+          let job_labels = match job_labels_value.require(List[Str]) {
+            Ok(value) => value,
+            Err(_) => { fail "invalid job labels" },
+          }
+          if job_labels.len() != labels.len() { continue }
+          var matches = true
+          for label in labels {
+            if !(label in job_labels) { matches = false }
+          }
+          if !matches { continue }
+          let created_value = member(job, "created_at")
+          guard created_value != null else { fail "invalid job" }
+          let created = match created_value.require(Str) {
+            Ok(value) => value,
+            Err(_) => { fail "invalid job" },
+          }
+          if !(valid_job_date(created)?) { fail "invalid job" }
+          let job_id_value = member(job, "id")
+          guard job_id_value != null else { fail "invalid job" }
+          let job_id = match job_id_value.require(Int) {
+            Ok(value) => value,
+            Err(_) => { fail "invalid job" },
+          }
+          let record: Map[Any] = {lane: lane_name, id: job_id, created: created}
+          let job_key = f"{job_id}"
+          if job_key in positions {
+            pending[positions[job_key]?] = record
+          } else {
+            positions[job_key] = pending.len()
+            pending += [record]
+          }
+        }
+      }
+    }
+  }
+  Ok(ActionsOutcome(state: state, jobs: pending))
+}
+
+## Validate the active lane list and its labels from a runner policy document.
+export pure policy_lanes(policy: Any?) -> Result[List[LaneSpec], Error] {
+  guard policy != null else { return Ok([]) }
+  let fields = policy.require(Map[Any])?
+  let labels_value = member(fields, "labels")
+  guard labels_value != null else { fail "invalid policy" }
+  let labels = labels_value.require(List[Str])?
+  let lanes_value = member(fields, "lanes")
+  guard lanes_value != null else { fail "invalid policy" }
+  let raw_lanes = lanes_value.require(List[Any])?
+  let labels_key = json.encode(labels)?
+  var result: List[LaneSpec] = []
+  for item in raw_lanes {
+    let lane = item.require(Map[Any])?
+    let name_value = member(lane, "name")
+    guard name_value != null else { fail "invalid policy" }
+    let name = name_value.require(Str)?
+    let key = json.encode(lane)? + "|" + labels_key
+    result += [LaneSpec(key: key, lane: lane, labels: labels, name: name)]
+  }
+  Ok(result)
+}
+
+## Compute queue demand from already published scan results without waiting on GitHub.
+export pure queue_snapshot(policy_present: Bool, status: Map[Any], now: Int, lanes: List[LaneSpec], states: List[ScanStatus], waiting: Map[Int]) -> Result[SnapshotOutcome, Error] {
+  if lanes.len() != states.len() { fail "scan states do not match lanes" }
+  var reason: Str? = null
+  if let reason_value = member(status, "reason") { reason = safe_reason(reason_value.require(Any?) ?? null) }
+  let verified = as_bool(member(status, "verified"))
+  let disconnected = match as_str_list(member(status, "disconnected")) {
+    Ok(value) => value,
+    Err(_) => [],
+  }
+  let active = match as_int(member(status, "active")) {
+    Ok(value) => value,
+    Err(_) => null,
+  }
+  let capacity = match as_int(member(status, "capacity")) {
+    Ok(value) => value,
+    Err(_) => null,
+  }
+  let assigned_value = member(status, "assigned")
+  var assigned: Map[Any] = {}
+  if assigned_value != null {
+    if let Ok(value) = assigned_value.require(Map[Any]) { assigned = value }
+  }
+  var counts: Map[Int?] = {}
+  var stalled: List[Map[Any]] = []
+  var blocked: Map[Int] = {}
+  var warming = states.len() > 0
+  var oldest: Map[Any]? = null
+  var order: List[Str] = []
+  for index in range(states.len()) {
+    let state = states[index]
+    let lane_name = lanes[index].name
+    if !(lane_name in order) { order += [lane_name] }
+    let jobs: List[Map[Any]]? = if state.expires_ms != null and (state.expires_ms ?? 0) > now { state.jobs } else { null }
+    if jobs == null and (state.has_result or now >= state.next_ms) { warming = false }
+    counts[lane_name] = if jobs == null { null } else { (jobs ?? []).len() }
+    let job_list: List[Map[Any]] = jobs ?? []
+    for job in job_list {
+      var reason_text = "unavailable"
+      if policy_present and (reason == null or reason == "") and verified and !(lane_name in disconnected) {
+        let busy = if active == null or capacity == null { false } else { (active ?? 0) >= (capacity ?? 0) }
+        if busy {
+          reason_text = "capacity occupied"
+        } else {
+          let assigned_lane = assigned.get(lane_name) ?? null
+          let truthy = assigned_lane != null and assigned_lane != false and assigned_lane != 0
+          reason_text = if truthy { "admission pending" } else { "demand unseen" }
+          let job_id = as_int(member(job, "id"))? ?? 0
+          let key = f"{job_id}"
+          let start = waiting.get(key) ?? now
+          blocked[key] = start
+          if now - start >= STALL_MS {
+            var stalled_row = job
+            stalled_row = stalled_row.set("reason", reason_text)
+            stalled += [stalled_row]
+          }
+        }
+      }
+      let created = as_str(member(job, "created"))? ?? ""
+      let current_created = if oldest == null { null } else { as_str(member(oldest ?? {}, "created"))? }
+      if oldest == null or created < (current_created ?? "") {
+        var row: Map[Any] = {lane: lane_name, id: member(job, "id") ?? null, created: created, reason: reason_text}
+        oldest = row
+      }
+    }
+  }
+  var all_known = states.len() > 0
+  var total = 0
+  for index in range(states.len()) {
+    let lane_name = lanes[index].name
+    let maybe = counts.get(lane_name) ?? null
+    if maybe == null {
+      all_known = false
+    } else {
+      total += maybe ?? 0
+    }
+  }
+  let sample: Map[Any] = {
+    warming: warming and !all_known,
+    queued: if all_known { total } else { null },
+    queued_by_lane: counts,
+    oldest: oldest,
+    stalled: stalled,
+  }
+  Ok(SnapshotOutcome(sample: sample, waiting: blocked, lane_order: order))
+}
+
 ## Serialize queue observer state for an observer process.
 export pure queue_encode(state: QueueState) -> Result[Str, Error] {
   json.encode(state)
@@ -561,7 +833,10 @@ export proc queue_observe(state: QueueState, policy: Any?, status: Map[Any], now
   let active = as_int(member(status, "active"))?
   let capacity = as_int(member(status, "capacity"))?
   let assigned_value = member(status, "assigned")
-  let assigned: Map[Any] = if assigned_value == null { {} } else { assigned_value.require(Map[Any])? }
+  var assigned: Map[Any] = {}
+  if assigned_value != null {
+    if let Ok(value) = assigned_value.require(Map[Any]) { assigned = value }
+  }
   var counts: Map[Int?] = {}
   var stalled: List[Map[Any]] = []
   var blocked: Map[Int] = {}

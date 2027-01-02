@@ -113,31 +113,31 @@ test failure_ordering_and_propagation [fs, process, time, net, error] { |ctx|
   assert !(exhaustion_failure / "alerts.jsonl").exists()?
   assert !(exhaustion_failure / "evidence.jsonl").exists()?
 
-  # A full valid outbox allows the initial no-op space transition but rejects
+  # A read-only outbox allows the initial no-op space transition but rejects
   # the check transition. Its evidence must already be durable at that point.
   let outbox_failure = root / "outbox-failure"
   outbox_failure.mkdir()
   let alert = "{\"condition\":\"unused\",\"transition\":\"open\",\"delivery\":\"unconfigured\"}\n"
-  (outbox_failure / "alerts.jsonl").write(alert.repeat(10000)?)
+  (outbox_failure / "alerts.jsonl").write(alert, mode: 0o400)
   assert cycle.run_round(outbox_failure, cycle.State(false), false, [check("health", false)], [], AT, reserve_bytes: 0) is Err(_)
   assert rows(outbox_failure, "evidence.jsonl")?.len() == 1
-  assert (outbox_failure / "alerts.jsonl").read_text()? == alert.repeat(10000)?
+  assert (outbox_failure / "alerts.jsonl").read_text()? == alert
   assert "health" not in outbox.reconstruct(outbox_failure)?.open
 
-  # At the next outbox limit the first incident resolution succeeds, then the
-  # second fails; later resolutions must not run.
-  let incident_failure = root / "incident-failure"
-  incident_failure.mkdir()
+  # Incident transitions remain ordered over a large journal now that the
+  # incumbent's record cap is gone.
+  let incident_large = root / "incident-large"
+  incident_large.mkdir()
   let start = """{"condition":"incident:stuff","transition":"open","delivery":"unconfigured"}\n{"condition":"silent:stuff","transition":"open","delivery":"unconfigured"}\n"""
-  (incident_failure / "alerts.jsonl").write(start + alert.repeat(9997)?)
+  (incident_large / "alerts.jsonl").write(start + alert.repeat(9998)?)
   let observed = incident.interpret(json.decode(r"""{"payload":{"incident":{"state":"cancelling"}}}""")?.require()?)?
-  assert cycle.run_round(incident_failure, cycle.State(false), false, [], [cycle.Incident("stuff", observed)], AT, reserve_bytes: 0) is Err(_)
-  assert rows(incident_failure, "evidence.jsonl")?.len() == 1
-  let snapshot = outbox.reconstruct(incident_failure)?
+  let _ = cycle.run_round(incident_large, cycle.State(false), false, [], [cycle.Incident("stuff", observed)], AT, reserve_bytes: 0)?
+  assert rows(incident_large, "evidence.jsonl")?.len() == 1
+  let snapshot = outbox.reconstruct(incident_large)?
   assert "incident:stuff" not in snapshot.open
-  assert "silent:stuff" in snapshot.open
-  assert "cancelling:stuff" not in snapshot.open
-  assert (incident_failure / "alerts.jsonl").read_lines()?.len() == 10000
+  assert "silent:stuff" not in snapshot.open
+  assert "cancelling:stuff" in snapshot.open
+  assert (incident_large / "alerts.jsonl").read_lines()?.len() == 10003
 }
 
 test result_bounds_precede_writes [fs, process, time, net, error] { |ctx|

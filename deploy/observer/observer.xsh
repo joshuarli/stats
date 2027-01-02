@@ -12,20 +12,26 @@ use stats-check as stats_check
 use targets
 
 const RESERVE_BYTES = 536870912
+const SCAN_WORKERS = 16
+const SCAN_INTERVAL_MS = 40000
+const SCAN_FRESH_MS = 55000
 
-enum WorkerKind { MainWorker, DeliveryWorker, ContentWorker, RunnerWorker }
+enum WorkerKind { MainWorker, DeliveryWorker, ContentWorker, SamplerWorker, HealthWorker, ScanWorker }
+type WorkerSpec = {kind: WorkerKind, index: Int}
 enum CheckKind { HostsCheck, HealthCheck, RunnerCheck, HttpCheck, TcpCheck }
 type CheckDef = {kind: CheckKind, condition: Str, url: Str?, host: Str?, port: Int?}
 type CheckOutcome = {ok: Bool, fields: Map[Any]}
-type Checked = {target: targets.ContentTarget, result: Map[Any]}
+type Checked = {target: targets.ContentTarget, result: Map[Any], finished_ms: Int, exhausted: Bool}
+type ParsedArgs = {values: Map[Str], missing: Set[Str]}
+type SamplerLane = {spec: runners.LaneSpec, next_ms: Int, has_result: Bool, jobs: List[Map[Any]]?, expires_ms: Int?}
+type WorkerLane = {spec: runners.LaneSpec, next_ms: Int, running: Bool, has_result: Bool, jobs: List[Map[Any]]?, expires_ms: Int?}
+type HealthConn = {connection: TcpConnection, buffer: Bytes, deadline_ns: Int}
 type Config = {
   state: Path, candidate: Path, statsctl: Str?, hosts: Str, health: Str, interval_ms: Int,
   http_targets: List[targets.HttpTarget], tcp_targets: List[targets.TcpTarget],
   incident_services: List[Str], content_targets: List[targets.ContentTarget], content_interval_ms: Int,
   rotated_limit: Int, webhook: Str?, smolrunners: Str?, runner_apps: Path?, runner_health_port: Str?,
 }
-
-var actions_file: Path = p"/dev/null"
 
 pure member(fields: Map[Any], key: Str) -> Any? {
   (fields.get(key) ?? null).require(Any?) ?? null
@@ -47,25 +53,39 @@ proc iso_now() -> Result[Str, Error] {
   time.format_ms(time.now(), "%Y-%m-%dT%H:%M:%S.%3NZ", utc: true)
 }
 
-proc parse_pairs(args: List[Str]) -> Result[Map[Str], Error] {
-  var config: Map[Str] = {}
+proc parse_pairs(args: List[Str]) -> Result[ParsedArgs, Error] {
+  var values: Map[Str] = {}
+  var missing: Set[Str] = set.empty()
   var index = 0
   while index < args.len() {
     let raw = args[index]
     let key = if raw.starts_with("--") { raw[2..] } else { raw }
-    let value = if index + 1 < args.len() { args[index + 1] } else { "" }
-    config = config.set(key, value)
+    if index + 1 < args.len() {
+      values = values.set(key, args[index + 1])
+    } else {
+      missing = missing.add(key)
+    }
     index += 2
   }
-  Ok(config)
+  Ok(ParsedArgs(values: values, missing: missing))
+}
+
+pure has_option(parsed: ParsedArgs, key: Str) -> Bool {
+  key in parsed.values or key in parsed.missing
+}
+
+proc option_value(parsed: ParsedArgs, key: Str) -> Str? {
+  if key in parsed.values { return parsed.values.get(key) ?? null }
+  null
 }
 
 proc parse_positive_seconds(text: Str, name: Str) -> Result[Int, Error] {
-  let value = match text.parse_float() {
+  let trimmed = text.trim()
+  let value = match trimmed.parse_float() {
     Ok(number) => number,
     Err(_) => { fail f"{name} must be positive" },
   }
-  if value <= 0.0 or value > 9007199254740.991 { fail f"{name} must be positive" }
+  if !(value > 0.0) or value > 9007199254740.991 { fail f"{name} must be positive" }
   let ms_float = (value * 1000.0).round()?
   let ms = if ms_float < 1 { 1 } else { ms_float }
   Ok(ms)
@@ -90,29 +110,33 @@ proc outside_candidate(state: Str, candidate: Str) -> Result[Path, Error] {
   Ok(state_path)
 }
 
-proc map_str(config: Map[Str], key: Str) -> Str {
-  config.get(key) ?? ""
+proc map_str(parsed: ParsedArgs, key: Str) -> Str {
+  parsed.values.get(key) ?? ""
 }
 
 proc load_config(args: List[Str]) -> Result[Config, Error] {
-  let config = parse_pairs(args)?
-  let state = map_str(config, "state-dir")
-  let candidate = map_str(config, "candidate-dir")
-  let hosts = map_str(config, "hosts")
-  let health = map_str(config, "health")
-  let interval_text = map_str(config, "interval-s")
+  let parsed = parse_pairs(args)?
+  let state = map_str(parsed, "state-dir")
+  let candidate = map_str(parsed, "candidate-dir")
+  let hosts = map_str(parsed, "hosts")
+  let health = map_str(parsed, "health")
+  let interval_text = map_str(parsed, "interval-s")
   if state == "" or candidate == "" or hosts == "" or health == "" or interval_text == "" {
     fail "all paths and options are required"
   }
-  let interval_value = match interval_text.parse_float() {
+  let interval_value = match interval_text.trim().parse_float() {
     Ok(number) => number,
     Err(_) => { fail "all paths and options are required" },
   }
   if !(interval_value > 0.0) or interval_value > 9007199254740.991 { fail "all paths and options are required" }
   let interval_float = (interval_value * 1000.0).round()?
   let interval_ms = if interval_float < 1 { 1 } else { interval_float }
-  let http_targets = targets.parse_http(if (config.get("http") ?? "") == "" { null } else { config.get("http") ?? null })?
-  let tcp_targets = targets.parse_tcp(if (config.get("tcp") ?? "") == "" { null } else { config.get("tcp") ?? null })?
+  var http_value: Str? = null
+  if "http" in parsed.values { http_value = parsed.values.get("http") ?? null }
+  var tcp_value: Str? = null
+  if "tcp" in parsed.values { tcp_value = parsed.values.get("tcp") ?? null }
+  let http_targets = targets.parse_http(http_value)?
+  let tcp_targets = targets.parse_tcp(tcp_value)?
   var names: Set[Str] = set.empty()
   var distinct = true
   for item in http_targets {
@@ -124,24 +148,28 @@ proc load_config(args: List[Str]) -> Result[Config, Error] {
     names = names.add(item.name)
   }
   if !distinct { fail "--http and --tcp check names must be distinct" }
-  let services_text = if "incident-services" in config { config.get("incident-services") ?? null } else { null }
+  var services_text: Str? = null
+  if "incident-services" in parsed.values { services_text = parsed.values.get("incident-services") ?? null }
   let incident_services = incident.parse_services(services_text)?
   var content_targets: List[targets.ContentTarget] = []
-  if "content-file" in config {
-    let path = fp"{config.get("content-file") ?? ""}"
+  if "content-file" in parsed.values {
+    let content_text = parsed.values.get("content-file") ?? ""
+    if content_text == "" { fail "content file is unreadable" }
+    let path = fp"{content_text}"
     content_targets = targets.parse_content(path.read_text()?)?
   }
-  let content_interval_text = if "content-interval-s" in config { map_str(config, "content-interval-s") } else { "10" }
+  var content_interval_text = "10"
+  if "content-interval-s" in parsed.values { content_interval_text = map_str(parsed, "content-interval-s") }
   let content_interval_ms = parse_positive_seconds(content_interval_text, "--content-interval-s")?
-  let retained_text = if "retained-count" in config { map_str(config, "retained-count") } else { "12" }
-  let retained_float = match retained_text.parse_float() {
+  var retained_text = "12"
+  if "retained-count" in parsed.values { retained_text = map_str(parsed, "retained-count") }
+  let retained_float = match retained_text.trim().parse_float() {
     Ok(number) => number,
     Err(_) => { fail "--retained-count must be a positive integer" },
   }
+  if !(retained_float >= 1.0) or retained_float > 9007199254740991.0 { fail "--retained-count must be a positive integer" }
   let retained_floor = retained_float.floor()?
-  if retained_float < 1.0 or retained_float > 9007199254740991.0 or retained_floor.float() != retained_float {
-    fail "--retained-count must be a positive integer"
-  }
+  if retained_floor.float() != retained_float { fail "--retained-count must be a positive integer" }
   let rotated_limit = retained_floor
   let state_path = fp"{state}"
   if !(state_path.exists()?) {
@@ -150,18 +178,20 @@ proc load_config(args: List[Str]) -> Result[Config, Error] {
   }
   let resolved_state = outside_candidate(state, candidate)?
   var webhook: Str? = null
-  if "runner-webhook-file" in config {
-    webhook = runners.webhook_url(fp"{map_str(config, "runner-webhook-file")}")?
+  if has_option(parsed, "runner-webhook-file") {
+    let webhook_raw = option_value(parsed, "runner-webhook-file")
+    guard let webhook_text = webhook_raw else { fail "invalid runner webhook file" }
+    webhook = runners.webhook_url(fp"{webhook_text}")?
   }
   let _ = outbox.reconstruct(resolved_state)?
-  let smolrunners_raw = map_str(config, "smolrunners")
+  let smolrunners_raw = map_str(parsed, "smolrunners")
   let smolrunners = if smolrunners_raw == "" { null } else { smolrunners_raw }
-  let runner_apps_raw = map_str(config, "runner-apps")
+  let runner_apps_raw = map_str(parsed, "runner-apps")
   let runner_apps: Path? = if runner_apps_raw == "" { null } else { fp"{runner_apps_raw}" }
   if runner_apps != null and smolrunners == null { fail "--runner-apps requires --smolrunners" }
-  let port_raw = map_str(config, "runner-health-port")
+  let port_raw = map_str(parsed, "runner-health-port")
   let runner_health_port: Str? = if port_raw == "" { null } else { port_raw }
-  let statsctl_raw = map_str(config, "statsctl")
+  let statsctl_raw = map_str(parsed, "statsctl")
   let statsctl: Str? = if statsctl_raw == "" { null } else { statsctl_raw }
   Ok(Config(state: resolved_state, candidate: fp"{candidate}", statsctl: statsctl, hosts: hosts, health: health,
     interval_ms: interval_ms, http_targets: http_targets, tcp_targets: tcp_targets, incident_services: incident_services,
@@ -271,7 +301,35 @@ proc content_loop(cfg: Config) -> Result[Unit, Error] {
       target for target in cfg.content_targets if (next_check.get(target.name) ?? 0) <= now_wall
     ]
     let checked: List[Checked] = try {
-      due |> par-map(jobs: 4) { |target| Checked(target: target, result: probes.content_check(target)?) } |> collect()
+      due |> par-map(jobs: 4) { |target|
+        let result = match probes.content_check(target) {
+          Ok(value) => value,
+          Err(_) => {
+            let row: Map[Any] = {path: "direct", ms: 0, ok: false, error: "EIO"}
+            row
+          },
+        }
+        let finished = time.now()
+        let name = target.name
+        let ok = map_bool(result, "ok")
+        var row = result
+        row["at"] = iso_now()?
+        row["round"] = round
+        row["condition"] = name
+        var evidence_exhausted = false
+        match evidence.append_rotating(cfg.state / "content.jsonl", row, rotated_limit: cfg.rotated_limit) {
+          Ok(_) => (),
+          Err(problem) => {
+            if problem is evidence.EvidenceError.Exhausted {
+              evidence_exhausted = true
+            } else {
+              fail problem.message
+            }
+          },
+        }
+        runners.transition(cfg.state, f"content:{name}", !ok, cfg.webhook)?
+        Checked(target: target, result: result, finished_ms: finished, exhausted: evidence_exhausted)
+      } |> collect()
     }?
     for item in checked {
       let name = item.target.name
@@ -294,26 +352,15 @@ proc content_loop(cfg: Config) -> Result[Unit, Error] {
       } else {
         cfg.content_interval_ms
       }
-      next_check[name] = time.now() + next_delay
-      let ok = map_bool(result, "ok")
-      var row = result
-      row["at"] = iso_now()?
-      row["round"] = round
-      row["condition"] = name
-      match evidence.append_rotating(cfg.state / "content.jsonl", row, rotated_limit: cfg.rotated_limit) {
-        Ok(_) => exhausted = false,
-        Err(problem) => {
-          if problem is evidence.EvidenceError.Exhausted {
-            if !exhausted {
-              evidence.append_durable(cfg.state / "evidence.jsonl", {at: iso_now()?, condition: "content-evidence", ok: false, exhausted: problem.message})?
-            }
-            exhausted = true
-          } else {
-            return Err(problem)
-          }
-        },
+      next_check[name] = item.finished_ms + next_delay
+      if item.exhausted {
+        if !exhausted {
+          evidence.append_durable(cfg.state / "evidence.jsonl", {at: iso_now()?, condition: "content-evidence", ok: false, exhausted: "evidence volume below its reserve"})?
+        }
+        exhausted = true
+      } else {
+        exhausted = false
       }
-      runners.transition(cfg.state, f"content:{name}", !ok, cfg.webhook)?
     }
     let now_after = time.now()
     var earliest = 9223372036854775807
@@ -329,100 +376,263 @@ proc content_loop(cfg: Config) -> Result[Unit, Error] {
   Ok(())
 }
 
-proc read_github(repo: Str, path: Str, timeout: Duration) [fs, net, process, time, error] -> Result[Any, Error] {
-  let state = if actions_file.exists()? { runners.actions_decode(actions_file.read_text()?)? } else { runners.actions_new({}) }
-  let outcome = runners.actions_read(state, repo, path, timeout)?
-  actions_file.write_atomic(runners.actions_encode(outcome.state)?)?
-  Ok(outcome.value)
-}
-
-proc handle_health(connection: TcpConnection, latest: Map[Any]?, lane_order: List[Str]) -> Result[Unit, Error] {
-  var buffer = b""
-  var head = match net.parse_request_head(buffer) {
-    Ok(value) => value,
-    Err(_) => { return Ok(()) },
-  }
-  while head == null and buffer.len() <= 16384 {
-    let part = match connection.recv(4096, timeout: 1s) {
-      Ok(value) => value,
-      Err(_) => b"",
-    }
-    if part.is_empty() { break }
-    buffer = bytes.concat([buffer, part])
-    head = match net.parse_request_head(buffer) {
-      Ok(value) => value,
-      Err(_) => null,
-    }
-  }
-  let parsed = head
-  if parsed == null { return Ok(()) }
-  let method = parsed.method
-  let target = parsed.target
-  if method != "GET" or target != "/health" {
-    let _ = connection.send(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", timeout: 1s)
-    return Ok(())
-  }
-  let now_ms = time.monotonic()? / 1000000
-  let reply = runners.health_response(now_ms, latest, lane_order)?
-  let body = json.encode(reply.body)?
-  let reason = if reply.status == 200 { "OK" } else { "Service Unavailable" }
-  let head_text = f"HTTP/1.1 {reply.status} {reason}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n"
-  let _ = connection.send(bytes.concat([bytes.from_text(head_text), bytes.from_text(body)]), timeout: 1s)
+proc private_write(path: Path, text: Str) -> Result[Unit, Error] {
+  if !(path.exists()?) { path.write("", mode: 0o600)? }
+  path.write_atomic(text)?
   Ok(())
 }
 
-proc watch_runners(cfg: Config) -> Result[Unit, Error] {
-  let url = cfg.smolrunners ?? ""
-  let apps_path = cfg.runner_apps ?? p""
-  let apps = match json.decode(apps_path.read_text()?) {
+proc load_apps(path: Path) -> Result[Any, Error] {
+  let text = match path.read_text() {
     Ok(value) => value,
-    Err(_) => { fail "invalid apps file" },
+    Err(_) => { fail "runner observation failed" },
   }
-  actions_file.write_atomic(runners.actions_encode(runners.actions_new(apps))?)?
-  var queue_state = runners.queue_reset()
-  var listener: TcpListener? = null
-  if let port_raw = cfg.runner_health_port {
-    let port = match port_raw.parse_int() {
-      Ok(value) => value,
-      Err(_) => { fail "invalid health port" },
+  match json.decode(text) {
+    Ok(value) => Ok(value),
+    Err(_) => { fail "runner observation failed" },
+  }
+}
+
+pure opt_int(value: Any?) -> Int? {
+  guard value != null else { return null }
+  match value.require(Int) {
+    Ok(number) => number,
+    Err(_) => null,
+  }
+}
+
+pure opt_str(value: Any?) -> Str? {
+  guard value != null else { return null }
+  match value.require(Str) {
+    Ok(text) => text,
+    Err(_) => null,
+  }
+}
+
+pure opt_bool(value: Any?) -> Bool {
+  guard value != null else { return false }
+  value.require(Bool) is Ok(true)
+}
+
+proc scan_file(runtime: Path, key: Str) -> Result[Path, Error] {
+  let digest = bytes.from_text(key).sha256().hex()
+  Ok(runtime / f"scan-{digest}.json")
+}
+
+proc publish_scan(runtime: Path, key: Str, lane_name: Str, running: Bool, next_ms: Int, has_result: Bool, jobs: List[Map[Any]]?, expires_ms: Int?) -> Result[Unit, Error] {
+  let file = scan_file(runtime, key)?
+  var record: Map[Any] = {key: key, lane_name: lane_name, running: running, next_ms: next_ms, has_result: has_result}
+  record["jobs"] = jobs
+  record["expires_ms"] = expires_ms
+  private_write(file, json.encode(record)?)
+}
+
+proc load_lanes(runtime: Path) -> Result[List[runners.LaneSpec], Error] {
+  let file = runtime / "lanes.json"
+  if !(file.exists()?) { return Ok([]) }
+  let text = match file.read_text() {
+    Ok(value) => value,
+    Err(_) => { return Ok([]) },
+  }
+  let decoded = match json.decode(text) {
+    Ok(value) => value,
+    Err(_) => { return Ok([]) },
+  }
+  match runners.policy_lanes(decoded.require(Any?) ?? null) {
+    Ok(value) => Ok(value),
+    Err(_) => Ok([]),
+  }
+}
+
+proc read_scan(runtime: Path, key: Str) -> Result[runners.ScanStatus?, Error] {
+  let file = scan_file(runtime, key)?
+  if !(file.exists()?) { return Ok(null) }
+  let text = match file.read_text() {
+    Ok(value) => value,
+    Err(_) => { return Ok(null) },
+  }
+  let decoded = match json.decode(text) {
+    Ok(value) => value,
+    Err(_) => { return Ok(null) },
+  }
+  let fields = match decoded.require(Map[Any]) {
+    Ok(value) => value,
+    Err(_) => { return Ok(null) },
+  }
+  let lane_name = opt_str(member(fields, "lane_name"))
+  let next_ms = opt_int(member(fields, "next_ms"))
+  let expires_ms = opt_int(member(fields, "expires_ms"))
+  guard lane_name != null and next_ms != null else { return Ok(null) }
+  let has_result = opt_bool(member(fields, "has_result"))
+  var jobs: List[Map[Any]]? = null
+  let jobs_raw = member(fields, "jobs")
+  if jobs_raw != null {
+    match jobs_raw.require(List[Map[Any]]) {
+      Ok(value) => jobs = value,
+      Err(_) => { return Ok(null) },
     }
-    if port < 0 or port > 65535 { fail "invalid health port" }
-    listener = net.listen("127.0.0.1", port)?
   }
-  var latest: Map[Any]? = null
+  let status = runners.ScanStatus(key: key, lane_name: lane_name ?? "", next_ms: next_ms ?? 0, has_result: has_result, jobs: jobs, expires_ms: expires_ms)
+  Ok(status)
+}
+
+proc read_sample(path: Path) -> Map[Any]? {
+  if !(path.exists()?) { return null }
+  let text = match path.read_text() {
+    Ok(value) => value,
+    Err(_) => { return null },
+  }
+  let decoded = match json.decode(text) {
+    Ok(value) => value,
+    Err(_) => { return null },
+  }
+  match decoded.require(Map[Any]) {
+    Ok(value) => value,
+    Err(_) => null,
+  }
+}
+
+pure reconcile_sampler(lanes: List[SamplerLane], specs: List[runners.LaneSpec], now_ms: Int) -> List[SamplerLane] {
+  var result: List[SamplerLane] = []
+  for spec in specs {
+    var found: SamplerLane? = null
+    for existing in lanes {
+      if existing.spec.key == spec.key { found = existing; break }
+    }
+    let base = found ?? SamplerLane(spec: spec, next_ms: now_ms + SCAN_INTERVAL_MS, has_result: false, jobs: null, expires_ms: null)
+    result += [SamplerLane(spec: spec, next_ms: base.next_ms, has_result: base.has_result, jobs: base.jobs, expires_ms: base.expires_ms)]
+  }
+  result
+}
+
+proc reply_health(connection: TcpConnection, sample_path: Path, deadline_ns: Int, method: Str, target: Str) -> Result[Unit, Error] {
+  let send_left = deadline_ns - time.monotonic()?
+  if send_left <= 0 { return Ok(()) }
+  let send_timeout = time.millis((send_left + 999999) / 1000000)
+  if method != "GET" or target != "/health" {
+    let _ = connection.send(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", timeout: send_timeout)
+    return Ok(())
+  }
+  var sample: Map[Any]? = read_sample(sample_path)
+  var lane_order: List[Str] = []
+  if sample != null {
+    let lanes_raw = member(sample ?? {}, "lanes")
+    if lanes_raw != null {
+      match lanes_raw.require(List[Str]) {
+        Ok(value) => lane_order = value,
+        Err(_) => (),
+      }
+    }
+  }
+  let now_ms = time.monotonic()? / 1000000
+  let reply = runners.health_response(now_ms, sample, lane_order)?
+  let body = json.encode(reply.body)?
+  let reason = if reply.status == 200 { "OK" } else { "Service Unavailable" }
+  let head_text = f"HTTP/1.1 {reply.status} {reason}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n"
+  let _ = connection.send(bytes.concat([bytes.from_text(head_text), bytes.from_text(body)]), timeout: send_timeout)
+  Ok(())
+}
+
+proc health_worker(runtime: Path, listener: TcpListener) -> Result[Unit, Error] {
+  let sample_path = runtime / "sample.json"
+  var active: List[HealthConn] = []
+  loop {
+    match listener.accept(timeout: 20ms) {
+      Ok(connection) => {
+        let deadline = time.monotonic()? + 5000000000
+        active += [HealthConn(connection: connection, buffer: b"", deadline_ns: deadline)]
+      },
+      Err(NetError.Timeout) => (),
+      Err(problem) => { return Err(problem) },
+    }
+    var remaining: List[HealthConn] = []
+    for entry in active {
+      let now = time.monotonic()?
+      let head = match net.parse_request_head(entry.buffer) {
+        Ok(value) => value,
+        Err(_) => null,
+      }
+      if let parsed = head {
+        let method = parsed.method
+        let target = parsed.target
+        let _ = reply_health(entry.connection, sample_path, entry.deadline_ns, method, target)
+        let _ = entry.connection.close()
+      } else if now >= entry.deadline_ns or entry.buffer.len() > 16384 {
+        let _ = entry.connection.close()
+      } else {
+        match entry.connection.recv(4096, timeout: 1ms) {
+          Ok(part) => {
+            if part.is_empty() {
+              let _ = entry.connection.close()
+            } else {
+              remaining += [HealthConn(connection: entry.connection, buffer: bytes.concat([entry.buffer, part]), deadline_ns: entry.deadline_ns)]
+            }
+          },
+          Err(NetError.Timeout) => { remaining += [entry] },
+          Err(_) => { let _ = entry.connection.close() },
+        }
+      }
+    }
+    active = remaining
+  }
+  Ok(())
+}
+
+proc runner_sampler(cfg: Config, runtime: Path) -> Result[Unit, Error] {
+  let url = cfg.smolrunners ?? ""
+  var lane_states: List[SamplerLane] = []
+  var waiting: Map[Int] = {}
   loop {
     let probed = runner_check.probe_observed(url)?
-    var wire = probed.check.wire
-    let status_ok = map_bool(wire, "ok")
-    var ok = probed.check.ok
     let now_ms = time.monotonic()? / 1000000
-    if probed.check.reason != null and probed.check.reason == .Controller {
-      let outcome = runners.queue_observe(queue_state, null, wire, now_ms, read_github)?
-      queue_state = outcome.state
-      for {key: key, value: value} in outcome.sample { wire = wire.set(key, value) }
-      ok = false
-    } else {
-      var callback_status = wire
-      if probed.assigned != null { callback_status = callback_status.set("assigned", probed.assigned) }
-      let outcome = runners.queue_observe(queue_state, probed.policy, callback_status, now_ms, read_github)?
-      queue_state = outcome.state
-      let demand = outcome.sample
-      var merged = wire
-      for {key: key, value: value} in demand { merged = merged.set(key, value) }
-      let stalled_value = demand.get("stalled") ?? null
-      var stalled_empty = false
-      if stalled_value != null {
-        let rows = stalled_value.require(List[Any]) ?? { |_| [] }
-        stalled_empty = rows.is_empty()
+    var policy_present = false
+    if probed.policy != null {
+      let specs = runners.policy_lanes(probed.policy)?
+      policy_present = true
+      private_write(runtime / "lanes.json", json.encode(probed.policy)?)?
+      lane_states = reconcile_sampler(lane_states, specs, now_ms)
+    }
+    var refreshed: List[SamplerLane] = []
+    for ls in lane_states {
+      let maybe = read_scan(runtime, ls.spec.key)?
+      if let status = maybe {
+        refreshed += [SamplerLane(spec: ls.spec, next_ms: status.next_ms, has_result: status.has_result, jobs: status.jobs, expires_ms: status.expires_ms)]
+      } else {
+        refreshed += [ls]
       }
+    }
+    lane_states = refreshed
+    let lane_list = [ls.spec for ls in lane_states]
+    let scan_states = [runners.ScanStatus(key: ls.spec.key, lane_name: ls.spec.name, next_ms: ls.next_ms, has_result: ls.has_result, jobs: ls.jobs, expires_ms: ls.expires_ms) for ls in lane_states]
+    var callback_status = probed.check.wire
+    if probed.assigned != null { callback_status = callback_status.set("assigned", probed.assigned) }
+    let outcome = runners.queue_snapshot(policy_present, callback_status, now_ms, lane_list, scan_states, waiting)?
+    waiting = outcome.waiting
+    let demand = outcome.sample
+    var wire = probed.check.wire
+    for {key: key, value: value} in demand { wire = wire.set(key, value) }
+    let stalled_value = demand.get("stalled") ?? null
+    var stalled_empty = false
+    if stalled_value != null {
+      let rows = match stalled_value.require(List[Any]) {
+        Ok(value) => value,
+        Err(_) => [],
+      }
+      stalled_empty = rows.is_empty()
+    }
+    let is_controller = probed.check.reason != null and probed.check.reason == .Controller
+    if !is_controller {
+      let status_ok = map_bool(probed.check.wire, "ok")
       let demand_warming = map_bool(demand, "warming")
       let demand_queued = demand.get("queued") ?? null
       let warming = status_ok and demand_warming and stalled_empty
-      ok = status_ok and demand_queued != null and stalled_empty
-      wire = merged.set("warming", warming).set("ok", ok)
+      let ok = status_ok and demand_queued != null and stalled_empty
+      wire = wire.set("warming", warming).set("ok", ok)
     }
-    var sample: Map[Any] = {at: now_ms, result: wire}
-    latest = sample
+    let ok = map_bool(wire, "ok")
+    let published_now = time.monotonic()? / 1000000
+    var sample: Map[Any] = {at: published_now, lanes: outcome.lane_order, result: wire}
+    private_write(runtime / "sample.json", json.encode(sample)?)?
     if !map_bool(wire, "warming") {
       runners.transition(cfg.state, "smolrunners", !ok, cfg.webhook)?
     }
@@ -439,25 +649,56 @@ proc watch_runners(cfg: Config) -> Result[Unit, Error] {
         }
       },
     }
-    if listener == null {
-      time.sleep(10s)
-    } else {
-      let socket = listener ?? net.listen("127.0.0.1", 0)?
-      let deadline = time.monotonic()? + 10000000000
-      loop {
-        let left = deadline - time.monotonic()?
-        if left <= 0 { break }
-        let pause = time.millis((left + 999999) / 1000000)
-        match socket.accept(timeout: pause) {
-          Ok(connection) => {
-            let _ = handle_health(connection, latest, runners.queue_lanes(queue_state))
-            let _ = connection.close()
-          },
-          Err(NetError.Timeout) => break,
-          Err(problem) => return Err(problem),
-        }
-      }
+    time.sleep(10s)
+  }
+  Ok(())
+}
+
+proc runner_scan_worker(runtime: Path, apps_config: Any, worker_index: Int, worker_count: Int) -> Result[Unit, Error] {
+  var action_state = runners.actions_new(apps_config)
+  var states: List[WorkerLane] = []
+  loop {
+    let specs = load_lanes(runtime)?
+    var assigned: List[runners.LaneSpec] = []
+    for index in range(specs.len()) {
+      if index % worker_count == worker_index { assigned += [specs[index]] }
     }
+    var next_states: List[WorkerLane] = []
+    for spec in assigned {
+      var found: WorkerLane? = null
+      for existing in states {
+        if existing.spec.key == spec.key { found = existing; break }
+      }
+      let base = found ?? WorkerLane(spec: spec, next_ms: 0, running: false, has_result: false, jobs: null, expires_ms: null)
+      next_states += [WorkerLane(spec: spec, next_ms: base.next_ms, running: base.running, has_result: base.has_result, jobs: base.jobs, expires_ms: base.expires_ms)]
+    }
+    states = next_states
+    let now_ms = time.monotonic()? / 1000000
+    for index in range(states.len()) {
+      let state = states[index]
+      if state.running or now_ms < state.next_ms { continue }
+      let start_ms = now_ms
+      let scan_next = start_ms + SCAN_INTERVAL_MS
+      let spec = state.spec
+      states[index] = WorkerLane(spec: spec, next_ms: scan_next, running: true, has_result: state.has_result, jobs: state.jobs, expires_ms: state.expires_ms)
+      publish_scan(runtime, spec.key, spec.name, true, scan_next, state.has_result, state.jobs, state.expires_ms)?
+      var jobs: List[Map[Any]]? = null
+      var expires: Int? = null
+      match runners.queued_jobs_actions(spec.lane, spec.labels, action_state) {
+        Ok(value) => {
+          action_state = value.state
+          jobs = value.jobs
+          expires = start_ms + SCAN_FRESH_MS
+        },
+        Err(_) => {
+          jobs = null
+          expires = null
+        },
+      }
+      states[index] = WorkerLane(spec: spec, next_ms: scan_next, running: false, has_result: true, jobs: jobs, expires_ms: expires)
+      publish_scan(runtime, spec.key, spec.name, false, scan_next, true, jobs, expires)?
+    }
+    time.sleep(50ms)
   }
   Ok(())
 }
@@ -465,51 +706,84 @@ proc watch_runners(cfg: Config) -> Result[Unit, Error] {
 proc run_main_worker(cfg: Config) {
   match observe_loop(cfg) {
     Ok(_) => (),
-    Err(problem) => { eprint $problem.message; exit 1 },
+    Err(problem) => { let _ = runners.warn(problem.message); exit 1 },
   }
 }
 
 proc run_content_worker(cfg: Config) {
   match content_loop(cfg) {
     Ok(_) => (),
-    Err(problem) => { eprint f"content loop failed: {problem.message}"; exit 1 },
+    Err(problem) => { let _ = runners.warn(f"content loop failed: {problem.message}"); exit 1 },
   }
 }
 
-proc run_runner_worker(cfg: Config) {
-  match watch_runners(cfg) {
+proc run_sampler_worker(cfg: Config, runtime: Path) {
+  match runner_sampler(cfg, runtime) {
     Ok(_) => (),
-    Err(_) => { eprint "runner observation failed"; exit 1 },
+    Err(_) => { let _ = runners.warn("runner observation failed"); exit 1 },
+  }
+}
+
+proc run_health_worker(runtime: Path, listener: TcpListener?) {
+  if let socket = listener {
+    match health_worker(runtime, socket) {
+      Ok(_) => (),
+      Err(_) => { let _ = runners.warn("runner observation failed"); exit 1 },
+    }
+  }
+}
+
+proc run_scan_worker(runtime: Path, apps_config: Any, index: Int) {
+  match runner_scan_worker(runtime, apps_config, index, SCAN_WORKERS) {
+    Ok(_) => (),
+    Err(_) => { let _ = runners.warn("runner observation failed"); exit 1 },
   }
 }
 
 proc run_delivery_worker(cfg: Config) {
   match runners.delivery_loop(cfg.state, cfg.webhook ?? "") {
     Ok(_) => (),
-    Err(_) => { eprint "runner receipt write failed"; exit 1 },
+    Err(_) => { let _ = runners.warn("runner receipt write failed"); exit 1 },
   }
 }
 
 proc run_entry(args: List[Str]) -> Result[Unit, Error] {
   let cfg = load_config(args)?
-  var scratch_holder: FsRoot? = null
-  if cfg.runner_apps != null {
-    let scratch = fs.tempdir()?
-    scratch_holder = scratch
-    actions_file = scratch.host_path()? / "actions.json"
+  var apps_config: Any = null
+  if let apps_path = cfg.runner_apps {
+    apps_config = load_apps(apps_path)?
   }
-  var workers: List[WorkerKind] = [.MainWorker]
-  if cfg.webhook != null { workers += [.DeliveryWorker] }
-  if !cfg.content_targets.is_empty() { workers += [.ContentWorker] }
-  if cfg.runner_apps != null { workers += [.RunnerWorker] }
-  let _ = workers |> par-map(jobs: workers.len()) { |kind|
-    match kind {
+  var health_listener: TcpListener? = null
+  if cfg.runner_apps != null {
+    if let port_raw = cfg.runner_health_port {
+      let port = match port_raw.parse_int() {
+        Ok(value) => value,
+        Err(_) => { fail "invalid health port" },
+      }
+      if port < 0 or port > 65535 { fail "invalid health port" }
+      health_listener = net.listen("127.0.0.1", port)?
+    }
+  }
+  let runtime_root = fs.tempdir()?
+  let runtime = runtime_root.host_path()?
+  var workers: List[WorkerSpec] = [{kind: .MainWorker, index: 0}]
+  if cfg.webhook != null { workers += [{kind: .DeliveryWorker, index: 0}] }
+  if !cfg.content_targets.is_empty() { workers += [{kind: .ContentWorker, index: 0}] }
+  if cfg.runner_apps != null {
+    workers += [{kind: .SamplerWorker, index: 0}]
+    if health_listener != null { workers += [{kind: .HealthWorker, index: 0}] }
+    for index in range(SCAN_WORKERS) { workers += [{kind: .ScanWorker, index: index}] }
+  }
+  let _ = workers |> par-map(jobs: workers.len()) { |spec|
+    match spec.kind {
       MainWorker => run_main_worker(cfg),
       DeliveryWorker => run_delivery_worker(cfg),
       ContentWorker => run_content_worker(cfg),
-      RunnerWorker => run_runner_worker(cfg),
+      SamplerWorker => run_sampler_worker(cfg, runtime),
+      HealthWorker => run_health_worker(runtime, health_listener),
+      ScanWorker => run_scan_worker(runtime, apps_config, spec.index),
     }
-    kind
+    spec.kind
   }
   Ok(())
 }

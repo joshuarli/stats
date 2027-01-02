@@ -104,3 +104,96 @@ test content_failures_are_records_and_timeout_is_inactivity {
   let reset = probes.content_check(target("/x", reset_port)?, 2s)?
   assert reset.get("ok")?.require(Bool)? == false and reset.get("error")?.require(Str)? == "ECONNRESET"
 }
+
+const SLOW_SERVER = r"""
+let listener = net.listen("127.0.0.1", 0)?
+print $listener.port
+io.flush_stdout()?
+loop {
+  let connection = match listener.accept(timeout: 30s) { Ok(value) => value, Err(_) => { break } }
+  let _ = connection.recv(4096, timeout: 2s)
+  time.sleep(1500ms)
+  let wire = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+  let _ = connection.send(bytes.from_text(wire), timeout: 2s)
+  let _ = connection.close()
+}
+"""
+const FAST_SERVER = r"""
+let log_path = fp"{args[0]}"
+let listener = net.listen("127.0.0.1", 0)?
+print $listener.port
+io.flush_stdout()?
+loop {
+  let connection = match listener.accept(timeout: 30s) { Ok(value) => value, Err(_) => { break } }
+  let _ = connection.recv(4096, timeout: 2s)
+  let previous = if log_path.exists()? { log_path.read_text()? } else { "" }
+  log_path.write(previous + "x\n")
+  let wire = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+  let _ = connection.send(bytes.from_text(wire), timeout: 2s)
+  let _ = connection.close()
+}
+"""
+
+test content_results_are_written_and_scheduled_as_each_target_finishes {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  let runtime = process.which("xsh")?
+  let slow_script = dir / "slow.xsh"
+  slow_script.write(SLOW_SERVER)
+  let slow_server = process.spawn_duplex(process.command_argv(runtime, [runtime, slow_script]), lifetime: 30s)?
+  defer { slow_server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let slow_line = slow_server.read_stdout_line(128, timeout: 10s)? else { fail "slow server did not start" }
+  let slow_port = slow_line as Str as Int
+  let fast_log = dir / "fast.log"
+  let fast_script = dir / "fast.xsh"
+  fast_script.write(FAST_SERVER)
+  let fast_server = process.spawn_duplex(process.command_argv(runtime, [runtime, fast_script, fast_log]), lifetime: 30s)?
+  defer { fast_server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let fast_line = fast_server.read_stdout_line(128, timeout: 10s)? else { fail "fast server did not start" }
+  let fast_port = fast_line as Str as Int
+  let targets_file = dir / "targets.json"
+  let slow_target = f"{{\"name\":\"slow\",\"path\":\"direct\",\"resolve\":\"127.0.0.1\",\"url\":\"http://origin.test:{slow_port}/slow\"}}"
+  let fast_target = f"{{\"name\":\"fast\",\"path\":\"direct\",\"resolve\":\"127.0.0.1\",\"url\":\"http://origin.test:{fast_port}/fast\",\"intervalS\":1}}"
+  targets_file.write(f"[{slow_target},{fast_target}]")
+  let state = dir / "state"
+  let candidate = dir / "candidate"
+  candidate.mkdir()
+  let observer_script = dir / "observer-copy"
+  observer_script.mkdir()
+  for entry in fs.children(p"deploy/observer")? {
+    if entry.kind == "file" and entry.name.ends_with(".xsh") and entry.name != "deploy.xsh" {
+      entry.path.copy(to: observer_script / entry.name)
+    }
+  }
+  for name in ["check_hosts.xsh", "service_check.xsh", "service_incident.xsh", "services.xsh", "display.xsh"] {
+    (p"packages/xsh-statsctl" / name).copy(to: observer_script / name)
+  }
+  let command = process.command_argv(runtime, [runtime, observer_script / "observer.xsh", "--state-dir", state, "--candidate-dir", candidate,
+    "--hosts", "alpha", "--health", "http://127.0.0.1:1/health", "--interval-s", "60",
+    "--content-file", targets_file, "--content-interval-s", "10"], env: {STATS_URL: "http://127.0.0.1:1"})
+  let observer = process.spawn_duplex(command, lifetime: 30s)?
+  defer { observer.cancel(signal: "TERM", kill_after: 1s) }
+  let started = time.now()
+  while time.now() - started < 1000 {
+    if (state / "content.jsonl").exists()? { break }
+    time.sleep(25ms)
+  }
+  time.sleep(100ms)
+  let early_text = if (state / "content.jsonl").exists()? { (state / "content.jsonl").read_text()? } else { "" }
+  assert early_text != ""
+  assert "\"condition\":\"fast\"" in early_text
+  assert "\"condition\":\"slow\"" not in early_text
+  while time.now() - started < 2200 {
+    let count = if fast_log.exists()? {
+      let lines = fast_log.read_lines()?
+      lines.len()
+    } else { 0 }
+    if count >= 2 { break }
+    time.sleep(25ms)
+  }
+  let fast_count = if fast_log.exists()? {
+    let lines = fast_log.read_lines()?
+    lines.len()
+  } else { 0 }
+  assert fast_count >= 2, f"fast target was only checked {fast_count} times by 2.2s"
+}
