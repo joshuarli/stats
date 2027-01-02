@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>web · Stats</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<header class="topbar"><div class="topbar-start"><nav class="primary-nav" aria-label="Primary"><a href="/" aria-current="false">Hosts</a><a href="/services" aria-current=" page">Services</a></nav></div><div class="timebar"><div class="segmented" role="group" aria-label="Time range"><a class="segment" href="/service/web?section=resources" aria-pressed="true">1h</a><a class="segment" href="/service/web?section=resources&amp;range=6h" aria-pressed="false">6h</a><a class="segment" href="/service/web?section=resources&amp;range=24h" aria-pressed="false">24h</a><a class="segment" href="/service/web?section=resources&amp;range=7d" aria-pressed="false">7d</a><a class="segment" href="/service/web?section=resources&amp;range=30d" aria-pressed="false">30d</a></div><div class="pan"><span class="icon-button is-disabled" aria-hidden="true"><svg class="icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><span class="icon-button is-disabled" aria-hidden="true"><svg class="icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span></div><output class="window" aria-label="Visible time window">Past 1 hour</output><button class="btn live on" type="button" data-action="live" aria-pressed="true"><span class="live-dot" aria-hidden="true"></span>Live</button><button class="icon-button" type="button" data-action="refresh" aria-label="Refresh"><svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5V6h-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></button><button class="btn theme-toggle" type="button" data-action="theme" aria-label="Toggle color theme">Theme</button></div></header>
+<main class="content" id="main" data-target="/service/web?section=resources">
+<header class="page-header"><div class="page-title"><h1>web</h1></div><div class="page-extra"><span class="badge badge-ok"><span class="badge-dot" aria-hidden="true"></span>ok</span><a class="project-pill tone-neutral" href="/service/web?section=deploys">1.1.0 · 2h ago</a></div></header>
+<nav class="section-tabs" aria-label="Service sections"><a href="/service/web?section=overview">Overview</a><a href="/service/web?section=resources" aria-current="page">Resources</a><a href="/service/web?section=deploys">Deployments</a><a href="/service/web?section=errors">Errors</a><a href="/service/web?section=signals">Signals</a></nav>
+<div class="project-content"><section class="widget" id="service-health"><div class="widget-head"><h2>Health</h2><div class="widget-meta"><span class="cell-note mono">https://web.example.com/health</span></div></div><div class="widget-body "><div class="health-bars"><div class="health-bar-strip" role="img" aria-label="web health: 100% of probes up in the selected window"><i class="up" title="Nov 5, 2026, 11:00: 1 of 1 probes up, 55 ms mean"></i><i class="none" title="Nov 5, 2026, 11:05: no probe results"></i><i class="none" title="Nov 5, 2026, 11:10: no probe results"></i><i class="none" title="Nov 5, 2026, 11:15: no probe results"></i><i class="none" title="Nov 5, 2026, 11:20: no probe results"></i><i class="none" title="Nov 5, 2026, 11:25: no probe results"></i><i class="none" title="Nov 5, 2026, 11:30: no probe results"></i><i class="none" title="Nov 5, 2026, 11:35: no probe results"></i><i class="none" title="Nov 5, 2026, 11:40: no probe results"></i><i class="none" title="Nov 5, 2026, 11:45: no probe results"></i><i class="none" title="Nov 5, 2026, 11:50: no probe results"></i><i class="none" title="Nov 5, 2026, 11:55: no probe results"></i></div><div class="health-bar-summary"><span>100% up</span><span class="cell-note">55 ms mean</span></div></div></div></section><section class="widget" id="service-resources-table"><div class="widget-head"><h2>Resource use by service</h2><div class="widget-meta"><span class="cell-note">cgroup counters from the host agent; mean and peak over the selected window</span></div></div><div class="widget-body flush"><div class="table-scroll" role="region" aria-label="Service resource table"><table class="data-table compact" aria-label="Service resources"><thead><tr><th scope="col">Host</th><th scope="col" class="numeric">CPU now</th><th scope="col" class="numeric">CPU mean</th><th scope="col" class="numeric">CPU peak</th><th scope="col" class="numeric">Memory</th><th scope="col" class="numeric">Disk I/O mean</th></tr></thead><tbody><tr><th scope="row"><span class="series-swatch series-2" aria-hidden="true"></span><span class="mono">web-1</span></th><td class="numeric">0.50</td><td class="numeric">0.50</td><td class="numeric">0.50</td><td class="numeric">256 MiB</td><td class="numeric">97.7 KiB/s</td></tr></tbody></table></div></div></section><section class="charts" aria-label="Service resource charts"><section class="widget" id="service-resources-cpu"><div class="widget-head"><h2>CPU by service</h2></div><div class="widget-body "><div class="chart" data-chart="CPU by service" data-from="1793876400000" data-to="1793880000000" data-min-zoom="30000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="CPU cores used per service; latest web-1 0.50 cores">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0.00 cores</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0.29 cores</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">0.58 cores</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">11:00</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">11:15</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">11:30</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">11:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">12:00</text>
+<path class="chart-line viz-s0" d="M64.00,27.66 L73.40,27.66 L82.80,27.66 L92.20,27.66 L101.60,27.66"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-s0"></span><span>web-1</span><b>0.50 cores</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="CPU cores used per service data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">web-1</th>
+</tr></thead><tbody>
+<tr data-at="1793876400000"><th scope="row">11:00</th>
+<td>0.50 cores</td>
+</tr>
+<tr data-at="1793876460000"><th scope="row">11:01</th>
+<td>0.50 cores</td>
+</tr>
+<tr data-at="1793876520000"><th scope="row">11:02</th>
+<td>0.50 cores</td>
+</tr>
+<tr data-at="1793876580000"><th scope="row">11:03</th>
+<td>0.50 cores</td>
+</tr>
+<tr data-at="1793876640000"><th scope="row">11:04</th>
+<td>0.50 cores</td>
+</tr>
+<tr data-at="1793876700000"><th scope="row">11:05</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876760000"><th scope="row">11:06</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876820000"><th scope="row">11:07</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876880000"><th scope="row">11:08</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876940000"><th scope="row">11:09</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877000000"><th scope="row">11:10</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877060000"><th scope="row">11:11</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877120000"><th scope="row">11:12</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877180000"><th scope="row">11:13</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877240000"><th scope="row">11:14</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877300000"><th scope="row">11:15</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877360000"><th scope="row">11:16</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877420000"><th scope="row">11:17</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877480000"><th scope="row">11:18</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877540000"><th scope="row">11:19</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877600000"><th scope="row">11:20</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877660000"><th scope="row">11:21</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877720000"><th scope="row">11:22</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877780000"><th scope="row">11:23</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877840000"><th scope="row">11:24</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877900000"><th scope="row">11:25</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877960000"><th scope="row">11:26</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878020000"><th scope="row">11:27</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878080000"><th scope="row">11:28</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878140000"><th scope="row">11:29</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878200000"><th scope="row">11:30</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878260000"><th scope="row">11:31</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878320000"><th scope="row">11:32</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878380000"><th scope="row">11:33</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878440000"><th scope="row">11:34</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878500000"><th scope="row">11:35</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878560000"><th scope="row">11:36</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878620000"><th scope="row">11:37</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878680000"><th scope="row">11:38</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878740000"><th scope="row">11:39</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878800000"><th scope="row">11:40</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878860000"><th scope="row">11:41</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878920000"><th scope="row">11:42</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878980000"><th scope="row">11:43</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879040000"><th scope="row">11:44</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879100000"><th scope="row">11:45</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879160000"><th scope="row">11:46</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879220000"><th scope="row">11:47</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879280000"><th scope="row">11:48</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879340000"><th scope="row">11:49</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879400000"><th scope="row">11:50</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879460000"><th scope="row">11:51</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879520000"><th scope="row">11:52</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879580000"><th scope="row">11:53</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879640000"><th scope="row">11:54</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879700000"><th scope="row">11:55</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879760000"><th scope="row">11:56</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879820000"><th scope="row">11:57</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879880000"><th scope="row">11:58</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879940000"><th scope="row">11:59</th>
+<td data-null="true">—</td>
+</tr>
+</tbody></table></div></details>
+</div></div></section><section class="widget" id="service-resources-memory"><div class="widget-head"><h2>Memory by service</h2></div><div class="widget-body "><div class="chart" data-chart="Memory by service" data-from="1793876400000" data-to="1793880000000" data-min-zoom="30000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Memory in use per service; latest web-1 256 MiB">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0 B</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">128 MiB</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">256 MiB</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">11:00</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">11:15</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">11:30</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">11:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">12:00</text>
+<path class="chart-line viz-s0" d="M64.00,10.00 L73.40,10.00 L82.80,10.00 L92.20,10.00 L101.60,10.00"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-s0"></span><span>web-1</span><b>256 MiB</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Memory in use per service data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">web-1</th>
+</tr></thead><tbody>
+<tr data-at="1793876400000"><th scope="row">11:00</th>
+<td>256 MiB</td>
+</tr>
+<tr data-at="1793876460000"><th scope="row">11:01</th>
+<td>256 MiB</td>
+</tr>
+<tr data-at="1793876520000"><th scope="row">11:02</th>
+<td>256 MiB</td>
+</tr>
+<tr data-at="1793876580000"><th scope="row">11:03</th>
+<td>256 MiB</td>
+</tr>
+<tr data-at="1793876640000"><th scope="row">11:04</th>
+<td>256 MiB</td>
+</tr>
+<tr data-at="1793876700000"><th scope="row">11:05</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876760000"><th scope="row">11:06</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876820000"><th scope="row">11:07</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876880000"><th scope="row">11:08</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876940000"><th scope="row">11:09</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877000000"><th scope="row">11:10</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877060000"><th scope="row">11:11</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877120000"><th scope="row">11:12</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877180000"><th scope="row">11:13</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877240000"><th scope="row">11:14</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877300000"><th scope="row">11:15</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877360000"><th scope="row">11:16</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877420000"><th scope="row">11:17</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877480000"><th scope="row">11:18</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877540000"><th scope="row">11:19</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877600000"><th scope="row">11:20</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877660000"><th scope="row">11:21</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877720000"><th scope="row">11:22</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877780000"><th scope="row">11:23</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877840000"><th scope="row">11:24</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877900000"><th scope="row">11:25</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877960000"><th scope="row">11:26</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878020000"><th scope="row">11:27</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878080000"><th scope="row">11:28</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878140000"><th scope="row">11:29</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878200000"><th scope="row">11:30</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878260000"><th scope="row">11:31</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878320000"><th scope="row">11:32</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878380000"><th scope="row">11:33</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878440000"><th scope="row">11:34</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878500000"><th scope="row">11:35</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878560000"><th scope="row">11:36</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878620000"><th scope="row">11:37</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878680000"><th scope="row">11:38</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878740000"><th scope="row">11:39</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878800000"><th scope="row">11:40</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878860000"><th scope="row">11:41</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878920000"><th scope="row">11:42</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878980000"><th scope="row">11:43</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879040000"><th scope="row">11:44</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879100000"><th scope="row">11:45</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879160000"><th scope="row">11:46</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879220000"><th scope="row">11:47</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879280000"><th scope="row">11:48</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879340000"><th scope="row">11:49</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879400000"><th scope="row">11:50</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879460000"><th scope="row">11:51</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879520000"><th scope="row">11:52</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879580000"><th scope="row">11:53</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879640000"><th scope="row">11:54</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879700000"><th scope="row">11:55</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879760000"><th scope="row">11:56</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879820000"><th scope="row">11:57</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879880000"><th scope="row">11:58</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879940000"><th scope="row">11:59</th>
+<td data-null="true">—</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Disk reads and writes</p><div class="chart" data-chart="Disk I/O per service" data-from="1793876400000" data-to="1793880000000" data-min-zoom="30000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Disk I/O per service; latest web-1 97.7 KiB/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0 B/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">48.8 KiB/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">97.7 KiB/s</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">11:00</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">11:15</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">11:30</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">11:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">12:00</text>
+<path class="chart-line viz-s0" d="M64.00,10.00 L73.40,10.00 L82.80,10.00 L92.20,10.00 L101.60,10.00"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-s0"></span><span>web-1</span><b>97.7 KiB/s</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Disk I/O per service data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">web-1</th>
+</tr></thead><tbody>
+<tr data-at="1793876400000"><th scope="row">11:00</th>
+<td>97.7 KiB/s</td>
+</tr>
+<tr data-at="1793876460000"><th scope="row">11:01</th>
+<td>97.7 KiB/s</td>
+</tr>
+<tr data-at="1793876520000"><th scope="row">11:02</th>
+<td>97.7 KiB/s</td>
+</tr>
+<tr data-at="1793876580000"><th scope="row">11:03</th>
+<td>97.7 KiB/s</td>
+</tr>
+<tr data-at="1793876640000"><th scope="row">11:04</th>
+<td>97.7 KiB/s</td>
+</tr>
+<tr data-at="1793876700000"><th scope="row">11:05</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876760000"><th scope="row">11:06</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876820000"><th scope="row">11:07</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876880000"><th scope="row">11:08</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793876940000"><th scope="row">11:09</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877000000"><th scope="row">11:10</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877060000"><th scope="row">11:11</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877120000"><th scope="row">11:12</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877180000"><th scope="row">11:13</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877240000"><th scope="row">11:14</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877300000"><th scope="row">11:15</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877360000"><th scope="row">11:16</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877420000"><th scope="row">11:17</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877480000"><th scope="row">11:18</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877540000"><th scope="row">11:19</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877600000"><th scope="row">11:20</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877660000"><th scope="row">11:21</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877720000"><th scope="row">11:22</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877780000"><th scope="row">11:23</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877840000"><th scope="row">11:24</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877900000"><th scope="row">11:25</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877960000"><th scope="row">11:26</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878020000"><th scope="row">11:27</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878080000"><th scope="row">11:28</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878140000"><th scope="row">11:29</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878200000"><th scope="row">11:30</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878260000"><th scope="row">11:31</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878320000"><th scope="row">11:32</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878380000"><th scope="row">11:33</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878440000"><th scope="row">11:34</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878500000"><th scope="row">11:35</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878560000"><th scope="row">11:36</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878620000"><th scope="row">11:37</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878680000"><th scope="row">11:38</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878740000"><th scope="row">11:39</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878800000"><th scope="row">11:40</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878860000"><th scope="row">11:41</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878920000"><th scope="row">11:42</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878980000"><th scope="row">11:43</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879040000"><th scope="row">11:44</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879100000"><th scope="row">11:45</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879160000"><th scope="row">11:46</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879220000"><th scope="row">11:47</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879280000"><th scope="row">11:48</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879340000"><th scope="row">11:49</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879400000"><th scope="row">11:50</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879460000"><th scope="row">11:51</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879520000"><th scope="row">11:52</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879580000"><th scope="row">11:53</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879640000"><th scope="row">11:54</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879700000"><th scope="row">11:55</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879760000"><th scope="row">11:56</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879820000"><th scope="row">11:57</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879880000"><th scope="row">11:58</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879940000"><th scope="row">11:59</th>
+<td data-null="true">—</td>
+</tr>
+</tbody></table></div></details>
+</div></div></section></section></div>
+</main>
+</body>
+</html>

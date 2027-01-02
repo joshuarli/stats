@@ -251,7 +251,9 @@ export pure moment(ms: Int?) -> Str {
 export pure clock(ms: Int?) -> Str {
   guard let value = ms else { return ONE }
   let c = civil_from_ms(value)
-  f"{pad2(c.hour)}:{pad2(c.minute)}:{pad2(c.second)}"
+  let hour12 = if c.hour % 12 == 0 { 12 } else { c.hour % 12 }
+  let suffix = if c.hour < 12 { "AM" } else { "PM" }
+  f"{hour12}:{pad2(c.minute)}:{pad2(c.second)} {suffix}"
 }
 
 ## Format an axis tick for a span of milliseconds.

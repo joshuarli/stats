@@ -1,0 +1,3991 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>threadripper · Stats</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<header class="topbar"><div class="topbar-start"><nav class="primary-nav" aria-label="Primary"><a href="/?range=7d" aria-current=" page">Hosts</a><a href="/services?range=7d" aria-current="false">Services</a></nav></div><div class="timebar"><div class="segmented" role="group" aria-label="Time range"><a class="segment" href="/host/h_86a98a784c7124f81bf544462d520e49" aria-pressed="false">1h</a><a class="segment" href="/host/h_86a98a784c7124f81bf544462d520e49?range=6h" aria-pressed="false">6h</a><a class="segment" href="/host/h_86a98a784c7124f81bf544462d520e49?range=24h" aria-pressed="false">24h</a><a class="segment" href="/host/h_86a98a784c7124f81bf544462d520e49?range=7d" aria-pressed="true">7d</a><a class="segment" href="/host/h_86a98a784c7124f81bf544462d520e49?range=30d" aria-pressed="false">30d</a></div><div class="pan"><span class="icon-button is-disabled" aria-hidden="true"><svg class="icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><span class="icon-button is-disabled" aria-hidden="true"><svg class="icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span></div><output class="window" aria-label="Visible time window">Past 7 days</output><button class="btn live on" type="button" data-action="live" aria-pressed="true"><span class="live-dot" aria-hidden="true"></span>Live</button><button class="icon-button" type="button" data-action="refresh" aria-label="Refresh"><svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5V6h-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></button><button class="btn theme-toggle" type="button" data-action="theme" aria-label="Toggle color theme">Theme</button></div></header>
+<main class="content" id="main" data-target="/host/h_86a98a784c7124f81bf544462d520e49?range=7d">
+<header class="page-header"><div class="page-title"><span class="os-logo os-logo-tile" title="Alpine Linux edge" role="img" aria-label="Alpine Linux edge logo"><svg width="17" height="17" viewBox="0 0 24 24" fill="#0D597F" aria-hidden="true"><path d="M5.998 1.607L0 12l5.998 10.393h12.004L24 12 18.002 1.607H5.998zM9.965 7.12L12.66 9.9l1.598 1.595.002-.002 2.41 2.363c-.2.14-.386.252-.563.344a3.756 3.756 0 01-.496.217 2.702 2.702 0 01-.425.111c-.131.023-.25.034-.358.034-.13 0-.242-.014-.338-.034a1.317 1.317 0 01-.24-.072.95.95 0 01-.2-.113l-1.062-1.092-3.039-3.041-1.1 1.053-3.07 3.072a.974.974 0 01-.2.111 1.274 1.274 0 01-.237.073c-.096.02-.209.033-.338.033-.108 0-.227-.009-.358-.031a2.7 2.7 0 01-.425-.114 3.748 3.748 0 01-.496-.217 5.228 5.228 0 01-.563-.343l6.803-6.727zm4.72.785l4.579 4.598 1.382 1.353a5.24 5.24 0 01-.564.344 3.73 3.73 0 01-.494.217 2.697 2.697 0 01-.426.111c-.13.023-.251.034-.36.034-.129 0-.241-.014-.337-.034a1.285 1.285 0 01-.385-.146c-.033-.02-.05-.036-.053-.04l-1.232-1.218-2.111-2.111-.334.334L12.79 9.8l1.896-1.897zm-5.966 4.12v2.529a2.128 2.128 0 01-.356-.035 2.765 2.765 0 01-.422-.116 3.708 3.708 0 01-.488-.214 5.217 5.217 0 01-.555-.34l1.82-1.825Z"></path></svg></span><h1>threadripper</h1></div><div class="page-extra"><span class="badge badge-ok"><span class="badge-dot" aria-hidden="true"></span>online</span><details class="info"><summary class="info-button" aria-label="About Host information"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"></circle><line x1="8" y1="7" x2="8" y2="11" stroke="currentColor" stroke-width="1.4"></line><circle cx="8" cy="4.8" r="0.9" fill="currentColor"></circle></svg></summary><div class="info-panel"><h3>Host information</h3><div class="info-body"><dl class="fact-list"><dt>CPU</dt><dd>AMD Ryzen 9 9950X 16-Core Processor<span>16 cores · 32 threads · 1 socket · up to 5.76 GHz</span></dd><dt>Memory</dt><dd>60.4 GiB</dd><dt>OS</dt><dd><span class="system-os"><span class="os-logo" title="Alpine Linux edge" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="#0D597F" aria-hidden="true"><path d="M5.998 1.607L0 12l5.998 10.393h12.004L24 12 18.002 1.607H5.998zM9.965 7.12L12.66 9.9l1.598 1.595.002-.002 2.41 2.363c-.2.14-.386.252-.563.344a3.756 3.756 0 01-.496.217 2.702 2.702 0 01-.425.111c-.131.023-.25.034-.358.034-.13 0-.242-.014-.338-.034a1.317 1.317 0 01-.24-.072.95.95 0 01-.2-.113l-1.062-1.092-3.039-3.041-1.1 1.053-3.07 3.072a.974.974 0 01-.2.111 1.274 1.274 0 01-.237.073c-.096.02-.209.033-.338.033-.108 0-.227-.009-.358-.031a2.7 2.7 0 01-.425-.114 3.748 3.748 0 01-.496-.217 5.228 5.228 0 01-.563-.343l6.803-6.727zm4.72.785l4.579 4.598 1.382 1.353a5.24 5.24 0 01-.564.344 3.73 3.73 0 01-.494.217 2.697 2.697 0 01-.426.111c-.13.023-.251.034-.36.034-.129 0-.241-.014-.337-.034a1.285 1.285 0 01-.385-.146c-.033-.02-.05-.036-.053-.04l-1.232-1.218-2.111-2.111-.334.334L12.79 9.8l1.896-1.897zm-5.966 4.12v2.529a2.128 2.128 0 01-.356-.035 2.765 2.765 0 01-.422-.116 3.708 3.708 0 01-.488-.214 5.217 5.217 0 01-.555-.34l1.82-1.825Z"></path></svg></span>Alpine Linux edge</span><span>kernel 7.2.9-2-stable · x86_64</span></dd><dt>Hostname</dt><dd>threadripper<span>agent 0.1.0</span></dd></dl></div></div></details></div></header>
+<section class="status-strip dense compact cols-8" aria-label="Host summary"><a class="strip-cell" href="#cpu" aria-label="CPU: 11.9%. OK. Jump to chart."><span class="tile-label"><span>CPU</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">11.9<span class="tile-unit">%</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 70% · critical at 90%</title><rect class="gauge-zone gauge-elevated" x="62.22" y="0" width="17.78" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="10.60" y1="0" x2="10.60" y2="6"></line></svg><span class="tile-detail">peak 82%</span></a><a class="strip-cell" href="#memory" aria-label="Memory: 17.6%. OK. Jump to chart."><span class="tile-label"><span>Memory</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">17.6<span class="tile-unit">%</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 85% · critical at 95%</title><rect class="gauge-zone gauge-elevated" x="71.58" y="0" width="8.42" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="14.85" y1="0" x2="14.85" y2="6"></line></svg><span class="tile-detail">peak 21%</span></a><a class="strip-cell" href="#load" aria-label="Load 1m: 3.9. OK. Jump to chart."><span class="tile-label"><span>Load 1m</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">3.9</span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 32 · critical at 64</title><rect class="gauge-zone gauge-elevated" x="40.00" y="0" width="40.00" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="4.91" y1="0" x2="4.91" y2="6"></line></svg><span class="tile-detail">peak 41.4</span></a><a class="strip-cell" href="#memory" aria-label="Swap paging: 4.2 KiB/s. OK. Jump to chart."><span class="tile-label"><span>Swap paging</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">4.2<span class="tile-unit"> KiB/s</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 1 MiB/s · critical at 16 MiB/s</title><rect class="gauge-zone gauge-elevated" x="5.00" y="0" width="75.00" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="0.02" y1="0" x2="0.02" y2="6"></line></svg><span class="tile-detail">peak 1.7 MiB/s</span></a><a class="strip-cell" href="#disk" aria-label="Disk busy: 3.5%. OK. Jump to chart."><span class="tile-label"><span>Disk busy</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">3.5<span class="tile-unit">%</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 70% · critical at 95%</title><rect class="gauge-zone gauge-elevated" x="58.95" y="0" width="21.05" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="2.98" y1="0" x2="2.98" y2="6"></line></svg><span class="tile-detail">peak 41.7%</span></a><a class="strip-cell is-elevated" href="#filesystems" aria-label="Filesystem: 86.2%. Elevated. Jump to chart."><span class="tile-label"><span>Filesystem</span><span class="health health-elevated"><span class="health-icon" aria-hidden="true">▲</span><span class="health-text">Elevated</span></span></span><span class="tile-value">86.2<span class="tile-unit">%</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 80% · critical at 90%</title><rect class="gauge-zone gauge-elevated" x="71.11" y="0" width="8.89" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark health-elevated" x1="76.59" y1="0" x2="76.59" y2="6"></line></svg><span class="tile-detail">peak 94.8%</span></a><a class="strip-cell" href="#network" aria-label="Net faults: 0/s. OK. Jump to chart."><span class="tile-label"><span>Net faults</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">0<span class="tile-unit">/s</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 1/s · critical at 10/s</title><rect class="gauge-zone gauge-elevated" x="8.00" y="0" width="72.00" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="0.00" y1="0" x2="0.00" y2="6"></line></svg><span class="tile-detail">steady</span></a><div class="strip-cell strip-absent"><span class="tile-label">Not reported</span><span class="strip-absent-links"><a class="link" href="#gpu">GPU</a><a class="link" href="#pressure">Pressure</a></span></div></section>
+<div class="notice notice-warn" role="status">Some buckets are partial; gaps are not interpolated.</div>
+<section class="charts host host-rows" aria-label="Charts"><section class="widget" id="cpu"><div class="widget-head"><h2>CPU</h2></div><div class="widget-body "><div class="chart" data-chart="CPU" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="CPU; latest total 11.9%">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0%</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">50%</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">100%</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<rect class="chart-episode episode-elevated" x="427.38" y="10.00" width="3.36" height="128.00"><title>Elevated · 11:00:00 AM to 12:00:00 PM · 1 h</title></rect>
+<line class="chart-limit limit-critical" x1="64.00" y1="22.80" x2="628.00" y2="22.80"></line>
+<text class="chart-limit-label limit-critical" x="624.00" y="18.80" text-anchor="end">90%</text>
+<line class="chart-limit limit-elevated" x1="64.00" y1="48.40" x2="628.00" y2="48.40"></line>
+<text class="chart-limit-label limit-elevated" x="624.00" y="44.40" text-anchor="end">70%</text>
+<path class="chart-area viz-blue" d="M373.67,148.00 L373.67,96.24 L377.03,113.23 L380.38,91.15 L383.74,57.43 L387.10,51.27 L390.45,78.03 L393.81,72.41 L397.17,79.84 L400.53,54.74 L403.88,52.14 L407.24,101.93 L410.60,119.74 L413.95,83.86 L417.31,79.35 L420.67,92.18 L424.03,65.89 L427.38,33.00 L430.74,114.41 L434.10,86.08 L437.45,57.96 L440.81,93.92 L444.17,96.45 L447.53,97.33 L450.88,89.41 L454.24,103.46 L457.60,113.42 L460.95,115.13 L464.31,99.04 L467.67,121.02 L471.03,102.82 L474.38,112.73 L477.74,85.74 L481.10,83.06 L484.45,120.13 L487.81,101.01 L491.17,126.62 L494.53,133.97 L497.88,133.97 L501.24,133.97 L504.60,133.97 L507.95,133.97 L511.31,96.00 L514.67,84.24 L518.03,119.16 L521.38,113.35 L524.74,126.86 L528.10,129.20 L531.45,121.06 L534.81,112.71 L538.17,118.17 L541.53,115.06 L544.88,121.05 L548.24,106.07 L551.60,102.25 L554.95,113.48 L558.31,123.98 L561.67,129.55 L565.03,118.67 L568.38,123.98 L571.74,128.54 L575.10,103.90 L578.45,103.66 L581.81,132.54 L585.17,131.55 L588.53,124.52 L591.88,133.23 L595.24,133.97 L598.60,123.97 L601.95,98.45 L605.31,124.51 L608.67,114.77 L612.03,131.99 L615.38,106.07 L618.74,95.49 L622.10,108.84 L625.45,122.73 L625.45,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M373.67,96.24 L377.03,113.23 L380.38,91.15 L383.74,57.43 L387.10,51.27 L390.45,78.03 L393.81,72.41 L397.17,79.84 L400.53,54.74 L403.88,52.14 L407.24,101.93 L410.60,119.74 L413.95,83.86 L417.31,79.35 L420.67,92.18 L424.03,65.89 L427.38,33.00 L430.74,114.41 L434.10,86.08 L437.45,57.96 L440.81,93.92 L444.17,96.45 L447.53,97.33 L450.88,89.41 L454.24,103.46 L457.60,113.42 L460.95,115.13 L464.31,99.04 L467.67,121.02 L471.03,102.82 L474.38,112.73 L477.74,85.74 L481.10,83.06 L484.45,120.13 L487.81,101.01 L491.17,126.62 L494.53,133.97 L497.88,133.97 L501.24,133.97 L504.60,133.97 L507.95,133.97 L511.31,96.00 L514.67,84.24 L518.03,119.16 L521.38,113.35 L524.74,126.86 L528.10,129.20 L531.45,121.06 L534.81,112.71 L538.17,118.17 L541.53,115.06 L544.88,121.05 L548.24,106.07 L551.60,102.25 L554.95,113.48 L558.31,123.98 L561.67,129.55 L565.03,118.67 L568.38,123.98 L571.74,128.54 L575.10,103.90 L578.45,103.66 L581.81,132.54 L585.17,131.55 L588.53,124.52 L591.88,133.23 L595.24,133.97 L598.60,123.97 L601.95,98.45 L605.31,124.51 L608.67,114.77 L612.03,131.99 L615.38,106.07 L618.74,95.49 L622.10,108.84 L625.45,122.73"></path>
+<path class="chart-line viz-aqua" d="M373.67,98.94 L377.03,115.53 L380.38,95.43 L383.74,65.90 L387.10,59.38 L390.45,84.96 L393.81,75.98 L397.17,85.86 L400.53,62.30 L403.88,55.66 L407.24,105.88 L410.60,121.79 L413.95,88.75 L417.31,83.43 L420.67,96.47 L424.03,68.63 L427.38,35.71 L430.74,116.89 L434.10,93.44 L437.45,64.05 L440.81,96.58 L444.17,101.32 L447.53,101.91 L450.88,96.97 L454.24,110.61 L457.60,118.06 L460.95,119.69 L464.31,104.90 L467.67,125.41 L471.03,107.96 L474.38,118.12 L477.74,94.55 L481.10,92.12 L484.45,126.02 L487.81,106.07 L491.17,130.48 L494.53,137.60 L497.88,137.59 L501.24,137.59 L504.60,137.59 L507.95,137.60 L511.31,101.62 L514.67,91.84 L518.03,123.72 L521.38,128.08 L524.74,130.89 L528.10,133.22 L531.45,129.30 L534.81,125.12 L538.17,127.74 L541.53,126.35 L544.88,129.72 L548.24,114.04 L551.60,111.05 L554.95,119.27 L558.31,128.80 L561.67,133.89 L565.03,125.36 L568.38,129.19 L571.74,133.27 L575.10,115.16 L578.45,110.27 L581.81,136.47 L585.17,135.35 L588.53,129.82 L591.88,136.94 L595.24,137.59 L598.60,129.53 L601.95,107.15 L605.31,129.11 L608.67,125.02 L612.03,136.26 L615.38,115.61 L618.74,104.94 L622.10,114.49 L625.45,127.78"></path>
+<path class="chart-line viz-violet" d="M373.67,135.30 L377.03,135.69 L380.38,133.71 L383.74,129.53 L387.10,129.89 L390.45,131.07 L393.81,134.43 L397.17,131.98 L400.53,130.44 L403.88,134.48 L407.24,134.06 L410.60,135.95 L413.95,133.12 L417.31,133.92 L420.67,133.71 L424.03,135.26 L427.38,135.29 L430.74,135.52 L434.10,130.65 L437.45,131.91 L440.81,135.34 L444.17,133.13 L447.53,133.43 L450.88,130.44 L454.24,130.84 L457.60,133.36 L460.95,133.44 L464.31,132.14 L467.67,133.61 L471.03,132.86 L474.38,132.61 L477.74,129.19 L481.10,128.94 L484.45,132.11 L487.81,132.94 L491.17,134.14 L494.53,134.38 L497.88,134.38 L501.24,134.38 L504.60,134.38 L507.95,134.38 L511.31,132.38 L514.67,130.40 L518.03,133.44 L521.38,123.26 L524.74,133.97 L528.10,133.98 L531.45,129.77 L534.81,125.60 L538.17,128.43 L541.53,126.71 L544.88,129.33 L548.24,130.04 L551.60,129.20 L554.95,132.20 L558.31,133.18 L561.67,133.67 L565.03,131.31 L568.38,132.79 L571.74,133.27 L575.10,126.74 L578.45,131.39 L581.81,134.07 L585.17,134.20 L588.53,132.70 L591.88,134.29 L595.24,134.37 L598.60,132.43 L601.95,129.29 L605.31,133.40 L608.67,127.74 L612.03,133.73 L615.38,128.46 L618.74,128.54 L622.10,132.35 L625.45,132.95"></path>
+<path class="chart-line viz-magenta" d="M373.67,137.22 L377.03,137.33 L380.38,137.09 L383.74,137.13 L387.10,137.12 L390.45,136.99 L393.81,137.56 L397.17,136.62 L400.53,136.63 L403.88,136.60 L407.24,136.95 L410.60,137.56 L413.95,137.89 L417.31,137.81 L420.67,137.83 L424.03,137.94 L427.38,137.94 L430.74,137.64 L434.10,137.37 L437.45,137.07 L440.81,136.24 L444.17,134.49 L447.53,137.48 L450.88,136.39 L454.24,137.38 L457.60,137.76 L460.95,137.62 L464.31,137.93 L467.67,137.92 L471.03,137.96 L474.38,137.92 L477.74,137.94 L481.10,137.72 L484.45,137.84 L487.81,137.55 L491.17,137.87 L494.53,137.99 L497.88,137.99 L501.24,138.00 L504.60,138.00 L507.95,138.00 L511.31,137.83 L514.67,137.61 L518.03,137.64 L521.38,137.80 L524.74,137.94 L528.10,137.92 L531.45,137.90 L534.81,137.86 L538.17,137.94 L541.53,137.92 L544.88,137.87 L548.24,137.92 L551.60,137.92 L554.95,137.87 L558.31,137.91 L561.67,137.94 L565.03,137.92 L568.38,137.90 L571.74,137.89 L575.10,137.62 L578.45,137.65 L581.81,137.90 L585.17,137.97 L588.53,137.74 L591.88,137.98 L595.24,137.98 L598.60,137.92 L601.95,137.82 L605.31,137.88 L608.67,137.67 L612.03,137.90 L615.38,132.72 L618.74,137.87 L622.10,137.83 L625.45,137.86"></path>
+<path class="chart-line viz-ghost" d="M373.67,138.00 L377.03,138.00 L380.38,138.00 L383.74,138.00 L387.10,138.00 L390.45,138.00 L393.81,138.00 L397.17,138.00 L400.53,138.00 L403.88,138.00 L407.24,138.00 L410.60,138.00 L413.95,138.00 L417.31,138.00 L420.67,138.00 L424.03,138.00 L427.38,138.00 L430.74,138.00 L434.10,138.00 L437.45,138.00 L440.81,138.00 L444.17,138.00 L447.53,138.00 L450.88,138.00 L454.24,138.00 L457.60,138.00 L460.95,138.00 L464.31,138.00 L467.67,138.00 L471.03,138.00 L474.38,138.00 L477.74,138.00 L481.10,138.00 L484.45,138.00 L487.81,138.00 L491.17,138.00 L494.53,138.00 L497.88,138.00 L501.24,138.00 L504.60,138.00 L507.95,138.00 L511.31,138.00 L514.67,138.00 L518.03,138.00 L521.38,138.00 L524.74,138.00 L528.10,138.00 L531.45,138.00 L534.81,138.00 L538.17,138.00 L541.53,138.00 L544.88,138.00 L548.24,138.00 L551.60,138.00 L554.95,138.00 L558.31,138.00 L561.67,138.00 L565.03,138.00 L568.38,138.00 L571.74,138.00 L575.10,138.00 L578.45,138.00 L581.81,138.00 L585.17,138.00 L588.53,138.00 L591.88,138.00 L595.24,138.00 L598.60,138.00 L601.95,138.00 L605.31,138.00 L608.67,138.00 L612.03,138.00 L615.38,138.00 L618.74,138.00 L622.10,138.00 L625.45,138.00"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>total</span><b>11.9%</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>user</span><b>8%</b></span>
+<span class="inline-key"><span class="legend-swatch viz-violet"></span><span>system</span><b>3.9%</b></span>
+<span class="inline-key"><span class="legend-swatch viz-magenta"></span><span>iowait</span><b>0.1%</b></span>
+<span class="inline-key"><span class="legend-swatch viz-ghost"></span><span>steal</span><b>0%</b></span>
+</div>
+<table class="chart-stats" aria-label="CPU series statistics">
+<thead><tr><th scope="col"><span class="sr-only">Series</span></th><th scope="col">Series</th><th scope="col">Min</th><th scope="col">Avg</th><th scope="col">Max</th><th scope="col">Last</th></tr></thead><tbody>
+<tr><td><span class="legend-swatch viz-blue"></span></td><td>total</td><td>3.1%</td><td>25.5%</td><td>82%</td><td>11.9%</td></tr>
+<tr><td><span class="legend-swatch viz-aqua"></span></td><td>user</td><td>0.3%</td><td>21%</td><td>79.9%</td><td>8%</td></tr>
+<tr><td><span class="legend-swatch viz-violet"></span></td><td>system</td><td>1.6%</td><td>4.5%</td><td>11.5%</td><td>3.9%</td></tr>
+<tr><td><span class="legend-swatch viz-magenta"></span></td><td>iowait</td><td>0%</td><td>0.3%</td><td>4.1%</td><td>0.1%</td></tr>
+<tr><td><span class="legend-swatch viz-ghost"></span></td><td>steal</td><td>0%</td><td>0%</td><td>0%</td><td>0%</td></tr>
+</tbody></table>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="CPU data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">total</th>
+<th scope="col">user</th>
+<th scope="col">system</th>
+<th scope="col">iowait</th>
+<th scope="col">steal</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>32.6%</td>
+<td>30.5%</td>
+<td>2.1%</td>
+<td>0.6%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>19.4%</td>
+<td>17.6%</td>
+<td>1.8%</td>
+<td>0.5%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>36.6%</td>
+<td>33.3%</td>
+<td>3.3%</td>
+<td>0.7%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>62.9%</td>
+<td>56.3%</td>
+<td>6.6%</td>
+<td>0.7%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>67.8%</td>
+<td>61.4%</td>
+<td>6.3%</td>
+<td>0.7%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>46.8%</td>
+<td>41.4%</td>
+<td>5.4%</td>
+<td>0.8%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>51.2%</td>
+<td>48.5%</td>
+<td>2.8%</td>
+<td>0.3%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>45.4%</td>
+<td>40.7%</td>
+<td>4.7%</td>
+<td>1.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>65%</td>
+<td>59.1%</td>
+<td>5.9%</td>
+<td>1.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>67.1%</td>
+<td>64.3%</td>
+<td>2.8%</td>
+<td>1.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>28.2%</td>
+<td>25.1%</td>
+<td>3.1%</td>
+<td>0.8%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>14.3%</td>
+<td>12.7%</td>
+<td>1.6%</td>
+<td>0.3%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>42.3%</td>
+<td>38.5%</td>
+<td>3.8%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>45.8%</td>
+<td>42.6%</td>
+<td>3.2%</td>
+<td>0.2%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>35.8%</td>
+<td>32.4%</td>
+<td>3.4%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>56.3%</td>
+<td>54.2%</td>
+<td>2.1%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>82%</td>
+<td>79.9%</td>
+<td>2.1%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>18.4%</td>
+<td>16.5%</td>
+<td>1.9%</td>
+<td>0.3%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>40.6%</td>
+<td>34.8%</td>
+<td>5.7%</td>
+<td>0.5%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>62.5%</td>
+<td>57.8%</td>
+<td>4.8%</td>
+<td>0.7%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>34.4%</td>
+<td>32.4%</td>
+<td>2.1%</td>
+<td>1.4%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>32.5%</td>
+<td>28.7%</td>
+<td>3.8%</td>
+<td>2.7%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>31.8%</td>
+<td>28.2%</td>
+<td>3.6%</td>
+<td>0.4%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>38%</td>
+<td>32.1%</td>
+<td>5.9%</td>
+<td>1.3%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>27%</td>
+<td>21.4%</td>
+<td>5.6%</td>
+<td>0.5%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>19.2%</td>
+<td>15.6%</td>
+<td>3.6%</td>
+<td>0.2%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>17.9%</td>
+<td>14.3%</td>
+<td>3.6%</td>
+<td>0.3%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>30.4%</td>
+<td>25.9%</td>
+<td>4.6%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>13.3%</td>
+<td>9.8%</td>
+<td>3.4%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>27.5%</td>
+<td>23.5%</td>
+<td>4%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>19.7%</td>
+<td>15.5%</td>
+<td>4.2%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>40.8%</td>
+<td>33.9%</td>
+<td>6.9%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>42.9%</td>
+<td>35.8%</td>
+<td>7.1%</td>
+<td>0.2%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>14%</td>
+<td>9.4%</td>
+<td>4.6%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>28.9%</td>
+<td>24.9%</td>
+<td>4%</td>
+<td>0.4%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>8.9%</td>
+<td>5.9%</td>
+<td>3%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>3.1%</td>
+<td>0.3%</td>
+<td>2.8%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>3.1%</td>
+<td>0.3%</td>
+<td>2.8%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>3.1%</td>
+<td>0.3%</td>
+<td>2.8%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>3.1%</td>
+<td>0.3%</td>
+<td>2.8%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>3.1%</td>
+<td>0.3%</td>
+<td>2.8%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>32.8%</td>
+<td>28.4%</td>
+<td>4.4%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>42%</td>
+<td>36.1%</td>
+<td>5.9%</td>
+<td>0.3%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>14.7%</td>
+<td>11.2%</td>
+<td>3.6%</td>
+<td>0.3%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>19.3%</td>
+<td>7.7%</td>
+<td>11.5%</td>
+<td>0.2%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>8.7%</td>
+<td>5.6%</td>
+<td>3.1%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>6.9%</td>
+<td>3.7%</td>
+<td>3.1%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>13.2%</td>
+<td>6.8%</td>
+<td>6.4%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>19.8%</td>
+<td>10.1%</td>
+<td>9.7%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>15.5%</td>
+<td>8%</td>
+<td>7.5%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>17.9%</td>
+<td>9.1%</td>
+<td>8.8%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>13.2%</td>
+<td>6.5%</td>
+<td>6.8%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>24.9%</td>
+<td>18.7%</td>
+<td>6.2%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>27.9%</td>
+<td>21.1%</td>
+<td>6.9%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>19.2%</td>
+<td>14.6%</td>
+<td>4.5%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>11%</td>
+<td>7.2%</td>
+<td>3.8%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>6.6%</td>
+<td>3.2%</td>
+<td>3.4%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>15.1%</td>
+<td>9.9%</td>
+<td>5.2%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>11%</td>
+<td>6.9%</td>
+<td>4.1%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>7.4%</td>
+<td>3.7%</td>
+<td>3.7%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>26.6%</td>
+<td>17.8%</td>
+<td>8.8%</td>
+<td>0.3%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>26.8%</td>
+<td>21.7%</td>
+<td>5.2%</td>
+<td>0.3%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>4.3%</td>
+<td>1.2%</td>
+<td>3.1%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>5%</td>
+<td>2.1%</td>
+<td>3%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>10.5%</td>
+<td>6.4%</td>
+<td>4.1%</td>
+<td>0.2%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>3.7%</td>
+<td>0.8%</td>
+<td>2.9%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>3.2%</td>
+<td>0.3%</td>
+<td>2.8%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>11%</td>
+<td>6.6%</td>
+<td>4.3%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>30.9%</td>
+<td>24.1%</td>
+<td>6.8%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>10.5%</td>
+<td>6.9%</td>
+<td>3.6%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>18.2%</td>
+<td>10.1%</td>
+<td>8%</td>
+<td>0.3%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>4.7%</td>
+<td>1.4%</td>
+<td>3.3%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>24.9%</td>
+<td>17.5%</td>
+<td>7.5%</td>
+<td>4.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>33.2%</td>
+<td>25.8%</td>
+<td>7.4%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>22.8%</td>
+<td>18.4%</td>
+<td>4.4%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>11.9%</td>
+<td>8%</td>
+<td>3.9%</td>
+<td>0.1%</td>
+<td>0%</td>
+</tr>
+</tbody></table></div></details>
+</div></div></section><section class="widget" id="load"><div class="widget-head"><h2>Load</h2></div><div class="widget-body "><div class="chart" data-chart="Load" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Load; latest 1 min 3.9">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">23.7</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">47.4</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<rect class="chart-episode episode-elevated" x="387.10" y="10.00" width="3.36" height="128.00"><title>Elevated · 11:00:00 PM to 12:00:00 AM · 1 h</title></rect>
+<rect class="chart-episode episode-elevated" x="400.53" y="10.00" width="6.71" height="128.00"><title>Elevated · 3:00:00 AM to 5:00:00 AM · 2 h</title></rect>
+<rect class="chart-episode episode-elevated" x="427.38" y="10.00" width="3.36" height="128.00"><title>Elevated · 11:00:00 AM to 12:00:00 PM · 1 h</title></rect>
+<line class="chart-limit limit-elevated" x1="64.00" y1="51.60" x2="628.00" y2="51.60"></line>
+<text class="chart-limit-label limit-elevated" x="624.00" y="47.60" text-anchor="end">32</text>
+<path class="chart-area viz-ramp-5" d="M373.67,148.00 L373.67,105.73 L377.03,118.32 L380.38,96.51 L383.74,63.15 L387.10,46.01 L390.45,88.82 L393.81,64.38 L397.17,84.59 L400.53,26.31 L403.88,44.83 L407.24,109.77 L410.60,124.44 L413.95,85.31 L417.31,86.80 L420.67,99.93 L424.03,81.03 L427.38,38.73 L430.74,119.78 L434.10,89.19 L437.45,56.20 L440.81,99.00 L444.17,97.09 L447.53,107.12 L450.88,95.97 L454.24,111.92 L457.60,120.41 L460.95,122.02 L464.31,109.24 L467.67,126.16 L471.03,112.07 L474.38,120.52 L477.74,94.24 L481.10,88.57 L484.45,124.78 L487.81,111.69 L491.17,129.81 L494.53,135.28 L497.88,135.29 L501.24,135.29 L504.60,135.29 L507.95,135.29 L511.31,102.80 L514.67,95.94 L518.03,122.89 L521.38,120.41 L524.74,130.05 L528.10,132.11 L531.45,126.61 L534.81,120.50 L538.17,124.66 L541.53,122.53 L544.88,126.14 L548.24,115.41 L551.60,112.41 L554.95,120.93 L558.31,128.36 L561.67,132.22 L565.03,124.70 L568.38,128.38 L571.74,131.20 L575.10,114.48 L578.45,110.82 L581.81,134.20 L585.17,133.63 L588.53,128.72 L591.88,134.64 L595.24,135.29 L598.60,129.14 L601.95,110.21 L605.31,128.35 L608.67,121.83 L612.03,133.84 L615.38,109.99 L618.74,105.87 L622.10,115.26 L625.45,127.40 L625.45,148.00 Z"></path>
+<path class="chart-line viz-ramp-5" d="M373.67,105.73 L377.03,118.32 L380.38,96.51 L383.74,63.15 L387.10,46.01 L390.45,88.82 L393.81,64.38 L397.17,84.59 L400.53,26.31 L403.88,44.83 L407.24,109.77 L410.60,124.44 L413.95,85.31 L417.31,86.80 L420.67,99.93 L424.03,81.03 L427.38,38.73 L430.74,119.78 L434.10,89.19 L437.45,56.20 L440.81,99.00 L444.17,97.09 L447.53,107.12 L450.88,95.97 L454.24,111.92 L457.60,120.41 L460.95,122.02 L464.31,109.24 L467.67,126.16 L471.03,112.07 L474.38,120.52 L477.74,94.24 L481.10,88.57 L484.45,124.78 L487.81,111.69 L491.17,129.81 L494.53,135.28 L497.88,135.29 L501.24,135.29 L504.60,135.29 L507.95,135.29 L511.31,102.80 L514.67,95.94 L518.03,122.89 L521.38,120.41 L524.74,130.05 L528.10,132.11 L531.45,126.61 L534.81,120.50 L538.17,124.66 L541.53,122.53 L544.88,126.14 L548.24,115.41 L551.60,112.41 L554.95,120.93 L558.31,128.36 L561.67,132.22 L565.03,124.70 L568.38,128.38 L571.74,131.20 L575.10,114.48 L578.45,110.82 L581.81,134.20 L585.17,133.63 L588.53,128.72 L591.88,134.64 L595.24,135.29 L598.60,129.14 L601.95,110.21 L605.31,128.35 L608.67,121.83 L612.03,133.84 L615.38,109.99 L618.74,105.87 L622.10,115.26 L625.45,127.40"></path>
+<path class="chart-line viz-ramp-3" d="M373.67,104.88 L377.03,116.85 L380.38,100.23 L383.74,65.90 L387.10,49.10 L390.45,81.32 L393.81,63.89 L397.17,86.42 L400.53,40.20 L403.88,32.28 L407.24,106.04 L410.60,123.12 L413.95,94.83 L417.31,80.78 L420.67,99.12 L424.03,85.97 L427.38,34.05 L430.74,117.73 L434.10,93.90 L437.45,53.85 L440.81,98.61 L444.17,96.80 L447.53,107.08 L450.88,96.11 L454.24,110.84 L457.60,120.73 L460.95,121.91 L464.31,108.64 L467.67,126.30 L471.03,111.73 L474.38,121.48 L477.74,98.60 L481.10,84.00 L484.45,124.30 L487.81,112.22 L491.17,128.80 L494.53,135.29 L497.88,135.30 L501.24,135.30 L504.60,135.30 L507.95,135.29 L511.31,104.91 L514.67,96.17 L518.03,120.59 L521.38,120.60 L524.74,129.79 L528.10,132.38 L531.45,127.87 L534.81,119.38 L538.17,124.80 L541.53,122.39 L544.88,126.67 L548.24,115.32 L551.60,112.45 L554.95,120.62 L558.31,128.05 L561.67,132.03 L565.03,125.64 L568.38,127.97 L571.74,130.83 L575.10,117.66 L578.45,107.72 L581.81,134.05 L585.17,133.76 L588.53,128.73 L591.88,134.49 L595.24,135.30 L598.60,130.63 L601.95,109.76 L605.31,127.83 L608.67,121.51 L612.03,133.70 L615.38,112.30 L618.74,105.94 L622.10,113.90 L625.45,127.38"></path>
+<path class="chart-line viz-ramp-1" d="M373.67,101.92 L377.03,113.49 L380.38,108.78 L383.74,68.05 L387.10,54.17 L390.45,70.35 L393.81,70.80 L397.17,83.97 L400.53,57.49 L403.88,19.28 L407.24,94.52 L410.60,119.90 L413.95,109.35 L417.31,71.36 L420.67,97.76 L424.03,95.73 L427.38,37.29 L430.74,102.89 L434.10,104.38 L437.45,52.61 L440.81,92.30 L444.17,97.60 L447.53,106.49 L450.88,97.57 L454.24,108.01 L457.60,119.87 L460.95,121.28 L464.31,110.31 L467.67,124.03 L471.03,113.76 L474.38,120.09 L477.74,106.05 L481.10,78.25 L484.45,122.73 L487.81,113.43 L491.17,125.61 L494.53,135.10 L497.88,135.30 L501.24,135.30 L504.60,135.30 L507.95,135.30 L511.31,112.78 L514.67,95.01 L518.03,115.33 L521.38,120.87 L524.74,128.73 L528.10,132.41 L531.45,129.83 L534.81,118.74 L538.17,125.54 L541.53,121.90 L544.88,127.10 L548.24,116.30 L551.60,112.33 L554.95,119.68 L558.31,126.81 L561.67,131.58 L565.03,128.10 L568.38,126.42 L571.74,130.37 L575.10,121.25 L578.45,106.05 L581.81,131.64 L585.17,133.90 L588.53,129.13 L591.88,133.88 L595.24,135.30 L598.60,132.74 L601.95,111.05 L605.31,125.67 L608.67,121.73 L612.03,132.61 L615.38,117.91 L618.74,105.99 L622.10,110.54 L625.45,126.11"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-ramp-5"></span><span>1 min</span><b>3.9</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-ramp-3"></span><span>5 min</span><b>3.9</b></span>
+<span class="inline-key"><span class="legend-swatch viz-ramp-1"></span><span>15 min</span><b>4.4</b></span>
+</div>
+<table class="chart-stats" aria-label="Load series statistics">
+<thead><tr><th scope="col"><span class="sr-only">Series</span></th><th scope="col">Series</th><th scope="col">Min</th><th scope="col">Avg</th><th scope="col">Max</th><th scope="col">Last</th></tr></thead><tbody>
+<tr><td><span class="legend-swatch viz-ramp-5"></span></td><td>1 min</td><td>1</td><td>10.3</td><td>41.4</td><td>3.9</td></tr>
+<tr><td><span class="legend-swatch viz-ramp-3"></span></td><td>5 min</td><td>1</td><td>10.3</td><td>39.2</td><td>3.9</td></tr>
+<tr><td><span class="legend-swatch viz-ramp-1"></span></td><td>15 min</td><td>1</td><td>10.4</td><td>44</td><td>4.4</td></tr>
+</tbody></table>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Load data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">1 min</th>
+<th scope="col">5 min</th>
+<th scope="col">15 min</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>12</td>
+<td>12.3</td>
+<td>13.4</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>7.3</td>
+<td>7.8</td>
+<td>9.1</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>15.4</td>
+<td>14</td>
+<td>10.8</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>27.7</td>
+<td>26.7</td>
+<td>25.9</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>34.1</td>
+<td>32.9</td>
+<td>31</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>18.2</td>
+<td>21</td>
+<td>25.1</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>27.3</td>
+<td>27.4</td>
+<td>24.9</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>19.8</td>
+<td>19.1</td>
+<td>20</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>41.4</td>
+<td>36.2</td>
+<td>29.8</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>34.5</td>
+<td>39.2</td>
+<td>44</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>10.5</td>
+<td>11.8</td>
+<td>16.1</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>5</td>
+<td>5.5</td>
+<td>6.7</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>19.5</td>
+<td>16</td>
+<td>10.6</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>19</td>
+<td>21.2</td>
+<td>24.7</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>14.1</td>
+<td>14.4</td>
+<td>14.9</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>21.1</td>
+<td>19.3</td>
+<td>15.7</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>36.8</td>
+<td>38.5</td>
+<td>37.3</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>6.7</td>
+<td>7.5</td>
+<td>13</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>18.1</td>
+<td>16.3</td>
+<td>12.5</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>30.3</td>
+<td>31.2</td>
+<td>31.6</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>14.4</td>
+<td>14.6</td>
+<td>16.9</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>15.2</td>
+<td>15.3</td>
+<td>15</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>11.4</td>
+<td>11.5</td>
+<td>11.7</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>15.6</td>
+<td>15.5</td>
+<td>15</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>9.7</td>
+<td>10.1</td>
+<td>11.1</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>6.5</td>
+<td>6.4</td>
+<td>6.7</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>5.9</td>
+<td>6</td>
+<td>6.2</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>10.7</td>
+<td>10.9</td>
+<td>10.3</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>4.4</td>
+<td>4.3</td>
+<td>5.2</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>9.6</td>
+<td>9.7</td>
+<td>9</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>6.5</td>
+<td>6.1</td>
+<td>6.6</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>16.2</td>
+<td>14.6</td>
+<td>11.8</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>18.3</td>
+<td>20</td>
+<td>22.1</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>4.9</td>
+<td>5.1</td>
+<td>5.7</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>9.7</td>
+<td>9.5</td>
+<td>9.1</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>3</td>
+<td>3.4</td>
+<td>4.6</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>1</td>
+<td>1</td>
+<td>1.1</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>13</td>
+<td>12.3</td>
+<td>9.3</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>15.6</td>
+<td>15.5</td>
+<td>15.9</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>5.6</td>
+<td>6.4</td>
+<td>8.4</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>6.5</td>
+<td>6.4</td>
+<td>6.3</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>2.9</td>
+<td>3</td>
+<td>3.4</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>2.2</td>
+<td>2.1</td>
+<td>2.1</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>4.2</td>
+<td>3.8</td>
+<td>3</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>6.5</td>
+<td>6.9</td>
+<td>7.1</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>4.9</td>
+<td>4.9</td>
+<td>4.6</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>5.7</td>
+<td>5.8</td>
+<td>6</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>4.4</td>
+<td>4.2</td>
+<td>4</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>8.4</td>
+<td>8.4</td>
+<td>8</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>9.5</td>
+<td>9.5</td>
+<td>9.5</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>6.3</td>
+<td>6.4</td>
+<td>6.8</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>3.6</td>
+<td>3.7</td>
+<td>4.1</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>2.1</td>
+<td>2.2</td>
+<td>2.4</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>4.9</td>
+<td>4.6</td>
+<td>3.7</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>3.6</td>
+<td>3.7</td>
+<td>4.3</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>2.5</td>
+<td>2.7</td>
+<td>2.8</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>8.7</td>
+<td>7.5</td>
+<td>6.2</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>10.1</td>
+<td>11.2</td>
+<td>11.8</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>1.4</td>
+<td>1.5</td>
+<td>2.4</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>1.6</td>
+<td>1.6</td>
+<td>1.5</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>3.4</td>
+<td>3.4</td>
+<td>3.3</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>1.2</td>
+<td>1.3</td>
+<td>1.5</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>3.3</td>
+<td>2.7</td>
+<td>1.9</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>10.3</td>
+<td>10.5</td>
+<td>10</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>3.6</td>
+<td>3.8</td>
+<td>4.6</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>6</td>
+<td>6.1</td>
+<td>6</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>1.5</td>
+<td>1.6</td>
+<td>2</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>10.4</td>
+<td>9.5</td>
+<td>7.4</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>11.9</td>
+<td>11.9</td>
+<td>11.9</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>8.4</td>
+<td>8.9</td>
+<td>10.2</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>3.9</td>
+<td>3.9</td>
+<td>4.4</td>
+</tr>
+</tbody></table></div></details>
+</div></div></section><section class="widget" id="memory"><div class="widget-head"><h2>Memory</h2></div><div class="widget-body "><div class="chart" data-chart="Memory in use" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Memory in use; latest RAM used 10.7 GiB">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0 B</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">30.2 GiB</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">60.4 GiB</text>
+<line class="chart-limit limit-critical" x1="64.00" y1="16.40" x2="628.00" y2="16.40"></line>
+<text class="chart-limit-label limit-critical" x="624.00" y="12.40" text-anchor="end">57.4 GiB</text>
+<line class="chart-limit limit-elevated" x1="64.00" y1="29.20" x2="628.00" y2="29.20"></line>
+<text class="chart-limit-label limit-elevated" x="624.00" y="25.20" text-anchor="end">51.4 GiB</text>
+<path class="chart-area viz-blue" d="M373.67,148.00 L373.67,116.09 L377.03,123.98 L380.38,117.59 L383.74,113.83 L387.10,113.86 L390.45,120.27 L393.81,119.50 L397.17,121.26 L400.53,111.17 L403.88,117.13 L407.24,121.54 L410.60,124.53 L413.95,119.01 L417.31,118.11 L420.67,117.52 L424.03,115.66 L427.38,112.14 L430.74,119.76 L434.10,117.85 L437.45,116.04 L440.81,114.82 L444.17,119.49 L447.53,120.26 L450.88,121.02 L454.24,124.48 L457.60,123.24 L460.95,123.67 L464.31,123.60 L467.67,123.86 L471.03,125.47 L474.38,124.20 L477.74,119.44 L481.10,122.92 L484.45,116.13 L487.81,113.55 L491.17,127.96 L494.53,130.17 L497.88,130.10 L501.24,129.59 L504.60,129.58 L507.95,129.58 L511.31,121.24 L514.67,116.79 L518.03,125.72 L521.38,123.60 L524.74,126.35 L528.10,126.26 L531.45,125.02 L534.81,122.01 L538.17,123.16 L541.53,121.96 L544.88,122.77 L548.24,120.98 L551.60,119.71 L554.95,117.82 L558.31,121.17 L561.67,123.38 L565.03,119.18 L568.38,120.58 L571.74,122.74 L575.10,118.34 L578.45,119.26 L581.81,125.51 L585.17,125.24 L588.53,121.81 L591.88,125.72 L595.24,125.94 L598.60,123.48 L601.95,120.75 L605.31,123.57 L608.67,121.35 L612.03,125.42 L615.38,122.67 L618.74,122.99 L622.10,117.04 L625.45,115.43 L625.45,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M373.67,116.09 L377.03,123.98 L380.38,117.59 L383.74,113.83 L387.10,113.86 L390.45,120.27 L393.81,119.50 L397.17,121.26 L400.53,111.17 L403.88,117.13 L407.24,121.54 L410.60,124.53 L413.95,119.01 L417.31,118.11 L420.67,117.52 L424.03,115.66 L427.38,112.14 L430.74,119.76 L434.10,117.85 L437.45,116.04 L440.81,114.82 L444.17,119.49 L447.53,120.26 L450.88,121.02 L454.24,124.48 L457.60,123.24 L460.95,123.67 L464.31,123.60 L467.67,123.86 L471.03,125.47 L474.38,124.20 L477.74,119.44 L481.10,122.92 L484.45,116.13 L487.81,113.55 L491.17,127.96 L494.53,130.17 L497.88,130.10 L501.24,129.59 L504.60,129.58 L507.95,129.58 L511.31,121.24 L514.67,116.79 L518.03,125.72 L521.38,123.60 L524.74,126.35 L528.10,126.26 L531.45,125.02 L534.81,122.01 L538.17,123.16 L541.53,121.96 L544.88,122.77 L548.24,120.98 L551.60,119.71 L554.95,117.82 L558.31,121.17 L561.67,123.38 L565.03,119.18 L568.38,120.58 L571.74,122.74 L575.10,118.34 L578.45,119.26 L581.81,125.51 L585.17,125.24 L588.53,121.81 L591.88,125.72 L595.24,125.94 L598.60,123.48 L601.95,120.75 L605.31,123.57 L608.67,121.35 L612.03,125.42 L615.38,122.67 L618.74,122.99 L622.10,117.04 L625.45,115.43"></path>
+<path class="chart-line viz-violet" d="M373.67,131.97 L377.03,132.23 L380.38,132.47 L383.74,132.42 L387.10,132.10 L390.45,132.11 L393.81,132.13 L397.17,132.05 L400.53,131.99 L403.88,131.94 L407.24,132.06 L410.60,132.24 L413.95,132.31 L417.31,132.30 L420.67,132.22 L424.03,132.22 L427.38,131.97 L430.74,131.87 L434.10,131.44 L437.45,130.82 L440.81,130.23 L444.17,130.52 L447.53,130.55 L450.88,130.55 L454.24,130.55 L457.60,130.53 L460.95,130.55 L464.31,130.57 L467.67,130.59 L471.03,130.64 L474.38,130.69 L477.74,131.42 L481.10,131.47 L484.45,130.38 L487.81,130.44 L491.17,130.53 L494.53,130.57 L497.88,130.59 L501.24,130.61 L504.60,130.61 L507.95,130.62 L511.31,130.65 L514.67,130.68 L518.03,130.64 L521.38,130.95 L524.74,130.99 L528.10,130.99 L531.45,130.99 L534.81,130.99 L538.17,130.99 L541.53,130.97 L544.88,130.97 L548.24,130.97 L551.60,131.01 L554.95,131.00 L558.31,130.99 L561.67,130.95 L565.03,130.99 L568.38,131.00 L571.74,130.75 L575.10,130.64 L578.45,130.36 L581.81,130.13 L585.17,130.09 L588.53,130.08 L591.88,130.09 L595.24,130.09 L598.60,130.42 L601.95,130.46 L605.31,130.52 L608.67,130.73 L612.03,131.25 L615.38,131.28 L618.74,132.06 L622.10,132.01 L625.45,132.01"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>RAM used</span><b>10.7 GiB</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-violet"></span><span>swap used</span><b>2.8 GiB</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Memory in use data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">RAM used</th>
+<th scope="col">swap used</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>10.3 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>6.6 GiB</td>
+<td>2.7 GiB</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>9.6 GiB</td>
+<td>2.6 GiB</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>11.4 GiB</td>
+<td>2.6 GiB</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>11.4 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>8.4 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>8.7 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>7.9 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>12.7 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>9.9 GiB</td>
+<td>2.9 GiB</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>7.8 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>6.4 GiB</td>
+<td>2.7 GiB</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>9 GiB</td>
+<td>2.7 GiB</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>9.4 GiB</td>
+<td>2.7 GiB</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>9.7 GiB</td>
+<td>2.7 GiB</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>10.5 GiB</td>
+<td>2.7 GiB</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>12.2 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>8.6 GiB</td>
+<td>2.9 GiB</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>9.5 GiB</td>
+<td>3.1 GiB</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>10.4 GiB</td>
+<td>3.4 GiB</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>10.9 GiB</td>
+<td>3.7 GiB</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>8.7 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>8.4 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>8 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>6.4 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>7 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>6.8 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>6.8 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>6.7 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>5.9 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>6.5 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>8.8 GiB</td>
+<td>3.1 GiB</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>7.1 GiB</td>
+<td>3.1 GiB</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>10.3 GiB</td>
+<td>3.6 GiB</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>11.5 GiB</td>
+<td>3.6 GiB</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>4.7 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>3.7 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>3.7 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>4 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>4 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>4 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>7.9 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>10 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>5.8 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>6.8 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>5.5 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>5.5 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>6.1 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>7.5 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>7 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>7.6 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>7.2 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>8 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>8.6 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>9.5 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>7.9 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>6.9 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>8.9 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>8.2 GiB</td>
+<td>3.3 GiB</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>7.2 GiB</td>
+<td>3.4 GiB</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>9.3 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>8.8 GiB</td>
+<td>3.6 GiB</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>5.9 GiB</td>
+<td>3.7 GiB</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>6 GiB</td>
+<td>3.7 GiB</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>7.6 GiB</td>
+<td>3.7 GiB</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>5.8 GiB</td>
+<td>3.7 GiB</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>5.7 GiB</td>
+<td>3.7 GiB</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>6.9 GiB</td>
+<td>3.6 GiB</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>8.1 GiB</td>
+<td>3.6 GiB</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>6.8 GiB</td>
+<td>3.5 GiB</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>7.9 GiB</td>
+<td>3.4 GiB</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>5.9 GiB</td>
+<td>3.2 GiB</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>7.2 GiB</td>
+<td>3.2 GiB</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>7.1 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>9.9 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>10.7 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Paging to and from swap</p><div class="chart" data-chart="Swap activity" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Swap activity; latest swap in 4.2 KiB/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0 B/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">933.2 KiB/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">1.8 MiB/s</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<rect class="chart-episode episode-elevated" x="484.45" y="10.00" width="3.36" height="128.00"><title>Elevated · 4:00:00 AM to 5:00:00 AM · 1 h</title></rect>
+<line class="chart-limit limit-elevated" x1="64.00" y1="67.77" x2="628.00" y2="67.77"></line>
+<text class="chart-limit-label limit-elevated" x="624.00" y="63.77" text-anchor="end">1 MiB/s</text>
+<path class="chart-area viz-blue" d="M373.67,148.00 L373.67,124.65 L377.03,136.11 L380.38,132.87 L383.74,135.99 L387.10,131.89 L390.45,137.55 L393.81,137.47 L397.17,115.90 L400.53,120.84 L403.88,132.17 L407.24,131.80 L410.60,137.74 L413.95,137.95 L417.31,137.97 L420.67,137.46 L424.03,137.97 L427.38,137.54 L430.74,137.67 L434.10,130.45 L437.45,124.05 L440.81,135.91 L444.17,137.59 L447.53,137.74 L450.88,137.83 L454.24,137.80 L457.60,132.38 L460.95,137.94 L464.31,137.91 L467.67,137.99 L471.03,136.27 L474.38,137.95 L477.74,129.68 L481.10,137.72 L484.45,129.90 L487.81,137.70 L491.17,137.48 L494.53,137.92 L497.88,132.74 L501.24,137.99 L504.60,138.00 L507.95,137.80 L511.31,137.80 L514.67,137.04 L518.03,136.99 L521.38,137.45 L524.74,137.95 L528.10,134.54 L531.45,137.99 L534.81,137.99 L538.17,137.99 L541.53,137.98 L544.88,137.98 L548.24,137.97 L551.60,137.73 L554.95,137.96 L558.31,137.98 L561.67,137.98 L565.03,137.98 L568.38,137.97 L571.74,137.94 L575.10,137.94 L578.45,137.77 L581.81,137.77 L585.17,137.86 L588.53,137.85 L591.88,137.87 L595.24,132.74 L598.60,137.36 L601.95,135.09 L605.31,137.55 L608.67,136.02 L612.03,137.91 L615.38,124.10 L618.74,137.45 L622.10,136.74 L625.45,137.71 L625.45,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M373.67,124.65 L377.03,136.11 L380.38,132.87 L383.74,135.99 L387.10,131.89 L390.45,137.55 L393.81,137.47 L397.17,115.90 L400.53,120.84 L403.88,132.17 L407.24,131.80 L410.60,137.74 L413.95,137.95 L417.31,137.97 L420.67,137.46 L424.03,137.97 L427.38,137.54 L430.74,137.67 L434.10,130.45 L437.45,124.05 L440.81,135.91 L444.17,137.59 L447.53,137.74 L450.88,137.83 L454.24,137.80 L457.60,132.38 L460.95,137.94 L464.31,137.91 L467.67,137.99 L471.03,136.27 L474.38,137.95 L477.74,129.68 L481.10,137.72 L484.45,129.90 L487.81,137.70 L491.17,137.48 L494.53,137.92 L497.88,132.74 L501.24,137.99 L504.60,138.00 L507.95,137.80 L511.31,137.80 L514.67,137.04 L518.03,136.99 L521.38,137.45 L524.74,137.95 L528.10,134.54 L531.45,137.99 L534.81,137.99 L538.17,137.99 L541.53,137.98 L544.88,137.98 L548.24,137.97 L551.60,137.73 L554.95,137.96 L558.31,137.98 L561.67,137.98 L565.03,137.98 L568.38,137.97 L571.74,137.94 L575.10,137.94 L578.45,137.77 L581.81,137.77 L585.17,137.86 L588.53,137.85 L591.88,137.87 L595.24,132.74 L598.60,137.36 L601.95,135.09 L605.31,137.55 L608.67,136.02 L612.03,137.91 L615.38,124.10 L618.74,137.45 L622.10,136.74 L625.45,137.71"></path>
+<path class="chart-line viz-aqua" d="M373.67,75.87 L377.03,138.00 L380.38,137.10 L383.74,131.33 L387.10,125.59 L390.45,137.85 L393.81,137.49 L397.17,116.58 L400.53,100.01 L403.88,137.97 L407.24,137.99 L410.60,137.97 L413.95,137.92 L417.31,137.18 L420.67,135.74 L424.03,138.00 L427.38,130.31 L430.74,137.75 L434.10,123.28 L437.45,116.05 L440.81,136.54 L444.17,137.49 L447.53,137.97 L450.88,137.88 L454.24,137.42 L457.60,137.98 L460.95,138.00 L464.31,137.99 L467.67,137.98 L471.03,138.00 L474.38,137.90 L477.74,128.57 L481.10,138.00 L484.45,19.48 L487.81,135.83 L491.17,138.00 L494.53,138.00 L497.88,138.00 L501.24,138.00 L504.60,138.00 L507.95,138.00 L511.31,138.00 L514.67,137.95 L518.03,133.93 L521.38,138.00 L524.74,138.00 L528.10,138.00 L531.45,137.92 L534.81,138.00 L538.17,137.88 L541.53,137.91 L544.88,138.00 L548.24,138.00 L551.60,137.45 L554.95,137.96 L558.31,137.58 L561.67,138.00 L565.03,138.00 L568.38,138.00 L571.74,134.69 L575.10,136.14 L578.45,131.79 L581.81,136.64 L585.17,138.00 L588.53,137.81 L591.88,138.00 L595.24,138.00 L598.60,138.00 L601.95,129.67 L605.31,138.00 L608.67,137.93 L612.03,138.00 L615.38,136.30 L618.74,133.05 L622.10,136.94 L625.45,137.99"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>swap in</span><b>4.2 KiB/s</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>swap out</span><b>209.3 B/s</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Swap activity data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">swap in</th>
+<th scope="col">swap out</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>194.7 KiB/s</td>
+<td>906 KiB/s</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>27.5 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>74.8 KiB/s</td>
+<td>13.1 KiB/s</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>29.3 KiB/s</td>
+<td>97.2 KiB/s</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>89 KiB/s</td>
+<td>181 KiB/s</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>6.6 KiB/s</td>
+<td>2.2 KiB/s</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>7.7 KiB/s</td>
+<td>7.4 KiB/s</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>322.2 KiB/s</td>
+<td>312.4 KiB/s</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>250.2 KiB/s</td>
+<td>554 KiB/s</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>85 KiB/s</td>
+<td>425.5 B/s</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>90.4 KiB/s</td>
+<td>102.4 B/s</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>3.8 KiB/s</td>
+<td>415.3 B/s</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>738.3 B/s</td>
+<td>1.1 KiB/s</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>477.8 B/s</td>
+<td>11.9 KiB/s</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>7.9 KiB/s</td>
+<td>33 KiB/s</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>447.1 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>6.7 KiB/s</td>
+<td>112.1 KiB/s</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>4.9 KiB/s</td>
+<td>3.7 KiB/s</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>110.1 KiB/s</td>
+<td>214.7 KiB/s</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>203.5 KiB/s</td>
+<td>320 KiB/s</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>30.4 KiB/s</td>
+<td>21.3 KiB/s</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>6 KiB/s</td>
+<td>7.4 KiB/s</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>3.8 KiB/s</td>
+<td>455.1 B/s</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>2.5 KiB/s</td>
+<td>1.7 KiB/s</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>2.9 KiB/s</td>
+<td>8.4 KiB/s</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>82 KiB/s</td>
+<td>291.3 B/s</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>956.8 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>1.4 KiB/s</td>
+<td>77.4 B/s</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>187.7 B/s</td>
+<td>361.8 B/s</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>25.2 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>735 B/s</td>
+<td>1.5 KiB/s</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>121.3 KiB/s</td>
+<td>137.6 KiB/s</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>4 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>118.1 KiB/s</td>
+<td>1.7 MiB/s</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>4.3 KiB/s</td>
+<td>31.6 KiB/s</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>7.6 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>1.2 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>76.7 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>85.3 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>48.9 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>2.9 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>2.9 KiB/s</td>
+<td>9.1 B/s</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>13.9 KiB/s</td>
+<td>700.8 B/s</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>14.8 KiB/s</td>
+<td>59.3 KiB/s</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>8.1 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>750.9 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>50.4 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>162.7 B/s</td>
+<td>1.1 KiB/s</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>125.1 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>108.1 B/s</td>
+<td>1.8 KiB/s</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>256 B/s</td>
+<td>1.3 KiB/s</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>320.8 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>456.2 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>4 KiB/s</td>
+<td>8 KiB/s</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>634.8 B/s</td>
+<td>647.3 B/s</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>241.1 B/s</td>
+<td>6.2 KiB/s</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>301.5 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>257.8 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>480 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>915.9 B/s</td>
+<td>48.3 KiB/s</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>831.7 B/s</td>
+<td>27.1 KiB/s</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>3.3 KiB/s</td>
+<td>90.5 KiB/s</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>3.4 KiB/s</td>
+<td>19.9 KiB/s</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>2 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>2.2 KiB/s</td>
+<td>2.7 KiB/s</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>1.9 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>76.7 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>9.4 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>42.4 KiB/s</td>
+<td>121.4 KiB/s</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>6.5 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>28.8 KiB/s</td>
+<td>1 KiB/s</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>1.4 KiB/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>202.7 KiB/s</td>
+<td>24.8 KiB/s</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>8.1 KiB/s</td>
+<td>72.2 KiB/s</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>18.4 KiB/s</td>
+<td>15.5 KiB/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>4.2 KiB/s</td>
+<td>209.3 B/s</td>
+</tr>
+</tbody></table></div></details>
+</div></div></section><section class="widget" id="filesystems"><div class="widget-head"><h2>Filesystems</h2></div><div class="widget-body "><div class="chart" data-chart="Filesystem usage" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Filesystem usage; latest / 86.2%">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0%</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">50%</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">100%</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<rect class="chart-episode episode-critical" x="373.67" y="10.00" width="110.79" height="128.00"><title>Critical · 7:00:00 PM to 4:00:00 AM · 33 h</title></rect>
+<rect class="chart-episode episode-critical" x="528.10" y="10.00" width="97.36" height="128.00"><title>Critical since 5:00:00 PM · ongoing</title></rect>
+<line class="chart-limit limit-critical" x1="64.00" y1="22.80" x2="628.00" y2="22.80"></line>
+<text class="chart-limit-label limit-critical" x="624.00" y="18.80" text-anchor="end">90%</text>
+<line class="chart-limit limit-elevated" x1="64.00" y1="35.60" x2="628.00" y2="35.60"></line>
+<text class="chart-limit-label limit-elevated" x="624.00" y="31.60" text-anchor="end">80%</text>
+<path class="chart-line viz-blue" d="M373.67,31.42 L377.03,30.15 L380.38,28.04 L383.74,25.93 L387.10,23.92 L390.45,22.23 L393.81,20.99 L397.17,25.52 L400.53,26.21 L403.88,24.75 L407.24,23.61 L410.60,20.47 L413.95,19.93 L417.31,20.76 L420.67,21.01 L424.03,20.33 L427.38,20.05 L430.74,20.26 L434.10,19.13 L437.45,25.33 L440.81,27.37 L444.17,23.42 L447.53,26.57 L450.88,26.65 L454.24,27.18 L457.60,30.44 L460.95,30.00 L464.31,30.18 L467.67,30.46 L471.03,30.56 L474.38,29.73 L477.74,30.38 L481.10,32.42 L484.45,38.46 L487.81,36.96 L491.17,38.27 L494.53,38.28 L497.88,38.28 L501.24,38.28 L504.60,38.28 L507.95,38.28 L511.31,37.37 L514.67,36.93 L518.03,35.82 L521.38,35.77 L524.74,36.01 L528.10,35.33 L531.45,34.36 L534.81,33.59 L538.17,33.07 L541.53,31.20 L544.88,29.43 L548.24,28.08 L551.60,27.35 L554.95,26.55 L558.31,25.00 L561.67,23.46 L565.03,22.75 L568.38,20.11 L571.74,17.22 L575.10,19.46 L578.45,19.60 L581.81,17.09 L585.17,16.62 L588.53,18.03 L591.88,18.59 L595.24,18.59 L598.60,18.57 L601.95,25.80 L605.31,29.05 L608.67,28.96 L612.03,30.28 L615.38,26.33 L618.74,28.89 L622.10,28.22 L625.45,27.71"></path>
+<path class="chart-line viz-aqua" d="M373.67,137.93 L377.03,137.93 L380.38,137.93 L383.74,137.93 L387.10,137.93 L390.45,137.93 L393.81,137.93 L397.17,137.93 L400.53,137.93 L403.88,137.93 L407.24,137.93 L410.60,137.93 L413.95,137.93 L417.31,137.93 L420.67,137.93 L424.03,137.93 L427.38,137.93 L430.74,137.93 L434.10,137.93 L437.45,137.93 L440.81,137.93 L444.17,137.93 L447.53,137.93 L450.88,137.93 L454.24,137.93 L457.60,137.93 L460.95,137.93 L464.31,137.93 L467.67,137.93 L471.03,137.93 L474.38,137.93 L477.74,137.93 L481.10,137.93 L484.45,137.93 L487.81,137.93 L491.17,137.93 L494.53,137.93 L497.88,137.93 L501.24,137.93 L504.60,137.93 L507.95,137.93 L511.31,137.93 L514.67,137.93 L518.03,137.93 L521.38,137.93 L524.74,137.93 L528.10,137.93 L531.45,137.93 L534.81,137.93 L538.17,137.93 L541.53,137.93 L544.88,137.93 L548.24,137.93 L551.60,137.93 L554.95,137.93 L558.31,137.93 L561.67,137.93 L565.03,137.93 L568.38,137.93 L571.74,137.93 L575.10,137.93 L578.45,137.93 L581.81,137.93 L585.17,137.93 L588.53,137.93 L591.88,137.93 L595.24,137.93 L598.60,137.93 L601.95,137.93 L605.31,137.93 L608.67,137.93 L612.03,137.93 L615.38,137.93 L618.74,137.93 L622.10,137.93 L625.45,137.93"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>/</span><b>86.2%</b><span class="health health-elevated"><span class="health-icon" aria-hidden="true">▲</span><span class="health-text">Elevated</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>/boot/efi</span><b>0.1%</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Filesystem usage data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">/</th>
+<th scope="col">/boot/efi</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>83.3%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>84.3%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>85.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>87.6%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>89.1%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>90.4%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>91.4%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>87.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>87.3%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>88.5%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>89.4%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>91.8%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>92.2%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>91.6%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>91.4%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>91.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>92.2%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>92%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>92.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>88%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>86.4%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>89.5%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>87.1%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>87%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>86.6%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>84%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>84.4%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>84.2%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>84%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>83.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>84.6%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>84.1%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>82.5%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>77.8%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>78.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>77.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>77.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>77.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>77.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>77.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>77.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>78.6%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>79%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>79.8%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>79.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>79.7%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>80.2%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>81%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>81.6%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>82%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>83.4%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>84.8%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>85.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>86.4%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>87.1%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>88.3%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>89.5%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>90%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>92.1%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>94.4%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>92.6%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>92.5%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>94.5%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>94.8%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>93.7%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>93.3%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>93.3%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>93.3%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>87.7%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>85.1%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>85.2%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>84.2%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>87.2%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>85.2%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>85.8%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>86.2%</td>
+<td>0.1%</td>
+</tr>
+</tbody></table></div></details>
+</div><div class="table-scroll flush-table"><table class="data-table compact" aria-label="Filesystem capacity"><thead><tr><th scope="col"></th><th scope="col">Mount</th><th scope="col">Capacity</th></tr></thead><tbody><tr><td><span class="legend-swatch" aria-hidden="true"></span></td><td><span class="device-name">/</span></td><td><div class="capacity-with-state"><div class="capacity"><svg class="capacity-track" height="8" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="capacity-bg" x="0" y="0" width="100" height="8" rx="4"></rect><rect class="capacity-fill tone-warn" x="0" y="0" width="86.16" height="8" rx="4"></rect></svg><div class="capacity-label"><strong>86.2%</strong><span title="253 GiB free of 1.8 TiB">253 GiB free</span></div></div><span class="health health-elevated"><span class="health-icon" aria-hidden="true">▲</span><span class="health-text">Elevated</span></span></div></td></tr><tr><td><span class="legend-swatch" aria-hidden="true"></span></td><td><span class="device-name">/boot/efi</span></td><td><div class="capacity-with-state"><div class="capacity"><svg class="capacity-track" height="8" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="capacity-bg" x="0" y="0" width="100" height="8" rx="4"></rect><rect class="capacity-fill" x="0" y="0" width="0.06" height="8" rx="4"></rect></svg><div class="capacity-label"><strong>0.1%</strong><span title="510.7 MiB free of 511 MiB">510.7 MiB free</span></div></div></div></td></tr></tbody></table></div></div></section><section class="widget" id="network"><div class="widget-head"><h2>Network</h2></div><div class="widget-body "><div class="chart" data-chart="Network throughput" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Network throughput; latest receive 139.9 KiB/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">488.3 KiB/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0 B/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">488.3 KiB/s</text>
+<path class="chart-area viz-blue" d="M373.67,148.00 L373.67,52.65 L377.03,30.23 L380.38,63.98 L383.74,55.75 L387.10,72.93 L390.45,73.60 L393.81,73.63 L397.17,72.89 L400.53,73.69 L403.88,73.74 L407.24,73.70 L410.60,73.29 L413.95,73.90 L417.31,73.76 L420.67,73.80 L424.03,73.93 L427.38,73.94 L430.74,73.85 L434.10,73.64 L437.45,73.64 L440.81,73.60 L444.17,73.61 L447.53,73.71 L450.88,73.84 L454.24,73.76 L457.60,73.79 L460.95,73.81 L464.31,73.76 L467.67,73.84 L471.03,72.61 L474.38,67.95 L477.74,72.57 L481.10,72.64 L484.45,65.24 L487.81,73.41 L491.17,73.88 L494.53,73.97 L497.88,73.98 L501.24,73.98 L504.60,73.98 L507.95,73.98 L511.31,71.02 L514.67,73.45 L518.03,58.28 L521.38,71.68 L524.74,70.98 L528.10,70.58 L531.45,69.32 L534.81,69.95 L538.17,68.26 L541.53,70.40 L544.88,70.49 L548.24,70.61 L551.60,66.00 L554.95,69.31 L558.31,63.05 L561.67,64.73 L565.03,70.70 L568.38,68.26 L571.74,69.33 L575.10,61.52 L578.45,64.88 L581.81,71.23 L585.17,72.06 L588.53,64.24 L591.88,73.15 L595.24,73.39 L598.60,72.56 L601.95,66.73 L605.31,72.63 L608.67,72.40 L612.03,57.56 L615.38,45.97 L618.74,57.36 L622.10,62.65 L625.45,55.67 L625.45,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M373.67,52.65 L377.03,30.23 L380.38,63.98 L383.74,55.75 L387.10,72.93 L390.45,73.60 L393.81,73.63 L397.17,72.89 L400.53,73.69 L403.88,73.74 L407.24,73.70 L410.60,73.29 L413.95,73.90 L417.31,73.76 L420.67,73.80 L424.03,73.93 L427.38,73.94 L430.74,73.85 L434.10,73.64 L437.45,73.64 L440.81,73.60 L444.17,73.61 L447.53,73.71 L450.88,73.84 L454.24,73.76 L457.60,73.79 L460.95,73.81 L464.31,73.76 L467.67,73.84 L471.03,72.61 L474.38,67.95 L477.74,72.57 L481.10,72.64 L484.45,65.24 L487.81,73.41 L491.17,73.88 L494.53,73.97 L497.88,73.98 L501.24,73.98 L504.60,73.98 L507.95,73.98 L511.31,71.02 L514.67,73.45 L518.03,58.28 L521.38,71.68 L524.74,70.98 L528.10,70.58 L531.45,69.32 L534.81,69.95 L538.17,68.26 L541.53,70.40 L544.88,70.49 L548.24,70.61 L551.60,66.00 L554.95,69.31 L558.31,63.05 L561.67,64.73 L565.03,70.70 L568.38,68.26 L571.74,69.33 L575.10,61.52 L578.45,64.88 L581.81,71.23 L585.17,72.06 L588.53,64.24 L591.88,73.15 L595.24,73.39 L598.60,72.56 L601.95,66.73 L605.31,72.63 L608.67,72.40 L612.03,57.56 L615.38,45.97 L618.74,57.36 L622.10,62.65 L625.45,55.67"></path>
+<path class="chart-area viz-aqua" d="M373.67,74.00 L373.67,85.15 L377.03,92.56 L380.38,82.08 L383.74,82.07 L387.10,82.84 L390.45,82.69 L393.81,84.51 L397.17,80.27 L400.53,80.50 L403.88,79.45 L407.24,82.03 L410.60,77.79 L413.95,75.91 L417.31,79.22 L420.67,78.85 L424.03,75.31 L427.38,74.80 L430.74,77.59 L434.10,78.40 L437.45,79.19 L440.81,81.26 L444.17,83.97 L447.53,84.95 L450.88,81.17 L454.24,80.97 L457.60,79.81 L460.95,79.92 L464.31,77.57 L467.67,77.02 L471.03,84.22 L474.38,82.90 L477.74,84.38 L481.10,77.82 L484.45,96.32 L487.81,92.46 L491.17,76.54 L494.53,74.03 L497.88,74.03 L501.24,74.03 L504.60,74.03 L507.95,74.03 L511.31,83.31 L514.67,81.86 L518.03,77.96 L521.38,75.64 L524.74,75.67 L528.10,75.80 L531.45,76.10 L534.81,74.96 L538.17,75.43 L541.53,75.37 L544.88,75.13 L548.24,75.82 L551.60,75.88 L554.95,75.98 L558.31,75.97 L561.67,75.73 L565.03,75.23 L568.38,75.94 L571.74,76.08 L575.10,76.10 L578.45,75.58 L581.81,75.52 L585.17,75.73 L588.53,75.74 L591.88,74.26 L595.24,74.17 L598.60,74.76 L601.95,75.30 L605.31,75.23 L608.67,75.44 L612.03,74.61 L615.38,77.16 L618.74,76.44 L622.10,80.44 L625.45,87.96 L625.45,74.00 Z"></path>
+<path class="chart-line viz-aqua" d="M373.67,85.15 L377.03,92.56 L380.38,82.08 L383.74,82.07 L387.10,82.84 L390.45,82.69 L393.81,84.51 L397.17,80.27 L400.53,80.50 L403.88,79.45 L407.24,82.03 L410.60,77.79 L413.95,75.91 L417.31,79.22 L420.67,78.85 L424.03,75.31 L427.38,74.80 L430.74,77.59 L434.10,78.40 L437.45,79.19 L440.81,81.26 L444.17,83.97 L447.53,84.95 L450.88,81.17 L454.24,80.97 L457.60,79.81 L460.95,79.92 L464.31,77.57 L467.67,77.02 L471.03,84.22 L474.38,82.90 L477.74,84.38 L481.10,77.82 L484.45,96.32 L487.81,92.46 L491.17,76.54 L494.53,74.03 L497.88,74.03 L501.24,74.03 L504.60,74.03 L507.95,74.03 L511.31,83.31 L514.67,81.86 L518.03,77.96 L521.38,75.64 L524.74,75.67 L528.10,75.80 L531.45,76.10 L534.81,74.96 L538.17,75.43 L541.53,75.37 L544.88,75.13 L548.24,75.82 L551.60,75.88 L554.95,75.98 L558.31,75.97 L561.67,75.73 L565.03,75.23 L568.38,75.94 L571.74,76.08 L575.10,76.10 L578.45,75.58 L581.81,75.52 L585.17,75.73 L588.53,75.74 L591.88,74.26 L595.24,74.17 L598.60,74.76 L601.95,75.30 L605.31,75.23 L608.67,75.44 L612.03,74.61 L615.38,77.16 L618.74,76.44 L622.10,80.44 L625.45,87.96"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>receive</span><b>139.9 KiB/s</b></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>transmit</span><b>106.5 KiB/s</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Network throughput data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">receive</th>
+<th scope="col">transmit</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>162.9 KiB/s</td>
+<td>85.1 KiB/s</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>333.9 KiB/s</td>
+<td>141.6 KiB/s</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>76.4 KiB/s</td>
+<td>61.7 KiB/s</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>139.2 KiB/s</td>
+<td>61.6 KiB/s</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>8.2 KiB/s</td>
+<td>67.4 KiB/s</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>3.1 KiB/s</td>
+<td>66.3 KiB/s</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>2.8 KiB/s</td>
+<td>80.2 KiB/s</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>8.5 KiB/s</td>
+<td>47.9 KiB/s</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>2.3 KiB/s</td>
+<td>49.6 KiB/s</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>2 KiB/s</td>
+<td>41.6 KiB/s</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>2.3 KiB/s</td>
+<td>61.3 KiB/s</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>5.5 KiB/s</td>
+<td>28.9 KiB/s</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>771.9 B/s</td>
+<td>14.5 KiB/s</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>1.8 KiB/s</td>
+<td>39.8 KiB/s</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>1.6 KiB/s</td>
+<td>37 KiB/s</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>579.5 B/s</td>
+<td>10 KiB/s</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>502.7 B/s</td>
+<td>6.1 KiB/s</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>1.1 KiB/s</td>
+<td>27.4 KiB/s</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>2.8 KiB/s</td>
+<td>33.5 KiB/s</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>2.7 KiB/s</td>
+<td>39.6 KiB/s</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>3.1 KiB/s</td>
+<td>55.4 KiB/s</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>2.9 KiB/s</td>
+<td>76.1 KiB/s</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>2.2 KiB/s</td>
+<td>83.5 KiB/s</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>1.2 KiB/s</td>
+<td>54.7 KiB/s</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>1.8 KiB/s</td>
+<td>53.2 KiB/s</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>1.6 KiB/s</td>
+<td>44.3 KiB/s</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>1.5 KiB/s</td>
+<td>45.1 KiB/s</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>1.9 KiB/s</td>
+<td>27.3 KiB/s</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>1.2 KiB/s</td>
+<td>23.1 KiB/s</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>10.6 KiB/s</td>
+<td>78 KiB/s</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>46.2 KiB/s</td>
+<td>67.9 KiB/s</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>10.9 KiB/s</td>
+<td>79.2 KiB/s</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>10.4 KiB/s</td>
+<td>29.1 KiB/s</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>66.8 KiB/s</td>
+<td>170.3 KiB/s</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>4.5 KiB/s</td>
+<td>140.9 KiB/s</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>907.2 B/s</td>
+<td>19.4 KiB/s</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>197.5 B/s</td>
+<td>218 B/s</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>183.3 B/s</td>
+<td>207.6 B/s</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>188.1 B/s</td>
+<td>209.5 B/s</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>181.9 B/s</td>
+<td>206.1 B/s</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>185.6 B/s</td>
+<td>215.9 B/s</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>22.7 KiB/s</td>
+<td>71 KiB/s</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>4.2 KiB/s</td>
+<td>59.9 KiB/s</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>119.9 KiB/s</td>
+<td>30.2 KiB/s</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>17.7 KiB/s</td>
+<td>12.5 KiB/s</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>23 KiB/s</td>
+<td>12.8 KiB/s</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>26.1 KiB/s</td>
+<td>13.7 KiB/s</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>35.7 KiB/s</td>
+<td>16 KiB/s</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>30.9 KiB/s</td>
+<td>7.3 KiB/s</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>43.8 KiB/s</td>
+<td>10.9 KiB/s</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>27.5 KiB/s</td>
+<td>10.5 KiB/s</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>26.8 KiB/s</td>
+<td>8.7 KiB/s</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>25.8 KiB/s</td>
+<td>13.9 KiB/s</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>61.1 KiB/s</td>
+<td>14.3 KiB/s</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>35.8 KiB/s</td>
+<td>15.1 KiB/s</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>83.5 KiB/s</td>
+<td>15 KiB/s</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>70.7 KiB/s</td>
+<td>13.2 KiB/s</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>25.2 KiB/s</td>
+<td>9.4 KiB/s</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>43.8 KiB/s</td>
+<td>14.8 KiB/s</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>35.6 KiB/s</td>
+<td>15.8 KiB/s</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>95.2 KiB/s</td>
+<td>16 KiB/s</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>69.6 KiB/s</td>
+<td>12.1 KiB/s</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>21.2 KiB/s</td>
+<td>11.6 KiB/s</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>14.8 KiB/s</td>
+<td>13.2 KiB/s</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>74.5 KiB/s</td>
+<td>13.3 KiB/s</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>6.5 KiB/s</td>
+<td>2 KiB/s</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>4.7 KiB/s</td>
+<td>1.3 KiB/s</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>11 KiB/s</td>
+<td>5.8 KiB/s</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>55.4 KiB/s</td>
+<td>9.9 KiB/s</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>10.5 KiB/s</td>
+<td>9.4 KiB/s</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>12.2 KiB/s</td>
+<td>11 KiB/s</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>125.4 KiB/s</td>
+<td>4.7 KiB/s</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>213.8 KiB/s</td>
+<td>24.1 KiB/s</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>127 KiB/s</td>
+<td>18.6 KiB/s</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>86.6 KiB/s</td>
+<td>49.1 KiB/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>139.9 KiB/s</td>
+<td>106.5 KiB/s</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Packets per second</p><div class="chart" data-chart="Network packets" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Network packets; latest receive 131.8/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">500/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">500/s</text>
+<path class="chart-area viz-blue" d="M373.67,148.00 L373.67,56.16 L377.03,38.70 L380.38,64.40 L383.74,60.15 L387.10,71.28 L390.45,71.47 L393.81,71.83 L397.17,69.90 L400.53,72.34 L403.88,72.44 L407.24,72.19 L410.60,72.70 L413.95,73.47 L417.31,72.65 L420.67,72.77 L424.03,73.59 L427.38,73.65 L430.74,73.13 L434.10,71.93 L437.45,72.42 L440.81,72.11 L444.17,71.74 L447.53,72.27 L450.88,73.08 L454.24,72.64 L457.60,72.63 L460.95,72.80 L464.31,72.67 L467.67,73.07 L471.03,70.34 L474.38,66.10 L477.74,69.19 L481.10,71.71 L484.45,64.72 L487.81,70.63 L491.17,73.29 L494.53,73.87 L497.88,73.88 L501.24,73.88 L504.60,73.88 L507.95,73.88 L511.31,69.74 L514.67,71.91 L518.03,62.38 L521.38,69.48 L524.74,69.12 L528.10,68.77 L531.45,67.63 L534.81,69.57 L538.17,66.99 L541.53,68.53 L544.88,68.68 L548.24,68.14 L551.60,65.43 L554.95,67.50 L558.31,62.83 L561.67,64.75 L565.03,69.76 L568.38,66.83 L571.74,67.67 L575.10,61.14 L578.45,64.56 L581.81,69.13 L585.17,69.75 L588.53,64.10 L591.88,72.96 L595.24,73.34 L598.60,70.92 L601.95,65.61 L605.31,69.82 L608.67,69.88 L612.03,62.01 L615.38,53.60 L618.74,61.22 L622.10,63.48 L625.45,57.13 L625.45,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M373.67,56.16 L377.03,38.70 L380.38,64.40 L383.74,60.15 L387.10,71.28 L390.45,71.47 L393.81,71.83 L397.17,69.90 L400.53,72.34 L403.88,72.44 L407.24,72.19 L410.60,72.70 L413.95,73.47 L417.31,72.65 L420.67,72.77 L424.03,73.59 L427.38,73.65 L430.74,73.13 L434.10,71.93 L437.45,72.42 L440.81,72.11 L444.17,71.74 L447.53,72.27 L450.88,73.08 L454.24,72.64 L457.60,72.63 L460.95,72.80 L464.31,72.67 L467.67,73.07 L471.03,70.34 L474.38,66.10 L477.74,69.19 L481.10,71.71 L484.45,64.72 L487.81,70.63 L491.17,73.29 L494.53,73.87 L497.88,73.88 L501.24,73.88 L504.60,73.88 L507.95,73.88 L511.31,69.74 L514.67,71.91 L518.03,62.38 L521.38,69.48 L524.74,69.12 L528.10,68.77 L531.45,67.63 L534.81,69.57 L538.17,66.99 L541.53,68.53 L544.88,68.68 L548.24,68.14 L551.60,65.43 L554.95,67.50 L558.31,62.83 L561.67,64.75 L565.03,69.76 L568.38,66.83 L571.74,67.67 L575.10,61.14 L578.45,64.56 L581.81,69.13 L585.17,69.75 L588.53,64.10 L591.88,72.96 L595.24,73.34 L598.60,70.92 L601.95,65.61 L605.31,69.82 L608.67,69.88 L612.03,62.01 L615.38,53.60 L618.74,61.22 L622.10,63.48 L625.45,57.13"></path>
+<path class="chart-area viz-aqua" d="M373.67,74.00 L373.67,82.18 L377.03,88.67 L380.38,78.66 L383.74,76.06 L387.10,75.59 L390.45,75.75 L393.81,75.41 L397.17,77.34 L400.53,75.12 L403.88,75.12 L407.24,75.02 L410.60,74.60 L413.95,74.33 L417.31,74.83 L420.67,74.66 L424.03,74.26 L427.38,74.27 L430.74,74.47 L434.10,75.76 L437.45,75.29 L440.81,75.34 L444.17,75.41 L447.53,75.07 L450.88,74.64 L454.24,74.94 L457.60,74.92 L460.95,74.91 L464.31,75.16 L467.67,74.75 L471.03,76.37 L474.38,77.93 L477.74,77.74 L481.10,75.38 L484.45,76.67 L487.81,75.80 L491.17,74.49 L494.53,74.15 L497.88,74.14 L501.24,74.14 L504.60,74.14 L507.95,74.14 L511.31,75.80 L514.67,75.24 L518.03,75.61 L521.38,77.63 L524.74,77.49 L528.10,77.63 L531.45,77.95 L534.81,76.09 L538.17,77.87 L541.53,77.69 L544.88,77.64 L548.24,78.32 L551.60,77.87 L554.95,78.07 L558.31,78.52 L561.67,77.61 L565.03,76.47 L568.38,78.13 L571.74,77.94 L575.10,79.72 L578.45,78.09 L581.81,77.54 L585.17,77.48 L588.53,78.19 L591.88,74.62 L595.24,74.38 L598.60,76.53 L601.95,78.48 L605.31,77.87 L608.67,77.59 L612.03,75.47 L615.38,76.51 L618.74,76.44 L622.10,76.84 L625.45,78.52 L625.45,74.00 Z"></path>
+<path class="chart-line viz-aqua" d="M373.67,82.18 L377.03,88.67 L380.38,78.66 L383.74,76.06 L387.10,75.59 L390.45,75.75 L393.81,75.41 L397.17,77.34 L400.53,75.12 L403.88,75.12 L407.24,75.02 L410.60,74.60 L413.95,74.33 L417.31,74.83 L420.67,74.66 L424.03,74.26 L427.38,74.27 L430.74,74.47 L434.10,75.76 L437.45,75.29 L440.81,75.34 L444.17,75.41 L447.53,75.07 L450.88,74.64 L454.24,74.94 L457.60,74.92 L460.95,74.91 L464.31,75.16 L467.67,74.75 L471.03,76.37 L474.38,77.93 L477.74,77.74 L481.10,75.38 L484.45,76.67 L487.81,75.80 L491.17,74.49 L494.53,74.15 L497.88,74.14 L501.24,74.14 L504.60,74.14 L507.95,74.14 L511.31,75.80 L514.67,75.24 L518.03,75.61 L521.38,77.63 L524.74,77.49 L528.10,77.63 L531.45,77.95 L534.81,76.09 L538.17,77.87 L541.53,77.69 L544.88,77.64 L548.24,78.32 L551.60,77.87 L554.95,78.07 L558.31,78.52 L561.67,77.61 L565.03,76.47 L568.38,78.13 L571.74,77.94 L575.10,79.72 L578.45,78.09 L581.81,77.54 L585.17,77.48 L588.53,78.19 L591.88,74.62 L595.24,74.38 L598.60,76.53 L601.95,78.48 L605.31,77.87 L608.67,77.59 L612.03,75.47 L615.38,76.51 L618.74,76.44 L622.10,76.84 L625.45,78.52"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>receive</span><b>131.8/s</b></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>transmit</span><b>35.3/s</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Network packets data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">receive</th>
+<th scope="col">transmit</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>139.4/s</td>
+<td>63.9/s</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>275.8/s</td>
+<td>114.6/s</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>75/s</td>
+<td>36.4/s</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>108.2/s</td>
+<td>16.1/s</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>21.2/s</td>
+<td>12.4/s</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>19.8/s</td>
+<td>13.7/s</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>17/s</td>
+<td>11/s</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>32/s</td>
+<td>26.1/s</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>13/s</td>
+<td>8.7/s</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>12.2/s</td>
+<td>8.8/s</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>14.1/s</td>
+<td>8/s</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>10.1/s</td>
+<td>4.7/s</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>4.1/s</td>
+<td>2.6/s</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>10.5/s</td>
+<td>6.5/s</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>9.6/s</td>
+<td>5.1/s</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>3.2/s</td>
+<td>2/s</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>2.7/s</td>
+<td>2.1/s</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>6.8/s</td>
+<td>3.7/s</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>16.2/s</td>
+<td>13.7/s</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>12.4/s</td>
+<td>10.1/s</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>14.7/s</td>
+<td>10.5/s</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>17.6/s</td>
+<td>11/s</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>13.5/s</td>
+<td>8.3/s</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>7.2/s</td>
+<td>5/s</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>10.6/s</td>
+<td>7.4/s</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>10.7/s</td>
+<td>7.2/s</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>9.4/s</td>
+<td>7.1/s</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>10.4/s</td>
+<td>9.1/s</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>7.3/s</td>
+<td>5.9/s</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>28.6/s</td>
+<td>18.5/s</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>61.7/s</td>
+<td>30.7/s</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>37.6/s</td>
+<td>29.2/s</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>17.9/s</td>
+<td>10.8/s</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>72.5/s</td>
+<td>20.8/s</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>26.3/s</td>
+<td>14.1/s</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>5.5/s</td>
+<td>3.8/s</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>1.1/s</td>
+<td>1.2/s</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>1/s</td>
+<td>1.1/s</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>1/s</td>
+<td>1.1/s</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>0.9/s</td>
+<td>1.1/s</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>1/s</td>
+<td>1.1/s</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>33.3/s</td>
+<td>14.1/s</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>16.3/s</td>
+<td>9.7/s</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>90.8/s</td>
+<td>12.6/s</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>35.3/s</td>
+<td>28.3/s</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>38.1/s</td>
+<td>27.3/s</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>40.9/s</td>
+<td>28.3/s</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>49.8/s</td>
+<td>30.8/s</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>34.6/s</td>
+<td>16.3/s</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>54.8/s</td>
+<td>30.2/s</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>42.7/s</td>
+<td>28.9/s</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>41.6/s</td>
+<td>28.5/s</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>45.8/s</td>
+<td>33.8/s</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>66.9/s</td>
+<td>30.3/s</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>50.8/s</td>
+<td>31.8/s</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>87.3/s</td>
+<td>35.3/s</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>72.3/s</td>
+<td>28.2/s</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>33.1/s</td>
+<td>19.3/s</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>56/s</td>
+<td>32.2/s</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>49.4/s</td>
+<td>30.8/s</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>100.5/s</td>
+<td>44.7/s</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>73.8/s</td>
+<td>32/s</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>38/s</td>
+<td>27.6/s</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>33.2/s</td>
+<td>27.2/s</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>77.3/s</td>
+<td>32.8/s</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>8.1/s</td>
+<td>4.8/s</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>5.2/s</td>
+<td>3/s</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>24.1/s</td>
+<td>19.8/s</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>65.5/s</td>
+<td>35/s</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>32.7/s</td>
+<td>30.2/s</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>32.2/s</td>
+<td>28/s</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>93.7/s</td>
+<td>11.5/s</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>159.4/s</td>
+<td>19.6/s</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>99.8/s</td>
+<td>19.1/s</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>82.2/s</td>
+<td>22.2/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>131.8/s</td>
+<td>35.3/s</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Drops and errors per second</p><div class="chart" data-chart="Network drops and errors" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Network drops and errors; latest drops 0/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">0.1/s</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<path class="chart-line viz-serious" d="M373.67,138.00 L377.03,138.00 L380.38,138.00 L383.74,138.00 L387.10,138.00 L390.45,138.00 L393.81,138.00 L397.17,138.00 L400.53,138.00 L403.88,138.00 L407.24,138.00 L410.60,138.00 L413.95,138.00 L417.31,138.00 L420.67,138.00 L424.03,138.00 L427.38,138.00 L430.74,138.00 L434.10,138.00 L437.45,138.00 L440.81,138.00 L444.17,138.00 L447.53,138.00 L450.88,138.00 L454.24,138.00 L457.60,138.00 L460.95,138.00 L464.31,138.00 L467.67,138.00 L471.03,138.00 L474.38,138.00 L477.74,138.00 L481.10,138.00 L484.45,138.00 L487.81,138.00 L491.17,138.00 L494.53,138.00 L497.88,138.00 L501.24,138.00 L504.60,138.00 L507.95,138.00 L511.31,138.00 L514.67,138.00 L518.03,138.00 L521.38,138.00 L524.74,138.00 L528.10,138.00 L531.45,138.00 L534.81,138.00 L538.17,138.00 L541.53,138.00 L544.88,138.00 L548.24,138.00 L551.60,138.00 L554.95,138.00 L558.31,138.00 L561.67,138.00 L565.03,138.00 L568.38,138.00 L571.74,138.00 L575.10,138.00 L578.45,138.00 L581.81,138.00 L585.17,138.00 L588.53,138.00 L591.88,138.00 L595.24,138.00 L598.60,138.00 L601.95,138.00 L605.31,138.00 L608.67,138.00 L612.03,138.00 L615.38,138.00 L618.74,138.00 L622.10,138.00 L625.45,138.00"></path>
+<path class="chart-line viz-critical" d="M373.67,138.00 L377.03,138.00 L380.38,138.00 L383.74,138.00 L387.10,138.00 L390.45,138.00 L393.81,138.00 L397.17,138.00 L400.53,138.00 L403.88,138.00 L407.24,138.00 L410.60,138.00 L413.95,138.00 L417.31,138.00 L420.67,138.00 L424.03,138.00 L427.38,138.00 L430.74,138.00 L434.10,138.00 L437.45,138.00 L440.81,138.00 L444.17,138.00 L447.53,138.00 L450.88,138.00 L454.24,138.00 L457.60,138.00 L460.95,138.00 L464.31,138.00 L467.67,138.00 L471.03,138.00 L474.38,138.00 L477.74,138.00 L481.10,138.00 L484.45,138.00 L487.81,138.00 L491.17,138.00 L494.53,138.00 L497.88,138.00 L501.24,138.00 L504.60,138.00 L507.95,138.00 L511.31,138.00 L514.67,138.00 L518.03,138.00 L521.38,138.00 L524.74,138.00 L528.10,138.00 L531.45,138.00 L534.81,138.00 L538.17,138.00 L541.53,138.00 L544.88,138.00 L548.24,138.00 L551.60,138.00 L554.95,138.00 L558.31,138.00 L561.67,138.00 L565.03,138.00 L568.38,138.00 L571.74,138.00 L575.10,138.00 L578.45,138.00 L581.81,138.00 L585.17,138.00 L588.53,138.00 L591.88,138.00 L595.24,138.00 L598.60,138.00 L601.95,138.00 L605.31,138.00 L608.67,138.00 L612.03,138.00 L615.38,138.00 L618.74,138.00 L622.10,138.00 L625.45,138.00"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-serious"></span><span>drops</span><b>0/s</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-critical"></span><span>errors</span><b>0/s</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Network drops and errors data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">drops</th>
+<th scope="col">errors</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+</tbody></table></div></details>
+</div><div class="flush-table"><div class="table-scroll"><table class="data-table compact" aria-label="Network activity"><thead><tr><th scope="col">Interface</th><th scope="col">In</th><th scope="col">Out</th><th scope="col">Drops</th><th scope="col">Errors</th><th scope="col">Trend</th></tr></thead><tbody><tr><td><span class="device-name">eth0</span></td><td>139.9 KiB/s</td><td>106.5 KiB/s</td><td>0/s</td><td>0/s</td><td><svg class="sparkline" viewBox="0 0 160 40" role="img" aria-label="eth0 receive rate" preserveAspectRatio="none"><path class="spark-area" d="M0.00,40.00 L0.00,21.38 L2.13,6.00 L4.27,29.15 L6.40,23.50 L8.53,35.28 L10.67,35.74 L12.80,35.76 L14.93,35.25 L17.07,35.81 L19.20,35.83 L21.33,35.81 L23.47,35.53 L25.60,35.95 L27.73,35.85 L29.87,35.88 L32.00,35.97 L34.13,35.97 L36.27,35.91 L38.40,35.77 L40.53,35.77 L42.67,35.74 L44.80,35.75 L46.93,35.82 L49.07,35.91 L51.20,35.85 L53.33,35.87 L55.47,35.88 L57.60,35.85 L59.73,35.90 L61.87,35.06 L64.00,31.87 L66.13,35.04 L68.27,35.08 L70.40,30.01 L72.53,35.61 L74.67,35.94 L76.80,36.00 L78.93,36.00 L81.07,36.00 L83.20,36.00 L85.33,36.00 L87.47,33.97 L89.60,35.64 L91.73,25.24 L93.87,34.42 L96.00,33.94 L98.13,33.67 L100.27,32.81 L102.40,33.24 L104.53,32.08 L106.67,33.55 L108.80,33.61 L110.93,33.69 L113.07,30.53 L115.20,32.80 L117.33,28.51 L119.47,29.66 L121.60,33.75 L123.73,32.08 L125.87,32.82 L128.00,27.46 L130.13,29.76 L132.27,34.11 L134.40,34.69 L136.53,29.32 L138.67,35.44 L140.80,35.60 L142.93,35.03 L145.07,31.03 L147.20,35.08 L149.33,34.92 L151.47,24.74 L153.60,16.80 L155.73,24.60 L157.87,28.23 L160.00,23.44 L160.00,40.00 Z"></path><path class="spark-line" d="M0.00,21.38 L2.13,6.00 L4.27,29.15 L6.40,23.50 L8.53,35.28 L10.67,35.74 L12.80,35.76 L14.93,35.25 L17.07,35.81 L19.20,35.83 L21.33,35.81 L23.47,35.53 L25.60,35.95 L27.73,35.85 L29.87,35.88 L32.00,35.97 L34.13,35.97 L36.27,35.91 L38.40,35.77 L40.53,35.77 L42.67,35.74 L44.80,35.75 L46.93,35.82 L49.07,35.91 L51.20,35.85 L53.33,35.87 L55.47,35.88 L57.60,35.85 L59.73,35.90 L61.87,35.06 L64.00,31.87 L66.13,35.04 L68.27,35.08 L70.40,30.01 L72.53,35.61 L74.67,35.94 L76.80,36.00 L78.93,36.00 L81.07,36.00 L83.20,36.00 L85.33,36.00 L87.47,33.97 L89.60,35.64 L91.73,25.24 L93.87,34.42 L96.00,33.94 L98.13,33.67 L100.27,32.81 L102.40,33.24 L104.53,32.08 L106.67,33.55 L108.80,33.61 L110.93,33.69 L113.07,30.53 L115.20,32.80 L117.33,28.51 L119.47,29.66 L121.60,33.75 L123.73,32.08 L125.87,32.82 L128.00,27.46 L130.13,29.76 L132.27,34.11 L134.40,34.69 L136.53,29.32 L138.67,35.44 L140.80,35.60 L142.93,35.03 L145.07,31.03 L147.20,35.08 L149.33,34.92 L151.47,24.74 L153.60,16.80 L155.73,24.60 L157.87,28.23 L160.00,23.44"></path><circle class="spark-dot" cx="160.00" cy="23.44" r="2.2"></circle></svg></td></tr><tr><td><span class="device-name">eth1</span></td><td>0 B/s</td><td>0 B/s</td><td>0/s</td><td>0/s</td><td><svg class="sparkline" viewBox="0 0 160 40" role="img" aria-label="eth1 receive rate" preserveAspectRatio="none"><path class="spark-area" d="M0.00,40.00 L0.00,36.00 L2.13,36.00 L4.27,36.00 L6.40,36.00 L8.53,36.00 L10.67,36.00 L12.80,36.00 L14.93,36.00 L17.07,36.00 L19.20,36.00 L21.33,36.00 L23.47,36.00 L25.60,36.00 L27.73,36.00 L29.87,36.00 L32.00,36.00 L34.13,36.00 L36.27,36.00 L38.40,36.00 L40.53,36.00 L42.67,36.00 L44.80,36.00 L46.93,36.00 L49.07,36.00 L51.20,36.00 L53.33,36.00 L55.47,36.00 L57.60,36.00 L59.73,36.00 L61.87,36.00 L64.00,36.00 L66.13,36.00 L68.27,36.00 L70.40,36.00 L72.53,36.00 L74.67,36.00 L76.80,36.00 L78.93,36.00 L81.07,36.00 L83.20,36.00 L85.33,36.00 L87.47,36.00 L89.60,36.00 L91.73,36.00 L93.87,36.00 L96.00,36.00 L98.13,36.00 L100.27,36.00 L102.40,36.00 L104.53,36.00 L106.67,36.00 L108.80,36.00 L110.93,36.00 L113.07,36.00 L115.20,36.00 L117.33,36.00 L119.47,36.00 L121.60,36.00 L123.73,36.00 L125.87,36.00 L128.00,36.00 L130.13,36.00 L132.27,36.00 L134.40,36.00 L136.53,36.00 L138.67,36.00 L140.80,36.00 L142.93,36.00 L145.07,36.00 L147.20,36.00 L149.33,36.00 L151.47,36.00 L153.60,36.00 L155.73,36.00 L157.87,36.00 L160.00,36.00 L160.00,40.00 Z"></path><path class="spark-line" d="M0.00,36.00 L2.13,36.00 L4.27,36.00 L6.40,36.00 L8.53,36.00 L10.67,36.00 L12.80,36.00 L14.93,36.00 L17.07,36.00 L19.20,36.00 L21.33,36.00 L23.47,36.00 L25.60,36.00 L27.73,36.00 L29.87,36.00 L32.00,36.00 L34.13,36.00 L36.27,36.00 L38.40,36.00 L40.53,36.00 L42.67,36.00 L44.80,36.00 L46.93,36.00 L49.07,36.00 L51.20,36.00 L53.33,36.00 L55.47,36.00 L57.60,36.00 L59.73,36.00 L61.87,36.00 L64.00,36.00 L66.13,36.00 L68.27,36.00 L70.40,36.00 L72.53,36.00 L74.67,36.00 L76.80,36.00 L78.93,36.00 L81.07,36.00 L83.20,36.00 L85.33,36.00 L87.47,36.00 L89.60,36.00 L91.73,36.00 L93.87,36.00 L96.00,36.00 L98.13,36.00 L100.27,36.00 L102.40,36.00 L104.53,36.00 L106.67,36.00 L108.80,36.00 L110.93,36.00 L113.07,36.00 L115.20,36.00 L117.33,36.00 L119.47,36.00 L121.60,36.00 L123.73,36.00 L125.87,36.00 L128.00,36.00 L130.13,36.00 L132.27,36.00 L134.40,36.00 L136.53,36.00 L138.67,36.00 L140.80,36.00 L142.93,36.00 L145.07,36.00 L147.20,36.00 L149.33,36.00 L151.47,36.00 L153.60,36.00 L155.73,36.00 L157.87,36.00 L160.00,36.00"></path><circle class="spark-dot" cx="160.00" cy="36.00" r="2.2"></circle></svg></td></tr></tbody></table></div></div></div></section><section class="widget" id="disk"><div class="widget-head"><h2>Disk</h2></div><div class="widget-body "><div class="chart" data-chart="Disk throughput" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Disk throughput; latest read 1.5 MiB/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">95.4 MiB/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0 B/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">95.4 MiB/s</text>
+<path class="chart-area viz-blue" d="M373.67,148.00 L373.67,70.60 L377.03,73.11 L380.38,69.98 L383.74,69.38 L387.10,68.92 L390.45,70.01 L393.81,70.78 L397.17,60.73 L400.53,67.23 L403.88,68.27 L407.24,71.25 L410.60,72.51 L413.95,72.84 L417.31,72.53 L420.67,72.22 L424.03,72.78 L427.38,73.27 L430.74,70.78 L434.10,65.69 L437.45,67.83 L440.81,63.22 L444.17,58.20 L447.53,71.97 L450.88,65.46 L454.24,70.43 L457.60,73.61 L460.95,73.04 L464.31,73.67 L467.67,73.33 L471.03,73.73 L474.38,73.41 L477.74,73.31 L481.10,71.07 L484.45,71.32 L487.81,72.58 L491.17,73.93 L494.53,73.99 L497.88,73.95 L501.24,74.00 L504.60,74.00 L507.95,74.00 L511.31,73.12 L514.67,71.92 L518.03,73.10 L521.38,72.71 L524.74,73.91 L528.10,73.23 L531.45,73.23 L534.81,73.50 L538.17,73.77 L541.53,73.32 L544.88,72.10 L548.24,73.35 L551.60,73.37 L554.95,72.93 L558.31,73.71 L561.67,73.81 L565.03,73.38 L568.38,73.57 L571.74,73.37 L575.10,57.92 L578.45,72.62 L581.81,73.74 L585.17,73.66 L588.53,72.65 L591.88,73.94 L595.24,73.95 L598.60,73.17 L601.95,72.78 L605.31,73.19 L608.67,70.92 L612.03,73.57 L615.38,20.97 L618.74,72.26 L622.10,71.84 L625.45,72.98 L625.45,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M373.67,70.60 L377.03,73.11 L380.38,69.98 L383.74,69.38 L387.10,68.92 L390.45,70.01 L393.81,70.78 L397.17,60.73 L400.53,67.23 L403.88,68.27 L407.24,71.25 L410.60,72.51 L413.95,72.84 L417.31,72.53 L420.67,72.22 L424.03,72.78 L427.38,73.27 L430.74,70.78 L434.10,65.69 L437.45,67.83 L440.81,63.22 L444.17,58.20 L447.53,71.97 L450.88,65.46 L454.24,70.43 L457.60,73.61 L460.95,73.04 L464.31,73.67 L467.67,73.33 L471.03,73.73 L474.38,73.41 L477.74,73.31 L481.10,71.07 L484.45,71.32 L487.81,72.58 L491.17,73.93 L494.53,73.99 L497.88,73.95 L501.24,74.00 L504.60,74.00 L507.95,74.00 L511.31,73.12 L514.67,71.92 L518.03,73.10 L521.38,72.71 L524.74,73.91 L528.10,73.23 L531.45,73.23 L534.81,73.50 L538.17,73.77 L541.53,73.32 L544.88,72.10 L548.24,73.35 L551.60,73.37 L554.95,72.93 L558.31,73.71 L561.67,73.81 L565.03,73.38 L568.38,73.57 L571.74,73.37 L575.10,57.92 L578.45,72.62 L581.81,73.74 L585.17,73.66 L588.53,72.65 L591.88,73.94 L595.24,73.95 L598.60,73.17 L601.95,72.78 L605.31,73.19 L608.67,70.92 L612.03,73.57 L615.38,20.97 L618.74,72.26 L622.10,71.84 L625.45,72.98"></path>
+<path class="chart-area viz-aqua" d="M373.67,74.00 L373.67,91.68 L377.03,93.80 L380.38,90.29 L383.74,91.37 L387.10,95.06 L390.45,99.87 L393.81,89.75 L397.17,86.22 L400.53,96.44 L403.88,101.28 L407.24,100.12 L410.60,82.99 L413.95,84.52 L417.31,93.49 L420.67,87.15 L424.03,77.74 L427.38,76.11 L430.74,81.44 L434.10,89.00 L437.45,97.17 L440.81,87.84 L444.17,104.18 L447.53,95.59 L450.88,94.21 L454.24,86.95 L457.60,92.06 L460.95,92.83 L464.31,81.91 L467.67,78.28 L471.03,82.14 L474.38,79.96 L477.74,78.72 L481.10,78.62 L484.45,86.50 L487.81,97.40 L491.17,79.39 L494.53,74.00 L497.88,74.00 L501.24,74.00 L504.60,74.00 L507.95,74.00 L511.31,103.24 L514.67,96.72 L518.03,96.74 L521.38,87.81 L524.74,80.52 L528.10,80.04 L531.45,86.13 L534.81,89.04 L538.17,79.71 L541.53,81.50 L544.88,82.71 L548.24,77.31 L551.60,76.74 L554.95,81.51 L558.31,82.71 L561.67,77.02 L565.03,80.40 L568.38,83.75 L571.74,83.87 L575.10,86.94 L578.45,87.04 L581.81,79.37 L585.17,74.92 L588.53,91.26 L591.88,75.03 L595.24,74.01 L598.60,78.92 L601.95,92.09 L605.31,81.08 L608.67,91.33 L612.03,86.14 L615.38,128.64 L618.74,80.35 L622.10,82.11 L625.45,82.22 L625.45,74.00 Z"></path>
+<path class="chart-line viz-aqua" d="M373.67,91.68 L377.03,93.80 L380.38,90.29 L383.74,91.37 L387.10,95.06 L390.45,99.87 L393.81,89.75 L397.17,86.22 L400.53,96.44 L403.88,101.28 L407.24,100.12 L410.60,82.99 L413.95,84.52 L417.31,93.49 L420.67,87.15 L424.03,77.74 L427.38,76.11 L430.74,81.44 L434.10,89.00 L437.45,97.17 L440.81,87.84 L444.17,104.18 L447.53,95.59 L450.88,94.21 L454.24,86.95 L457.60,92.06 L460.95,92.83 L464.31,81.91 L467.67,78.28 L471.03,82.14 L474.38,79.96 L477.74,78.72 L481.10,78.62 L484.45,86.50 L487.81,97.40 L491.17,79.39 L494.53,74.00 L497.88,74.00 L501.24,74.00 L504.60,74.00 L507.95,74.00 L511.31,103.24 L514.67,96.72 L518.03,96.74 L521.38,87.81 L524.74,80.52 L528.10,80.04 L531.45,86.13 L534.81,89.04 L538.17,79.71 L541.53,81.50 L544.88,82.71 L548.24,77.31 L551.60,76.74 L554.95,81.51 L558.31,82.71 L561.67,77.02 L565.03,80.40 L568.38,83.75 L571.74,83.87 L575.10,86.94 L578.45,87.04 L581.81,79.37 L585.17,74.92 L588.53,91.26 L591.88,75.03 L595.24,74.01 L598.60,78.92 L601.95,92.09 L605.31,81.08 L608.67,91.33 L612.03,86.14 L615.38,128.64 L618.74,80.35 L622.10,82.11 L625.45,82.22"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>read</span><b>1.5 MiB/s</b></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>write</span><b>12.3 MiB/s</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Disk throughput data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">read</th>
+<th scope="col">write</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>5.1 MiB/s</td>
+<td>26.3 MiB/s</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>1.3 MiB/s</td>
+<td>29.5 MiB/s</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>6 MiB/s</td>
+<td>24.3 MiB/s</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>6.9 MiB/s</td>
+<td>25.9 MiB/s</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>7.6 MiB/s</td>
+<td>31.4 MiB/s</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>6 MiB/s</td>
+<td>38.5 MiB/s</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>4.8 MiB/s</td>
+<td>23.5 MiB/s</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>19.8 MiB/s</td>
+<td>18.2 MiB/s</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>10.1 MiB/s</td>
+<td>33.4 MiB/s</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>8.5 MiB/s</td>
+<td>40.7 MiB/s</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>4.1 MiB/s</td>
+<td>38.9 MiB/s</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>2.2 MiB/s</td>
+<td>13.4 MiB/s</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>1.7 MiB/s</td>
+<td>15.7 MiB/s</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>2.2 MiB/s</td>
+<td>29 MiB/s</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>2.7 MiB/s</td>
+<td>19.6 MiB/s</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>1.8 MiB/s</td>
+<td>5.6 MiB/s</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>1.1 MiB/s</td>
+<td>3.1 MiB/s</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>4.8 MiB/s</td>
+<td>11.1 MiB/s</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>12.4 MiB/s</td>
+<td>22.3 MiB/s</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>9.2 MiB/s</td>
+<td>34.5 MiB/s</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>16.1 MiB/s</td>
+<td>20.6 MiB/s</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>23.5 MiB/s</td>
+<td>45 MiB/s</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>3 MiB/s</td>
+<td>32.2 MiB/s</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>12.7 MiB/s</td>
+<td>30.1 MiB/s</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>5.3 MiB/s</td>
+<td>19.3 MiB/s</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>593.9 KiB/s</td>
+<td>26.9 MiB/s</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>1.4 MiB/s</td>
+<td>28.1 MiB/s</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>499.4 KiB/s</td>
+<td>11.8 MiB/s</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>1,016.7 KiB/s</td>
+<td>6.4 MiB/s</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>417.4 KiB/s</td>
+<td>12.1 MiB/s</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>907.3 KiB/s</td>
+<td>8.9 MiB/s</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>1 MiB/s</td>
+<td>7 MiB/s</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>4.4 MiB/s</td>
+<td>6.9 MiB/s</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>4 MiB/s</td>
+<td>18.6 MiB/s</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>2.1 MiB/s</td>
+<td>34.9 MiB/s</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>107.8 KiB/s</td>
+<td>8 MiB/s</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>11.5 KiB/s</td>
+<td>639.4 B/s</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>77.7 KiB/s</td>
+<td>64.8 B/s</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>296.9 B/s</td>
+<td>51.2 B/s</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>61.4 B/s</td>
+<td>62.6 B/s</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>2.9 KiB/s</td>
+<td>56.9 B/s</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>1.3 MiB/s</td>
+<td>43.6 MiB/s</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>3.1 MiB/s</td>
+<td>33.9 MiB/s</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>1.3 MiB/s</td>
+<td>33.9 MiB/s</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>1.9 MiB/s</td>
+<td>20.6 MiB/s</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>134.2 KiB/s</td>
+<td>9.7 MiB/s</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>1.1 MiB/s</td>
+<td>9 MiB/s</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>1.1 MiB/s</td>
+<td>18.1 MiB/s</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>763.4 KiB/s</td>
+<td>22.4 MiB/s</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>356.9 KiB/s</td>
+<td>8.5 MiB/s</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>1 MiB/s</td>
+<td>11.2 MiB/s</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>2.8 MiB/s</td>
+<td>13 MiB/s</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>984.9 KiB/s</td>
+<td>4.9 MiB/s</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>964.6 KiB/s</td>
+<td>4.1 MiB/s</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>1.6 MiB/s</td>
+<td>11.2 MiB/s</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>435.4 KiB/s</td>
+<td>13 MiB/s</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>294.3 KiB/s</td>
+<td>4.5 MiB/s</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>942 KiB/s</td>
+<td>9.5 MiB/s</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>662.2 KiB/s</td>
+<td>14.5 MiB/s</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>961 KiB/s</td>
+<td>14.7 MiB/s</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>24 MiB/s</td>
+<td>19.3 MiB/s</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>2.1 MiB/s</td>
+<td>19.4 MiB/s</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>402.7 KiB/s</td>
+<td>8 MiB/s</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>514.1 KiB/s</td>
+<td>1.4 MiB/s</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>2 MiB/s</td>
+<td>25.7 MiB/s</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>84.1 KiB/s</td>
+<td>1.5 MiB/s</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>79 KiB/s</td>
+<td>16.1 KiB/s</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>1.2 MiB/s</td>
+<td>7.3 MiB/s</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>1.8 MiB/s</td>
+<td>27 MiB/s</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>1.2 MiB/s</td>
+<td>10.5 MiB/s</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>4.6 MiB/s</td>
+<td>25.8 MiB/s</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>653.5 KiB/s</td>
+<td>18.1 MiB/s</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>79 MiB/s</td>
+<td>81.4 MiB/s</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>2.6 MiB/s</td>
+<td>9.5 MiB/s</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>3.2 MiB/s</td>
+<td>12.1 MiB/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>1.5 MiB/s</td>
+<td>12.3 MiB/s</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Operations per second</p><div class="chart" data-chart="Disk operations" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Disk operations; latest reads 100.8/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">5,000/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">5,000/s</text>
+<path class="chart-area viz-blue" d="M373.67,148.00 L373.67,71.28 L377.03,73.25 L380.38,69.88 L383.74,69.25 L387.10,67.88 L390.45,69.18 L393.81,68.03 L397.17,39.65 L400.53,62.75 L403.88,63.69 L407.24,70.71 L410.60,72.37 L413.95,72.89 L417.31,72.10 L420.67,71.90 L424.03,72.80 L427.38,72.54 L430.74,62.38 L434.10,55.15 L437.45,62.58 L440.81,63.60 L444.17,58.35 L447.53,71.52 L450.88,68.00 L454.24,68.83 L457.60,73.37 L460.95,72.89 L464.31,73.53 L467.67,73.08 L471.03,73.58 L474.38,72.85 L477.74,72.96 L481.10,68.60 L484.45,71.31 L487.81,72.48 L491.17,73.82 L494.53,73.99 L497.88,73.77 L501.24,74.00 L504.60,74.00 L507.95,73.99 L511.31,73.12 L514.67,71.42 L518.03,72.75 L521.38,70.97 L524.74,73.89 L528.10,73.28 L531.45,73.23 L534.81,72.97 L538.17,73.69 L541.53,73.14 L544.88,72.60 L548.24,72.78 L551.60,72.71 L554.95,72.37 L558.31,73.52 L561.67,73.87 L565.03,73.52 L568.38,73.67 L571.74,73.43 L575.10,66.02 L578.45,73.25 L581.81,73.66 L585.17,73.60 L588.53,70.31 L591.88,73.96 L595.24,73.76 L598.60,73.39 L601.95,72.85 L605.31,72.10 L608.67,66.34 L612.03,73.79 L615.38,56.98 L618.74,71.97 L622.10,71.91 L625.45,72.71 L625.45,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M373.67,71.28 L377.03,73.25 L380.38,69.88 L383.74,69.25 L387.10,67.88 L390.45,69.18 L393.81,68.03 L397.17,39.65 L400.53,62.75 L403.88,63.69 L407.24,70.71 L410.60,72.37 L413.95,72.89 L417.31,72.10 L420.67,71.90 L424.03,72.80 L427.38,72.54 L430.74,62.38 L434.10,55.15 L437.45,62.58 L440.81,63.60 L444.17,58.35 L447.53,71.52 L450.88,68.00 L454.24,68.83 L457.60,73.37 L460.95,72.89 L464.31,73.53 L467.67,73.08 L471.03,73.58 L474.38,72.85 L477.74,72.96 L481.10,68.60 L484.45,71.31 L487.81,72.48 L491.17,73.82 L494.53,73.99 L497.88,73.77 L501.24,74.00 L504.60,74.00 L507.95,73.99 L511.31,73.12 L514.67,71.42 L518.03,72.75 L521.38,70.97 L524.74,73.89 L528.10,73.28 L531.45,73.23 L534.81,72.97 L538.17,73.69 L541.53,73.14 L544.88,72.60 L548.24,72.78 L551.60,72.71 L554.95,72.37 L558.31,73.52 L561.67,73.87 L565.03,73.52 L568.38,73.67 L571.74,73.43 L575.10,66.02 L578.45,73.25 L581.81,73.66 L585.17,73.60 L588.53,70.31 L591.88,73.96 L595.24,73.76 L598.60,73.39 L601.95,72.85 L605.31,72.10 L608.67,66.34 L612.03,73.79 L615.38,56.98 L618.74,71.97 L622.10,71.91 L625.45,72.71"></path>
+<path class="chart-area viz-aqua" d="M373.67,74.00 L373.67,78.22 L377.03,78.54 L380.38,77.85 L383.74,78.35 L387.10,79.83 L390.45,81.17 L393.81,78.01 L397.17,77.69 L400.53,79.60 L403.88,80.19 L407.24,80.05 L410.60,76.57 L413.95,77.06 L417.31,79.50 L420.67,77.32 L424.03,74.88 L427.38,74.60 L430.74,75.38 L434.10,77.92 L437.45,80.61 L440.81,76.71 L444.17,80.82 L447.53,79.61 L450.88,78.55 L454.24,77.58 L457.60,79.63 L460.95,79.33 L464.31,76.12 L467.67,74.88 L471.03,75.67 L474.38,75.36 L477.74,75.32 L481.10,75.29 L484.45,77.32 L487.81,80.04 L491.17,75.37 L494.53,74.00 L497.88,74.00 L501.24,74.00 L504.60,74.00 L507.95,74.00 L511.31,80.77 L514.67,79.88 L518.03,79.93 L521.38,78.09 L524.74,76.06 L528.10,75.49 L531.45,77.21 L534.81,78.50 L538.17,75.66 L541.53,76.10 L544.88,76.46 L548.24,75.22 L551.60,75.47 L554.95,76.70 L558.31,76.52 L561.67,75.10 L565.03,76.18 L568.38,77.17 L571.74,77.53 L575.10,78.40 L578.45,77.98 L581.81,75.67 L585.17,74.27 L588.53,78.78 L591.88,74.29 L595.24,74.01 L598.60,75.41 L601.95,79.37 L605.31,76.25 L608.67,79.05 L612.03,77.66 L615.38,83.33 L618.74,75.56 L622.10,75.70 L625.45,76.17 L625.45,74.00 Z"></path>
+<path class="chart-line viz-aqua" d="M373.67,78.22 L377.03,78.54 L380.38,77.85 L383.74,78.35 L387.10,79.83 L390.45,81.17 L393.81,78.01 L397.17,77.69 L400.53,79.60 L403.88,80.19 L407.24,80.05 L410.60,76.57 L413.95,77.06 L417.31,79.50 L420.67,77.32 L424.03,74.88 L427.38,74.60 L430.74,75.38 L434.10,77.92 L437.45,80.61 L440.81,76.71 L444.17,80.82 L447.53,79.61 L450.88,78.55 L454.24,77.58 L457.60,79.63 L460.95,79.33 L464.31,76.12 L467.67,74.88 L471.03,75.67 L474.38,75.36 L477.74,75.32 L481.10,75.29 L484.45,77.32 L487.81,80.04 L491.17,75.37 L494.53,74.00 L497.88,74.00 L501.24,74.00 L504.60,74.00 L507.95,74.00 L511.31,80.77 L514.67,79.88 L518.03,79.93 L521.38,78.09 L524.74,76.06 L528.10,75.49 L531.45,77.21 L534.81,78.50 L538.17,75.66 L541.53,76.10 L544.88,76.46 L548.24,75.22 L551.60,75.47 L554.95,76.70 L558.31,76.52 L561.67,75.10 L565.03,76.18 L568.38,77.17 L571.74,77.53 L575.10,78.40 L578.45,77.98 L581.81,75.67 L585.17,74.27 L588.53,78.78 L591.88,74.29 L595.24,74.01 L598.60,75.41 L601.95,79.37 L605.31,76.25 L608.67,79.05 L612.03,77.66 L615.38,83.33 L618.74,75.56 L622.10,75.70 L625.45,76.17"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>reads</span><b>100.8/s</b></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>writes</span><b>169.4/s</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Disk operations data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">reads</th>
+<th scope="col">writes</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>212.6/s</td>
+<td>329.7/s</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>58.6/s</td>
+<td>354.9/s</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>321.7/s</td>
+<td>300.6/s</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>371.1/s</td>
+<td>339.5/s</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>478.2/s</td>
+<td>455.6/s</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>376.8/s</td>
+<td>560.4/s</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>466.3/s</td>
+<td>313.1/s</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>2,684/s</td>
+<td>288.6/s</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>879.2/s</td>
+<td>437.3/s</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>805.1/s</td>
+<td>483.3/s</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>257/s</td>
+<td>472.6/s</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>127.3/s</td>
+<td>200.8/s</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>86.6/s</td>
+<td>239.4/s</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>148.3/s</td>
+<td>429.4/s</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>163.9/s</td>
+<td>259.5/s</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>93.7/s</td>
+<td>68.4/s</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>114.4/s</td>
+<td>46.6/s</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>907.8/s</td>
+<td>107.7/s</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>1,472.8/s</td>
+<td>306.1/s</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>892.3/s</td>
+<td>516.4/s</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>812.6/s</td>
+<td>211.5/s</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>1,222.6/s</td>
+<td>532.8/s</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>193.4/s</td>
+<td>438.4/s</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>468.7/s</td>
+<td>355.1/s</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>403.5/s</td>
+<td>279.7/s</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>49.6/s</td>
+<td>439.9/s</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>86.9/s</td>
+<td>416.1/s</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>36.5/s</td>
+<td>165.8/s</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>71.8/s</td>
+<td>68.8/s</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>33.1/s</td>
+<td>130.2/s</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>90/s</td>
+<td>105.9/s</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>81.3/s</td>
+<td>102.8/s</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>421.8/s</td>
+<td>100.4/s</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>209.8/s</td>
+<td>259.6/s</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>119.1/s</td>
+<td>471.6/s</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>13.9/s</td>
+<td>107.4/s</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>0.4/s</td>
+<td>0.1/s</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>18.2/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>0.6/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>68.7/s</td>
+<td>529.3/s</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>201.9/s</td>
+<td>459.5/s</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>98/s</td>
+<td>463.5/s</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>237.1/s</td>
+<td>319.5/s</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>8.7/s</td>
+<td>160.9/s</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>56.3/s</td>
+<td>116.2/s</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>60.3/s</td>
+<td>250.7/s</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>80.3/s</td>
+<td>351.9/s</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>24/s</td>
+<td>129.6/s</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>67.3/s</td>
+<td>164.4/s</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>109.8/s</td>
+<td>192.5/s</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>95.4/s</td>
+<td>95.6/s</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>101.1/s</td>
+<td>114.5/s</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>127.2/s</td>
+<td>211.2/s</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>37.2/s</td>
+<td>196.9/s</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>10.5/s</td>
+<td>86.2/s</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>37.9/s</td>
+<td>169.9/s</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>26/s</td>
+<td>247.4/s</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>44.7/s</td>
+<td>275.9/s</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>623.1/s</td>
+<td>343.5/s</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>58.9/s</td>
+<td>310.7/s</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>26.8/s</td>
+<td>130.6/s</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>31.6/s</td>
+<td>21/s</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>288/s</td>
+<td>373.8/s</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>3.3/s</td>
+<td>22.5/s</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>18.5/s</td>
+<td>0.9/s</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>47.4/s</td>
+<td>110.2/s</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>90.1/s</td>
+<td>419.2/s</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>148.7/s</td>
+<td>176.2/s</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>598.4/s</td>
+<td>394.8/s</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>16.2/s</td>
+<td>285.7/s</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>1,329.7/s</td>
+<td>729.1/s</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>158.8/s</td>
+<td>122.1/s</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>163.2/s</td>
+<td>133.1/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>100.8/s</td>
+<td>169.4/s</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Busy time per device</p><div class="chart" data-chart="Disk busy" data-from="1793227530000" data-to="1793832330000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Disk busy; latest 259:0 3.5%">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0%</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">43.5%</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">86.9%</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<line class="chart-limit limit-elevated" x1="64.00" y1="34.94" x2="628.00" y2="34.94"></line>
+<text class="chart-limit-label limit-elevated" x="624.00" y="30.94" text-anchor="end">70%</text>
+<path class="chart-line viz-blue" d="M373.67,117.35 L377.03,118.04 L380.38,112.76 L383.74,114.29 L387.10,106.96 L390.45,109.54 L393.81,121.13 L397.17,90.34 L400.53,100.56 L403.88,97.44 L407.24,110.93 L410.60,125.09 L413.95,132.79 L417.31,130.85 L420.67,132.40 L424.03,135.54 L427.38,136.45 L430.74,134.82 L434.10,122.59 L437.45,110.10 L440.81,112.32 L444.17,76.59 L447.53,120.93 L450.88,106.24 L454.24,123.46 L457.60,129.88 L460.95,126.19 L464.31,134.90 L467.67,136.57 L471.03,136.10 L474.38,135.47 L477.74,135.25 L481.10,131.31 L484.45,132.52 L487.81,124.65 L491.17,134.00 L494.53,137.82 L497.88,137.77 L501.24,137.95 L504.60,137.96 L507.95,137.94 L511.31,131.31 L514.67,127.24 L518.03,127.79 L521.38,130.76 L524.74,135.58 L528.10,135.51 L531.45,134.05 L534.81,132.98 L538.17,135.53 L541.53,134.80 L544.88,134.09 L548.24,134.96 L551.60,135.34 L554.95,133.13 L558.31,134.62 L561.67,136.00 L565.03,135.45 L568.38,134.51 L571.74,134.06 L575.10,128.70 L578.45,128.25 L581.81,134.64 L585.17,136.43 L588.53,130.38 L591.88,137.26 L595.24,137.50 L598.60,135.41 L601.95,132.09 L605.31,133.58 L608.67,127.47 L612.03,134.00 L615.38,82.89 L618.74,132.45 L622.10,133.45 L625.45,132.79"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>259:0</span><b>3.5%</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Disk busy data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">259:0</th>
+</tr></thead><tbody>
+<tr data-at="1793559600000"><th scope="row">Nov 1 19:00</th>
+<td>14%</td>
+</tr>
+<tr data-at="1793563200000"><th scope="row">Nov 1 20:00</th>
+<td>13.6%</td>
+</tr>
+<tr data-at="1793566800000"><th scope="row">Nov 1 21:00</th>
+<td>17.1%</td>
+</tr>
+<tr data-at="1793570400000"><th scope="row">Nov 1 22:00</th>
+<td>16.1%</td>
+</tr>
+<tr data-at="1793574000000"><th scope="row">Nov 1 23:00</th>
+<td>21.1%</td>
+</tr>
+<tr data-at="1793577600000"><th scope="row">Nov 2 00:00</th>
+<td>19.3%</td>
+</tr>
+<tr data-at="1793581200000"><th scope="row">Nov 2 01:00</th>
+<td>11.5%</td>
+</tr>
+<tr data-at="1793584800000"><th scope="row">Nov 2 02:00</th>
+<td>32.4%</td>
+</tr>
+<tr data-at="1793588400000"><th scope="row">Nov 2 03:00</th>
+<td>25.4%</td>
+</tr>
+<tr data-at="1793592000000"><th scope="row">Nov 2 04:00</th>
+<td>27.5%</td>
+</tr>
+<tr data-at="1793595600000"><th scope="row">Nov 2 05:00</th>
+<td>18.4%</td>
+</tr>
+<tr data-at="1793599200000"><th scope="row">Nov 2 06:00</th>
+<td>8.8%</td>
+</tr>
+<tr data-at="1793602800000"><th scope="row">Nov 2 07:00</th>
+<td>3.5%</td>
+</tr>
+<tr data-at="1793606400000"><th scope="row">Nov 2 08:00</th>
+<td>4.9%</td>
+</tr>
+<tr data-at="1793610000000"><th scope="row">Nov 2 09:00</th>
+<td>3.8%</td>
+</tr>
+<tr data-at="1793613600000"><th scope="row">Nov 2 10:00</th>
+<td>1.7%</td>
+</tr>
+<tr data-at="1793617200000"><th scope="row">Nov 2 11:00</th>
+<td>1.1%</td>
+</tr>
+<tr data-at="1793620800000"><th scope="row">Nov 2 12:00</th>
+<td>2.2%</td>
+</tr>
+<tr data-at="1793624400000"><th scope="row">Nov 2 13:00</th>
+<td>10.5%</td>
+</tr>
+<tr data-at="1793628000000"><th scope="row">Nov 2 14:00</th>
+<td>18.9%</td>
+</tr>
+<tr data-at="1793631600000"><th scope="row">Nov 2 15:00</th>
+<td>17.4%</td>
+</tr>
+<tr data-at="1793635200000"><th scope="row">Nov 2 16:00</th>
+<td>41.7%</td>
+</tr>
+<tr data-at="1793638800000"><th scope="row">Nov 2 17:00</th>
+<td>11.6%</td>
+</tr>
+<tr data-at="1793642400000"><th scope="row">Nov 2 18:00</th>
+<td>21.6%</td>
+</tr>
+<tr data-at="1793646000000"><th scope="row">Nov 2 19:00</th>
+<td>9.9%</td>
+</tr>
+<tr data-at="1793649600000"><th scope="row">Nov 2 20:00</th>
+<td>5.5%</td>
+</tr>
+<tr data-at="1793653200000"><th scope="row">Nov 2 21:00</th>
+<td>8%</td>
+</tr>
+<tr data-at="1793656800000"><th scope="row">Nov 2 22:00</th>
+<td>2.1%</td>
+</tr>
+<tr data-at="1793660400000"><th scope="row">Nov 2 23:00</th>
+<td>1%</td>
+</tr>
+<tr data-at="1793664000000"><th scope="row">Nov 3 00:00</th>
+<td>1.3%</td>
+</tr>
+<tr data-at="1793667600000"><th scope="row">Nov 3 01:00</th>
+<td>1.7%</td>
+</tr>
+<tr data-at="1793671200000"><th scope="row">Nov 3 02:00</th>
+<td>1.9%</td>
+</tr>
+<tr data-at="1793674800000"><th scope="row">Nov 3 03:00</th>
+<td>4.5%</td>
+</tr>
+<tr data-at="1793678400000"><th scope="row">Nov 3 04:00</th>
+<td>3.7%</td>
+</tr>
+<tr data-at="1793682000000"><th scope="row">Nov 3 05:00</th>
+<td>9.1%</td>
+</tr>
+<tr data-at="1793685600000"><th scope="row">Nov 3 06:00</th>
+<td>2.7%</td>
+</tr>
+<tr data-at="1793689200000"><th scope="row">Nov 3 07:00</th>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793692800000"><th scope="row">Nov 3 08:00</th>
+<td>0.2%</td>
+</tr>
+<tr data-at="1793696400000"><th scope="row">Nov 3 09:00</th>
+<td>0%</td>
+</tr>
+<tr data-at="1793700000000"><th scope="row">Nov 3 10:00</th>
+<td>0%</td>
+</tr>
+<tr data-at="1793703600000"><th scope="row">Nov 3 11:00</th>
+<td>0%</td>
+</tr>
+<tr data-at="1793707200000"><th scope="row">Nov 3 12:00</th>
+<td>4.5%</td>
+</tr>
+<tr data-at="1793710800000"><th scope="row">Nov 3 13:00</th>
+<td>7.3%</td>
+</tr>
+<tr data-at="1793714400000"><th scope="row">Nov 3 14:00</th>
+<td>6.9%</td>
+</tr>
+<tr data-at="1793718000000"><th scope="row">Nov 3 15:00</th>
+<td>4.9%</td>
+</tr>
+<tr data-at="1793721600000"><th scope="row">Nov 3 16:00</th>
+<td>1.6%</td>
+</tr>
+<tr data-at="1793725200000"><th scope="row">Nov 3 17:00</th>
+<td>1.7%</td>
+</tr>
+<tr data-at="1793728800000"><th scope="row">Nov 3 18:00</th>
+<td>2.7%</td>
+</tr>
+<tr data-at="1793732400000"><th scope="row">Nov 3 19:00</th>
+<td>3.4%</td>
+</tr>
+<tr data-at="1793736000000"><th scope="row">Nov 3 20:00</th>
+<td>1.7%</td>
+</tr>
+<tr data-at="1793739600000"><th scope="row">Nov 3 21:00</th>
+<td>2.2%</td>
+</tr>
+<tr data-at="1793743200000"><th scope="row">Nov 3 22:00</th>
+<td>2.7%</td>
+</tr>
+<tr data-at="1793746800000"><th scope="row">Nov 3 23:00</th>
+<td>2.1%</td>
+</tr>
+<tr data-at="1793750400000"><th scope="row">Nov 4 00:00</th>
+<td>1.8%</td>
+</tr>
+<tr data-at="1793754000000"><th scope="row">Nov 4 01:00</th>
+<td>3.3%</td>
+</tr>
+<tr data-at="1793757600000"><th scope="row">Nov 4 02:00</th>
+<td>2.3%</td>
+</tr>
+<tr data-at="1793761200000"><th scope="row">Nov 4 03:00</th>
+<td>1.4%</td>
+</tr>
+<tr data-at="1793764800000"><th scope="row">Nov 4 04:00</th>
+<td>1.7%</td>
+</tr>
+<tr data-at="1793768400000"><th scope="row">Nov 4 05:00</th>
+<td>2.4%</td>
+</tr>
+<tr data-at="1793772000000"><th scope="row">Nov 4 06:00</th>
+<td>2.7%</td>
+</tr>
+<tr data-at="1793775600000"><th scope="row">Nov 4 07:00</th>
+<td>6.3%</td>
+</tr>
+<tr data-at="1793779200000"><th scope="row">Nov 4 08:00</th>
+<td>6.6%</td>
+</tr>
+<tr data-at="1793782800000"><th scope="row">Nov 4 09:00</th>
+<td>2.3%</td>
+</tr>
+<tr data-at="1793786400000"><th scope="row">Nov 4 10:00</th>
+<td>1.1%</td>
+</tr>
+<tr data-at="1793790000000"><th scope="row">Nov 4 11:00</th>
+<td>5.2%</td>
+</tr>
+<tr data-at="1793793600000"><th scope="row">Nov 4 12:00</th>
+<td>0.5%</td>
+</tr>
+<tr data-at="1793797200000"><th scope="row">Nov 4 13:00</th>
+<td>0.3%</td>
+</tr>
+<tr data-at="1793800800000"><th scope="row">Nov 4 14:00</th>
+<td>1.8%</td>
+</tr>
+<tr data-at="1793804400000"><th scope="row">Nov 4 15:00</th>
+<td>4%</td>
+</tr>
+<tr data-at="1793808000000"><th scope="row">Nov 4 16:00</th>
+<td>3%</td>
+</tr>
+<tr data-at="1793811600000"><th scope="row">Nov 4 17:00</th>
+<td>7.2%</td>
+</tr>
+<tr data-at="1793815200000"><th scope="row">Nov 4 18:00</th>
+<td>2.7%</td>
+</tr>
+<tr data-at="1793818800000"><th scope="row">Nov 4 19:00</th>
+<td>37.4%</td>
+</tr>
+<tr data-at="1793822400000"><th scope="row">Nov 4 20:00</th>
+<td>3.8%</td>
+</tr>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>3.1%</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>3.5%</td>
+</tr>
+</tbody></table></div></details>
+</div><div class="table-scroll flush-table"><table class="data-table compact" aria-label="Disk activity"><thead><tr><th scope="col">Device</th><th scope="col">Read</th><th scope="col">Write</th><th scope="col">IOPS read / write</th><th scope="col">Busy</th><th scope="col">Trend</th></tr></thead><tbody><tr><td><span class="device-name">259:0</span><span class="cell-note">259:0</span></td><td>1.5 MiB/s</td><td>12.3 MiB/s</td><td>100.8 <span class="cell-note">/ 169.4</span></td><td><div class="cpu-cell"><span class="metric-value-small">3.5%</span><svg class="meter" height="6" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="meter-track" x="0" y="0" width="100" height="6" rx="3"></rect><rect class="meter-fill" x="0" y="0" width="3.54" height="6" rx="3"></rect></svg></div></td><td><svg class="sparkline" viewBox="0 0 160 40" role="img" aria-label="259:0 busy time" preserveAspectRatio="none"><path class="spark-area" d="M0.00,40.00 L0.00,25.93 L2.13,26.26 L4.27,23.68 L6.40,24.43 L8.53,20.85 L10.67,22.11 L12.80,27.77 L14.93,12.73 L17.07,17.72 L19.20,16.19 L21.33,22.79 L23.47,29.71 L25.60,33.48 L27.73,32.53 L29.87,33.28 L32.00,34.82 L34.13,35.26 L36.27,34.46 L38.40,28.49 L40.53,22.38 L42.67,23.47 L44.80,6.00 L46.93,27.68 L49.07,20.49 L51.20,28.91 L53.33,32.05 L55.47,30.25 L57.60,34.51 L59.73,35.32 L61.87,35.09 L64.00,34.78 L66.13,34.68 L68.27,32.75 L70.40,33.34 L72.53,29.49 L74.67,34.06 L76.80,35.93 L78.93,35.91 L81.07,36.00 L83.20,36.00 L85.33,35.99 L87.47,32.75 L89.60,30.76 L91.73,31.03 L93.87,32.48 L96.00,34.84 L98.13,34.81 L100.27,34.09 L102.40,33.57 L104.53,34.81 L106.67,34.46 L108.80,34.11 L110.93,34.53 L113.07,34.72 L115.20,33.64 L117.33,34.37 L119.47,35.04 L121.60,34.77 L123.73,34.31 L125.87,34.09 L128.00,31.48 L130.13,31.25 L132.27,34.38 L134.40,35.25 L136.53,32.30 L138.67,35.66 L140.80,35.78 L142.93,34.76 L145.07,33.13 L147.20,33.86 L149.33,30.87 L151.47,34.06 L153.60,9.08 L155.73,33.31 L157.87,33.80 L160.00,33.47 L160.00,40.00 Z"></path><path class="spark-line" d="M0.00,25.93 L2.13,26.26 L4.27,23.68 L6.40,24.43 L8.53,20.85 L10.67,22.11 L12.80,27.77 L14.93,12.73 L17.07,17.72 L19.20,16.19 L21.33,22.79 L23.47,29.71 L25.60,33.48 L27.73,32.53 L29.87,33.28 L32.00,34.82 L34.13,35.26 L36.27,34.46 L38.40,28.49 L40.53,22.38 L42.67,23.47 L44.80,6.00 L46.93,27.68 L49.07,20.49 L51.20,28.91 L53.33,32.05 L55.47,30.25 L57.60,34.51 L59.73,35.32 L61.87,35.09 L64.00,34.78 L66.13,34.68 L68.27,32.75 L70.40,33.34 L72.53,29.49 L74.67,34.06 L76.80,35.93 L78.93,35.91 L81.07,36.00 L83.20,36.00 L85.33,35.99 L87.47,32.75 L89.60,30.76 L91.73,31.03 L93.87,32.48 L96.00,34.84 L98.13,34.81 L100.27,34.09 L102.40,33.57 L104.53,34.81 L106.67,34.46 L108.80,34.11 L110.93,34.53 L113.07,34.72 L115.20,33.64 L117.33,34.37 L119.47,35.04 L121.60,34.77 L123.73,34.31 L125.87,34.09 L128.00,31.48 L130.13,31.25 L132.27,34.38 L134.40,35.25 L136.53,32.30 L138.67,35.66 L140.80,35.78 L142.93,34.76 L145.07,33.13 L147.20,33.86 L149.33,30.87 L151.47,34.06 L153.60,9.08 L155.73,33.31 L157.87,33.80 L160.00,33.47"></path><circle class="spark-dot" cx="160.00" cy="33.47" r="2.2"></circle></svg></td></tr></tbody></table></div></div></section></section>
+<p class="host-foot"><span id="gpu">GPU utilization is not reported by this host.</span><span id="pressure">Pressure stalls are not reported by this host's kernel.</span><span>Block latency is not reported: this agent runs without the optional eBPF probe.</span></p>
+</main>
+</body>
+</html>

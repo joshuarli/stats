@@ -442,6 +442,40 @@ export pure render_sparkline(spec: SparkSpec) -> Str {
   for track in spec.tracks {
     if track.values.len() > count { count = track.values.len() }
   }
+  if count <= 80 { return render_sparkline_core(spec) }
+  let stride = (count + 79) / 80
+  var sampled_tracks: List[SparkTrack] = []
+  for track in spec.tracks {
+    var out: List[Float?] = []
+    var start = 0
+    let length = track.values.len()
+    while start < length {
+      let end = if start + stride > length { length } else { start + stride }
+      out += [bucket_extreme(track.values, start, end)]
+      start = end
+    }
+    sampled_tracks += [SparkTrack(values: out, class: track.class, mirror: track.mirror)]
+  }
+  var sampled_times: List[Int]? = spec.times
+  if spec.times != null {
+    let ts = spec.times ?? []
+    var times_out: List[Int] = []
+    var start = 0
+    while start < ts.len() {
+      let end = if start + stride > ts.len() { ts.len() } else { start + stride }
+      times_out += [ts[end - 1]]
+      start = end
+    }
+    sampled_times = times_out
+  }
+  render_sparkline_core(SparkSpec(label: spec.label, tracks: sampled_tracks, times: sampled_times, window: spec.window, zero_based: spec.zero_based, low: spec.low, high: spec.high, limits: spec.limits, health: spec.health, extra_class: spec.extra_class))
+}
+
+pure render_sparkline_core(spec: SparkSpec) -> Str {
+  var count = 0
+  for track in spec.tracks {
+    if track.values.len() > count { count = track.values.len() }
+  }
   let extra = if spec.extra_class == "" { "" } else { " " + spec.extra_class }
   let health_class = if spec.health == null or spec.health == "ok" { "" } else { " health-" + (spec.health ?? "ok") }
   let aria = html.escape(spec.label)
