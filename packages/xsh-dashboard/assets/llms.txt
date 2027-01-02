@@ -1,0 +1,12 @@
+# Stats dashboard
+
+This site is a read-only telemetry dashboard rendered as HTML, CSS and inline SVG by XSH.
+Pages:
+
+- `/` lists provisioned hosts with CPU, GPU, memory, disk and network trends.
+- `/host/<id>` shows one host's summary, charts, facts and cgroup services.
+- `/services` lists registered services with health, work and deployments.
+- `/service/<name>` has Overview, Resources, Deployments, Errors and Signals sections.
+
+Query parameters: `range=1h|6h|24h|7d|30d`, `from`/`to` epoch milliseconds for zoom,
+`section=overview|resources|deploys|errors|signals`, and list sorting with `sort` and `dir`.

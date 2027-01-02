@@ -1,0 +1,265 @@
+{
+  "numbers": [
+    {
+      "value": 0,
+      "percent": "0%",
+      "bytes": "0 B",
+      "rate": "0 B/s",
+      "count": "0",
+      "watts": "0 W",
+      "microseconds": "0 µs",
+      "milliseconds": "0 ms"
+    },
+    {
+      "value": 0.04,
+      "percent": "0%",
+      "bytes": "0 B",
+      "rate": "0 B/s",
+      "count": "0",
+      "watts": "0 W",
+      "microseconds": "0 µs",
+      "milliseconds": "0 ms"
+    },
+    {
+      "value": 0.05,
+      "percent": "0.1%",
+      "bytes": "0.1 B",
+      "rate": "0.1 B/s",
+      "count": "0.1",
+      "watts": "0.1 W",
+      "microseconds": "0.1 µs",
+      "milliseconds": "0.1 ms"
+    },
+    {
+      "value": 0.15,
+      "percent": "0.2%",
+      "bytes": "0.2 B",
+      "rate": "0.2 B/s",
+      "count": "0.2",
+      "watts": "0.2 W",
+      "microseconds": "0.2 µs",
+      "milliseconds": "0.2 ms"
+    },
+    {
+      "value": 2.6,
+      "percent": "2.6%",
+      "bytes": "2.6 B",
+      "rate": "2.6 B/s",
+      "count": "2.6",
+      "watts": "2.6 W",
+      "microseconds": "2.6 µs",
+      "milliseconds": "2.6 ms"
+    },
+    {
+      "value": 999.95,
+      "percent": "1,000%",
+      "bytes": "1,000 B",
+      "rate": "1,000 B/s",
+      "count": "1,000",
+      "watts": "1,000 W",
+      "microseconds": "1,000 µs",
+      "milliseconds": "1,000 ms"
+    },
+    {
+      "value": 1234.56,
+      "percent": "1,234.6%",
+      "bytes": "1.2 KiB",
+      "rate": "1.2 KiB/s",
+      "count": "1,234.6",
+      "watts": "1,234.6 W",
+      "microseconds": "1.2 ms",
+      "milliseconds": "1,234.6 ms"
+    },
+    {
+      "value": -12.34,
+      "percent": "-12.3%",
+      "bytes": "-12.3 B",
+      "rate": "-12.3 B/s",
+      "count": "-12.3",
+      "watts": "-12.3 W",
+      "microseconds": "-12.3 µs",
+      "milliseconds": "-12.3 ms"
+    },
+    {
+      "value": 1000000,
+      "percent": "1,000,000%",
+      "bytes": "976.6 KiB",
+      "rate": "976.6 KiB/s",
+      "count": "1,000,000",
+      "watts": "1,000,000 W",
+      "microseconds": "1 s",
+      "milliseconds": "1,000,000 ms"
+    },
+    {
+      "value": 31477579776,
+      "percent": "31,477,579,776%",
+      "bytes": "29.3 GiB",
+      "rate": "29.3 GiB/s",
+      "count": "31,477,579,776",
+      "watts": "31,477,579,776 W",
+      "microseconds": "31,477.6 s",
+      "milliseconds": "31,477,579,776 ms"
+    }
+  ],
+  "elapsed": [
+    {
+      "value": 0,
+      "text": "0 ms"
+    },
+    {
+      "value": 40,
+      "text": "40 ms"
+    },
+    {
+      "value": 999,
+      "text": "999 ms"
+    },
+    {
+      "value": 1000,
+      "text": "1.0 s"
+    },
+    {
+      "value": 4000,
+      "text": "4.0 s"
+    },
+    {
+      "value": 9999,
+      "text": "10.0 s"
+    },
+    {
+      "value": 10000,
+      "text": "10 s"
+    },
+    {
+      "value": 59999,
+      "text": "60 s"
+    },
+    {
+      "value": 60000,
+      "text": "1m 0s"
+    },
+    {
+      "value": 61000,
+      "text": "1m 1s"
+    },
+    {
+      "value": 3600000,
+      "text": "1.0 h"
+    },
+    {
+      "value": 5400000,
+      "text": "1.5 h"
+    }
+  ],
+  "ages": [
+    {
+      "delta": 0,
+      "text": "just now"
+    },
+    {
+      "delta": 4999,
+      "text": "5s ago"
+    },
+    {
+      "delta": 5000,
+      "text": "5s ago"
+    },
+    {
+      "delta": 59999,
+      "text": "1m ago"
+    },
+    {
+      "delta": 60000,
+      "text": "1m ago"
+    },
+    {
+      "delta": 3599999,
+      "text": "1h ago"
+    },
+    {
+      "delta": 3600000,
+      "text": "1h ago"
+    },
+    {
+      "delta": 86399000,
+      "text": "23h ago"
+    },
+    {
+      "delta": 86400000,
+      "text": "1d ago"
+    },
+    {
+      "delta": 172800000,
+      "text": "2d ago"
+    }
+  ],
+  "dates": [
+    {
+      "label": "dateTime",
+      "text": "Nov 4, 22:45:52"
+    },
+    {
+      "label": "clock",
+      "text": "10:45:52 PM"
+    },
+    {
+      "label": "axis-1h",
+      "text": "22:45"
+    },
+    {
+      "label": "axis-24h",
+      "text": "22:45"
+    },
+    {
+      "label": "axis-7d",
+      "text": "Nov 4 22:45"
+    }
+  ],
+  "duration": [
+    {
+      "value": 0,
+      "text": "under 1 min"
+    },
+    {
+      "value": 30000,
+      "text": "1 min"
+    },
+    {
+      "value": 60000,
+      "text": "1 min"
+    },
+    {
+      "value": 120000,
+      "text": "2 min"
+    },
+    {
+      "value": 3600000,
+      "text": "1 h"
+    },
+    {
+      "value": 7200000,
+      "text": "2 h"
+    },
+    {
+      "value": 172800000,
+      "text": "2 d"
+    }
+  ],
+  "percentUsed": [
+    {
+      "total": 100,
+      "available": 40,
+      "value": 60
+    },
+    {
+      "total": 100,
+      "available": -10,
+      "value": 100
+    },
+    {
+      "total": 0,
+      "available": 0,
+      "value": null
+    }
+  ]
+}

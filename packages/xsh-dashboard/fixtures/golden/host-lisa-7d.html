@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lisa · Stats</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<header class="topbar"><div class="topbar-start"><nav class="primary-nav" aria-label="Primary"><a href="/?range=7d" aria-current=" page">Hosts</a><a href="/services?range=7d" aria-current="false">Services</a></nav></div><div class="timebar"><div class="segmented" role="group" aria-label="Time range"><a class="segment" href="/host/h_d946caf774abe8e4d36428c8f43e40ff" aria-pressed="false">1h</a><a class="segment" href="/host/h_d946caf774abe8e4d36428c8f43e40ff?range=6h" aria-pressed="false">6h</a><a class="segment" href="/host/h_d946caf774abe8e4d36428c8f43e40ff?range=24h" aria-pressed="false">24h</a><a class="segment" href="/host/h_d946caf774abe8e4d36428c8f43e40ff?range=7d" aria-pressed="true">7d</a><a class="segment" href="/host/h_d946caf774abe8e4d36428c8f43e40ff?range=30d" aria-pressed="false">30d</a></div><div class="pan"><span class="icon-button is-disabled" aria-hidden="true"><svg class="icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><span class="icon-button is-disabled" aria-hidden="true"><svg class="icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span></div><output class="window" aria-label="Visible time window">Past 7 days</output><button class="btn live on" type="button" data-action="live" aria-pressed="true"><span class="live-dot" aria-hidden="true"></span>Live</button><button class="icon-button" type="button" data-action="refresh" aria-label="Refresh"><svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5V6h-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></button><button class="btn theme-toggle" type="button" data-action="theme" aria-label="Toggle color theme">Theme</button></div></header>
+<main class="content" id="main" data-target="/host/h_d946caf774abe8e4d36428c8f43e40ff?range=7d">
+<header class="page-header"><div class="page-title"><span class="os-logo os-logo-tile" title="Alpine Linux edge" role="img" aria-label="Alpine Linux edge logo"><svg width="17" height="17" viewBox="0 0 24 24" fill="#0D597F" aria-hidden="true"><path d="M5.998 1.607L0 12l5.998 10.393h12.004L24 12 18.002 1.607H5.998zM9.965 7.12L12.66 9.9l1.598 1.595.002-.002 2.41 2.363c-.2.14-.386.252-.563.344a3.756 3.756 0 01-.496.217 2.702 2.702 0 01-.425.111c-.131.023-.25.034-.358.034-.13 0-.242-.014-.338-.034a1.317 1.317 0 01-.24-.072.95.95 0 01-.2-.113l-1.062-1.092-3.039-3.041-1.1 1.053-3.07 3.072a.974.974 0 01-.2.111 1.274 1.274 0 01-.237.073c-.096.02-.209.033-.338.033-.108 0-.227-.009-.358-.031a2.7 2.7 0 01-.425-.114 3.748 3.748 0 01-.496-.217 5.228 5.228 0 01-.563-.343l6.803-6.727zm4.72.785l4.579 4.598 1.382 1.353a5.24 5.24 0 01-.564.344 3.73 3.73 0 01-.494.217 2.697 2.697 0 01-.426.111c-.13.023-.251.034-.36.034-.129 0-.241-.014-.337-.034a1.285 1.285 0 01-.385-.146c-.033-.02-.05-.036-.053-.04l-1.232-1.218-2.111-2.111-.334.334L12.79 9.8l1.896-1.897zm-5.966 4.12v2.529a2.128 2.128 0 01-.356-.035 2.765 2.765 0 01-.422-.116 3.708 3.708 0 01-.488-.214 5.217 5.217 0 01-.555-.34l1.82-1.825Z"></path></svg></span><h1>lisa</h1></div><div class="page-extra"><span class="badge badge-ok"><span class="badge-dot" aria-hidden="true"></span>online</span><details class="info"><summary class="info-button" aria-label="About Host information"><svg class="icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"></circle><line x1="8" y1="7" x2="8" y2="11" stroke="currentColor" stroke-width="1.4"></line><circle cx="8" cy="4.8" r="0.9" fill="currentColor"></circle></svg></summary><div class="info-panel"><h3>Host information</h3><div class="info-body"><dl class="fact-list"><dt>CPU</dt><dd>AMD Ryzen 5 PRO 2400GE w/ Radeon Vega Graphics<span>4 cores · 8 threads · 1 socket · up to 3.80 GHz</span></dd><dt>Memory</dt><dd>29.3 GiB</dd><dt>OS</dt><dd><span class="system-os"><span class="os-logo" title="Alpine Linux edge" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="#0D597F" aria-hidden="true"><path d="M5.998 1.607L0 12l5.998 10.393h12.004L24 12 18.002 1.607H5.998zM9.965 7.12L12.66 9.9l1.598 1.595.002-.002 2.41 2.363c-.2.14-.386.252-.563.344a3.756 3.756 0 01-.496.217 2.702 2.702 0 01-.425.111c-.131.023-.25.034-.358.034-.13 0-.242-.014-.338-.034a1.317 1.317 0 01-.24-.072.95.95 0 01-.2-.113l-1.062-1.092-3.039-3.041-1.1 1.053-3.07 3.072a.974.974 0 01-.2.111 1.274 1.274 0 01-.237.073c-.096.02-.209.033-.338.033-.108 0-.227-.009-.358-.031a2.7 2.7 0 01-.425-.114 3.748 3.748 0 01-.496-.217 5.228 5.228 0 01-.563-.343l6.803-6.727zm4.72.785l4.579 4.598 1.382 1.353a5.24 5.24 0 01-.564.344 3.73 3.73 0 01-.494.217 2.697 2.697 0 01-.426.111c-.13.023-.251.034-.36.034-.129 0-.241-.014-.337-.034a1.285 1.285 0 01-.385-.146c-.033-.02-.05-.036-.053-.04l-1.232-1.218-2.111-2.111-.334.334L12.79 9.8l1.896-1.897zm-5.966 4.12v2.529a2.128 2.128 0 01-.356-.035 2.765 2.765 0 01-.422-.116 3.708 3.708 0 01-.488-.214 5.217 5.217 0 01-.555-.34l1.82-1.825Z"></path></svg></span>Alpine Linux edge</span><span>kernel 7.3.1-0-stable · x86_64</span></dd><dt>Hostname</dt><dd>lisa<span>agent 0.1.0</span></dd></dl></div></div></details></div></header>
+<section class="status-strip dense compact cols-8" aria-label="Host summary"><a class="strip-cell" href="#cpu" aria-label="CPU: 0%. OK. Jump to chart."><span class="tile-label"><span>CPU</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">0<span class="tile-unit">%</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 70% · critical at 90%</title><rect class="gauge-zone gauge-elevated" x="62.22" y="0" width="17.78" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="0.04" y1="0" x2="0.04" y2="6"></line></svg><span class="tile-detail">peak 0.1%</span></a><a class="strip-cell" href="#memory" aria-label="Memory: 2.4%. OK. Jump to chart."><span class="tile-label"><span>Memory</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">2.4<span class="tile-unit">%</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 85% · critical at 95%</title><rect class="gauge-zone gauge-elevated" x="71.58" y="0" width="8.42" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="2.04" y1="0" x2="2.04" y2="6"></line></svg><span class="tile-detail">peak 2.4%</span></a><a class="strip-cell" href="#load" aria-label="Load 1m: 0. OK. Jump to chart."><span class="tile-label"><span>Load 1m</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">0</span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 8 · critical at 16</title><rect class="gauge-zone gauge-elevated" x="40.00" y="0" width="40.00" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="0.10" y1="0" x2="0.10" y2="6"></line></svg><span class="tile-detail">peak 0.1</span></a><a class="strip-cell" href="#memory" aria-label="Swap paging: 0 B/s. OK. Jump to chart."><span class="tile-label"><span>Swap paging</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">0<span class="tile-unit"> B/s</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 1 MiB/s · critical at 16 MiB/s</title><rect class="gauge-zone gauge-elevated" x="5.00" y="0" width="75.00" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="0.00" y1="0" x2="0.00" y2="6"></line></svg><span class="tile-detail">steady</span></a><a class="strip-cell" href="#disk" aria-label="Disk busy: 0.6%. OK. Jump to chart."><span class="tile-label"><span>Disk busy</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">0.6<span class="tile-unit">%</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 70% · critical at 95%</title><rect class="gauge-zone gauge-elevated" x="58.95" y="0" width="21.05" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="0.49" y1="0" x2="0.49" y2="6"></line></svg><span class="tile-detail">peak 11.2%</span></a><a class="strip-cell" href="#filesystems" aria-label="Filesystem: 5.9%. OK. Jump to chart."><span class="tile-label"><span>Filesystem</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">5.9<span class="tile-unit">%</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 80% · critical at 90%</title><rect class="gauge-zone gauge-elevated" x="71.11" y="0" width="8.89" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="5.20" y1="0" x2="5.20" y2="6"></line></svg><span class="tile-detail">peak 5.9%</span></a><a class="strip-cell" href="#network" aria-label="Net faults: 0/s. OK. Jump to chart."><span class="tile-label"><span>Net faults</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">0<span class="tile-unit">/s</span></span><svg class="gauge" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><title>elevated at 1/s · critical at 10/s</title><rect class="gauge-zone gauge-elevated" x="8.00" y="0" width="72.00" height="6"></rect><rect class="gauge-zone gauge-critical" x="80.00" y="0" width="20.00" height="6"></rect><line class="gauge-mark" x1="0.00" y1="0" x2="0.00" y2="6"></line></svg><span class="tile-detail">steady</span></a><div class="strip-cell strip-absent"><span class="tile-label">Not reported</span><span class="strip-absent-links"><a class="link" href="#gpu">GPU</a><a class="link" href="#pressure">Pressure</a></span></div></section>
+<div class="notice notice-warn" role="status">Some buckets are partial; gaps are not interpolated.</div>
+<section class="charts host host-rows" aria-label="Charts"><section class="widget" id="cpu"><div class="widget-head"><h2>CPU</h2></div><div class="widget-body "><div class="chart" data-chart="CPU" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="CPU; latest total 0%">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0%</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">50%</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">100%</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<line class="chart-limit limit-critical" x1="64.00" y1="22.80" x2="628.00" y2="22.80"></line>
+<text class="chart-limit-label limit-critical" x="624.00" y="18.80" text-anchor="end">90%</text>
+<line class="chart-limit limit-elevated" x1="64.00" y1="48.40" x2="628.00" y2="48.40"></line>
+<text class="chart-limit-label limit-elevated" x="624.00" y="44.40" text-anchor="end">70%</text>
+<path class="chart-area viz-blue" d="M622.08,148.00 L622.08,137.91 L625.44,137.95 L625.44,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M622.08,137.91 L625.44,137.95"></path>
+<path class="chart-line viz-aqua" d="M622.08,137.97 L625.44,137.98"></path>
+<path class="chart-line viz-violet" d="M622.08,137.94 L625.44,137.96"></path>
+<path class="chart-line viz-magenta" d="M622.08,137.30 L625.44,137.96"></path>
+<path class="chart-line viz-ghost" d="M622.08,138.00 L625.44,138.00"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>total</span><b>0%</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>user</span><b>0%</b></span>
+<span class="inline-key"><span class="legend-swatch viz-violet"></span><span>system</span><b>0%</b></span>
+<span class="inline-key"><span class="legend-swatch viz-magenta"></span><span>iowait</span><b>0%</b></span>
+<span class="inline-key"><span class="legend-swatch viz-ghost"></span><span>steal</span><b>0%</b></span>
+</div>
+<table class="chart-stats" aria-label="CPU series statistics">
+<thead><tr><th scope="col"><span class="sr-only">Series</span></th><th scope="col">Series</th><th scope="col">Min</th><th scope="col">Avg</th><th scope="col">Max</th><th scope="col">Last</th></tr></thead><tbody>
+<tr><td><span class="legend-swatch viz-blue"></span></td><td>total</td><td>0%</td><td>0.1%</td><td>0.1%</td><td>0%</td></tr>
+<tr><td><span class="legend-swatch viz-aqua"></span></td><td>user</td><td>0%</td><td>0%</td><td>0%</td><td>0%</td></tr>
+<tr><td><span class="legend-swatch viz-violet"></span></td><td>system</td><td>0%</td><td>0%</td><td>0%</td><td>0%</td></tr>
+<tr><td><span class="legend-swatch viz-magenta"></span></td><td>iowait</td><td>0%</td><td>0.3%</td><td>0.5%</td><td>0%</td></tr>
+<tr><td><span class="legend-swatch viz-ghost"></span></td><td>steal</td><td>0%</td><td>0%</td><td>0%</td><td>0%</td></tr>
+</tbody></table>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="CPU data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">total</th>
+<th scope="col">user</th>
+<th scope="col">system</th>
+<th scope="col">iowait</th>
+<th scope="col">steal</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>0.1%</td>
+<td>0%</td>
+<td>0%</td>
+<td>0.5%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>0%</td>
+<td>0%</td>
+<td>0%</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+</tbody></table></div></details>
+</div></div></section><section class="widget" id="load"><div class="widget-head"><h2>Load</h2></div><div class="widget-body "><div class="chart" data-chart="Load" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Load; latest 1 min 0">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0.1</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">0.1</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<path class="chart-area viz-ramp-5" d="M622.08,148.00 L622.08,18.09 L625.44,119.17 L625.44,148.00 Z"></path>
+<path class="chart-line viz-ramp-5" d="M622.08,18.09 L625.44,119.17"></path>
+<path class="chart-line viz-ramp-3" d="M622.08,21.06 L625.44,116.20"></path>
+<path class="chart-line viz-ramp-1" d="M622.08,47.82 L625.44,114.22"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-ramp-5"></span><span>1 min</span><b>0</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-ramp-3"></span><span>5 min</span><b>0</b></span>
+<span class="inline-key"><span class="legend-swatch viz-ramp-1"></span><span>15 min</span><b>0</b></span>
+</div>
+<table class="chart-stats" aria-label="Load series statistics">
+<thead><tr><th scope="col"><span class="sr-only">Series</span></th><th scope="col">Series</th><th scope="col">Min</th><th scope="col">Avg</th><th scope="col">Max</th><th scope="col">Last</th></tr></thead><tbody>
+<tr><td><span class="legend-swatch viz-ramp-5"></span></td><td>1 min</td><td>0</td><td>0.1</td><td>0.1</td><td>0</td></tr>
+<tr><td><span class="legend-swatch viz-ramp-3"></span></td><td>5 min</td><td>0</td><td>0.1</td><td>0.1</td><td>0</td></tr>
+<tr><td><span class="legend-swatch viz-ramp-1"></span></td><td>15 min</td><td>0</td><td>0.1</td><td>0.1</td><td>0</td></tr>
+</tbody></table>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Load data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">1 min</th>
+<th scope="col">5 min</th>
+<th scope="col">15 min</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>0.1</td>
+<td>0.1</td>
+<td>0.1</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+</tbody></table></div></details>
+</div></div></section><section class="widget" id="memory"><div class="widget-head"><h2>Memory</h2></div><div class="widget-body "><div class="chart" data-chart="Memory in use" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Memory in use; latest RAM used 726.7 MiB">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0 B</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">14.7 GiB</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">29.3 GiB</text>
+<line class="chart-limit limit-critical" x1="64.00" y1="16.40" x2="628.00" y2="16.40"></line>
+<text class="chart-limit-label limit-critical" x="624.00" y="12.40" text-anchor="end">27.8 GiB</text>
+<line class="chart-limit limit-elevated" x1="64.00" y1="29.20" x2="628.00" y2="29.20"></line>
+<text class="chart-limit-label limit-elevated" x="624.00" y="25.20" text-anchor="end">24.9 GiB</text>
+<path class="chart-area viz-blue" d="M622.08,148.00 L622.08,134.87 L625.44,134.90 L625.44,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M622.08,134.87 L625.44,134.90"></path>
+<path class="chart-line viz-violet" d="M622.08,138.00 L625.44,138.00"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>RAM used</span><b>726.7 MiB</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-violet"></span><span>swap used</span><b>0 B</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Memory in use data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">RAM used</th>
+<th scope="col">swap used</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>733.2 MiB</td>
+<td>0 B</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>726.7 MiB</td>
+<td>0 B</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Paging to and from swap</p><div class="chart" data-chart="Swap activity" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Swap activity; latest swap in 0 B/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0 B/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0 B/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">0.1 B/s</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<path class="chart-area viz-blue" d="M622.08,148.00 L622.08,138.00 L625.44,138.00 L625.44,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M622.08,138.00 L625.44,138.00"></path>
+<path class="chart-line viz-aqua" d="M622.08,138.00 L625.44,138.00"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>swap in</span><b>0 B/s</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>swap out</span><b>0 B/s</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Swap activity data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">swap in</th>
+<th scope="col">swap out</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>0 B/s</td>
+<td>0 B/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>0 B/s</td>
+<td>0 B/s</td>
+</tr>
+</tbody></table></div></details>
+</div></div></section><section class="widget" id="filesystems"><div class="widget-head"><h2>Filesystems</h2></div><div class="widget-body "><div class="chart" data-chart="Filesystem usage" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Filesystem usage; latest / 5.9%">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0%</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">50%</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">100%</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<line class="chart-limit limit-critical" x1="64.00" y1="22.80" x2="628.00" y2="22.80"></line>
+<text class="chart-limit-label limit-critical" x="624.00" y="18.80" text-anchor="end">90%</text>
+<line class="chart-limit limit-elevated" x1="64.00" y1="35.60" x2="628.00" y2="35.60"></line>
+<text class="chart-limit-label limit-elevated" x="624.00" y="31.60" text-anchor="end">80%</text>
+<path class="chart-line viz-blue" d="M622.08,130.51 L625.44,130.51"></path>
+<path class="chart-line viz-aqua" d="M622.08,137.92 L625.44,137.92"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>/</span><b>5.9%</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>/boot/efi</span><b>0.1%</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Filesystem usage data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">/</th>
+<th scope="col">/boot/efi</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>5.9%</td>
+<td>0.1%</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>5.9%</td>
+<td>0.1%</td>
+</tr>
+</tbody></table></div></details>
+</div><div class="table-scroll flush-table"><table class="data-table compact" aria-label="Filesystem capacity"><thead><tr><th scope="col"></th><th scope="col">Mount</th><th scope="col">Capacity</th></tr></thead><tbody><tr><td><span class="legend-swatch" aria-hidden="true"></span></td><td><span class="device-name">/</span></td><td><div class="capacity-with-state"><div class="capacity"><svg class="capacity-track" height="8" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="capacity-bg" x="0" y="0" width="100" height="8" rx="4"></rect><rect class="capacity-fill" x="0" y="0" width="5.85" height="8" rx="4"></rect></svg><div class="capacity-label"><strong>5.9%</strong><span title="436.8 GiB free of 464 GiB">436.8 GiB free</span></div></div></div></td></tr><tr><td><span class="legend-swatch" aria-hidden="true"></span></td><td><span class="device-name">/boot/efi</span></td><td><div class="capacity-with-state"><div class="capacity"><svg class="capacity-track" height="8" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="capacity-bg" x="0" y="0" width="100" height="8" rx="4"></rect><rect class="capacity-fill" x="0" y="0" width="0.06" height="8" rx="4"></rect></svg><div class="capacity-label"><strong>0.1%</strong><span title="510.7 MiB free of 511 MiB">510.7 MiB free</span></div></div></div></td></tr></tbody></table></div></div></section><section class="widget" id="network"><div class="widget-head"><h2>Network</h2></div><div class="widget-body "><div class="chart" data-chart="Network throughput" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Network throughput; latest receive 360.7 B/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">1,000 B/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0 B/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">1,000 B/s</text>
+<path class="chart-area viz-blue" d="M622.08,148.00 L622.08,38.82 L625.44,50.92 L625.44,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M622.08,38.82 L625.44,50.92"></path>
+<path class="chart-area viz-aqua" d="M622.08,74.00 L622.08,99.97 L625.44,89.12 L625.44,74.00 Z"></path>
+<path class="chart-line viz-aqua" d="M622.08,99.97 L625.44,89.12"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>receive</span><b>360.7 B/s</b></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>transmit</span><b>236.3 B/s</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Network throughput data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">receive</th>
+<th scope="col">transmit</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>549.6 B/s</td>
+<td>405.8 B/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>360.7 B/s</td>
+<td>236.3 B/s</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Packets per second</p><div class="chart" data-chart="Network packets" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Network packets; latest receive 1.7/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">5/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">5/s</text>
+<path class="chart-area viz-blue" d="M622.08,148.00 L622.08,39.02 L625.44,52.33 L625.44,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M622.08,39.02 L625.44,52.33"></path>
+<path class="chart-area viz-aqua" d="M622.08,74.00 L622.08,105.37 L625.44,92.02 L625.44,74.00 Z"></path>
+<path class="chart-line viz-aqua" d="M622.08,105.37 L625.44,92.02"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>receive</span><b>1.7/s</b></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>transmit</span><b>1.4/s</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Network packets data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">receive</th>
+<th scope="col">transmit</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>2.7/s</td>
+<td>2.5/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>1.7/s</td>
+<td>1.4/s</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Drops and errors per second</p><div class="chart" data-chart="Network drops and errors" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Network drops and errors; latest drops 0/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">0.1/s</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<path class="chart-line viz-serious" d="M622.08,138.00 L625.44,138.00"></path>
+<path class="chart-line viz-critical" d="M622.08,138.00 L625.44,138.00"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-serious"></span><span>drops</span><b>0/s</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-critical"></span><span>errors</span><b>0/s</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Network drops and errors data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">drops</th>
+<th scope="col">errors</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>0/s</td>
+<td>0/s</td>
+</tr>
+</tbody></table></div></details>
+</div><div class="flush-table"><div class="table-scroll"><table class="data-table compact" aria-label="Network activity"><thead><tr><th scope="col">Interface</th><th scope="col">In</th><th scope="col">Out</th><th scope="col">Drops</th><th scope="col">Errors</th><th scope="col">Trend</th></tr></thead><tbody><tr><td><span class="device-name">eth0</span></td><td>360.7 B/s</td><td>236.3 B/s</td><td>0/s</td><td>0/s</td><td><svg class="sparkline" viewBox="0 0 160 40" role="img" aria-label="eth0 receive rate" preserveAspectRatio="none"><path class="spark-area" d="M0.00,40.00 L0.00,6.00 L160.00,36.00 L160.00,40.00 Z"></path><path class="spark-line" d="M0.00,6.00 L160.00,36.00"></path><circle class="spark-dot" cx="160.00" cy="36.00" r="2.2"></circle></svg></td></tr></tbody></table></div></div></div></section><section class="widget" id="disk"><div class="widget-head"><h2>Disk</h2></div><div class="widget-body "><div class="chart" data-chart="Disk throughput" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Disk throughput; latest read 10.4 B/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">976.6 KiB/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0 B/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">976.6 KiB/s</text>
+<path class="chart-area viz-blue" d="M622.08,148.00 L622.08,73.83 L625.44,74.00 L625.44,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M622.08,73.83 L625.44,74.00"></path>
+<path class="chart-area viz-aqua" d="M622.08,74.00 L622.08,111.66 L625.44,75.77 L625.44,74.00 Z"></path>
+<path class="chart-line viz-aqua" d="M622.08,111.66 L625.44,75.77"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>read</span><b>10.4 B/s</b></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>write</span><b>27.1 KiB/s</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Disk throughput data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">read</th>
+<th scope="col">write</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>2.6 KiB/s</td>
+<td>574.7 KiB/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>10.4 B/s</td>
+<td>27.1 KiB/s</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Operations per second</p><div class="chart" data-chart="Disk operations" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Disk operations; latest reads 0/s">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">10/s</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">0/s</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">10/s</text>
+<path class="chart-area viz-blue" d="M622.08,148.00 L622.08,67.37 L625.44,74.00 L625.44,148.00 Z"></path>
+<path class="chart-line viz-blue" d="M622.08,67.37 L625.44,74.00"></path>
+<path class="chart-area viz-aqua" d="M622.08,74.00 L622.08,106.06 L625.44,75.57 L625.44,74.00 Z"></path>
+<path class="chart-line viz-aqua" d="M622.08,106.06 L625.44,75.57"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>reads</span><b>0/s</b></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>writes</span><b>0.2/s</b></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Disk operations data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">reads</th>
+<th scope="col">writes</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>1/s</td>
+<td>5/s</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>0/s</td>
+<td>0.2/s</td>
+</tr>
+</tbody></table></div></details>
+</div><p class="panel-label">Busy time per device</p><div class="chart" data-chart="Disk busy" data-from="1793227545000" data-to="1793832345000" data-min-zoom="7200000" data-width="640">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Disk busy; latest 259:0 0.6%">
+<svg class="chart-svg" viewBox="0 0 640 160" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<line class="chart-grid" x1="64.00" y1="10.00" x2="628.00" y2="10.00"></line>
+<line class="chart-grid" x1="64.00" y1="74.00" x2="628.00" y2="74.00"></line>
+<line class="chart-grid" x1="64.00" y1="148.00" x2="628.00" y2="148.00"></line>
+<text class="chart-y-label" x="58.00" y="141.00" text-anchor="end">0%</text>
+<text class="chart-y-label" x="58.00" y="77.00" text-anchor="end">6.1%</text>
+<text class="chart-y-label" x="58.00" y="13.00" text-anchor="end">12.1%</text>
+<text class="chart-x-label" x="64.00" y="162.00" text-anchor="middle">Oct 28 22:45</text>
+<text class="chart-x-label" x="205.00" y="162.00" text-anchor="middle">Oct 30 16:45</text>
+<text class="chart-x-label" x="346.00" y="162.00" text-anchor="middle">Nov 1 10:45</text>
+<text class="chart-x-label" x="487.00" y="162.00" text-anchor="middle">Nov 3 04:45</text>
+<text class="chart-x-label" x="628.00" y="162.00" text-anchor="middle">Nov 4 22:45</text>
+<path class="chart-line viz-blue" d="M622.08,19.48 L625.44,131.85"></path>
+<path class="chart-line viz-aqua" d="M622.08,138.00 L625.44,138.00"></path>
+<line class="chart-crosshair" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+<rect class="chart-zoom" x="64.00" y="10.00" width="0" height="128.00"></rect>
+<line class="chart-axis" x1="64.00" y1="10.00" x2="64.00" y2="148.00"></line>
+</svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>259:0</span><b>0.6%</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+<span class="inline-key"><span class="legend-swatch viz-aqua"></span><span>8:0</span><b>0%</b><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table aria-label="Disk busy data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">259:0</th>
+<th scope="col">8:0</th>
+</tr></thead><tbody>
+<tr data-at="1793826000000"><th scope="row">Nov 4 21:00</th>
+<td>11.2%</td>
+<td>0%</td>
+</tr>
+<tr data-at="1793829600000"><th scope="row">Nov 4 22:00</th>
+<td>0.6%</td>
+<td>0%</td>
+</tr>
+</tbody></table></div></details>
+</div><div class="table-scroll flush-table"><table class="data-table compact" aria-label="Disk activity"><thead><tr><th scope="col">Device</th><th scope="col">Read</th><th scope="col">Write</th><th scope="col">IOPS read / write</th><th scope="col">Busy</th><th scope="col">Trend</th></tr></thead><tbody><tr><td><span class="device-name">259:0</span><span class="cell-note">259:0</span></td><td>10.4 B/s</td><td>27.1 KiB/s</td><td>0 <span class="cell-note">/ 0.2</span></td><td><div class="cpu-cell"><span class="metric-value-small">0.6%</span><svg class="meter" height="6" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="meter-track" x="0" y="0" width="100" height="6" rx="3"></rect><rect class="meter-fill" x="0" y="0" width="0.58" height="6" rx="3"></rect></svg></div></td><td><svg class="sparkline" viewBox="0 0 160 40" role="img" aria-label="259:0 busy time" preserveAspectRatio="none"><path class="spark-area" d="M0.00,40.00 L0.00,6.00 L160.00,36.00 L160.00,40.00 Z"></path><path class="spark-line" d="M0.00,6.00 L160.00,36.00"></path><circle class="spark-dot" cx="160.00" cy="36.00" r="2.2"></circle></svg></td></tr><tr><td><span class="device-name">8:0</span><span class="cell-note">8:0</span></td><td>0 B/s</td><td>0 B/s</td><td>0 <span class="cell-note">/ 0</span></td><td><div class="cpu-cell"><span class="metric-value-small">0%</span><svg class="meter" height="6" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="meter-track" x="0" y="0" width="100" height="6" rx="3"></rect><rect class="meter-fill" x="0" y="0" width="0.00" height="6" rx="3"></rect></svg></div></td><td><svg class="sparkline" viewBox="0 0 160 40" role="img" aria-label="8:0 busy time" preserveAspectRatio="none"><path class="spark-area" d="M0.00,40.00 L0.00,36.00 L160.00,36.00 L160.00,40.00 Z"></path><path class="spark-line" d="M0.00,36.00 L160.00,36.00"></path><circle class="spark-dot" cx="160.00" cy="36.00" r="2.2"></circle></svg></td></tr></tbody></table></div></div></section></section>
+<p class="host-foot"><span id="gpu">GPU utilization is not reported by this host.</span><span id="pressure">Pressure stalls are not reported by this host's kernel.</span><span>Block latency is not reported: this agent runs without the optional eBPF probe.</span></p>
+</main>
+</body>
+</html>
