@@ -4,13 +4,26 @@ use observe_model
 ## Grouping algorithm version tag.
 export const GROUPING_VERSION = "observe.group.v1"
 
-const FRAME_WITH_FUNCTION = rx"^\s*at (?:async )?(.+?) \((.+):(\d+):(\d+)\)$"
-const FRAME_WITHOUT_FUNCTION = rx"^\s*at (?:async )?(.+):(\d+):(\d+)$"
+const FRAME_WITH_FUNCTION = rx"^[ \t\n\v\f\r\u{00a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]*at (?:async )?([^\n\r\u{2028}\u{2029}]+?) \(([^\n\r\u{2028}\u{2029}]+):(\d+):(\d+)\)$"
+const FRAME_WITHOUT_FUNCTION = rx"^[ \t\n\v\f\r\u{00a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]*at (?:async )?([^\n\r\u{2028}\u{2029}]+):(\d+):(\d+)$"
 const RUNTIME_FILE = rx"^(?:node:|cloudflare:|internal[/:]|native\b|<anonymous>$)"
 const AS_SUFFIX = rx" \[as [^\]]+\]$"
 const URL_TAIL = rx"[?#].*$"
 const LONG_HEX = rx"(?i)\b[0-9a-f]{8,}\b"
 const DIGITS = rx"\d+"
+const DIGITS_ONLY = rx"^[0-9]+$"
+const LEADING_ZEROES = rx"^0+"
+const INT64_MAX = 9223372036854775807
+
+pure parse_field_number(text: Str) -> Int? {
+  if !DIGITS_ONLY.matches(text) { return null }
+  let digits = LEADING_ZEROES.replace(text, with: "")
+  if digits == "" { return 0 }
+  match digits.parse_int_decimal() {
+    Ok(value) => value
+    Err(_) => INT64_MAX
+  }
+}
 
 ## Parses stack text into at most MAX_FRAMES_PER_ERROR normalized frames.
 export pure parse_stack(stack: Str) -> List[observe_model.StackFrame] {
@@ -20,11 +33,11 @@ export pure parse_stack(stack: Str) -> List[observe_model.StackFrame] {
     var frame: observe_model.StackFrame? = null
     if !named.is_empty() {
       let fn = normalize_function(named[1])
-      frame = observe_model.StackFrame(fn: fn, file: normalize_file(named[2]), line: named[3].parse_int_decimal() ?? 0, column: named[4].parse_int_decimal() ?? 0)
+      frame = observe_model.StackFrame(fn: fn, file: normalize_file(named[2]), line: parse_field_number(named[3]) ?? 0, column: parse_field_number(named[4]) ?? 0)
     } else {
       let bare = FRAME_WITHOUT_FUNCTION.captures(raw)
       if !bare.is_empty() {
-        frame = observe_model.StackFrame(fn: null, file: normalize_file(bare[1]), line: bare[2].parse_int_decimal() ?? 0, column: bare[3].parse_int_decimal() ?? 0)
+        frame = observe_model.StackFrame(fn: null, file: normalize_file(bare[1]), line: parse_field_number(bare[2]) ?? 0, column: parse_field_number(bare[3]) ?? 0)
       }
     }
     if let found = frame {
@@ -41,23 +54,25 @@ pure normalize_function(fn: Str) -> Str {
   AS_SUFFIX.replace(result, with: "")
 }
 
+pure last_index(text: Str, needle: Str) -> Int? {
+  var found: Int? = null
+  var cursor = 0
+  while cursor <= text.byte_len() {
+    if let at = text.find(needle, start: cursor) {
+      found = at
+      cursor = at + 1
+    } else { break }
+  }
+  found
+}
+
 ## Normalizes a source path to a stable file label.
 export pure normalize_file(file: Str) -> Str {
   var path = URL_TAIL.replace(file, with: "")
   if path.starts_with("file://") { path = path[7..] }
-  if let source = path.find("/src/") { return path[source + 1..] }
+  if let source = last_index(path, "/src/") { return path.byte_slice(source + 1) }
   if path.starts_with("src/") { return path }
-  if let slash = path.find("/") {
-    var last = slash
-    var cursor = slash + 1
-    while cursor <= path.count_chars() {
-      if let next = path.find("/", start: cursor) {
-        last = next
-        cursor = next + 1
-      } else { break }
-    }
-    return path[last + 1..]
-  }
+  if let slash = last_index(path, "/") { return path.byte_slice(slash + 1) }
   path
 }
 
@@ -87,9 +102,8 @@ export pure read_frames(text: Str) -> Result[List[observe_model.StackFrame], Err
   for row in text.split("\n") {
     let fields = row.split("\t")
     if fields.len() != 4 { return Err(observe_model.StoreError.Invalid("stored frame is malformed")) }
-    let line = fields[2].parse_int_decimal() ?? -1
-    let column = fields[3].parse_int_decimal() ?? -1
-    if line < 0 or column < 0 { return Err(observe_model.StoreError.Invalid("stored frame is malformed")) }
+    guard let line = parse_field_number(fields[2]) else { return Err(observe_model.StoreError.Invalid("stored frame is malformed")) }
+    guard let column = parse_field_number(fields[3]) else { return Err(observe_model.StoreError.Invalid("stored frame is malformed")) }
     let fn = if fields[0] == "?" { null } else { fields[0] }
     frames += [observe_model.StackFrame(fn:, file: fields[1], line:, column:)]
   }

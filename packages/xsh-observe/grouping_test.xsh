@@ -44,3 +44,41 @@ test grouping_key_depends_on_service_operation_and_code {
   let ok = observe_failures.receive_events("tansu", [test_support.make_event("ok-event", 1793966340000, outcome: "error")])
   assert ok[0].failure == null
 }
+
+test normalize_file_uses_last_src_segment {
+  assert observe_grouping.normalize_file("/usr/src/app/src/index.ts") == "src/index.ts"
+  let frames = observe_grouping.parse_stack("at foo (/usr/src/app/src/index.ts:1:2)")
+  assert frames.len() == 1 and frames[0].file == "src/index.ts"
+}
+
+test normalize_file_cuts_non_ascii_paths_by_bytes {
+  assert observe_grouping.normalize_file("/é/ü/ñ.ts") == "ñ.ts"
+  let frames = observe_grouping.parse_stack("at foo (/é/ü/ñ.ts:1:2)")
+  assert frames.len() == 1 and frames[0].file == "ñ.ts"
+  let sourced = observe_grouping.parse_stack("at foo (/é/src/ü.ts:3:4)")
+  assert sourced.len() == 1 and sourced[0].file == "src/ü.ts"
+}
+
+test frame_regex_matches_js_whitespace_and_line_terminators {
+  let bom = observe_grouping.parse_stack("\u{feff}at foo (src/a.ts:1:2)")
+  assert bom.len() == 1 and bom[0].fn == "foo" and bom[0].file == "src/a.ts"
+  let nbsp = observe_grouping.parse_stack("\u{00a0}at foo (src/a.ts:1:2)")
+  assert nbsp.len() == 1 and nbsp[0].fn == "foo"
+  assert observe_grouping.parse_stack("at foo (src/a\rb.ts:1:2)").is_empty()
+  assert observe_grouping.parse_stack("at foo (a\u{2028}b:1:2)").is_empty()
+  assert observe_grouping.parse_stack("at foo (a\u{2029}b:1:2)").is_empty()
+  assert observe_grouping.parse_stack("at a\u{2028}b:1:2").is_empty()
+  let tab = observe_grouping.parse_stack("at foo (a\tb:1:2)")
+  assert tab.len() == 1 and tab[0].fn == "foo"
+}
+
+test frame_line_numbers_parse_leading_zeros_and_overflow {
+  let frames = observe_grouping.parse_stack("at foo (src/a.ts:007:0009)")
+  assert frames.len() == 1 and frames[0].line == 7 and frames[0].column == 9
+  let wide = observe_grouping.parse_stack("at foo (src/a.ts:10000000000000000000:1)")
+  assert wide.len() == 1 and wide[0].line == 9223372036854775807
+  match observe_grouping.read_frames("foo\tsrc/a.ts\t10000000000000000000\t10000000000000000000") {
+    Ok(read) => assert read.len() == 1 and read[0].line == 9223372036854775807 and read[0].column == 9223372036854775807
+    Err(_) => assert false, "wide stored frame should be accepted"
+  }
+}

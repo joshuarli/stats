@@ -138,3 +138,45 @@ test log4_histogram_merge_and_percentiles {
   assert (observe_frames.histogram_percentile(merged2, 0.95)?) == 80
   assert (observe_frames.histogram_percentile({}, 0.5)?) == null
 }
+
+test diagnostics_keep_all_32_long_frames {
+  let long_fn = ("f".repeat(180))?
+  var frames: List[Str] = []
+  for index in range(32) { frames += [f"    at {long_fn}{index} (src/file.ts:1:2)"] }
+  let event = test_support.make_event("long-diag", 1793966340000, outcome: "error", error: observe_model.ExternalError(code: "db.timeout"), diagnostics: observe_model.ExternalDiagnostics(version: 1, name: "E", message: "", frames: frames))
+  let body = "{\"events\":[" + observe_codec.encode_event(event) + "]}"
+  let decoded = observe_codec.decode_batch(body, "tansu", 1793966400000)?
+  let diagnostics = decoded.events[0].diagnostics ?? observe_model.ExternalDiagnostics(version: 1, name: "", message: "", frames: [])
+  assert diagnostics.frames.len() == 32
+  for frame in diagnostics.frames { assert frame.byte_len() > 180 }
+}
+
+test surrogate_escapes_in_batch_replace_lone_and_keep_pairs {
+  let body = r"""{"events":[{"schemaVersion":1,"eventId":"surrogate-in","atMs":1793966340000,"operation":"note.save","outcome":"ok","durationMs":1,"work":{},"release":"r1","service":"tansu","diagnostics":{"version":1,"name":"E\ud800\ud83d\ude00\\ud800","message":"","frames":[]}}]}"""
+  let decoded = observe_codec.decode_batch(body, "tansu", 1793966400000)?
+  let diagnostics = decoded.events[0].diagnostics ?? observe_model.ExternalDiagnostics(version: 1, name: "", message: "", frames: [])
+  assert diagnostics.name == "E\u{fffd}\u{1f600}\\ud800"
+}
+
+test non_string_frame_past_32_is_rejected {
+  let frames: List[Any] = [f"    at f{index} (src/a.ts:1:2)" for index in range(32)]
+  let with_bad: List[Any] = frames + [123]
+  let diagnostics: Map[Any] = {version: 1, name: "E", message: "", frames: with_bad}
+  let event: Map[Any] = {schemaVersion: 1, eventId: "bad-frame", atMs: 1793966340000, operation: "note.save", outcome: "ok", durationMs: 1, work: {}, release: "r1", service: "tansu", diagnostics: diagnostics}
+  let body = json.encode({events: [event]})?
+  match observe_codec.decode_batch(body, "tansu", 1793966400000) {
+    Ok(_) => assert false, "non-string frame past 32 should be rejected"
+    Err(observe_model.DecodeError.Refused {code, ..}) => assert code == "invalid_event"
+    Err(_) => assert false, "unexpected error family"
+  }
+}
+
+test diagnostics_parse_leading_zero_and_wide_line_numbers {
+  let event = test_support.make_event("diag-lines", 1793966340000, outcome: "error", error: observe_model.ExternalError(code: "db.timeout"), diagnostics: observe_model.ExternalDiagnostics(version: 1, name: "E", message: "", frames: ["    at foo (src/a.ts:007:0009)", "    at bar (src/b.ts:10000000000000000000:1)"]))
+  let body = "{\"events\":[" + observe_codec.encode_event(event) + "]}"
+  let decoded = observe_codec.decode_batch(body, "tansu", 1793966400000)?
+  let diagnostics = decoded.events[0].diagnostics ?? observe_model.ExternalDiagnostics(version: 1, name: "", message: "", frames: [])
+  assert diagnostics.frames.len() == 2
+  assert "src/a.ts:7:9" in diagnostics.frames[0], diagnostics.frames[0]
+  assert "src/b.ts:9223372036854775807:1" in diagnostics.frames[1], diagnostics.frames[1]
+}

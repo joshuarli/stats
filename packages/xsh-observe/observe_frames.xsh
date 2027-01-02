@@ -70,7 +70,7 @@ export pure histogram_percentile(buckets: Map[Int], fraction: Float) -> Result[I
     let count = buckets.get(key) ?? 0
     if count > 0 { ordered += [[key.parse_int_decimal() ?? 0, count]] }
   }
-  ordered = sort_pairs(ordered)
+  ordered = ordered |> sort-by { |pair| pair[0] }
   var total = 0
   for pair in ordered { total += pair[1] }
   if total == 0 { return Ok(null) }
@@ -81,20 +81,6 @@ export pure histogram_percentile(buckets: Map[Int], fraction: Float) -> Result[I
     if seen >= target { return Ok(histogram_upper_bound(pair[0])?) }
   }
   Ok(histogram_upper_bound(ordered[ordered.len() - 1][0])?)
-}
-
-pure sort_pairs(pairs: List[List[Int]]) -> List[List[Int]] {
-  var remaining = pairs
-  var ordered: List[List[Int]] = []
-  while !remaining.is_empty() {
-    var least = 0
-    for index in range(remaining.len()) {
-      if remaining[index][0] < remaining[least][0] { least = index }
-    }
-    ordered += [remaining[least]]
-    remaining = remaining[0..least] + remaining[least + 1..]
-  }
-  ordered
 }
 
 pure overlap(frame: observe_model.FrameDigest, from_ms: Int, to_ms: Int) -> Bool {
@@ -192,26 +178,9 @@ pure inserted_frame(groups: List[ProducerGroup], producer: Str, record: observe_
   groups + [ProducerGroup(producer:, ordered: [record], relevant: false)]
 }
 
-pure sort_frames_by_sequence(records: List[observe_model.FrameDigestRecord]) -> List[observe_model.FrameDigestRecord] {
-  var remaining = records
-  var ordered: List[observe_model.FrameDigestRecord] = []
-  while !remaining.is_empty() {
-    var least = 0
-    for index in range(remaining.len()) {
-      if remaining[index].frame.sequence < remaining[least].frame.sequence { least = index }
-    }
-    ordered += [remaining[least]]
-    remaining = remaining[0..least] + remaining[least + 1..]
-  }
-  ordered
-}
-
 ## Evaluates frame coverage and operation totals for one read window.
 export pure evaluate_frame_side(frames: List[observe_model.FrameDigestRecord], events: List[observe_model.FrameEventEvidenceItem], bounds_from: Int, bounds_to: Int, read_from: Int, now_ms: Int) -> FrameSideEvaluation {
-  var overlapping: List[observe_model.FrameDigestRecord] = []
-  for record in frames {
-    if overlap(record.frame, bounds_from, bounds_to) { overlapping += [record] }
-  }
+  let overlapping: List[observe_model.FrameDigestRecord] = [record for record in frames if overlap(record.frame, bounds_from, bounds_to)]
   var groups: List[ProducerGroup] = []
   var producer_ids: List[Str] = []
   for record in frames {
@@ -229,23 +198,18 @@ export pure evaluate_frame_side(frames: List[observe_model.FrameDigestRecord], e
       frame_event_producers = append_unique(frame_event_producers, event.producerId ?? "")
     }
   }
-  var prepared_groups: List[ProducerGroup] = []
-  for entry in groups {
-    let ordered = sort_frames_by_sequence(entry.ordered)
-    let first = ordered[0].frame
-    let last = ordered[ordered.len() - 1].frame
-    var overlaps = false
-    for record in ordered {
-      if overlap(record.frame, bounds_from, bounds_to) { overlaps = true }
+  let prepared_groups: List[ProducerGroup] = collect {
+    for entry in groups {
+      let ordered = entry.ordered |> sort-by { |record| record.frame.sequence }
+      let first = ordered[0].frame
+      let last = ordered[ordered.len() - 1].frame
+      let overlaps = ordered |> any { |record| overlap(record.frame, bounds_from, bounds_to) }
+      let ended_before = last.final and last.toMs <= bounds_from
+      let relevant = overlaps or contains(frame_event_producers, entry.producer) or (first.fromMs < bounds_to and !ended_before)
+      yield ProducerGroup(producer: entry.producer, ordered:, relevant:)
     }
-    let ended_before = last.final and last.toMs <= bounds_from
-    let relevant = overlaps or contains(frame_event_producers, entry.producer) or (first.fromMs < bounds_to and !ended_before)
-    prepared_groups += [ProducerGroup(producer: entry.producer, ordered:, relevant:)]
   }
-  var relevant_groups: List[ProducerGroup] = []
-  for entry in prepared_groups {
-    if entry.relevant { relevant_groups += [entry] }
-  }
+  let relevant_groups: List[ProducerGroup] = [entry for entry in prepared_groups if entry.relevant]
   let frame_side = !overlapping.is_empty() or !frame_event_producers.is_empty() or !relevant_groups.is_empty()
   let empty_totals = {operations: 0, successes: 0, failures: 0, durationMsSum: 0, durationMsMax: 0}
   if !frame_side {
@@ -282,10 +246,7 @@ export pure evaluate_frame_side(frames: List[observe_model.FrameDigestRecord], e
       scan -= 1
       if ordered[scan].frame.toMs <= bounds_from { baseline_index = scan; break }
     }
-    var selected: List[observe_model.FrameDigestRecord] = []
-    for index in range(ordered.len()) {
-      if baseline_index != null and index == (baseline_index ?? -1) { selected += [ordered[index]] } else if overlap(ordered[index].frame, bounds_from, bounds_to) { selected += [ordered[index]] }
-    }
+    let selected: List[observe_model.FrameDigestRecord] = [ordered[index] for index in range(ordered.len()) if (baseline_index != null and index == (baseline_index ?? -1)) or overlap(ordered[index].frame, bounds_from, bounds_to)]
     let started_at = ordered[0].frame.producer.startedAtMs
     for record in ordered {
       if record.frame.producer.startedAtMs != started_at {
@@ -333,16 +294,14 @@ export pure evaluate_frame_side(frames: List[observe_model.FrameDigestRecord], e
       }
     }
   }
-  var intervals: List[Interval] = []
-  for record in overlapping {
-    let from = larger(record.frame.fromMs, bounds_from)
-    let to = smaller(record.frame.toMs, bounds_to)
-    if to > from {
-      intervals += [Interval(fromMs: from, toMs: to, key: observe_model.pad_number(from, 16) + observe_model.pad_number(to, 16))]
+  let intervals: List[Interval] = collect {
+    for record in overlapping {
+      let from = larger(record.frame.fromMs, bounds_from)
+      let to = smaller(record.frame.toMs, bounds_to)
+      yield Interval(fromMs: from, toMs: to, key: observe_model.pad_number(from, 16) + observe_model.pad_number(to, 16)) when to > from
     }
   }
-  var sorted_intervals: List[Interval] = []
-  for entry in intervals |> sort-by .key { sorted_intervals += [entry] }
+  let sorted_intervals = intervals |> sort-by .key
   var cursor = bounds_from
   for interval in sorted_intervals {
     if interval.toMs <= cursor { continue }
@@ -399,23 +358,19 @@ export pure evaluate_frame_side(frames: List[observe_model.FrameDigestRecord], e
   }
   let complete = gaps.is_empty() and !overflow
   let status = if legacy_events { "mixed" } else if overflow { "overflow" } else if complete { "complete" } else { "incomplete" }
-  var op_list: List[OpEntry] = []
-  for key in operations.keys() { op_list += [operations[key]] }
+  let op_list: List[OpEntry] = [operations[key] for key in operations.keys()]
   let overflow_totals = if overflow { observe_model.FrameOverflow(series: overflow_series, count: overflow_count, failed: overflow_failed) } else { null }
   FrameSideEvaluation(status:, frameSide: true, complete:, gaps:, overlappingFrames: overlapping.len(), containedFrames: contained_frames, lifetimes: relevant_groups.len(), overflow:, overflowTotals: overflow_totals, operations: op_list, totals: {operations: total_operations, successes: total_successes, failures: total_failures, durationMsSum: duration_sum, durationMsMax: duration_max}, firstAtMs: first_at, lastToMs: last_to)
 }
 
 ## Reduces a frame evaluation to the public coverage summary.
 export pure frame_coverage_summary(evaluation: FrameSideEvaluation) -> FrameCoverageSummary {
-  var summaries: List[SummaryEntry] = []
-  if evaluation.status != "overflow" {
+  let summaries: List[SummaryEntry] = collect {
     for operation in evaluation.operations {
-      let events = operation.successes + operation.failures
-      summaries += [SummaryEntry(key: observe_model.pad_number(observe_model.MAX_SAFE_INTEGER - events, 16) + operation.name, item: FrameOperationSummary(operation: operation.name, events:, failed: operation.failures, durationMsSum: operation.durationMsSum, durationMsMax: operation.durationMsMax, firstAtMs: operation.firstAtMs, lastAtMs: operation.lastToMs))]
+      yield SummaryEntry(key: observe_model.pad_number(observe_model.MAX_SAFE_INTEGER - (operation.successes + operation.failures), 16) + operation.name, item: FrameOperationSummary(operation: operation.name, events: operation.successes + operation.failures, failed: operation.failures, durationMsSum: operation.durationMsSum, durationMsMax: operation.durationMsMax, firstAtMs: operation.firstAtMs, lastAtMs: operation.lastToMs)) when evaluation.status != "overflow"
     }
   }
-  var operations: List[FrameOperationSummary] = []
-  for entry in summaries |> sort-by .key { operations += [entry.item] }
+  let operations: List[FrameOperationSummary] = [entry.item for entry in summaries |> sort-by .key]
   let totals = if evaluation.overlappingFrames == 0 or (!evaluation.complete and evaluation.totals.operations == 0 and evaluation.containedFrames == 0) {
     null
   } else {

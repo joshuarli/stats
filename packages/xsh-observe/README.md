@@ -24,5 +24,4 @@ The schema, indexes, triggers and canonical stored payloads match the Node relea
 
 - XSH `json.decode` rejects duplicate object keys; Node `JSON.parse` keeps the last one. The route reports `invalid_json` where Node may accept the document.
 - Integers outside signed 64-bit range fail XSH JSON decoding as `invalid_json`; Node keeps them as doubles and rejects them with field-specific codes.
-- Diagnose stack text slicing counts Unicode scalars; Node slices UTF-16 code units, so non-BMP diagnostics at the exact 128/512/4096 boundaries can differ.
 - Route response JSON keys are emitted sorted and integral floats are normalized to integer text to match JavaScript `JSON.stringify`; object member order is not preserved.

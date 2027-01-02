@@ -116,3 +116,23 @@ test workload_window_starts_after_newest_removed_event {
     assert result.groups.len() == 1 and result.groups[0].key == A and result.groups[0].events == 1
   }
 }
+
+test workload_groups_sort_ties_preserve_contract_order {
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let _ = db.execute("BEGIN")?
+    insert_event(db, 1, 30, outcome: "b", release: "r-old", host: B)?
+    insert_event(db, 2, 20, outcome: "b", release: "r-new", host: B)?
+    insert_event(db, 3, 10, outcome: "a", release: "r-old", host: A)?
+    insert_event(db, 4, 5, outcome: "a", release: "r-new", host: A)?
+    let _ = db.execute("COMMIT")?
+    let by_host = read(db, T0 - D, T0, "host", empty_filter())?
+    assert by_host.groups.len() == 2 and by_host.groups[0].key == A and by_host.groups[1].key == B
+    let by_release = read(db, T0 - D, T0, "release", empty_filter())?
+    assert by_release.groups.len() == 2 and by_release.groups[0].key == "r-new" and by_release.groups[1].key == "r-old"
+    let by_outcome = read(db, T0 - D, T0, "outcome", empty_filter())?
+    assert by_outcome.groups.len() == 2 and by_outcome.groups[0].key == "a" and by_outcome.groups[1].key == "b"
+    let totals = by_host.totals ?? observe_workloads.WorkloadMeasures(events: 0, ok: 0, outcomes: [], moreOutcomes: false, durations: by_host.groups[0].durations, firstAtMs: 0, lastAtMs: 0, lastReceivedAtMs: 0)
+    assert totals.outcomes.len() == 2 and totals.outcomes[0].outcome == "a" and totals.outcomes[1].outcome == "b"
+  }
+}
