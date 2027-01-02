@@ -3,7 +3,7 @@ import type { Sort } from "./components/sort";
 
 export const hostStatusFilters = ["online", "stale", "offline", "unknown", "no samples", "revoked"] as const;
 export type HostStatusFilter = (typeof hostStatusFilters)[number];
-export type HostSortKey = "size" | "name" | "cpu" | "memory" | "load" | "diskSpace" | "diskIO" | "network";
+export type HostSortKey = "size" | "name" | "cpu" | "gpu" | "memory" | "load" | "diskSpace" | "diskIO" | "network";
 export type ProjectSortKey = "none" | "name" | "requests" | "errors" | "cpu" | "cost" | "deploy" | "collector";
 
 export interface ListState {

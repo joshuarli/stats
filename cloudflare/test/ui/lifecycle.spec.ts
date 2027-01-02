@@ -753,7 +753,7 @@ test("fleet metric sort fetches each host history once per tick and once per man
 
   await page.goto("/#/");
   await expect(table).toContainText("charlie-node");
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   await settle();
   await expect(table.locator("tbody tr").first()).toContainText("bravo-node");
   expect(total()).toBe(3);
@@ -1078,7 +1078,7 @@ test("fleet metric sorting loads every matching host before ordering across page
   const table = page.getByRole("table", { name: "Fleet hosts" });
   await expect(table.locator("tbody tr")).toHaveCount(10);
   expect(seen.size).toBe(10);
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   try {
     await expect.poll(() => seen.size).toBe(12);
     await expect(page.getByRole("status").filter({ hasText: "Loading all matching hosts for sorting" })).toBeVisible();
@@ -1086,7 +1086,7 @@ test("fleet metric sorting loads every matching host before ordering across page
     await table.getByRole("columnheader", { name: "Host" }).getByRole("button").click();
     await expect(page.getByRole("status").filter({ hasText: "Loading all matching hosts for sorting" })).toHaveCount(0);
     await expect.poll(() => cancelled.size).toBeGreaterThan(0);
-    await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+    await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Loading all matching hosts for sorting" })).toBeVisible();
   } finally {
     offPage.release();
@@ -1139,7 +1139,7 @@ test("fleet metric sorting reports an off-page history failure @mobile", async (
   await page.goto("/#/");
   const table = page.getByRole("table", { name: "Fleet hosts" });
   await expect(table.locator("tbody tr")).toHaveCount(10);
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   try {
     await expect.poll(() => requested.size).toBe(2);
     failRequest.release();
@@ -1153,7 +1153,7 @@ test("fleet metric sorting reports an off-page history failure @mobile", async (
   failOffPage = false;
   await table.getByRole("columnheader", { name: "Host" }).getByRole("button").click();
   await expect(page.getByText("Could not sort all matching hosts", { exact: false })).toHaveCount(0);
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   await expect(table.locator("tbody tr").first()).toContainText("node-12");
   await expect(page.getByText("Could not sort all matching hosts", { exact: false })).toHaveCount(0);
 });
@@ -1288,7 +1288,7 @@ test("fleet metric sorting fetches system details only for visible hosts", async
   const table = page.getByRole("table", { name: "Fleet hosts" });
   await expect(table.locator("tbody tr")).toHaveCount(10);
   expect(systems.size).toBe(10);
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   await expect.poll(() => histories.size).toBe(24);
   await expect(table).toHaveAttribute("aria-busy", "false");
   expect(systems.size).toBe(10);
@@ -1300,7 +1300,7 @@ test("fleet metric sorting fetches system details only for visible hosts", async
   await page.getByRole("button", { name: "Next page" }).click();
   await expect(table.locator("tbody tr").last()).toContainText("node-24");
   await expect.poll(() => systems.size).toBe(24);
-  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button").click();
+  await table.getByRole("columnheader", { name: "CPU" }).getByRole("button", { name: "CPU" }).click();
   await expect(table.locator("tbody tr").last()).toContainText("node-24");
   await page.getByRole("button", { name: "Previous page" }).click();
   await page.getByRole("button", { name: "Previous page" }).click();

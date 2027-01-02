@@ -20,6 +20,7 @@ export interface Machine {
   readonly memoryBytes: number | undefined;
   readonly cpu: Usage;
   readonly cpuPercent: number | undefined;
+  readonly gpuPercent: Usage;
   readonly memory: Usage;
   readonly load: Usage;
   readonly read: Usage;
@@ -62,6 +63,7 @@ export function machine(row: FleetMetrics): Machine {
     memoryBytes: lastValue(table.cells("mem.total")),
     cpu: usage([{ times: table.times, values: cpuUsed(table).map(value => value === null || cores === undefined ? null : value / 100 * cores) }]),
     cpuPercent: lastCell(cpuUsed(table)),
+    gpuPercent: usage([table.track("gpu.busyPct")]),
     memory: usage([{ times: table.times, values: memoryUsedBytes(table) }]),
     load: usage([table.track("load.one")]),
     read: usage(row.disks.map(entry => entry.table.track("readBytesPerSec"))),
@@ -81,6 +83,7 @@ export function total(values: readonly (number | undefined)[]): number | undefin
 export function headline(entry: Machine, key: HostSortKey): number | undefined {
   switch (key) {
     case "cpu": return entry.cpu.now;
+    case "gpu": return entry.gpuPercent.now;
     case "memory": return entry.memory.now;
     case "load": return entry.load.now;
     case "diskSpace": return entry.disk === undefined ? undefined : entry.disk.totalBytes - entry.disk.usedBytes;

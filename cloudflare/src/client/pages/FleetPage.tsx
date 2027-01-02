@@ -8,7 +8,7 @@ import type { Host } from "../api";
 import { EmptyState, Icon, Pagination, Skeleton } from "@laputa-systems/ui-dashboard";
 import { ErrorState, Notice, Widget } from "../components/ui";
 import { createUpdateEffect } from "../effect";
-import { compareSortValues, createSort, SortHeader, type Sort } from "../components/sort";
+import { compareSortValues, createSort, PairedSortHeader, SortHeader, type Sort } from "../components/sort";
 import { hostStatusFilters as statusLabels, restoreListFocus, type HostSortKey as SortKey, type HostStatusFilter as StatusLabel } from "../list-state";
 import { routeWithRange } from "../urlState";
 import { FleetStrip } from "./fleet/FleetStrip";
@@ -27,7 +27,7 @@ interface HostCounts {
 }
 
 const PAGE_SIZE = 10;
-const METRIC_KEYS: ReadonlySet<SortKey> = new Set<SortKey>(["cpu", "memory", "load", "diskSpace", "diskIO", "network"]);
+const METRIC_KEYS: ReadonlySet<SortKey> = new Set<SortKey>(["cpu", "load", "gpu", "memory", "diskSpace", "diskIO", "network"]);
 
 function isStatusLabel(label: string): label is StatusLabel {
   return (statusLabels as readonly string[]).includes(label);
@@ -333,9 +333,9 @@ function FleetDashboard(props: {
               <thead>
                 <tr>
                   <SortHeader label="Host" sortKey="name" sort={props.sort} onSort={props.sortBy} />
-                  <SortHeader label="CPU" sortKey="cpu" sort={props.sort} onSort={props.sortBy} />
+                  <PairedSortHeader measures={[{ label: "CPU", sortKey: "cpu" }, { label: "Load", sortKey: "load" }]} sort={props.sort} onSort={props.sortBy} />
+                  <SortHeader label="GPU" sortKey="gpu" sort={props.sort} onSort={props.sortBy} />
                   <SortHeader label="Memory" sortKey="memory" sort={props.sort} onSort={props.sortBy} />
-                  <SortHeader label="Load" sortKey="load" sort={props.sort} onSort={props.sortBy} />
                   <SortHeader label="Disk read / write" sortKey="diskIO" sort={props.sort} onSort={props.sortBy} />
                   <SortHeader label="Network in / out" sortKey="network" sort={props.sort} onSort={props.sortBy} />
                   <SortHeader label="Disk space" sortKey="diskSpace" sort={props.sort} onSort={props.sortBy} />

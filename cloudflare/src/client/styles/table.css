@@ -22,7 +22,9 @@
 .data-table tbody tr:hover td { background: var(--hover); }
 .sort-button { display: inline-flex; align-items: center; gap: var(--space-xs); color: inherit; text-transform: inherit; letter-spacing: inherit; }
 .sort-button:hover { color: var(--text); }
-th[aria-sort="ascending"] .sort-button, th[aria-sort="descending"] .sort-button { color: var(--text); }
+th[aria-sort="ascending"] .sort-button:not([aria-pressed="false"]), th[aria-sort="descending"] .sort-button:not([aria-pressed="false"]) { color: var(--text); }
+.sort-pair { display: inline-flex; gap: var(--space-md); }
+.sort-pair .sort-button[aria-pressed="false"] > svg { visibility: hidden; }
 
 .entity-cell { display: flex; align-items: center; gap: var(--space-md); }
 .entity-name { font-weight: 500; display: block; line-height: 1.25; }

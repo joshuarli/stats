@@ -295,6 +295,7 @@ test("fleet and host views render charts, ranges, and keyboard controls", { tag:
   await expect(fleetTable).toContainText("AMD Ryzen 9 9950X");
   const alphaCells = fleetTable.getByRole("row", { name: /alpha/ }).getByRole("cell");
   await expect(alphaCells.nth(1)).toContainText("30.7of 32 cores96%");
+  await expect(alphaCells.nth(2)).toHaveText("Not reported");
   await expect(alphaCells.nth(6)).toContainText("36.3 GiBfree of 93.1 GiB");
   await expect(fleetTable).not.toContainText("PSI some10");
   const totals = page.getByRole("region", { name: "All hosts" });
@@ -422,7 +423,10 @@ test("a host without disk latency shows no latency or queue panels", async ({ pa
 test("a host that reports gpu and power shows a dedicated GPU widget, status tile and Power widget", async ({ page }) => {
   await mock(page, { accelerator: true });
   await page.goto("/");
-  await page.getByRole("table", { name: "Fleet hosts" }).getByRole("link", { name: "alpha" }).click();
+  const fleet = page.getByRole("table", { name: "Fleet hosts" });
+  await expect(fleet.getByRole("img", { name: "alpha GPU" })).toBeVisible();
+  await expect(fleet.getByRole("row", { name: /alpha/ }).getByRole("cell").nth(2)).toContainText(/\d+%busy/);
+  await fleet.getByRole("link", { name: "alpha" }).click();
   await expect(page.getByRole("heading", { name: "Power" })).toBeVisible();
   await expect(page.getByRole("img", { name: /Power;/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /GPU busy;/ })).toBeVisible();
@@ -562,6 +566,24 @@ test("a fleet that fits one page has no search or filters", async ({ page }) => 
   await expect(page.getByRole("group", { name: "Hosts not reporting" }).getByRole("link")).toHaveCount(3);
   await expect(page.getByRole("searchbox", { name: "Search hosts" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Filter by status" })).toHaveCount(0);
+});
+
+test("CPU and load share a fleet column and sort separately", async ({ page }) => {
+  await mock(page);
+  await page.goto("/");
+  const table = page.getByRole("table", { name: "Fleet hosts" });
+  const header = table.getByRole("columnheader", { name: "CPU" });
+  const cpu = header.getByRole("button", { name: "CPU" }), load = header.getByRole("button", { name: "Load" });
+  await expect(header).not.toHaveAttribute("aria-sort");
+  const unsorted = await load.boundingBox();
+  await load.click();
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  await expect(load).toHaveAttribute("aria-pressed", "true");
+  await expect(cpu).toHaveAttribute("aria-pressed", "false");
+  await cpu.click();
+  await expect(cpu).toHaveAttribute("aria-pressed", "true");
+  expect(await load.boundingBox()).toEqual(unsorted);
+  await expect(load).toHaveAttribute("aria-pressed", "false");
 });
 
 test("returning from a host keeps the fleet search, status and sort", async ({ page }) => {

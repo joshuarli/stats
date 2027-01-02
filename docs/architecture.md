@@ -1307,7 +1307,8 @@ ledger items without a route identity have no such navigation.
 Each summary tile shows its latest value, where that value sits between the
 metric's elevated and critical limits, and its peak; a tile past a limit gets a status-coloured edge and tint, and
 the host's eight tiles share one row. The Hosts table draws every reporting host in
-absolute units on one scale per column: CPU in cores, memory in bytes, load, disk
+absolute units on one scale per column: CPU in cores with load beneath it, GPU
+busy time as a share of that host's own GPU, memory in bytes, disk
 read/write and network in/out as mirrored pairs, then free disk space. The shaded part of a CPU or
 memory cell is that host's own capacity. A host that is not reporting is listed below the
 table without a graph. Search, status filters and paging appear with more than ten hosts. Pressure panels share
