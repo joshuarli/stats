@@ -181,5 +181,15 @@ test external_filters_validate_queries_and_time_windows {
     let finite = call(db, "/external/incident", "GET", "", null, null, "tansu", null, true)?
     let finite_body = json.decode(finite.body ?? "")?.require(Map[Any])?
     assert (finite_body.get("state")?.require(Str)?) == "idle"
+    let workload_event = test_support.make_event("w1", T0 - 60000, operation: "boxes.job.native", service: "tansu", host: "h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    assert (test_support.ingest_events(db, "tansu", [workload_event], T0)?).ok
+    let workloads = call(db, f"/external/workloads?by=host&from={T0 - 60000}&to={T0}")?
+    assert workloads.status == 200
+    let workloads_body = json.decode(workloads.body ?? "")?.require(Map[Any])?
+    let groups = observe_model.list_of(workloads_body.get("groups") ?? null) ?? []
+    assert groups.len() == 1
+    let group = observe_model.map_of(groups[0]) ?? {}
+    assert (group.get("key")?.require(Str)?) == "h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    assert (group.get("events")?.require(Int)?) == 1
   }
 }

@@ -200,3 +200,93 @@ test producer_packages_record_and_cap {
     assert moved.producers[0].lastSeenAtMs == t0 + 360000
   }
 }
+
+test producer_package_validation_versions_cap_and_expiry {
+  let now = 1793966400000
+  for bad in [
+    "{\"events\":[EVENT],\"producer\":\"stats-producer\"}",
+    "{\"events\":[EVENT],\"producer\":[]}",
+    "{\"events\":[EVENT],\"producer\":null}",
+    "{\"events\":[EVENT],\"producer\":{\"name\":\"stats-producer\"}}",
+    "{\"events\":[EVENT],\"producer\":{\"version\":\"0.4.0\"}}",
+    "{\"events\":[EVENT],\"producer\":{\"name\":\"stats-producer\",\"version\":\"0.4.0\",\"build\":\"x\"}}",
+    "{\"events\":[EVENT],\"producer\":{\"name\":\"stats producer\",\"version\":\"0.4.0\"}}",
+    "{\"events\":[EVENT],\"producer\":{\"name\":\"\",\"version\":\"0.4.0\"}}",
+    "{\"events\":[EVENT],\"producer\":{\"name\":\"stats-producer\",\"version\":\"v0.4.0\"}}",
+    "{\"events\":[EVENT],\"producer\":{\"name\":\"stats-producer\",\"version\":4}}",
+    "{\"events\":[EVENT],\"producer\":{\"name\":\"stats-producer\",\"version\":\"1.00000000000000000000000000000000000000000000000000000000000000000\"}}",
+  ] {
+    let event_text = observe_codec.encode_event(test_support.make_event("bad-1", now - 60000))
+    let text = bad.replace("EVENT", with: event_text)
+    let result = observe_codec.decode_batch(text, "tansu", now)
+    assert result is Err(_), bad
+    match result {
+      Err(observe_model.DecodeError.Refused {code, ..}) => assert code == "invalid_producer", f"{bad}: {code}"
+      Err(_) => assert false, "unexpected refusal"
+      Ok(_) => assert false, "unexpected ok"
+    }
+  }
+  let scoped_text = "{\"events\":[" + observe_codec.encode_event(test_support.make_event("scoped-1", now - 60000)) + "],\"producer\":{\"name\":\"@stats/producer\",\"version\":\"0.4.0-rc.1+build.5\"}}"
+  let scoped = observe_codec.decode_batch(scoped_text, "tansu", now)?
+  assert scoped.producer != null
+  let package = scoped.producer ?? observe_model.ProducerPackage(name: "", version: "")
+  assert package.name == "@stats/producer" and package.version == "0.4.0-rc.1+build.5"
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    for version in ["0.10.0", "0.9.0", "0.10.0-rc.1", "0.9.10"] {
+      let event = test_support.make_event(f"tie-{version}", now - 60000)
+      let result = test_support.ingest_events(db, "tansu", [event], now, [], observe_model.ProducerPackage(name: "stats-producer", version: version))?
+      assert result.ok
+    }
+    let read = observe_store.read_external_producers(db, "tansu", now)?
+    var versions: List[Str] = []
+    for item in read.producers { versions += [item.version] }
+    assert versions.len() == 4
+    assert versions[0] == "0.10.0" and versions[1] == "0.10.0-rc.1" and versions[2] == "0.9.10" and versions[3] == "0.9.0"
+    var later = now
+    for index in range(20) {
+      later = now + (index + 1) * 1000
+      let event = test_support.make_event(f"cap-{index}", later - 60000)
+      let result = test_support.ingest_events(db, "tansu", [event], later, [], observe_model.ProducerPackage(name: "stats-producer", version: f"1.0.{index}"))?
+      assert result.ok
+    }
+    let capped = observe_store.read_external_producers(db, "tansu", later)?
+    assert capped.producers.len() == 16
+    assert capped.producers[0].version == "1.0.19" and capped.producers[15].version == "1.0.4"
+    let expired = later + observe_model.RETENTION_MS + 1000
+    assert (observe_store.read_external_producers(db, "tansu", expired)?).producers.is_empty()
+    let _ = observe_store.cleanup(db, expired)?
+    assert (count_table(db, "observe_external_producers")?) == 0
+  }
+}
+
+test service_stores_isolate_state_and_issues {
+  with alpha = sqlite.memory()? {
+    with beta = sqlite.memory()? {
+      observe_schema.initialize_store(alpha)?
+      observe_schema.initialize_store(beta)?
+      let event_alpha = test_support.make_event("same", 1793966400000, outcome: "error", error: observe_model.ExternalError(code: "db.timeout"), service: "alpha")
+      let event_beta = test_support.make_event("same", 1793966400000, outcome: "error", error: observe_model.ExternalError(code: "db.timeout"), service: "beta")
+      assert (test_support.ingest_events(alpha, "alpha", [event_alpha], 1793966400000 + 1000)?).ok
+      assert (test_support.ingest_events(beta, "beta", [event_beta], 1793966400000 + 1000)?).ok
+      let alpha_issue = (observe_store.list_issues(alpha, 1793966400000 + 1000, null, null, null, null, null)?).items[0]
+      let beta_issue = (observe_store.list_issues(beta, 1793966400000 + 1000, null, null, null, null, null)?).items[0]
+      assert alpha_issue.fingerprint != beta_issue.fingerprint
+      assert (observe_store.set_issue_state(alpha, 1793966400000 + 2000, alpha_issue.fingerprint, "resolved")?)
+      let resolved = observe_store.read_issue(alpha, 1793966400000 + 2000, alpha_issue.fingerprint)?
+      assert resolved != null and (resolved ?? alpha_issue).state == "resolved"
+      assert !(observe_store.set_issue_state(beta, 1793966400000 + 2000, alpha_issue.fingerprint, "resolved")?)
+      assert (observe_store.read_external_events(alpha, "alpha", 1793966400000 + 2000, null, null, null, true)?).events.len() == 1
+      assert (observe_store.read_external_events(beta, "beta", 1793966400000 + 2000, null, null, null, true)?).events.len() == 1
+      assert (observe_store.read_external_producers(alpha, "alpha", 1793966400000 + 2000)?).producers.is_empty()
+      let p_alpha = test_support.ingest_events(alpha, "alpha", [], 1793966400000 + 3000, [], observe_model.ProducerPackage(name: "stats-producer", version: "0.4.0"))?
+      assert p_alpha.ok
+      assert (observe_store.read_external_producers(alpha, "alpha", 1793966400000 + 3000)?).producers.len() == 1
+      assert (observe_store.read_external_producers(beta, "beta", 1793966400000 + 3000)?).producers.is_empty()
+      assert (observe_store.list_issues(beta, 1793966400000 + 1000, null, null, null, null, null)?).items.len() == 1
+      let _ = observe_store.cleanup(alpha, 1793966400000 + observe_model.RETENTION_MS + 10000)?
+      assert (count_table(alpha, "observe_issues")?) == 0
+      assert (count_table(beta, "observe_issues")?) == 1
+    }
+  }
+}

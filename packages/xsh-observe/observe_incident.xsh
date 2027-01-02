@@ -584,3 +584,72 @@ export proc read_incident(db: SqliteDb, service: Str, now_ms: Int, expected_prod
   let rule = IncidentRule(lookbackMinutes: observe_model.LOOKBACK_MINUTES, maxHistoryFrames: observe_model.MAX_HISTORY_FRAMES, currentMinutes: observe_model.CURRENT_MINUTES, maxCurrentMinutes: observe_model.MAX_CURRENT_MINUTES, minEvents: observe_model.MIN_EVENTS, minFailed: observe_model.MIN_FAILED, minBadMinutes: observe_model.MIN_BAD_MINUTES, minBaselineEvents: observe_model.MIN_BASELINE_EVENTS, minRise: observe_model.MIN_RISE, unprovenShare: observe_model.UNPROVEN_SHARE, recoveryMinutes: observe_model.RECOVERY_MINUTES, silentAfterMs: observe_model.SILENT_AFTER_MS)
   Ok(IncidentRead(state:, reason:, atMs: now_ms, fromMs: from_ms, toMs: to_ms, rule:, operations:, moreOperations: more_operations, producers:, coverage:, gaps:, notDetected: INCIDENT_BLIND_SPOT))
 }
+
+## One producer interval span used by coverage arithmetic.
+export type ProducerSpan = {id: Str, fromMs: Int, toMs: Int}
+type SpanGroup = {id: Str, spans: List[ProducerSpan]}
+type SpanChange = {atMs: Int, delta: Int}
+
+## Fewest producers reporting at any moment of a window; each frame counts for silentAfterMs.
+export pure fewest_reporting(spans: List[ProducerSpan], from_ms: Int, to_ms: Int) -> Int {
+  var groups: List[SpanGroup] = []
+  for span in spans {
+    var found: Int? = null
+    for index in range(groups.len()) {
+      if groups[index].id == span.id { found = index; break }
+    }
+    if let index = found {
+      groups[index].spans += [span]
+    } else {
+      groups += [SpanGroup(id: span.id, spans: [span])]
+    }
+  }
+  var changes: List[SpanChange] = [SpanChange(atMs: from_ms, delta: 0)]
+  for group in groups {
+    var ordered: List[ProducerSpan] = []
+    var remaining = group.spans
+    while !remaining.is_empty() {
+      var least = 0
+      for index in range(1, remaining.len()) {
+        if remaining[index].fromMs < remaining[least].fromMs { least = index }
+      }
+      ordered += [remaining[least]]
+      remaining = remaining[0..least] + remaining[least + 1..]
+    }
+    var end_ms = -9007199254740991
+    for span in ordered {
+      let start = max_int(max_int(span.fromMs, from_ms), end_ms)
+      let end = min_int(span.toMs + observe_model.SILENT_AFTER_MS, to_ms)
+      if end <= start { continue }
+      changes += [SpanChange(atMs: start, delta: 1), SpanChange(atMs: end, delta: -1)]
+      end_ms = end
+    }
+  }
+  var remaining = changes
+  var ordered: List[SpanChange] = []
+  while !remaining.is_empty() {
+    var least = 0
+    for index in range(1, remaining.len()) {
+      if remaining[index].atMs < remaining[least].atMs { least = index }
+    }
+    ordered += [remaining[least]]
+    remaining = remaining[0..least] + remaining[least + 1..]
+  }
+  var reporting = 0
+  var fewest = 9007199254740991
+  var saw = false
+  var index = 0
+  while index < ordered.len() {
+    let at_ms = ordered[index].atMs
+    var delta = 0
+    while index < ordered.len() and ordered[index].atMs == at_ms {
+      delta += ordered[index].delta
+      index += 1
+    }
+    if at_ms >= to_ms { break }
+    reporting += delta
+    if reporting < fewest { fewest = reporting }
+    saw = true
+  }
+  if saw { fewest } else { 0 }
+}

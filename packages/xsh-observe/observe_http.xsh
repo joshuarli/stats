@@ -5,8 +5,19 @@ use observe_model
 export const OBSERVE_PREFIX = "/api/observe"
 ## Maximum body bytes accepted for an issue state mutation.
 export const MAX_OBSERVE_BODY_BYTES = 256
+## Service-relative route for an observe ingest batch.
+export const INGEST_BATCH_PATH = "/ingest/observe/v1/batches"
+## Error message when an observed service is not registered.
+export const UNKNOWN_SERVICE_MESSAGE = "unknown observed service"
+## Error message when an ingest request omits its bearer token.
+export const INGEST_TOKEN_REQUIRED_MESSAGE = "a service ingest token is required"
+## Error message when ingest credentials cannot be checked now.
+export const INGEST_UNAVAILABLE_MESSAGE = "the ingest credential cannot be checked now"
+## Error message when ingest credentials are rejected.
+export const INGEST_REJECTED_MESSAGE = "ingest credential rejected"
 const SUMMARY_PATH = rx"^/api/observe/[a-z][a-z0-9-]{0,31}/external/telemetry/summary$"
 const API_SERVICE = rx"^/api/observe/([a-z][a-z0-9-]{0,31})(?:/|$)"
+const API_ROUTE = rx"^/api/observe/[a-z][a-z0-9-]{0,31}(/.*)$"
 const INGEST_SERVICE = rx"^/ingest/observe/v1/([a-z][a-z0-9-]{0,31})/batches$"
 const STATE_PATH = rx"^/api/observe/[a-z][a-z0-9-]{0,31}/issues/[0-9a-f]{64}/state$"
 const ASSET = rx"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
@@ -22,6 +33,13 @@ export type BrowserJourney = {schemaVersion: Int, source: Str, range: Str, cache
 ## Service slug in an observe API path, when present.
 export pure api_service(path: Str) -> Str? {
   let parts = API_SERVICE.captures(path)
+  if parts.is_empty() { return null }
+  parts[1]
+}
+
+## Service-relative observe API path, when the caller has matched a service slug.
+export pure api_route_path(path: Str) -> Str? {
+  let parts = API_ROUTE.captures(path)
   if parts.is_empty() { return null }
   parts[1]
 }

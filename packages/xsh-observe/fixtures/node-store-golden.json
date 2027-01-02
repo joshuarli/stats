@@ -1,0 +1,819 @@
+{
+  "T": 1793966400000,
+  "steps": [
+    {
+      "label": "issues",
+      "target": "/issues?limit=10",
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "fingerprint": "0d0e4a9e338c4f53ae2f8aad08edcd07c1a2f228f296d2168b1b1b159e4e2f6c",
+            "name": "upstream-unavailable",
+            "operation": "note.search",
+            "frame": null,
+            "state": "open",
+            "occurrences": 1,
+            "retainedOccurrences": 1,
+            "countExact": true,
+            "firstAtMs": 1793966370000,
+            "lastAtMs": 1793966370000,
+            "lastVersion": "9df651c1a2b3",
+            "versions": 1,
+            "firstVersion": "9df651c1a2b3"
+          },
+          {
+            "fingerprint": "995d792c3774f30c1e57de66745d0ddfefc42b65f8569ef57a7bb1289ebd249b",
+            "name": "db.timeout",
+            "operation": "note.save",
+            "frame": null,
+            "state": "open",
+            "occurrences": 1,
+            "retainedOccurrences": 1,
+            "countExact": true,
+            "firstAtMs": 1793966340000,
+            "lastAtMs": 1793966340000,
+            "lastVersion": "9df651c1a2b3",
+            "versions": 1,
+            "firstVersion": "9df651c1a2b3"
+          }
+        ],
+        "next": null
+      }
+    },
+    {
+      "label": "issue",
+      "target": "/issues/0d0e4a9e338c4f53ae2f8aad08edcd07c1a2f228f296d2168b1b1b159e4e2f6c",
+      "status": 200,
+      "body": {
+        "fingerprint": "0d0e4a9e338c4f53ae2f8aad08edcd07c1a2f228f296d2168b1b1b159e4e2f6c",
+        "name": "upstream-unavailable",
+        "operation": "note.search",
+        "frame": null,
+        "state": "open",
+        "occurrences": 1,
+        "retainedOccurrences": 1,
+        "countExact": true,
+        "firstAtMs": 1793966370000,
+        "lastAtMs": 1793966370000,
+        "lastVersion": "9df651c1a2b3",
+        "versions": 1,
+        "firstVersion": "9df651c1a2b3"
+      }
+    },
+    {
+      "label": "occurrences",
+      "target": "/issues/0d0e4a9e338c4f53ae2f8aad08edcd07c1a2f228f296d2168b1b1b159e4e2f6c/occurrences",
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "id": 2,
+            "invocationKey": "ba7eb5df729cc4d666047ff94b8e6756",
+            "traceId": null,
+            "atMs": 1793966370000,
+            "version": "9df651c1a2b3",
+            "source": "application",
+            "operation": "note.search",
+            "name": "upstream-unavailable",
+            "message": null,
+            "frames": []
+          }
+        ],
+        "next": null
+      }
+    },
+    {
+      "label": "external",
+      "target": "/external?from=1793962800000&to=1793966400000",
+      "status": 200,
+      "body": {
+        "events": [
+          {
+            "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9P8",
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9P8",
+              "atMs": 1793966340000,
+              "operation": "note.save",
+              "outcome": "ok",
+              "durationMs": 42,
+              "work": {
+                "bytes": 1200,
+                "revisions": 1
+              },
+              "release": "9df651c1a2b3",
+              "service": "tansu",
+              "instance": "tansu-1",
+              "host": "lisa",
+              "trace": {
+                "traceId": "0123456789abcdef0123456789abcdef",
+                "spanId": "0123456789abcdef"
+              }
+            }
+          },
+          {
+            "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q1",
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q1",
+              "atMs": 1793966340000,
+              "operation": "note.save",
+              "outcome": "error",
+              "durationMs": 42,
+              "work": {
+                "bytes": 1200,
+                "revisions": 1
+              },
+              "release": "9df651c1a2b3",
+              "service": "tansu",
+              "instance": "tansu-1",
+              "host": "lisa",
+              "trace": {
+                "traceId": "0123456789abcdef0123456789abcdef",
+                "spanId": "0123456789abcdef"
+              },
+              "error": {
+                "code": "db.timeout"
+              }
+            }
+          },
+          {
+            "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9P9",
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9P9",
+              "atMs": 1793966370000,
+              "operation": "note.search",
+              "outcome": "ok",
+              "durationMs": 7,
+              "work": {
+                "bytes": 512,
+                "results": 3
+              },
+              "release": "9df651c1a2b3",
+              "service": "tansu"
+            }
+          },
+          {
+            "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q2",
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q2",
+              "atMs": 1793966370000,
+              "operation": "note.search",
+              "outcome": "timeout",
+              "durationMs": 5000,
+              "work": {
+                "results": 0
+              },
+              "release": "9df651c1a2b3",
+              "service": "tansu",
+              "error": {
+                "code": "upstream-unavailable"
+              }
+            }
+          },
+          {
+            "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q3",
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q3",
+              "atMs": 1793966380000,
+              "operation": "note.search",
+              "outcome": "error",
+              "durationMs": 9,
+              "work": {},
+              "release": "9df651c1a2b3",
+              "service": "tansu"
+            }
+          }
+        ],
+        "removedThroughMs": null,
+        "frames": [
+          {
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "frame": {
+              "schemaVersion": 1,
+              "producer": {
+                "id": "producer-tansu-1",
+                "startedAtMs": 1793966100000
+              },
+              "sequence": 1,
+              "fromMs": 1793966100000,
+              "toMs": 1793966160000,
+              "final": false,
+              "totals": {
+                "recorded": 2,
+                "failed": 0,
+                "invalid": 0,
+                "sampledOut": 0,
+                "eventsDropped": 0
+              },
+              "series": [
+                {
+                  "release": "1.0.0",
+                  "operation": "note.save",
+                  "outcome": "ok",
+                  "count": 2,
+                  "kept": 2,
+                  "durationMsSum": 42,
+                  "durationMsMax": 30,
+                  "buckets": [
+                    [
+                      10,
+                      1
+                    ],
+                    [
+                      15,
+                      1
+                    ]
+                  ],
+                  "work": {
+                    "bytes": [
+                      2,
+                      2400
+                    ]
+                  }
+                }
+              ],
+              "overflow": {
+                "series": 0,
+                "count": 0,
+                "failed": 0
+              }
+            }
+          },
+          {
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "frame": {
+              "schemaVersion": 1,
+              "producer": {
+                "id": "producer-tansu-1",
+                "startedAtMs": 1793966100000
+              },
+              "sequence": 2,
+              "fromMs": 1793966160000,
+              "toMs": 1793966220000,
+              "final": false,
+              "totals": {
+                "recorded": 4,
+                "failed": 1,
+                "invalid": 0,
+                "sampledOut": 0,
+                "eventsDropped": 0
+              },
+              "series": [
+                {
+                  "release": "1.0.0",
+                  "operation": "note.save",
+                  "outcome": "error",
+                  "errorCode": "db.timeout",
+                  "count": 1,
+                  "kept": 1,
+                  "durationMsSum": 5,
+                  "durationMsMax": 5,
+                  "buckets": [
+                    [
+                      5,
+                      1
+                    ]
+                  ],
+                  "work": {}
+                },
+                {
+                  "release": "1.0.0",
+                  "operation": "note.save",
+                  "outcome": "ok",
+                  "count": 1,
+                  "kept": 1,
+                  "durationMsSum": 7,
+                  "durationMsMax": 7,
+                  "buckets": [
+                    [
+                      7,
+                      1
+                    ]
+                  ],
+                  "work": {
+                    "bytes": [
+                      1,
+                      600
+                    ]
+                  }
+                }
+              ],
+              "overflow": {
+                "series": 0,
+                "count": 0,
+                "failed": 0
+              }
+            }
+          },
+          {
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "frame": {
+              "schemaVersion": 1,
+              "producer": {
+                "id": "producer-tansu-1",
+                "startedAtMs": 1793966100000
+              },
+              "sequence": 3,
+              "fromMs": 1793966220000,
+              "toMs": 1793966280000,
+              "final": true,
+              "totals": {
+                "recorded": 4,
+                "failed": 1,
+                "invalid": 0,
+                "sampledOut": 0,
+                "eventsDropped": 0
+              },
+              "series": [],
+              "overflow": {
+                "series": 0,
+                "count": 0,
+                "failed": 0
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "label": "producers",
+      "target": "/external/producers",
+      "status": 200,
+      "body": {
+        "producers": [
+          {
+            "name": "stats-producer",
+            "version": "0.4.0",
+            "lastSeenAtMs": 1793966400000
+          }
+        ]
+      }
+    },
+    {
+      "label": "operations",
+      "target": "/external/operations?from=1793962800000&to=1793966400000",
+      "status": 200,
+      "body": {
+        "fromMs": 1793962800000,
+        "toMs": 1793966400000,
+        "operations": [
+          {
+            "operation": "note.search",
+            "events": 3,
+            "failed": 2,
+            "durationMsSum": 5016,
+            "durationMsMax": 5000,
+            "firstAtMs": 1793966370000,
+            "lastAtMs": 1793966380000
+          },
+          {
+            "operation": "note.save",
+            "events": 2,
+            "failed": 1,
+            "durationMsSum": 84,
+            "durationMsMax": 42,
+            "firstAtMs": 1793966340000,
+            "lastAtMs": 1793966340000
+          }
+        ],
+        "frames": {
+          "status": "mixed",
+          "complete": false,
+          "gaps": [
+            "events from producers without interval frames are mixed with frame producers",
+            "no interval frame covers 2026-11-06T11:00:00.000Z..2026-11-06T11:55:00.000Z",
+            "no interval frame covers 2026-11-06T11:58:00.000Z..2026-11-06T12:00:00.000Z"
+          ],
+          "frames": 3,
+          "lifetimes": 1,
+          "totals": {
+            "operations": 4,
+            "successes": 3,
+            "failures": 1
+          },
+          "overflow": null,
+          "operations": [
+            {
+              "operation": "note.save",
+              "events": 4,
+              "failed": 1,
+              "durationMsSum": 54,
+              "durationMsMax": 30,
+              "firstAtMs": 1793966100000,
+              "lastAtMs": 1793966220000
+            }
+          ],
+          "firstAtMs": 1793966100000,
+          "lastToMs": 1793966280000
+        }
+      }
+    },
+    {
+      "label": "telemetry",
+      "target": "/external/telemetry?from=1793962800000&to=1793966400000",
+      "status": 200,
+      "body": {
+        "provenance": "application",
+        "fromMs": 1793962800000,
+        "toMs": 1793966400000,
+        "stepMs": 60000,
+        "totals": {
+          "events": 5,
+          "failed": 3,
+          "cancelled": 0,
+          "requests": 0,
+          "requestDurationMsSum": 0,
+          "requestDurationMsMax": 0,
+          "status2xx": 0,
+          "status3xx": 0,
+          "status4xx": 0,
+          "status5xx": 0,
+          "durationMsSum": 5100,
+          "durationMsMax": 5000,
+          "firstAtMs": 1793966340000,
+          "lastAtMs": 1793966380000
+        },
+        "openIssues": 2,
+        "buckets": [
+          {
+            "events": 5,
+            "failed": 3,
+            "cancelled": 0,
+            "requests": 0,
+            "requestDurationMsSum": 0,
+            "requestDurationMsMax": 0,
+            "status2xx": 0,
+            "status3xx": 0,
+            "status4xx": 0,
+            "status5xx": 0,
+            "durationMsSum": 5100,
+            "durationMsMax": 5000,
+            "firstAtMs": 1793966340000,
+            "lastAtMs": 1793966380000,
+            "atMs": 1793966340000
+          }
+        ],
+        "operations": [
+          {
+            "events": 3,
+            "failed": 2,
+            "cancelled": 0,
+            "requests": 0,
+            "requestDurationMsSum": 0,
+            "requestDurationMsMax": 0,
+            "status2xx": 0,
+            "status3xx": 0,
+            "status4xx": 0,
+            "status5xx": 0,
+            "durationMsSum": 5016,
+            "durationMsMax": 5000,
+            "firstAtMs": 1793966370000,
+            "lastAtMs": 1793966380000,
+            "operation": "note.search"
+          },
+          {
+            "events": 2,
+            "failed": 1,
+            "cancelled": 0,
+            "requests": 0,
+            "requestDurationMsSum": 0,
+            "requestDurationMsMax": 0,
+            "status2xx": 0,
+            "status3xx": 0,
+            "status4xx": 0,
+            "status5xx": 0,
+            "durationMsSum": 84,
+            "durationMsMax": 42,
+            "firstAtMs": 1793966340000,
+            "lastAtMs": 1793966340000,
+            "operation": "note.save"
+          }
+        ],
+        "moreOperations": false,
+        "recent": [
+          {
+            "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q3",
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q3",
+              "atMs": 1793966380000,
+              "operation": "note.search",
+              "outcome": "error",
+              "durationMs": 9,
+              "work": {},
+              "release": "9df651c1a2b3",
+              "service": "tansu"
+            }
+          },
+          {
+            "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q2",
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q2",
+              "atMs": 1793966370000,
+              "operation": "note.search",
+              "outcome": "timeout",
+              "durationMs": 5000,
+              "work": {
+                "results": 0
+              },
+              "release": "9df651c1a2b3",
+              "service": "tansu",
+              "error": {
+                "code": "upstream-unavailable"
+              }
+            }
+          },
+          {
+            "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9P9",
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9P9",
+              "atMs": 1793966370000,
+              "operation": "note.search",
+              "outcome": "ok",
+              "durationMs": 7,
+              "work": {
+                "bytes": 512,
+                "results": 3
+              },
+              "release": "9df651c1a2b3",
+              "service": "tansu"
+            }
+          },
+          {
+            "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q1",
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9Q1",
+              "atMs": 1793966340000,
+              "operation": "note.save",
+              "outcome": "error",
+              "durationMs": 42,
+              "work": {
+                "bytes": 1200,
+                "revisions": 1
+              },
+              "release": "9df651c1a2b3",
+              "service": "tansu",
+              "instance": "tansu-1",
+              "host": "lisa",
+              "trace": {
+                "traceId": "0123456789abcdef0123456789abcdef",
+                "spanId": "0123456789abcdef"
+              },
+              "error": {
+                "code": "db.timeout"
+              }
+            }
+          },
+          {
+            "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9P8",
+            "service": "tansu",
+            "receivedAtMs": 1793966400000,
+            "provenance": "application",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "01J8Z9K4Q7Y6V5X3W2T1S0R9P8",
+              "atMs": 1793966340000,
+              "operation": "note.save",
+              "outcome": "ok",
+              "durationMs": 42,
+              "work": {
+                "bytes": 1200,
+                "revisions": 1
+              },
+              "release": "9df651c1a2b3",
+              "service": "tansu",
+              "instance": "tansu-1",
+              "host": "lisa",
+              "trace": {
+                "traceId": "0123456789abcdef0123456789abcdef",
+                "spanId": "0123456789abcdef"
+              }
+            }
+          }
+        ],
+        "moreRecent": false
+      }
+    },
+    {
+      "label": "summary",
+      "target": "/external/telemetry/summary?from=1793962800000&to=1793966400000",
+      "status": 200,
+      "body": {
+        "provenance": "application",
+        "fromMs": 1793962800000,
+        "toMs": 1793966400000,
+        "stepMs": 60000,
+        "totals": {
+          "events": 5,
+          "failed": 3,
+          "cancelled": 0,
+          "requests": 0,
+          "requestDurationMsSum": 0,
+          "requestDurationMsMax": 0,
+          "status2xx": 0,
+          "status3xx": 0,
+          "status4xx": 0,
+          "status5xx": 0,
+          "durationMsSum": 5100,
+          "durationMsMax": 5000,
+          "firstAtMs": 1793966340000,
+          "lastAtMs": 1793966380000
+        },
+        "openIssues": 2,
+        "buckets": [
+          {
+            "events": 5,
+            "failed": 3,
+            "cancelled": 0,
+            "requests": 0,
+            "requestDurationMsSum": 0,
+            "requestDurationMsMax": 0,
+            "status2xx": 0,
+            "status3xx": 0,
+            "status4xx": 0,
+            "status5xx": 0,
+            "durationMsSum": 5100,
+            "durationMsMax": 5000,
+            "firstAtMs": 1793966340000,
+            "lastAtMs": 1793966380000,
+            "atMs": 1793966340000
+          }
+        ],
+        "operations": [
+          {
+            "events": 3,
+            "failed": 2,
+            "cancelled": 0,
+            "requests": 0,
+            "requestDurationMsSum": 0,
+            "requestDurationMsMax": 0,
+            "status2xx": 0,
+            "status3xx": 0,
+            "status4xx": 0,
+            "status5xx": 0,
+            "durationMsSum": 5016,
+            "durationMsMax": 5000,
+            "firstAtMs": 1793966370000,
+            "lastAtMs": 1793966380000,
+            "operation": "note.search"
+          },
+          {
+            "events": 2,
+            "failed": 1,
+            "cancelled": 0,
+            "requests": 0,
+            "requestDurationMsSum": 0,
+            "requestDurationMsMax": 0,
+            "status2xx": 0,
+            "status3xx": 0,
+            "status4xx": 0,
+            "status5xx": 0,
+            "durationMsSum": 84,
+            "durationMsMax": 42,
+            "firstAtMs": 1793966340000,
+            "lastAtMs": 1793966340000,
+            "operation": "note.save"
+          }
+        ],
+        "moreOperations": false
+      }
+    },
+    {
+      "label": "incident",
+      "target": "/external/incident",
+      "status": 200,
+      "body": {
+        "state": "ok",
+        "reason": "no operation meets the incident rule; 2 that failed had too few events to judge",
+        "atMs": 1793966400000,
+        "fromMs": 1793880000000,
+        "toMs": 1793966400000,
+        "rule": {
+          "lookbackMinutes": 1440,
+          "maxHistoryFrames": 15000,
+          "currentMinutes": 5,
+          "maxCurrentMinutes": 30,
+          "minEvents": 20,
+          "minFailed": 10,
+          "minBadMinutes": 3,
+          "minBaselineEvents": 100,
+          "minRise": 0.1,
+          "unprovenShare": 0.5,
+          "recoveryMinutes": 15,
+          "silentAfterMs": 420000
+        },
+        "operations": [
+          {
+            "operation": "note.search",
+            "state": "insufficient",
+            "reason": "3 events in the last 30 minutes; 20 are needed",
+            "source": "rollups",
+            "current": {
+              "fromMs": 1793964600000,
+              "toMs": 1793966400000,
+              "events": 3,
+              "failed": 2,
+              "cancelled": 0,
+              "share": 0.6666666666666666,
+              "cancelledShare": 0
+            },
+            "baseline": null,
+            "threshold": null,
+            "sinceOnset": null,
+            "cancellationRise": false,
+            "cancellationBaseline": null,
+            "cancellationThreshold": null
+          },
+          {
+            "operation": "note.save",
+            "state": "insufficient",
+            "reason": "4 events in the last 30 minutes; 20 are needed",
+            "source": "frames",
+            "current": {
+              "fromMs": 1793964600000,
+              "toMs": 1793966400000,
+              "events": 4,
+              "failed": 1,
+              "cancelled": 0,
+              "share": 0.25,
+              "cancelledShare": 0
+            },
+            "baseline": null,
+            "threshold": null,
+            "sinceOnset": null,
+            "cancellationRise": false,
+            "cancellationBaseline": null,
+            "cancellationThreshold": null
+          }
+        ],
+        "moreOperations": false,
+        "producers": {
+          "state": "stopped",
+          "reporting": 0,
+          "stopped": 1,
+          "silentCount": 0,
+          "expected": null,
+          "silent": []
+        },
+        "coverage": {
+          "fromMs": 1793965980000,
+          "toMs": 1793966400000,
+          "expected": null,
+          "basis": null,
+          "reported": 0,
+          "unframed": 0,
+          "missing": {
+            "count": 0,
+            "unidentified": 0,
+            "producers": []
+          },
+          "state": "unknown",
+          "reason": "no expected producer count is declared, and no earlier producer with interval frames shows one"
+        },
+        "gaps": [],
+        "notDetected": "A failure before the producer, such as at the edge, is never reported to Stats and cannot appear here; use an external probe."
+      }
+    }
+  ]
+}

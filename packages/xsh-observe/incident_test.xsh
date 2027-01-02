@@ -682,3 +682,11 @@ test finite_service_never_reads_silent_or_short {
     assert (read_at(db, now_ms, null, true)?.state == "incident")
   }
 }
+
+test fewest_reporting_accounts_for_restarts_and_silence {
+  let spans = [observe_incident.ProducerSpan(id: "a", fromMs: 0, toMs: 60000), observe_incident.ProducerSpan(id: "b", fromMs: 0, toMs: 60000)]
+  assert observe_incident.fewest_reporting(spans, 0, 60000) == 2
+  assert observe_incident.fewest_reporting([], 0, 60000) == 0
+  let windows = [observe_incident.ProducerSpan(id: "a", fromMs: 0, toMs: 60000), observe_incident.ProducerSpan(id: "a", fromMs: 60000, toMs: 120000)]
+  assert observe_incident.fewest_reporting(windows, 0, 120000) == 1
+}

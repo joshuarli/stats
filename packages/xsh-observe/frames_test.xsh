@@ -10,6 +10,8 @@ const T = 1793966400000
 type N = {n: Int}
 type S = {sequence: Int}
 type EvidenceRow = {producer_id: Str, sampled_out: Int, first_event_at: Int, last_event_at: Int, last_received_at: Int}
+type DigestRow = {service: Str, from_ms: Int, producer_id: Str, sequence: Int, to_ms: Int, digest: Str}
+type TriggerRow = {name: Str}
 
 proc has_gap(gaps: List[Str], needle: Str) -> Bool {
   for gap in gaps { if needle in gap { return true } }
@@ -249,5 +251,32 @@ test event_evidence_expires_in_bounded_cleanup {
     assert remaining_evidence[0].n == 1
     let second = observe_store.cleanup(db, later)?
     assert second.deleted == 2 and !second.more
+  }
+}
+
+test frame_digests_rebuild_and_follow_frame_removal {
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let text = p"fixtures/observe-ingest/intervals/contiguous-lifetime.json".read_text()?
+    assert (test_support.ingest_batch_text(db, "tansu", text, T)?).ok
+    let before = sqlite.rows(db, "SELECT * FROM observe_frame_digests ORDER BY service, from_ms, producer_id, sequence")?.require(List[DigestRow])?
+    assert before.len() == 3
+    let _ = db.execute("DROP TRIGGER observe_frame_digest_insert")?
+    let _ = db.execute("DROP TRIGGER observe_frame_digest_delete")?
+    let _ = db.execute("DROP TABLE observe_frame_digests")?
+    observe_schema.initialize_store(db)?
+    let after = sqlite.rows(db, "SELECT * FROM observe_frame_digests ORDER BY service, from_ms, producer_id, sequence")?.require(List[DigestRow])?
+    assert after.len() == 3 and after[0].digest == before[0].digest and after[2].digest == before[2].digest
+    let triggers = sqlite.rows(db, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'observe_frame_digest_%' ORDER BY name")?.require(List[TriggerRow])?
+    assert triggers.len() == 2
+    let _ = db.execute("DELETE FROM observe_interval_frames WHERE sequence = 2")?
+    let remaining = sqlite.rows(db, "SELECT * FROM observe_frame_digests ORDER BY sequence")?.require(List[DigestRow])?
+    assert remaining.len() == 2
+    let _ = db.execute("DROP TRIGGER observe_frame_digest_insert")?
+    let _ = db.execute("DELETE FROM observe_interval_frames WHERE sequence = 3")?
+    assert sqlite.rows(db, "SELECT * FROM observe_frame_digests")?.require(List[DigestRow])?.len() == 1
+    observe_schema.initialize_store(db)?
+    let rebuilt = sqlite.rows(db, "SELECT * FROM observe_frame_digests ORDER BY sequence")?.require(List[DigestRow])?
+    assert rebuilt.len() == 1 and rebuilt[0].sequence == 1
   }
 }
