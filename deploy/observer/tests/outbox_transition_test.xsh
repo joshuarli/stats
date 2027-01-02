@@ -44,7 +44,8 @@ proc replay(ctx: TestContext, enabled: Bool) {
   let flag = if enabled { "true" } else { "false" }
   let node = process.which("node")?
   let xsh = process.which("xsh")?
-  let clean_env = {PATH: e"PATH"}
+  let scratch = path.absolute(p".work/tmp")?.display()
+  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch}
   let reference = process.capture(process.command_argv(node, [node, p"--input-type=module", p"-e", fp"{NODE}", node_dir, fp"{flag}"], env: clean_env, env_clear: true, timeout: 10s))?
   assert reference.status.ok, reference.stderr as Str
   let expected = json.decode(reference.stdout as Str)?.require(List[Any])?
@@ -137,7 +138,8 @@ test simultaneous_reuse_appends_only_once [fs, process, env, net, time, error] {
   let script = root / "child.xsh"
   script.write(CHILD)
   let xsh = process.which("xsh")?
-  let clean_env = {PATH: e"PATH"}
+  let scratch = path.absolute(p".work/tmp")?.display()
+  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch}
   let first = process.spawn_duplex(process.command_argv(xsh, [xsh, script, p"--", root, p"smolrunners"], env: clean_env, env_clear: true), lifetime: 10s)?
   let second = process.spawn_duplex(process.command_argv(xsh, [xsh, script, p"--", root, p"smolrunners-worker"], env: clean_env, env_clear: true), lifetime: 10s)?
   let a = wait first?

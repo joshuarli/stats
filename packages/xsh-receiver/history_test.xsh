@@ -15,6 +15,7 @@ process.stdout.write(JSON.stringify(cases));
     let generated = run.text node --input-type=module -e $generator
     let rows = json.decode(generated)?.require(List[EnergyRow])?
     with db = sqlite.open(database)? {
+      let _ = db.execute("CREATE TABLE stats_maintenance (id INTEGER PRIMARY KEY, state TEXT)")?
       let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
       let _ = db.execute("CREATE TABLE samples (host_id TEXT, at_ms INTEGER, mono_ms INTEGER, delta TEXT, payload TEXT)")?
       let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
@@ -48,6 +49,7 @@ test psi_history_matches_node_from_sql {
     let fixture_json = run.text node --input-type=module -e $fixture_source
     let fixtures = json.decode(fixture_json)?.require(List[Str])?
     with db = sqlite.open(database)? {
+      let _ = db.execute("CREATE TABLE stats_maintenance (id INTEGER PRIMARY KEY, state TEXT)")?
       let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
       let _ = db.execute("CREATE TABLE samples (host_id TEXT, at_ms INTEGER, mono_ms INTEGER, delta TEXT, payload TEXT)")?
       let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
@@ -83,6 +85,7 @@ process.stdout.write(Buffer.from(encodeHostHistory(hostHistoryColumns({hostId:'h
 
 proc setup(database: Path) {
   with db = sqlite.open(database)? {
+    let _ = db.execute("CREATE TABLE stats_maintenance (id INTEGER PRIMARY KEY, state TEXT)")?
     let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
     let _ = db.execute("CREATE TABLE samples (host_id TEXT, at_ms INTEGER, mono_ms INTEGER, delta TEXT, payload TEXT)")?
     let _ = db.execute("INSERT INTO hosts VALUES (?, ?)", ["host", "{\"sampleIntervalMs\":1000}"])?
@@ -126,6 +129,7 @@ test load_history_matches_node_from_sql {
   tempdir dir {
     let database = dir / "load.sqlite"
     with db = sqlite.open(database)? {
+      let _ = db.execute("CREATE TABLE stats_maintenance (id INTEGER PRIMARY KEY, state TEXT)")?
       let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
       let _ = db.execute("CREATE TABLE samples (host_id TEXT, at_ms INTEGER, mono_ms INTEGER, delta TEXT, payload TEXT)")?
       let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?
@@ -177,6 +181,7 @@ test memory_history_matches_node_from_sql {
   tempdir dir {
     let database = dir / "memory.sqlite"
     with db = sqlite.open(database)? {
+      let _ = db.execute("CREATE TABLE stats_maintenance (id INTEGER PRIMARY KEY, state TEXT)")?
       let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?
       let _ = db.execute("CREATE TABLE samples (host_id TEXT, at_ms INTEGER, mono_ms INTEGER, delta TEXT, payload TEXT)")?
       let _ = db.execute("INSERT INTO hosts VALUES ('host', NULL)")?

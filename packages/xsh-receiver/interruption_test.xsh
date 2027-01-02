@@ -83,7 +83,7 @@ proc interrupted(database: Path, xsh: Path) {
   }
 }
 
-test interrupted_native_ingest_rolls_back_for_both_writers { |ctx|
+test interrupted_native_ingest_rolls_back_for_both_writers {
   if system.uname()?.sysname != "Linux" { test.skip("SQLite POSIX pending-lock observation requires Linux") }
   for native_first in [true, false] {
     with root = fs.tempdir_in(p".work/tmp")? {
@@ -92,7 +92,7 @@ test interrupted_native_ingest_rolls_back_for_both_writers { |ctx|
         let control = fixture.setup(control_root)?
         let before = fixture.snapshot(database)?
         let node_before = node_snapshot(database)?
-        interrupted(database, ctx.xsh_bin)
+        interrupted(database, process.which("xsh")?)
         let journal = fp"{database}-journal"
         assert journal.exists()?
         if native_first {

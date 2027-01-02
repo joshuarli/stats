@@ -271,3 +271,26 @@ test unknown_commands_match_node_and_invalid_legacy_is_usage {
     assert actual.status.exit_code()? == 2 and "expected PORT and HOST_ID" in actual.stderr
   }
 }
+
+
+test observe_help_lists_supported_subcommand {
+  for flag in ["--help", "-h"] {
+    let actual = run.capture --text xsh statsctl.xsh -- observe $flag
+    assert actual.status.ok and actual.stderr == ""
+    assert "observe rollouts" in actual.stdout
+  }
+  let detail = run.capture --text xsh statsctl.xsh -- observe rollouts --help
+  assert detail.status.ok
+  assert "minimum rollout age (default: 3h)" in detail.stdout
+  assert "maximum rollout age (default: 24h)" in detail.stdout
+}
+
+
+test observe_group_usage_matches_node {
+  for arguments in [["observe"], ["observe", "bogus"], ["help", "observe"], ["observe", "--help"]] {
+    let actual = run.capture --text xsh statsctl.xsh -- @arguments
+    let expected = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
+    assert actual.status.exit_code()? == expected.status.exit_code()?
+    assert actual.stdout == expected.stdout and actual.stderr == expected.stderr
+  }
+}

@@ -6,6 +6,7 @@ use host_use
 use hosts
 use native_series
 use projects
+use rollout
 use service_check
 use service_incident
 use service_usage
@@ -14,7 +15,7 @@ use services
 ## Supported trailing usage windows.
 export enum WindowRange { Hour, SixHours, Day, Week, Month }
 ## Read-only commands supported by the authenticated proxy.
-export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?), NativeSeries(native_series.NativeFamily, WindowRange, Int), ServiceCheck(Str) }
+export enum Query { Projects, Hosts(Str?), Retired(Str?, Int?, Str?), Window(Str?, WindowRange), Deployments(Str), Compare(Str, Str, compare.Window), Services, ServicesUsage(WindowRange), CheckHosts(List[Str], Int?), NativeSeries(native_series.NativeFamily, WindowRange, Int), ServiceCheck(Str), Rollouts(Str?, rollout.Window) }
 enum Fetch { Data(Any), Failure(Str, Str, Int) }
 error ServiceReadError = Required(code: Str, message: Str, status: Int)
 type ServiceRead = {path: Str, required: Bool}
@@ -41,6 +42,7 @@ pure command_name(query: Query) -> Str {
     CheckHosts(_, _) => "check hosts"
     NativeSeries(_, _, _) => "native series"
     ServiceCheck(_) => "service check"
+    Rollouts(_, _) => "observe rollouts"
   }
 }
 
@@ -62,7 +64,7 @@ pure encode_query(value: Str) -> Str {
 ## Construct the resource path and encode retired-host query parameters.
 export pure resource(query: Query) -> Str {
   match query {
-    Projects => "/api/v1/projects"
+    Projects | Rollouts(_, _) => "/api/v1/projects"
     Hosts(_) => "/api/v1/hosts"
     Window(_, _) => "/api/v1/hosts"
     Deployments(project) => f"/api/v1/projects/{project}/deployments"
@@ -93,7 +95,7 @@ proc envelope(origin: Str, command: Str) -> Map[Any] {
 }
 
 proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, Error] {
-  if cli.query is Services or cli.query is ServicesUsage(_) or cli.query is CheckHosts(_, _) or cli.query is Compare(_, _, _) or cli.query is NativeSeries(_, _, _) or cli.query is ServiceCheck(_) {
+  if cli.query is Services or cli.query is ServicesUsage(_) or cli.query is CheckHosts(_, _) or cli.query is Compare(_, _, _) or cli.query is NativeSeries(_, _, _) or cli.query is ServiceCheck(_) or cli.query is Rollouts(_, _) {
     if cli.machine { print (json.encode(envelope(cli.origin, command_name(cli.query)).set("error", {code: code, message: message}))?) }
     eprint f"statsctl: {message}"
     return Ok(status)
@@ -104,6 +106,13 @@ proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, E
     eprint $message
   }
   Ok(status)
+}
+
+## Report an observe rollouts usage or target error.
+export proc rollout_error(origin: Str, machine: Bool, code: Str, message: Str) -> Result[Int, Error] {
+  if machine { print (json.encode(envelope(origin, "observe rollouts").set("error", {code: code, message: message}))?) }
+  eprint f"statsctl: {message}"
+  Ok(2)
 }
 
 ## Report an invalid check hosts option.
@@ -231,6 +240,7 @@ pure recent_hosts(page: Map[Any], start: Int) -> Result[Recent, Error] {
 
 ## Read one discovery resource, preserving the statsctl exit and output conventions.
 export proc read(cli: Request) -> Result[Int, Error] {
+  if let Rollouts(project, span) = cli.query { return read_rollouts(cli, project, span) }
   if let Compare(project, requested, span) = cli.query { return read_compare(cli, project, requested, span) }
   if let ServiceCheck(name) = cli.query { return read_service_check(cli, name) }
   let origin = cli.origin
@@ -287,6 +297,7 @@ export proc read(cli: Request) -> Result[Int, Error] {
     CheckHosts(_, _) => { fail "unreachable host check request" }
     NativeSeries(_, _, _) => { fail "unreachable native series request" }
     ServiceCheck(_) => { fail "unreachable service check request" }
+    Rollouts(_, _) => { fail "unreachable rollouts request" }
   }
   guard let payload = result_data else {
     return reject(cli, "contract", f"{path} did not match the telemetry contract", 4)
@@ -294,6 +305,63 @@ export proc read(cli: Request) -> Result[Int, Error] {
   return window(cli, payload) when cli.query is Window(_, _)
   if cli.machine { print (json.encode(envelope(origin, command).set("payload", payload))?) }
   Ok(0)
+}
+
+proc read_rollouts(cli: Request, requested: Str?, span: rollout.Window) -> Result[Int, Error] {
+  let observed = rollout.observed_services()
+  let project_path = "/api/v1/projects"
+  let response = fetch(cli.origin, project_path)?
+  let raw = match response { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
+  let listed = projects.render(raw, true) ?? { return reject(cli, "contract", f"{project_path} did not match the telemetry contract: {.message}", 4) }
+  let all = listed.get("projects")?.require(List[Map[Any]])?
+  let selected: List[Map[Any]] = collect {
+    for project in all {
+      let worker = project.get("worker")?.require(Str)?
+      yield project when worker in observed and (requested == null or requested == worker)
+    }
+  }
+  if requested != null and selected.is_empty() { return reject(cli, "no_project", f"no project runs the worker {requested}", 2) }
+  var checked: List[rollout.Checked] = []
+  var findings: List[rollout.Finding] = []
+  var ids: List[Str] = []
+  var warnings: List[Map[Any]] = []
+  for project in selected {
+    let service = project.get("worker")?.require(Str)?
+    let project_id = project.get("id")?.require(Str)?
+    # Limit ordering and path semantics to the IDs used by this development client.
+    if !rx"^[a-z][a-z0-9-]{0,31}$".matches(project_id) { return reject(cli, "contract", "unsupported project id in rollout history", 4) }
+    let history_path = f"/api/v1/projects/{project_id}/deployments"
+    let result = fetch(cli.origin, history_path)?
+    let data = match result { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
+    let history = deployments.decode_history(data, project_id) ?? { return reject(cli, "contract", f"{history_path} did not match the telemetry contract: {.message}", 4) }
+    if !history.enabled {
+      warnings += [{code: "deployments_not_enabled", message: f"{service} has no deployment history, so its rollouts are not checked"}]
+      continue
+    }
+    let entries: List[Map[Any]] = [{id: item.id, atMs: item.atMs} for item in history.deployments]
+    let ordered = rollout.due(entries, span)?
+    if ids.len() + ordered.len() > 1000 { return reject(cli, "contract", "rollout results exceed the 1000-impact development limit", 4) }
+    checked += [rollout.Checked(service, ordered.len())]
+    for entry in ordered {
+      let id = entry.get("id")?.require(Str)?
+      let impact_path = f"/api/observe/{service}/rollouts/{id}/impact"
+      let impact_result = fetch(cli.origin, impact_path)?
+      let impact_data = match impact_result { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
+      let impact = rollout.finding(impact_data, service, id) ?? { return reject(cli, "contract", f"{impact_path} did not match the telemetry contract: {.message}", 4) }
+      ids += [id]
+      if impact.expired { warnings += [{code: "rollout_expired", message: f"rollout {id} of {service} is older than retained data and was not checked"}]; continue }
+      if let finding = impact.finding { findings += [finding] }
+    }
+  }
+  let output = rollout.render(span, checked, findings, ids) ?? { return reject(cli, "contract", f"rollout results could not be represented: {.message}", 4) }
+  if cli.machine {
+    let result = envelope(cli.origin, "observe rollouts").set("project", requested).set("windows", output.windows).set("warnings", warnings).set("identities", output.identities).set("payload", output.payload)
+    print (json.encode(result)?)
+  } else {
+    for line in output.text { print $line }
+    for warning in warnings { eprint f"statsctl: warning {warning.get("code")?.require(Str)?}: {warning.get("message")?.require(Str)?}" }
+  }
+  Ok(output.exit)
 }
 
 proc fetch_service_read(origin: Str, item: ServiceRead) -> Result[Fetch, Error] {
@@ -343,16 +411,11 @@ proc read_compare(cli: Request, project: Str, requested: Str, span: compare.Wind
     let path = resource(.Deployments(project))
     let fetched = fetch(cli.origin, path)?
     let data = match fetched { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
-    let history = match deployments.render(data, project, true, time.now()) {
-      Ok(value) => value
-      Err(deployments.DeploymentError.Invalid {message: message}) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {message}", 4) }
-      Err(error) => { return Err(error) }
-    }
-    let entries = history.payload.get("deployments")?.require(List[Map[Any]])?
+    let history = deployments.decode_history(data, project) ?? { return reject(cli, "contract", f"{path} did not match the telemetry contract: {.message}", 4) }
+    let entries = history.deployments |> sort-by .id |> sort-by(desc: true) .atMs |> collect()
     if entries.is_empty() { return reject(cli, "no_deployments", f"no deployments are recorded for {project}", 4) }
-    id = entries[0].get("id")?.require(Str)?
-    let selected = entries[0].get("versions")?.require(List[Map[Any]])?
-    versions = [item.get("id")?.require(Str)? for item in selected]
+    id = entries[0].id
+    versions = [item.id for item in entries[0].versions]
   }
   let path = resource(.Compare(project, id, span))
   let fetched = fetch(cli.origin, path)?

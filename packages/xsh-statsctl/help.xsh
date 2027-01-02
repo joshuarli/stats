@@ -1,14 +1,15 @@
 ##! Offline help for the read-only commands available through a loopback proxy.
 use native_series
+use rollout
 
 ## Supported read-only commands.
-export enum Topic { Projects, Hosts, Deployments, Compare, Services, ServicesUsage, CheckHosts, NativeSeries, ServiceCheck }
-enum Key { Json, Origin, Help, Name, Window, Retired, Limit, Before, Project, Deployment, HostNames, MaxAge, Family }
+export enum Topic { Projects, Hosts, Deployments, Compare, Services, ServicesUsage, CheckHosts, NativeSeries, ServiceCheck, ObserveRollouts }
+enum Key { Json, Origin, Help, Name, Window, Retired, Limit, Before, Project, Deployment, HostNames, MaxAge, Family, Settle, Within }
 enum Kind { Flag, Value(Str), Required(Str, Str) }
 type Option = {key: Key, flag: Str, alias: Str?, kind: Kind, description: Str}
 type CommandSpec = {topic: Topic, name: Str, options: List[Option]}
 ## Parsed command options, before endpoint-specific validation.
-export type Input = {topic: Topic, name: Str?, project: Str?, deployment: Str?, origin: Str?, machine: Bool, retired: Bool, limit: Str?, before: Str?, window: Str?, host_names: Str?, max_age: Str?, family: Str?}
+export type Input = {topic: Topic, name: Str?, project: Str?, deployment: Str?, origin: Str?, machine: Bool, retired: Bool, limit: Str?, before: Str?, window: Str?, host_names: Str?, max_age: Str?, family: Str?, settle: Str?, within: Str?}
 ## Help is handled immediately; a command or legacy probe is returned to the caller.
 export enum Decision { Handled(Int), Run(Input), Legacy }
 
@@ -43,6 +44,11 @@ pure local(value: Topic) -> List[Option] {
       {key: .HostNames, flag: "--hosts", alias: null, kind: .Required("NAMES", "threadripper"), description: "comma-separated names of expected online hosts (required)"},
       {key: .MaxAge, flag: "--max-age", alias: null, kind: .Value("SPAN"), description: "maximum age of the latest host receipt, for every host (default: 2m, or the registered interval of a host with a collection profile)"},
     ]
+    ObserveRollouts => [
+      {key: .Project, flag: "--project", alias: null, kind: .Value("SERVICE"), description: "one observed service: " + rollout.observed_services().join(", ") + " (default: every observed service with deployment history)"},
+      {key: .Settle, flag: "--settle", alias: null, kind: .Value("SPAN"), description: f"minimum rollout age (default: {rollout.DEFAULT_WINDOW.settle})"},
+      {key: .Within, flag: "--within", alias: null, kind: .Value("SPAN"), description: f"maximum rollout age (default: {rollout.DEFAULT_WINDOW.within})"},
+    ]
     Projects | Services => []
   }
 }
@@ -67,13 +73,13 @@ pure option_lines(specs: List[Option]) -> Str {
 }
 
 pure topic(value: Str) -> Topic? {
-  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Compare, .Services, .ServicesUsage, .CheckHosts, .NativeSeries, .ServiceCheck]
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Compare, .Services, .ServicesUsage, .CheckHosts, .NativeSeries, .ServiceCheck, .ObserveRollouts]
   for selected in topics { return selected when descriptor(selected).name == value }
   null
 }
 
 pure topic_name(value: Topic) -> Str {
-  match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Compare => "compare", Services => "services", ServicesUsage => "services usage", CheckHosts => "check hosts", NativeSeries => "native series", ServiceCheck => "service check" }
+  match value { Projects => "projects", Hosts => "hosts", Deployments => "deployments", Compare => "compare", Services => "services", ServicesUsage => "services usage", CheckHosts => "check hosts", NativeSeries => "native series", ServiceCheck => "service check", ObserveRollouts => "observe rollouts" }
 }
 
 pure descriptor(value: Topic) -> CommandSpec { CommandSpec(value, topic_name(value), local(value)) }
@@ -140,6 +146,13 @@ Each point carries the release, source commit, Node version and process start ti
 
 access: read-only
 targets: authenticated loopback proxy (STATSCTL_TARGET=node)"""
+    ObserveRollouts => r"""report settled rollouts that brought new issues, regressions, or changes beyond spread
+
+Reads deployment history and observation impact for settled rollouts. Reports findings again until they age past --within. Read-only and stateless.
+Exit 8 for findings, 0 for none; 2, 3 and 4 indicate usage, authentication and transport or contract failures.
+
+access: read-only
+targets: authenticated loopback proxy (orange)"""
     CheckHosts => r"""verify that each expected host recently delivered telemetry
 
 Reads the installation's host roster and checks each exact name against the server receipt time.
@@ -174,7 +187,7 @@ usage: statsctl <command> [options]
 An authenticated loopback proxy with an explicit port is required for reads.
 The legacy positional form reads the latest CPU counters for HOST_ID on localhost:PORT."""
   let legacy = "example: statsctl 8787 h_0123456789abcdef0123456789abcdef"
-  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Compare, .Services, .ServicesUsage, .CheckHosts, .NativeSeries, .ServiceCheck]
+  let topics: List[Topic] = [.Projects, .Hosts, .Deployments, .Compare, .Services, .ServicesUsage, .CheckHosts, .NativeSeries, .ServiceCheck, .ObserveRollouts]
   let sections = [section(value) + constraints(value) + "\n\n" + examples(value) for value in topics]
   let footer = r"""Maintained by Joshua Li: https://github.com/joshuarli/stats
 Bugs and features: https://github.com/joshuarli/stats/issues
@@ -201,6 +214,7 @@ exit codes:
   3  authentication: a login page, a redirect, 401, or 403
   4  transport or contract failure
   7  an expected host is not reporting
+  8  settled rollout findings
 
 interruption:
   Ctrl-C or SIGTERM cancels pending requests and retries. The command reports
@@ -241,6 +255,7 @@ pure limitations(value: Topic) -> Str {
     ServicesUsage => r"""limitations:
   Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.
   The reason comes from each host's newest sample, so it describes the host as of that sample, not throughout the window; a sample older than the online window gives no reason."""
+    ObserveRollouts => "limitations:\n  Observe retains 7 days; expired impacts are skipped with a warning. The development client applies bounded response and result limits."
     CheckHosts => "limitations:\n  Run after at least one reporting interval to verify recovery. A fresh receipt alone does not verify complete backfill."
     NativeSeries => "limitations:\n  The read path serves the last 24 hours or 8,640 samples per family, whichever ends first."
   }
@@ -304,6 +319,8 @@ proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -
   var host_names = null
   var max_age = null
   var family = null
+  var settle = null
+  var within_value = null
   var positional = false
   var i = 1
   while i < arguments.len() {
@@ -351,6 +368,8 @@ proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -
       HostNames => { host_names = value }
       MaxAge => { max_age = value }
       Family => { family = value }
+      Settle => { settle = value }
+      Within => { within_value = value }
     }
     i += 1
   }
@@ -360,7 +379,22 @@ proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -
       return Ok(.Handled(invalid(command, f"missing required option {option.flag}", machine_requested, help_only: false)?))
     }
   }
-  Ok(.Run(Input(topic: selected, name:, project:, deployment:, origin:, machine:, retired:, limit:, before:, window:, host_names:, max_age:, family:)))
+  Ok(.Run(Input(topic: selected, name:, project:, deployment:, origin:, machine:, retired:, limit:, before:, window:, host_names:, max_age:, family:, settle:, within: within_value)))
+}
+
+pure observe_usage() -> Str {
+  r"""usage: statsctl observe <subcommand> [options]
+
+subcommands:
+  observe application  total a service's application telemetry by operation, host, release, backend or outcome
+  observe deployment   show new issues and failure rates for one rollout
+  observe issues       list observed error groups
+  observe operations   total each operation's invocations, failures, CPU, wall time, SQLite rows and lag over a window
+  observe rollouts     report settled rollouts that brought new issues, regressions, or changes beyond spread
+  observe routes       rank routes by CPU with latency percentiles over a window
+  observe traces       list recent traces, slowest or failed first
+
+Run `statsctl help observe <subcommand>` for options."""
 }
 
 ## Parse supported commands and handle help before connecting.
@@ -369,12 +403,21 @@ export proc dispatch(arguments: List[Str]) -> Result[Decision, Error] {
   if arguments[0].starts_with("-") and ("--help" in arguments or "-h" in arguments) {
     return parse_command(.Projects, ["projects", @arguments], global_only: true)
   }
+  if arguments == ["help", "observe"] or arguments == ["observe", "--help"] or arguments == ["observe", "-h"] {
+    print (observe_usage())
+    return Ok(.Handled(0))
+  }
   if !arguments.is_empty() and arguments[0] == "help" {
     let name = arguments[1..].join(" ")
     let selected = topic(name)
     if selected == null { return Ok(.Handled(invalid("help", f"no help topic {name}\nrun `statsctl --help` for the command list", "--json" in arguments)?)) }
     print (command_text(selected))
     return Ok(.Handled(0))
+  }
+  if arguments.len() >= 2 and arguments[0] == "observe" and arguments[1] == "rollouts" { return parse_command(.ObserveRollouts, [arguments[0], @arguments[2..]]) }
+  if arguments[0] == "observe" {
+    eprint ("statsctl: observe needs a subcommand\n" + observe_usage())
+    return Ok(.Handled(2))
   }
   if arguments.len() >= 2 and arguments[0] == "services" and arguments[1] == "usage" { return parse_command(.ServicesUsage, [arguments[0], @arguments[2..]]) }
   if arguments.len() >= 2 and arguments[0] == "service" and arguments[1] == "check" { return parse_command(.ServiceCheck, [arguments[0], @arguments[2..]]) }

@@ -12,6 +12,21 @@ Node retains production write authority and the resource collector stays in Rust
   The receiver checks the frame and the host, applies admission and
   deduplication, writes samples and rollups in SQLite and returns an STA2
   acknowledgement. Wide counters retain their exact integer values.
+- Authenticated gateway requests to `GET /api/v1/hosts` and
+  `GET /api/v1/services` return JSON. The host list includes freshness and
+  observed cadence. These reads require database access while Node does not
+  hold its exclusive SQLite lock; a concurrent exclusive owner causes a busy
+  failure rather than a live read. The service list includes the latest retained deployment
+  and probe result. Each list reads one SQLite snapshot.
+- Authenticated gateway requests to `GET /api/v1/projects`,
+  `GET /api/v1/hosts/<id>/latest` and `GET /api/v1/hosts/<id>/system`
+  return project, latest sample and host system details respectively.
+- During importing maintenance, reads return 503 with `Retry-After: 60`;
+  fenced maintenance permits reads and denies ingest writes with 503.
+- Authenticated gateway requests to `GET /api/v1/services/<name>` return the
+  service with its current probe result, `/health` returns the bounded health
+  history bars, `/deployments` returns retained deployment markers and
+  `/health/transitions` returns probe state changes.
 - `GET /api/v1/hosts/<id>/history` checks the gateway identity and returns
   a binary STC1 frame. The default is a one-hour summary. The first value
   of a repeated parameter wins. The supported values for `kind` are

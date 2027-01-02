@@ -85,7 +85,7 @@ proc crash_with_wal(database: Path, recovered: Path, xsh: Path, native: Bool) {
   }
 }
 
-test committed_wal_recovers_in_alternate_writer_with_snapshot_isolation { |ctx|
+test committed_wal_recovers_in_alternate_writer_with_snapshot_isolation {
   if system.uname()?.sysname != "Linux" { test.skip("WAL crash proof is qualified on Linux") }
   for native in [true, false] {
     with root = fs.tempdir_in(p".work/tmp")? {
@@ -96,7 +96,7 @@ test committed_wal_recovers_in_alternate_writer_with_snapshot_isolation { |ctx|
           let control = fixture.setup(control_root)?
           let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
           assert node_control.ingest(control, frame)? == b"STA2\x02\x01\x00\x00"
-          crash_with_wal(database, recovered, ctx.xsh_bin, native)
+          crash_with_wal(database, recovered, process.which("xsh")?, native)
           let recovered_shm = fp"{recovered}-shm"
           assert !recovered_shm.exists()?
           let duplicate = if native { node_duplicate(recovered)? } else { native_ingest(recovered, frame)?.hex() }

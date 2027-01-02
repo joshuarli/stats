@@ -2,6 +2,7 @@
 use history_data
 use history_volume
 use history_window
+use maintenance
 use rollups
 
 ## Unsampled rows and the host collection profile used to interpret them.
@@ -44,11 +45,13 @@ export proc load(database: Path, host_id: Str, window: history_window.Window, no
     defer { if db.in_transaction() { db.rollback() } }
     if window.resolution == .Hourly {
       db.begin(mode: .Immediate)
+      maintenance.check(db, false)
       let _ = profile(db, host_id)?
       let _ = rollups.finalize_hours(db, host_id)?
       db.commit()
     }
     db.begin()
+    maintenance.check(db, false)
     let host = profile(db, host_id)?
     let source = rows(db, host_id, window)?
     let volume = if with_volume { history_volume.load(db, host_id, source, from_ms, to_ms, window.resolution, now_ms)? } else { null }

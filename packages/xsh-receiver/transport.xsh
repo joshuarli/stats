@@ -183,6 +183,7 @@ export proc respond(connection: TcpConnection, response: Response) -> Result[Uni
     f"Retry-After: {delay}\r\n"
   } else { "" }
   let length = response.body.len()
-  let head = f"HTTP/1.1 {response.status} Response\r\nContent-Type: {response.media}\r\nContent-Length: {length}\r\n{retry_header}Connection: close\r\n\r\n"
+  let cache = if response.status == 503 and response.retry_after_seconds != null { "Cache-Control: no-store\r\n" } else { "" }
+  let head = f"HTTP/1.1 {response.status} Response\r\nContent-Type: {response.media}\r\nContent-Length: {length}\r\n{retry_header}{cache}Connection: close\r\n\r\n"
   connection.send(bytes.concat([bytes.from_text(head), response.body]), timeout: 5s)
 }
