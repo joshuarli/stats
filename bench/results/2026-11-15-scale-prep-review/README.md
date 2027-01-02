@@ -14,7 +14,7 @@ reviewed source:
 - `native-scale-engine.mjs`: `d5351cde34a74a49eaeb0f9f7dd527c3ea9bf599cb1506ff405d8257d7fbcb62`
 - `native-scale-fixture.mjs`: `fcb412f8062374c6ccb38e69c7eb29c8acc3cdf580b88a886e8c0b9aa530170a`
 
-`make lint` passes with the repository-pinned Node 26.13.1. The full test suite
+`xsh tasks.xsh -- lint` passes with the repository-pinned Node 26.13.1. The full test suite
 was not run. No performance acceptance run or speedup is claimed.
 
 ## Preserved preparation failures

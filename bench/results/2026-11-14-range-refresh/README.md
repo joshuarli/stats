@@ -104,18 +104,16 @@ The native test proves cross-request batching through the actual binding.
 Saturation, bounded retries, duplicate acknowledgments and auth rejection
 also pass. The complete native suite passes all five cases.
 
-`native-batching.json` preserves the result rows. To repeat the comparison,
-generate separate packaged production descriptors and bundles for each revision
-in fresh directories under `.work/tmp`. Supply the protected event capture:
-
-```sh
-node bench/results/2026-11-14-range-refresh/native-batching.mjs \
-  --source "$CAPTURE" --baseline "$BASELINE" --candidate "$CANDIDATE"
-```
-
-The harness seeds disposable state and preserves exact response equality.
-Use `--prepared` only to rerun against fixtures already seeded by the harness.
-The raw production capture is deliberately excluded from this repository.
+`native-batching.json` preserves the result rows. The container-side trial
+harness that produced it was removed with the tooling migration; its last
+version is
+[native-batching.mjs](https://github.com/joshuarli/stats/blob/c7a90118e800b49e734a2f8f01f8dd0faed04749/bench/results/2026-11-14-range-refresh/native-batching.mjs).
+To repeat the comparison, generate separate packaged production descriptors
+and bundles for each revision in fresh directories under `.work/tmp` and
+supply the protected event capture. The harness seeded disposable state and
+preserved exact response equality; `--prepared` only reran against fixtures
+already seeded by the harness. The raw production capture is deliberately
+excluded from this repository.
 
 ## Rejected expression index
 

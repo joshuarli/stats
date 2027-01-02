@@ -23,7 +23,7 @@ state changes; refresh identities before any mutation.
 | Step | Result | Source |
 | --- | --- | --- |
 | App release build, Worker bundles already built | 7 s | `app-release.mts`, 2026-11-22 |
-| `make cloudflare-test` (admission check) | 112 s | 2026-11-21 23:50 |
+| `xsh tasks.xsh -- cloudflare-test` (admission check) | 112 s | 2026-11-21 23:50 |
 | Standby app transaction, lease to activated | 9 s (no conversion); 16 s including first conversion | rollout journals `f4af49d7`, `2bbbf753` |
 | Restart to functional readiness (synthetic ingest with readback) | 2.7 s, about 3 s, about 50 s, 113 s | deploy `f4af49d7`, recovery in `2bbbf753`, measured restart at 00:14, after the capture at 01:37 |
 | `/health` lead over readiness | 42 s in the measured restart | 00:14 restart |
@@ -45,17 +45,17 @@ workstation (`.work/tmp/s0/timings.sh`):
 | Dependency preparation, new worktree | 0.7 | 113 packages linked from the warm pnpm store; no download |
 | Dependency preparation, warm | 0.1, 0.1, 0.1 | |
 | App release build (`app-release.mts`) | 5.6, 2.1, 2.3 | first run cold for the Worker build cache |
-| `make cloudflare-test` at `d085e516cb4` | 210.6, 188.0, 206.2 | **failed every run** (below) |
-| `make cloudflare-test` at `9696114d902`, fresh worktree | 128, 118, 118 | 1,040 tests, 0 failures |
+| `xsh tasks.xsh -- cloudflare-test` at `d085e516cb4` | 210.6, 188.0, 206.2 | **failed every run** (below) |
+| `xsh tasks.xsh -- cloudflare-test` at `9696114d902`, fresh worktree | 128, 118, 118 | 1,040 tests, 0 failures |
 | Runtime build (`build-runtime-artifact`, `runtime-candidate-laputa.2.json`, Docker on the workstation) | 31, 25, 25 | every build reproduced production's manifest digest `sha256:2c70c316…`; the two warm builds produced the same archive `sha256:ce1e7c93…`, which differs from production's older `sha256:6cb79216…` |
 
-`make cloudflare-test` was red at the baseline commit:
+`xsh tasks.xsh -- cloudflare-test` was red at the baseline commit:
 
 - `recovery-capture.test.ts` still called the pre-lease capture interface;
   fixed in `d92ecf87a83`.
 - `development.test.ts` failed in a fresh worktree (`orange dev` exited with
   `MODULE_NOT_FOUND`): it runs the OpenOrange closure from
-  `deploy/orange/node_modules`, which only `make orange-ready` installs, and
+  `deploy/orange/node_modules`, which only the retired `orange-ready` target installed, and
   `cloudflare-test` did not depend on it. Fixed in `9696114d902`.
 
 Idle production resources (2026-11-22 14:40 UTC, `bench/standby-soak.py`
@@ -100,6 +100,6 @@ standby writer. Stricter existing limits still apply.
 
 ## Limits of this baseline
 
-- Backend edit-to-ready in `make dev` is not timed; S4 owns that loop and
+- Backend edit-to-ready in the retired `dev` target is not timed; S4 owns that loop and
   measures it before changing it.
 - Staging and rollback have one sample each, for the reason above.

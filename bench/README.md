@@ -147,16 +147,13 @@ its load average was above 5.5 on 32 CPUs; no performance claim is made for it.
 
 ## Dashboard load
 
-```sh
-make dashboard-bench
-make dashboard-bench BENCH_ARGS="--runs 9 --cpu 4 --latency 100"
-```
-
-The target builds the client, starts the local preview, and loads the fleet,
-host, and project pages in Chromium under an emulated 1.6 Mbps / 150 ms link.
-It reports medians for first paint, largest paint, content-ready, JS heap, DOM
+The dashboard benchmark target was retired with the Cloudflare platform
+migration; the recorded workload used `--runs 9 --cpu 4 --latency 100`. It
+built the client, started the local preview, and loaded the fleet, host, and
+project pages in Chromium under an emulated 1.6 Mbps / 150 ms link. It
+reported medians for first paint, largest paint, content-ready, JS heap, DOM
 nodes, listeners, and transferred bytes. `--runs`, `--latency`, `--down`, and
-`--cpu` change the workload.
+`--cpu` changed the workload.
 
 The preview serves captured fixtures without the production cache headers or
 the Worker's compression, so compare runs of the same build. The Worker serves
@@ -165,16 +162,13 @@ the first visit should transfer no bundle bytes.
 
 ## Ingest protocol
 
-```sh
-make ingest-bench
-```
-
-`bench/ingest.sh` prints request and acknowledgment bytes for the fixture
-workloads (`bench/ingest-bytes.mjs`), the agent's encoder time and
+The ingest benchmark target and its `bench/ingest.sh` harness were retired with
+the Cloudflare platform migration. The historical harness printed request and
+acknowledgment bytes for the fixture workloads, the agent's encoder time and
 allocations (`agent/examples/ingest_bench.rs`, release), the Worker's
-complete decode-to-stored-string work (`bench/ingest-decode.ts`), and
-end-to-end ingest through the Worker and Durable Object in local workerd.
-Method, results, and limits are in [`docs/binary-ingest.md`](../docs/binary-ingest.md).
+complete decode-to-stored-string work, and end-to-end ingest through the
+Worker and Durable Object in local workerd. Method, results, and limits are in
+[`docs/binary-ingest.md`](../docs/binary-ingest.md).
 
 ## Ingest CPU
 
@@ -242,12 +236,10 @@ at 256.
 
 ## Local stack counts
 
-```sh
-make bench-local
-```
-
-`cloudflare/bench/local.ts` runs two fixed workloads against the local stack
-and prints one JSON object per workload. Every value is a count, so two runs
+The `bench-local` target was retired with the Cloudflare platform migration.
+Its `cloudflare/bench/local.ts` harness ran two fixed workloads against the
+local stack and printed one JSON object per workload. Every value is a count,
+so two runs
 on the same revision print the same numbers and the host-load rules for timing
 do not apply. Each object names its `revision`, whether the tree was `dirty`,
 and the `miniflare` and `workerd` versions.
@@ -328,10 +320,13 @@ Rivet routing, queueing and disk latency.
 
 ## Local benchmark selection
 
-`make bench-list` lists the available workloads and manual exclusions.
-`make bench` runs the deterministic harness tests (Edit). For a captured
-collection replay (Change), run `make bench BENCH_ARGS="--tier change --name collection-small"`. Use `make bench-check BENCH_ARGS="--tier change --name collection-small"` to check its Node version, command and fixture before
-running. Add `--dry-run` to print a selection without writing a run. Select a
+The benchmark selection targets (`bench-list`, `bench`, and `bench-check`) were
+retired with the Cloudflare platform migration. They listed the available
+workloads and manual exclusions, ran the deterministic harness tests (Edit),
+ran a captured collection replay (Change) with
+`--tier change --name collection-small`, and checked its Node version, command
+and fixture before running. Add `--dry-run` to print a selection without writing
+a run. Select a
 workload with `--name`, an area with `--area`, and exclude a workload with
 `--skip`. Unknown or empty selections fail. `--tier scenario` includes the
 local workerd, ingest and dashboard scenarios; these need their installed
@@ -362,7 +357,7 @@ and the browser executable.
 largest single-process RSS, and block input and output counts. These cover
 the workload and every descendant whose parent waited for it. A process that
 outlives its parent is excluded, for example the preview server that
-`make dashboard-bench` starts in the background. The wrapper adds no
+The retired `dashboard-bench` runtime starts the preview server in the background. The wrapper adds no
 sampling, so the elapsed time stays comparable to earlier runs.
 
 `--attribute` makes a separate instrumented run. Every 500 ms it samples
@@ -375,17 +370,17 @@ Do not compare elapsed time from an attributed run.
 ## Short-lived hosts
 
 `short-lived-hosts.xsh` takes virtual machines through the life of a short-lived host: create, enroll with
-`deploy/add-host.sh` as `ephemeral`, observe, run a Boxes job, retire. It then checks that the host's history and
+`deploy/add-host.xsh` as `ephemeral`, observe, run a Boxes job, retire. It then checks that the host's history and
 operations are still readable and that nothing was counted twice. The receiver is `local-receiver.ts`, with a new data
 directory for each run. A machine has no network: only a port on this machine's loopback leads to its SSH, and the
 receiver comes to it through that connection. Production is never contacted. At most three machines run at once.
 
 It needs Linux with KVM, usr's VM modules, an image of the Boxes control host with the installer it was built with, and a
-Boxes bundle. In the `iac` repository `make -C boxes image bundle` makes them, below `~/alpine`. Build the agent and the receiver's assets
+Boxes bundle. In the `iac` repository the `boxes` image and bundle targets make them, below `~/alpine`. Build the agent and the receiver's assets
 first:
 
 ```sh
-make agent-build AGENT_ARCH=x86_64
+xsh tasks.xsh -- agent-build --agent-arch x86_64
 pnpm install --frozen-lockfile && pnpm --dir cloudflare build:native
 assets=cloudflare/.cloudflare/output/v0/workers/default/assets
 mkdir -p $assets && cp -RL cloudflare/.cloudflare/native-assets/. $assets/
