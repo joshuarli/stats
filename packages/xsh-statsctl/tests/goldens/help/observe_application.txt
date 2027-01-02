@@ -1,0 +1,61 @@
+usage: statsctl observe application --service NAME [options]
+
+total a service's application telemetry by operation, host, release, backend or outcome
+
+Reads the application events a service reported to the external-events ingest and totals them by operation, in the store. Read-only.
+This is the service's own telemetry: any service with an ingest credential has it. failed counts events whose outcome is not ok. Durations are the service's own reported durationMs.
+With --by it groups the finished workloads of the window instead: events, outcomes, and the median, p95 and longest duration of each group. Stats groups every stored event of the window, so totals also cover groups that a long list leaves out. Work of unknown duration, such as a lost job, is counted apart and is in no duration figure. Every count is of received events, not of work that ran: undelivered work is not included, and only the producer's own record can say how much there is.
+--by host joins a host id with its registration only when the service lists that host. --by release names the current and the previous release. The backend is read from operations named NAME.job.native or NAME.job.container; --backend any keeps every job and leaves out other operations.
+
+access: read-only
+
+options:
+  --service NAME     the service that reports application telemetry, for example tansu or niceforge-forge (required)
+  --window SPAN      trailing window ending now, one of 1h, 6h, 24h, 7d (default 24h); UTC, half-open [from, to)
+  --from TIME        exact window start, epoch milliseconds or ISO 8601 UTC ending in Z (inclusive); needs --to
+  --to TIME          exact window end, epoch milliseconds or ISO 8601 UTC ending in Z (exclusive); needs --from
+  --by GROUP         group finished workloads by one of host, release, backend, operation, outcome; the filters below need it
+  --host ID          with --by, only events that claim this host id
+  --release RELEASE  with --by, only this release
+  --backend NAME     with --by, only jobs of this backend: native, container, or any for every job
+  --operation NAME   with --by, only this exact operation
+  --outcome NAME     with --by, only this outcome
+
+option rules (violations exit 2):
+  choose at most one of --window, --from
+  --from and --to go together
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl observe application --service tansu --window 24h --json
+  statsctl observe application --service stuff --from 2026-12-19T20:00:00Z --to 2026-12-19T22:00:00Z --json
+  statsctl observe application --service boxes --by host --backend any --window 24h --json
+
+limitations:
+  Observe retention is 7 days; --from earlier than that, or --to in the future, is refused.
+  The window is half-open [from, to). Without --from and --to it ends now; events with a future time are rejected at ingest.
+  --from rounds up and --to rounds down to whole minutes, and the payload reports that window; a window with no whole minute is refused.
+  buckets lists the non-empty buckets of the window, at most 120: a window of up to two hours gives one-minute buckets, a longer one wider buckets, and stepMs says which.
+  Text shows the top 50 operations by event count.
+  With --by: a group list holds at most 100 groups and payload.truncated says when it is cut. An outcome that is not listed was not received; the service may have no such outcome. A percentile is a measured duration (nearest rank), so with fewer than 20 the p95 is the longest.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident
+  8  observe rollouts found settled rollouts with changes to look at

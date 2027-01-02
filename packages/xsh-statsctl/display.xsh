@@ -18,6 +18,14 @@ export proc timestamp(ms: Int?) -> Result[Str, Error] {
   Ok("never")
 }
 
+## Normalize a number to the JSON shape JavaScript prints (whole numbers as integers).
+export pure json_number(value: Float) -> Any {
+  if value.abs() <= 9007199254740991.0 {
+    if let Ok(whole) = value.floor() { if whole.float() == value { return whole } }
+  }
+  value
+}
+
 ## Format a number with the fixed decimal rounding used by the Node CLI.
 export pure fixed(value: Float, precision: Int) -> Result[Str, Error] {
   fail "unsupported fixed precision" if precision not in [0, 1, 2]

@@ -1,0 +1,42 @@
+usage: statsctl backup fence --state fenced|open [options]
+
+pause or resume writes on durable objects for a consistent backup
+
+MUTATION: --state fenced pauses every write (agents and producers receive 503 and retry) while reads continue; --state open resumes writes and re-arms maintenance alarms.
+Without --object, every object is changed. A fenced object refuses ingest, so keep the fence shorter than the agents' queue.
+
+access: MUTATION, it changes remote state
+
+options:
+  --state fenced|open  the maintenance state to set (required)
+  --object OBJECT      one object from `backup objects` (default: all)
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl backup fence --state fenced
+  statsctl backup fence --state open
+
+limitations:
+  An object that is importing cannot be fenced or opened; finish the import first.
+  Opening all objects attempts every object and exits 4 if any result could not be confirmed.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident
+  8  observe rollouts found settled rollouts with changes to look at

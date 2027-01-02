@@ -36,6 +36,70 @@ proc freshness(row: Map[Any], item: Live) -> Result[Str, Error] {
   Ok(if item.online { "reporting" } else if item.lastReceivedAtMs == null { "awaiting-first-observation" } else { "stale" })
 }
 
+pure safe_time(value: Any) -> Result[Int, Error] {
+  if let Ok(integer) = value.require(Int) {
+    fail "invalid host state" if integer < 0 or integer > 9007199254740991
+    return Ok(integer)
+  }
+  if let Ok(decimal) = value.require(Float) {
+    fail "invalid host state" if decimal < 0.0 or decimal > 9007199254740991.0
+    let integer = decimal.floor()?
+    fail "invalid host state" if integer.float() != decimal
+    return Ok(integer)
+  }
+  fail "invalid host state"
+}
+
+pure decode_profile_value(row: Map[Any]) -> Result[Map[Any], Error] {
+  return Ok({name: "persistent", source: "default", sampleIntervalMs: null, uploadIntervalMs: null}) unless "collection" in row
+  guard let item = row.get("collection")?.require(Map[Any]) else { fail "invalid host collection profile" }
+  guard let name = item.get("profile")?.require(Str) else { fail "invalid host collection profile" }
+  guard let sample = item.get("sampleIntervalMs")?.require(Int) ?? null else { fail "invalid host collection profile" }
+  guard let upload = item.get("uploadIntervalMs")?.require(Int) ?? null else { fail "invalid host collection profile" }
+  fail "invalid host collection profile" if sample < 0 or sample > 9007199254740991 or upload < 0 or upload > 9007199254740991
+  Ok({name: name, source: "registered", sampleIntervalMs: sample, uploadIntervalMs: upload})
+}
+
+pure freshness_text(value: Str) -> Result[Str, Error] {
+  if value in ["reporting", "stale", "offline", "awaiting-first-observation", "unknown"] { return Ok(value) }
+  fail "invalid host freshness"
+}
+
+## Decode one host with the reference validation and wire shape.
+export pure decode_json(value: Any) -> Result[Map[Any], Error] {
+  guard let row = value.require(Map[Any]) else { fail "invalid host identity" }
+  guard let host_id = (row.get("hostId") ?? null).require(Str) else { fail "invalid host identity" }
+  fail "invalid host identity" unless rx"^h_[0-9a-f]{32}$".matches(host_id)
+  guard let name = (row.get("name") ?? null).require(Str) else { fail "invalid host identity" }
+  guard "createdAtMs" in row else { fail "invalid host state" }
+  guard let created = safe_time(row.get("createdAtMs")?) else { fail "invalid host state" }
+  guard "lastReceivedAtMs" in row else { fail "invalid host state" }
+  let raw_last = row.get("lastReceivedAtMs")?
+  var last: Int? = null
+  if raw_last != null { guard let stamp = safe_time(raw_last) else { fail "invalid host state" }; last = stamp }
+  guard let revoked = (row.get("revoked") ?? null).require(Bool) else { fail "invalid host state" }
+  guard let online = (row.get("online") ?? null).require(Bool) else { fail "invalid host state" }
+  let profile = decode_profile_value(row)?
+  var result: Map[Any] = {hostId: host_id, name: name, createdAtMs: created, lastReceivedAtMs: last, profile: profile}
+  if "retired" in row {
+    guard let retirement = row.get("retired")?.require(Map[Any]) else { fail "invalid host retirement" }
+    guard let at = retirement.get("atMs")?.require(Int) ?? null else { fail "invalid host retirement" }
+    guard let reason = retirement.get("reason")?.require(Str) else { fail "invalid host retirement" }
+    fail "invalid host retirement" if at < 0 or at > 9007199254740991
+    return Ok(result.set("state", "retired").set("retired", {atMs: at, reason: reason}))
+  }
+  if revoked { return Ok(result.set("state", "revoked")) }
+  if "freshness" in row and row.get("freshness")? != null {
+    guard let fresh = row.get("freshness")?.require(Map[Any]) else { fail "invalid host freshness" }
+    if "state" in fresh {
+      guard let judged = fresh.get("state")?.require(Str) ?? null else { fail "invalid host freshness" }
+      return Ok(result.set("state", freshness_text(judged)?))
+    }
+  }
+  let state = if online { "reporting" } else if last == null { "awaiting-first-observation" } else { "stale" }
+  Ok(result.set("state", state))
+}
+
 ## Validate every host before applying the optional exact name filter.
 export proc render(data: Any, machine: Bool, name: Str?, retired_page: Bool) -> Result[Map[Any], Error] {
   let listing = data.require(Map[Any])?

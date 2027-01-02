@@ -1,0 +1,44 @@
+usage: statsctl init --service NAME --language typescript|rust|xsh [options]
+
+print the steps to instrument a named service; changes nothing
+
+Prints the registration command, how to add the producer, a minimal producer configuration, the local verification commands, the deploy marker for a deployed service and the last checks, for one service and language.
+It makes no request and writes no file; every command it prints is for you to review and run. The producer version, frames and sampling advice follow the workload.
+
+access: read-only
+
+options:
+  --service NAME                            service name: 1-32 lowercase letters, digits, or hyphens, starting with a letter (required)
+  --language typescript|rust|xsh            the service's language (required)
+  --workload long-lived|short-lived|worker  long-lived process, short-lived job, or Cloudflare Worker isolate (default: long-lived; short-lived for xsh, which fits nothing else)
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl init --service shop --language typescript
+  statsctl init --service shop --language rust --workload short-lived --json
+  statsctl init --service nightly-build --language xsh
+
+limitations:
+  Placeholders in capitals (HOST_ID, HEALTH_URL, RELEASE, POLICY.json) are yours to fill.
+  It does not inspect the service or check that the name is free; the registration step reports a taken name.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident
+  8  observe rollouts found settled rollouts with changes to look at

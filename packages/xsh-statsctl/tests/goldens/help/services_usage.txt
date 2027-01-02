@@ -1,0 +1,42 @@
+usage: statsctl services usage [options]
+
+group services by host and rank their CPU and memory over a window
+
+Places every service under each host it is assigned to, busiest host first and busiest service first within a host, as the dashboard's Services page does.
+CPU is the window's mean cgroup CPU in cores, peak its highest sample, and memory the latest reading. Share compares each service's mean CPU with the busiest service on any host.
+A service without cgroup data carries a cgroup state saying why: not listed by the host agent, listed but unreadable, an invalid registered unit, or not applicable because the host has no cgroup hierarchy.
+
+access: read-only
+
+options:
+  --window RANGE  window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl services usage
+  statsctl services usage --window 24h --json
+
+limitations:
+  Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.
+  The reason comes from each host's newest sample, so it describes the host as of that sample, not throughout the window; a sample older than the online window gives no reason.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident
+  8  observe rollouts found settled rollouts with changes to look at

@@ -1,0 +1,61 @@
+statsctl: query, price, and verify the stats telemetry origin
+
+usage: statsctl <command> [options]
+       statsctl <command> --help
+       statsctl help <command>
+       statsctl help workflow
+
+commands (all read-only unless marked):
+  backup export         export every fenced durable object to a new verified backup directory
+  backup fence          [mutation] pause or resume writes on durable objects for a consistent backup
+  backup import         [mutation] restore a verified backup into fresh, empty durable objects
+  backup objects        list the durable objects a backup covers
+  backup status         read backup maintenance state and acknowledged import offsets
+  check hosts           verify that each expected host recently delivered telemetry
+  deploy mark           [mutation] record a deployment marker for a service
+  host retire           [mutation] record that a host is gone for good and disable its token
+  hosts                 list registered hosts with their states, profiles and use, or the retired ones
+  init                  print the steps to instrument a named service; changes nothing
+  native series         read native runtime samples with release and process identity
+  observe application   total a service's application telemetry by operation, host, release, backend or outcome
+  service check         check a service's health, latest marker, and whether an incident is happening now
+  service create        [mutation] create a service and write its two credentials to an owner-only file
+  service deployments   list a service's deployment markers
+  service inspect       show one service's configuration and latest deployment marker
+  service token revoke  [mutation] revoke both service credentials and delete the service
+  service token rotate  [mutation] replace one service credential and save it to the credential file
+  service update        [mutation] change a service's hosts, health URL, lifecycle, unit, or expected producer instances
+  services              list the services that report deployment markers
+  services usage        group services by host and rank their CPU and memory over a window
+  verify                decide whether a service deployment changed its resource levels or application work
+  verify release        judge an offline release evidence bundle for promotion
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+output:
+  Text for humans by default. --json prints exactly one statsctl/1 document on stdout,
+  for failures too (an error object replaces payload). Diagnostics go to stderr.
+  No colour or progress is printed when stdout is not a terminal or NO_COLOR is set.
+  Times are UTC; windows are half-open [fromMs, toMs); u64 values are decimal strings.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident
+  8  observe rollouts found settled rollouts with changes to look at
+
+Run `statsctl help workflow` for copy-pastable recipes.

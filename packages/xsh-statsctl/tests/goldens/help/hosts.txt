@@ -1,0 +1,52 @@
+usage: statsctl hosts [options]
+
+list registered hosts with their states, profiles and use, or the retired ones
+
+Lists every host that is not retired: id, name, state by the server's rules, collection profile, and the last receipt. Names can repeat; the id is the identity. A host in any state but reporting is missing telemetry.
+With --window it adds what each machine did: CPU, memory, disk, filesystem and network levels as mean and peak over every stored rollup, how much of the window samples cover, and which levels reached constraintRule. Hosts retired within the window are included, because they were capacity for part of it.
+With --retired it lists retired hosts instead, newest retirement first, with the time and reason. A retired host's history stays readable by its id until it expires.
+
+access: read-only
+
+options:
+  --name NAME      only hosts with exactly this name
+  --window SPAN    add each machine's use over a trailing window, one of 1h, 6h, 24h, 7d, 30d
+  --retired        list retired hosts instead of live ones
+  --limit N        with --retired, hosts per page from 1 to 500 (default: 100)
+  --before CURSOR  with --retired, payload.next of the previous page
+
+option rules (violations exit 2):
+  choose at most one of --window, --retired
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl hosts --json
+  statsctl hosts --window 24h --json
+  statsctl hosts --retired --name build-worker --json
+
+limitations:
+  A retired page may be cut: read payload.next before counting hosts.
+  Levels belong to the machine, never to one workload. A level that was not sampled is null and named in use.unavailable; it is not zero.
+  A peak is the highest mean of one bucket: a minute for windows up to 24h, an hour for longer ones. A shorter burst is flattened.
+  --window reads the use of at most 50 hosts; the others have use null and a warning says so.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident
+  8  observe rollouts found settled rollouts with changes to look at

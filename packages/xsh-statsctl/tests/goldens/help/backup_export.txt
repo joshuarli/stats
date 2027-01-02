@@ -1,0 +1,42 @@
+usage: statsctl backup export --out DIR [options]
+
+export every fenced durable object to a new verified backup directory
+
+Writes DIR/index.json and, per object, manifest.json plus one NDJSON file per table, all mode 0600 in mode 0700 directories. Each table's row count and SHA-256 are checked against the object's manifest before the next table starts.
+Fence the objects first with `statsctl backup fence --state fenced`. The backup holds token verifiers; store it like a credential.
+
+access: read-only
+
+options:
+  --out DIR          new directory for the backup, resolved from the invocation directory (required)
+  --resume-from DIR  partial export to reuse while the source remains fenced
+  --serial           fetch one object at a time to reduce load on the source
+  --object OBJECT    one object from `backup objects` (default: all)
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl backup export --out .work/backups/2026-11-14
+
+limitations:
+  index.json is written after all pages pass verification. Resume into a new output from the previous DIR.partial, with the same source and selection.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident
+  8  observe rollouts found settled rollouts with changes to look at
