@@ -78,10 +78,9 @@ test deploy_stages_and_runs_release_tree_from_another_directory [fs, process, en
   assert "--executable observer.xsh" in lines[0]
   assert lines[1].starts_with("deploy stats:observer ")
   assert "--yes" in lines[1]
-  let required = ["observer.xsh", "runners.xsh", "probes.xsh", "stats-check.xsh", "cycle.xsh", "evidence.xsh",
-    "incident.xsh", "outbox_state.xsh", "targets.xsh", "health.xsh", "runner-check.xsh", "runner-health.xsh",
-    "runner-queue.xsh", "hosts-check.xsh", "http-check.xsh", "tcp-check.xsh", "content.xsh", "scan.xsh",
-    "run_scan.xsh", "outbox.xsh", "check_hosts.xsh", "service_check.xsh", "service_incident.xsh", "services.xsh",
+  let required = ["observer.xsh", "runners.xsh", "probes.xsh", "stats-check.xsh", "evidence.xsh",
+    "incident.xsh", "outbox_state.xsh", "targets.xsh", "health.xsh", "runner-check.xsh",
+    "check_hosts.xsh", "service_check.xsh", "service_incident.xsh", "services.xsh",
     "display.xsh", "stuff-content.json", "REVISION"]
   for name in required { assert (packaged / name).exists()?, name }
   assert !(packaged / "deploy.xsh").exists()?

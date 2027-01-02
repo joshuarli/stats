@@ -1,7 +1,6 @@
 #!/usr/bin/env xsh
 ##! Independent observer: probes, evidence, alert outbox, runner scans and webhook delivery.
 
-use cycle
 use evidence
 use incident
 use outbox_state as outbox
@@ -687,7 +686,7 @@ proc runner_scan_worker(runtime: Path, apps_config: Any, worker_index: Int, work
       publish_scan(runtime, spec.key, spec.name, true, scan_next, state.has_result, state.jobs, state.expires_ms)?
       var jobs: List[Map[Any]]? = null
       var expires: Int? = null
-      match runners.queued_jobs_actions(spec.lane, spec.labels, action_state) {
+      match runners.queued_jobs(spec.lane, spec.labels, action_state, runners.actions_read) {
         Ok(value) => {
           action_state = value.state
           jobs = value.jobs

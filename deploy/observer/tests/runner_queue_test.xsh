@@ -1,5 +1,7 @@
 # Expected results were recorded once from runners.mjs queuedJobs under Node 26.13.1
 # at revision c7a90118. No Node runs here.
+use runners
+
 const RUNS = "runs?status=queued&branch=feature%2Ftest&per_page=100"
 const PROGRESS = "runs?status=in_progress&branch=feature%2Ftest&per_page=100"
 const JOBS = "runs/8/jobs?per_page=100"
@@ -26,23 +28,39 @@ pure job_page(path: Str, rows: List[Job], total: Int) -> Result[Page, Error] {
   Ok(Page(repo: "owner/pilot", path:, result:))
 }
 
-proc verify(file: Path, scenario: Scenario, expected: Reference, strict_utc = false) -> Result[Unit, Error] {
-  let input = json.encode({lane: scenario.lane, labels: ["mac", "arm"], pages: scenario.pages})?
-  file.write(input)
-  let actual = run.capture --text --timeout=5s xsh deploy/observer/runner-queue.xsh -- $file
-  if strict_utc {
-    assert expected.ok and expected.jobs.len() == 1
-    assert !actual.status.ok and actual.stdout == ""
-  } else if expected.ok {
-    assert actual.status.ok
-    assert json.decode(actual.stdout)?.require(List[Pending])? == expected.jobs
-  } else {
-    assert !actual.status.ok
-    assert actual.stdout == ""
-  }
+proc page_reader(state: runners.ActionsState, repo: Str, path: Str, timeout: Duration) [fs, net, process, time, error] -> Result[runners.ActionRead, Error] {
+  let _ = timeout
+  let config = state.config.require(Map[Any])?
+  let raw_pages = (config.get("pages") ?? null).require(List[Page])?
+  let matches = [item for item in raw_pages if item.repo == repo and item.path == path]
+  guard matches.len() == 1 else { fail "missing or duplicate page" }
+  Ok(runners.ActionRead(state: state, value: matches[0].result))
 }
 
-test offline_queue_matches_reference [fs, process, time, error] { |ctx|
+proc verify(scenario: Scenario, expected: Reference, strict_utc = false) -> Result[Unit, Error] {
+  let lane = json.decode(json.encode(scenario.lane)?)?.require(Map[Any])?
+  let config: Map[Any] = {pages: scenario.pages}
+  let initial = runners.actions_new(config, base: "http://stub.invalid")
+  let outcome = runners.queued_jobs(lane, ["mac", "arm"], initial, page_reader)
+  if strict_utc {
+    assert expected.ok and expected.jobs.len() == 1
+    match outcome {
+      Ok(_) => { fail "non-UTC job date was accepted" },
+      Err(_) => (),
+    }
+  } else if expected.ok {
+    let value = outcome?
+    assert json.decode(json.encode(value.jobs)?)? == json.decode(json.encode(expected.jobs)?)?
+  } else {
+    match outcome {
+      Ok(_) => { fail "invalid pages were accepted" },
+      Err(_) => (),
+    }
+  }
+  Ok(())
+}
+
+test offline_queue_matches_reference [fs, process, time, net, error] {
   let lane = Lane(name: "pilot", trusted_repositories: ["owner/pilot"], trusted_workflows: ["build.yml"], trusted_refs: ["refs/heads/feature/test"], trusted_events: ["push"])
   let default_run = run_value(8)
   let default_job = job_value(21)
@@ -71,10 +89,9 @@ test offline_queue_matches_reference [fs, process, time, error] { |ctx|
   cases += [Scenario(unrestricted, [run_page("runs?status=queued&per_page=100", [default_run], 1)?, jobs, run_page("runs?status=in_progress&per_page=100", [], 0)?])]
   let unicode = Lane(name: "pilot", trusted_repositories: ["owner/pilot"], trusted_workflows: ["build.yml"], trusted_refs: ["refs/heads/café & fix"], trusted_events: ["push"])
   cases += [Scenario(unicode, [run_page("runs?status=queued&branch=caf%C3%A9%20%26%20fix&per_page=100", [run_value(8, branch: "café & fix")], 1)?, jobs, run_page("runs?status=in_progress&branch=caf%C3%A9%20%26%20fix&per_page=100", [], 0)?])]
-  let file = test.temp_dir(ctx, name: "runner-queue")? / "input.json"
   let expected_all = json.read(p"deploy/observer/tests/fixtures/runner_queue.json")?.require(List[Reference])?
   assert expected_all.len() == cases.len() + 1
-  for index in range(cases.len()) { verify(file, cases[index], expected_all[index]) }
+  for index in range(cases.len()) { verify(cases[index], expected_all[index])? }
   let non_utc = Scenario(lane:, pages: [one, job_page(JOBS, [job_value(21, created: "2026-01-01T01:00:00+01:00")], 1)?, empty])
-  verify(file, non_utc, expected_all[cases.len()], strict_utc: true)
+  verify(non_utc, expected_all[cases.len()], strict_utc: true)?
 }
