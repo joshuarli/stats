@@ -54,11 +54,11 @@ export pure pad2(value: Int) -> Str {
 
 ## Insert thousands separators into a decimal integer string.
 export pure group_integer(text: Str) -> Str {
-  let count = text.count_chars()
-  if count <= 3 { return text }
+  let length = text.count_chars()
+  if length <= 3 { return text }
   var out = ""
-  for i in range(count) {
-    if i > 0 and (count - i) % 3 == 0 { out = out + "," }
+  for i in range(length) {
+    if i > 0 and (length - i) % 3 == 0 { out = out + "," }
     out = out + text[i..i + 1]
   }
   return out

@@ -20,4 +20,6 @@ These fixtures were recorded once from the reference implementation at base comm
   `LANG=en_US.UTF-8`) from the reference `cloudflare/src/client/format.ts` and
   `health.ts`.
 - `golden/*.html` is the expected HTML for the captured pages, rendered by the XSH
-  pages from these responses and frozen clocks.
+  pages from these responses and frozen clocks. Host pages also answer the optional
+  `/api/v1/services` and `/api/v1/hosts/<id>/services` targets with an empty service list
+  because the host captures do not include them.

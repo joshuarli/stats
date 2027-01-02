@@ -509,11 +509,13 @@ export pure render_overview(service: model.Service, params: List[routes.QueryPar
           let all_count = records.len()
           let total_events = if summary.totals != null { (summary.totals ?? model.ApplicationTotals(events: 0, failed: 0, cancelled: 0, requests: 0, requestDurationMsSum: 0.0, requestDurationMsMax: 0.0, status2xx: 0, status3xx: 0, status4xx: 0, status5xx: 0, durationMsSum: 0.0, durationMsMax: 0.0, firstAtMs: 0, lastAtMs: 0)).events } else { 0 }
           let note = if all_count >= total_events { f"{format.count(shown.len().float())} events" } else { f"{format.count(shown.len().float())} of the newest {format.count(all_count.float())} events; {format.count(total_events.float())} in this window" }
-          let shares = event_shares(records)
+          let active_operation = routes.param(params, "operation")
+          let active_result = routes.param(params, "result")
+          let share_records = if active_operation == null { records } else { [event for event in records if event.operation == (active_operation ?? "")] }
+          let shares = event_shares(share_records)
           var chips: List[Str] = []
           for share in shares {
             if share.count <= 0 { continue }
-            let active_result = routes.param(params, "result")
             let next_result = if active_result == share.result { null } else { share.result }
             let href = routes.build_url(f"/service/{name}", routes.set_param(params, "result", next_result))
             let pressed = if active_result == share.result { "true" } else { "false" }
@@ -521,8 +523,6 @@ export pure render_overview(service: model.Service, params: List[routes.QueryPar
             let count_text = format.count(share.count.float())
             chips += [f"<a class=\"result-chip\" href=\"{html.escape(href)}\" aria-pressed=\"{pressed}\"><i class=\"result-swatch result-{html.escape(share.tone)}\"></i>{label}<span class=\"cell-note\">{count_text}</span></a>"]
           }
-          let active_operation = routes.param(params, "operation")
-          let active_result = routes.param(params, "result")
           if active_operation != null or active_result != null {
             if let operation = active_operation {
               let href = routes.build_url(f"/service/{name}", routes.set_param(params, "operation", null))
@@ -553,9 +553,7 @@ export pure render_overview(service: model.Service, params: List[routes.QueryPar
           let table = event_table_html(shown, summary)
           parts += [render_common.widget("", "Events", f"<span class=\"cell-note\">{html.escape(note)}</span>", "", f"<div class=\"result-chips\" role=\"group\" aria-label=\"Filter events\">{chips_html}</div><div class=\"event-split\"><div class=\"event-plot\"><div class=\"event-plot-area\">{plot}</div></div><div class=\"event-inspect\">{inspector}</div></div>{table}")]
           let operations = results_by_operation_html(records, params, name)
-          let op_events = [event for event in records if (routes.param(params, "result") == null or event.result == routes.param(params, "result")) and (routes.param(params, "operation") == null or event.operation == routes.param(params, "operation"))]
-          let _ = operations
-          parts += [render_common.widget("", "Results by operation", "", "flush", results_by_operation_html(op_events, params, name))]
+          parts += [render_common.widget("", "Results by operation", "", "flush", operations)]
         }
       }
       Err(failure) => { parts += [render_common.notice("warn", failure.message)] }
@@ -873,10 +871,10 @@ pure issues_block_html(issues: model.IssuePage?, unavailable: Bool) -> Str {
   f"<details class=\"service-issues\"><summary>{page.items.len()} open {noun}</summary><ul>{items_html}</ul></details>"
 }
 
-pure service_work_html(comparison: model.ServiceComparison?, application_detail: Str?, work: List[model.WorkSummary], issues: model.IssuePage?, issues_unavailable: Bool) -> Str {
+pure service_work_html(comparison: model.ServiceComparison?, app_detail: Str?, work: List[model.WorkSummary], issues: model.IssuePage?, issues_unavailable: Bool) -> Str {
   if comparison == null { return render_common.widget("service-work", "Application work", "", "", "<p class=\"panel-label\">Collecting usage since the deploy…</p>") }
   if work.is_empty() {
-    let message = application_detail ?? "Collecting usage since the deploy…"
+    let message = app_detail ?? "Collecting usage since the deploy…"
     return render_common.widget("service-work", "Application work", "", "", f"<p class=\"panel-label\">{html.escape(message)}</p>")
   }
   let first = work[0]

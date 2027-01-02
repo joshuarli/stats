@@ -76,6 +76,18 @@ test service_resolved_issue_filter_and_occurrence_failure {
   assert text.find("data-issue-feedback") != null
 }
 
+test host_page_lists_cgroup_services_from_recorded_fixture {
+  let now = fixtures.now_for("services")?
+  let target = "/host/h_60d8dcf274c9a1dd602cfafd7ec145dd?range=1h"
+  let responses = fixtures.build_responses("services", target, now)?
+  let page = pages.render(target, responses, now)?
+  assert page.status == 200
+  let text = page.body.utf8()?
+  assert text.find("Resource use by service") != null
+  assert text.find("web-1") != null
+  assert text.find("CPU now") != null
+}
+
 test unknown_target_is_a_not_found_page {
   let now = fixtures.now_for("lisa")?
   assert pages.needs("/nope", now)? == []

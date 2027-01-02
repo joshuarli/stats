@@ -250,6 +250,7 @@
         nextFeedback.dataset.state = "succeeded";
         nextFeedback.setAttribute("role", "status");
         nextFeedback.textContent = done;
+        nextFeedback.focus({ preventScroll: true });
       }
     } catch (error) {
       if (feedback instanceof HTMLElement) {

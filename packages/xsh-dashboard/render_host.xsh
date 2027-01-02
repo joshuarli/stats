@@ -101,7 +101,7 @@ pure pressure_panel(label: Str, group: Str, window: Str, summary: history_decode
 
 pure gauge_html(value: Float?, limits: format.Limits, health: Str?, kind: charts.Format) -> Str {
   let top = limits.critical * 1.25
-  let share = if top <= 0.0 { 0.0 } else { let raw = (value ?? 0.0) / top * 100.0; if raw < 0.0 { 0.0 } else if raw > 100.0 { 100.0 } else { raw } }
+  let share = if top <= 0.0 { 0.0 } else { let scaled = (value ?? 0.0) / top * 100.0; if scaled < 0.0 { 0.0 } else if scaled > 100.0 { 100.0 } else { scaled } }
   let elev_x = if top <= 0.0 { 0.0 } else { limits.elevated / top * 100.0 }
   let crit_x = if top <= 0.0 { 0.0 } else { limits.critical / top * 100.0 }
   let elev_w = if crit_x > elev_x { crit_x - elev_x } else { 0.0 }
@@ -566,7 +566,7 @@ pure disk_widget(disks: history_decode.History, summary: history_decode.History,
 }
 
 pure meter_bar(value: Float?, warn: Float, bad: Float) -> Str {
-  let pct = if value == null { 0.0 } else { let raw = value ?? 0.0; if raw < 0.0 { 0.0 } else if raw > 100.0 { 100.0 } else { raw } }
+  let pct = if value == null { 0.0 } else { let scaled = value ?? 0.0; if scaled < 0.0 { 0.0 } else if scaled > 100.0 { 100.0 } else { scaled } }
   let limits = format.Limits(elevated: warn, critical: bad, direction: "above")
   let health = format.health_of(value, limits)
   let tone = if health == "critical" { " tone-bad" } else if health == "elevated" { " tone-warn" } else { "" }

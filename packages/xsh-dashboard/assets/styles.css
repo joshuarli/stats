@@ -443,12 +443,13 @@ th[aria-sort="ascending"] .sort-button:not([aria-pressed="false"]), th[aria-sort
 .chart-limit-label { fill: var(--text-2); font-size: 10px; font-family: var(--font); }
 .chart-event { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; opacity: .7; }
 .chart-event-label { fill: var(--text-2); font-size: 10px; font-family: var(--font); }
-.chart-crosshair { display: none; stroke: var(--muted); stroke-width: 1; opacity: .75; }
+.chart-crosshair { display: none; stroke: var(--muted); stroke-width: 1; opacity: .75; pointer-events: none; }
 .chart-crosshair.active { display: block; }
-.chart-zoom { display: none; fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent); stroke-width: 1; }
+.chart-zoom { display: none; fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent); stroke-width: 1; pointer-events: none; }
 .chart-zoom.active { display: block; }
 .chart-empty { position: absolute; inset: 38px 0 24px 64px; display: grid; place-items: center start; padding-left: var(--space-xs); color: var(--muted); font-size: var(--fs-meta); pointer-events: none; }
-.chart-tip { position: absolute; top: 8px; z-index: var(--z-tip); pointer-events: none; min-width: 150px; max-width: 320px; background: var(--surface); border-radius: var(--radius-md); padding: var(--space-sm); font-size: var(--fs-meta); box-shadow: var(--shadow-pop); }
+.chart-tip { position: absolute; top: 8px; right: 8px; left: auto; z-index: var(--z-tip); pointer-events: none; min-width: 150px; max-width: 320px; background: var(--surface); border-radius: var(--radius-md); padding: var(--space-sm); font-size: var(--fs-meta); box-shadow: var(--shadow-pop); }
+.chart-tip.left { left: 72px; right: auto; }
 .chart-tip b { display: block; font: 500 var(--fs-label) var(--mono); color: var(--text-2); margin-bottom: var(--space-xs); }
 .chart-tip div { display: flex; align-items: center; gap: var(--space-sm); line-height: 1.65; }
 .chart-tip i { width: var(--dot); height: var(--dot); border-radius: var(--radius-xs); flex: none; }
@@ -717,6 +718,10 @@ th[aria-sort="ascending"] .sort-button:not([aria-pressed="false"]), th[aria-sort
   .timebar { width: 100%; min-width: 0; justify-content: space-between; }
   .timebar .segmented { flex: 1 1 160px; min-width: 0; }
   .timebar .segment { flex: 1; justify-content: center; min-height: 32px; padding: 0 var(--space-xs); }
+  .timebar .pan { gap: 0; }
+  .timebar .icon-button { width: var(--control-touch); height: var(--control-touch); }
+  .timebar .btn { min-height: var(--control-touch); white-space: nowrap; }
+  .window.zoomed { display: flex; order: 10; flex: 1 0 100%; min-width: 0; max-width: 100%; justify-content: center; overflow-x: auto; }
   .widget-head h2 { white-space: normal; overflow-wrap: anywhere; }
   .issue-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .deployment-coverage dl div { grid-template-columns: minmax(0, 1fr); gap: 0; }
