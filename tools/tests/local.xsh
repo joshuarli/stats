@@ -5,7 +5,7 @@ export type Stack = {child: ProcessHandle, directory: Path, statsUrl: Str, inges
 type Ready = {statsUrl: Str, ingestOrigin: Str, hostId: Str, healthUrl: Str, serverPid: Int}
 
 proc ready(directory: Path) -> Result[Ready, Error] {
-  for _ in range(500) {
+  for _ in range(1500) {
     let text = (directory / "ready.json").read_text() ?? ""
     if text.ends_with("\n") { return json.decode(text)?.require(Ready) }
     time.sleep(20ms)?

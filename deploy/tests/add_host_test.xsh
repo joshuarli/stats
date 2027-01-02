@@ -55,7 +55,9 @@ proc installed_of(state: Path) -> Map[Any]? {
 }
 
 test reprovisioning_preserves_optional_settings { |ctx|
-  for os_name in ["Darwin", "Linux"] {
+  # Installing a macOS agent needs a Mac to build it.
+  let on_mac = (run.text uname -s).trim() == "Darwin"
+  for os_name in if on_mac { ["Darwin", "Linux"] } else { ["Linux"] } {
     let ws = make_workspace(ctx, f"add-host-reprovision-{os_name}")
     let existing = "{\"endpoint\":\"https://old.example.com\",\"hostId\":\"h1\",\"tokenFile\":\"/old/token\",\"services\":[{\"name\":\"web\",\"unit\":\"web.service\"}],\"includeVirtualFilesystems\":true,\"sampleIntervalMs\":1000,\"includeVirtualInterfaces\":true}"
     (ws.state / "existing.json").write(existing)?

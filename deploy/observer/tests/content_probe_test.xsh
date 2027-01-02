@@ -29,24 +29,24 @@ loop {
     let _ = connection.send(bytes.from_text("HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n"), timeout: 2s)
     for _ in range(10) {
       time.sleep(50ms)
-      let _ = connection.send(bytes.from_text("x"), timeout: 2s)
+      break when connection.send(bytes.from_text("x"), timeout: 2s) is Err(_)
     }
   } else if target == "/driphead" {
     let wire = bytes.from_text("HTTP/1.1 200 OK\r\nA: b\r\n\r\n")
     for index in range(20) {
-      let _ = connection.send(wire[index..index + 1], timeout: 2s)
+      break when connection.send(wire[index..index + 1], timeout: 2s) is Err(_)
       time.sleep(25ms)
     }
   } else if target == "/drip1xx" {
     for _ in range(10) {
-      let _ = connection.send(bytes.from_text("HTTP/1.1 100 Continue\r\n\r\n"), timeout: 2s)
+      break when connection.send(bytes.from_text("HTTP/1.1 100 Continue\r\n\r\n"), timeout: 2s) is Err(_)
       time.sleep(50ms)
     }
   } else if target == "/dripchunk" {
     let _ = connection.send(bytes.from_text("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"), timeout: 2s)
     for _ in range(10) {
       time.sleep(50ms)
-      let _ = connection.send(bytes.from_text("1\r\nx\r\n"), timeout: 2s)
+      break when connection.send(bytes.from_text("1\r\nx\r\n"), timeout: 2s) is Err(_)
     }
   } else if target == "/tiny" {
     let _ = connection.send(bytes.from_text("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"), timeout: 2s)
