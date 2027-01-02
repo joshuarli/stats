@@ -27,7 +27,7 @@ loop {
   let previous = if log_path.exists()? { log_path.read_text()? } else { "" }
   log_path.write(previous + target + "\n")
   var body = "{}"
-  if target == "/api/v1/hosts" { body = hosts_body } else if target == "/health" { body = health_body } else if target == "/api/v1/services/stuff" { body = config_body } else if target == "/api/v1/services/stuff/deployments" { body = history_body } else if target == "/api/v1/services/stuff/health/transitions" { body = changes_body } else if target == "/api/observe/stuff/external/incident" { body = incident_body } else if target == "/large" { body = "x".repeat(300000)? } else if target == "/overcap" { body = "x".repeat(16777217)? } else if target == "/small" or target == "/custom" { body = "ok" } else if target == "/health-runners" { body = "{}" }
+  if target == "/api/v1/hosts" { body = hosts_body } else if target == "/health" { body = health_body } else if target == "/api/v1/services/stuff" { body = config_body } else if target == "/api/v1/services/stuff/deployments" { body = history_body } else if target == "/api/v1/services/stuff/health/transitions" { body = changes_body } else if target == "/api/observe/stuff/external/incident" { body = incident_body } else if target == "/large" { body = "x".repeat(300000)? } else if target == "/overcap" { body = "x".repeat(67108865)? } else if target == "/small" or target == "/custom" { body = "ok" } else if target == "/health-runners" { body = "{}" }
   let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
   let _ = connection.send(bytes.from_text(response), timeout: 10s)
   let _ = connection.close()
@@ -171,7 +171,7 @@ test content_over_cap_counts_as_large_and_is_not_refetched [fs, process, env, ne
   assert row.get("status")?.require(Int)? == 200
   assert row.get("ttfbMs")?.require(Int)? >= 0
   assert row.get("bytes")?.require(Int)? > 262144
-  assert row.get("bytes")?.require(Int)? <= 16777216
+  assert row.get("bytes")?.require(Int)? <= 67108864
   time.sleep(1500ms)
   let request_log = log.read_text()?
   let fetches = [line for line in request_log.split("\n") if line == "/overcap"].len()

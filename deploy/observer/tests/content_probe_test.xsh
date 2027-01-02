@@ -271,10 +271,10 @@ io.flush_stdout()?
 let chunk = bytes.zero(65536)?
 let connection = listener.accept(timeout: 30s)?
 let _ = connection.recv(4096, timeout: 2s)
-let head = "HTTP/1.1 200 OK\r\nContent-Length: 16777217\r\nConnection: close\r\n\r\n"
+let head = "HTTP/1.1 200 OK\r\nContent-Length: 67108865\r\nConnection: close\r\n\r\n"
 let _ = connection.send(bytes.from_text(head), timeout: 2s)
 var sent = 0
-for _ in range(258) {
+for _ in range(1025) {
   match connection.send(chunk, timeout: 5s) {
     Ok(_) => { sent += 1 },
     Err(_) => { break },
@@ -311,5 +311,5 @@ test tls_garbage_and_oversize_body_are_failure_records {
   assert big_result.get("status")?.require(Int)? == 200
   assert big_result.get("ttfbMs")?.require(Int)? >= 0
   assert big_result.get("bytes")?.require(Int)? > 262144
-  assert big_result.get("bytes")?.require(Int)? <= 16777216
+  assert big_result.get("bytes")?.require(Int)? <= 67108864
 }
