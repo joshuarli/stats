@@ -98,5 +98,3 @@ Known XSH-specific limits:
 - XSH's JSON codec refuses duplicate object keys and integers outside signed
   64-bit range, and `json.encode` sorts object keys; fixtures compare
   parsed/normalized documents.
-- `--origin` and `STATS_URL` accept the documented origins, but paths and
-  `INIT_CWD` resolve through the XSH invocation directory.
