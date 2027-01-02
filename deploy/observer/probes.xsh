@@ -4,7 +4,7 @@ use health
 use targets
 
 const CONTENT_TIMEOUT = 120s
-const BODY_CAP = 16777216
+const BODY_CAP = 67108864
 const MAX_HEAD = 65536
 const INT_MAX = 9223372036854775807
 
