@@ -12,11 +12,9 @@ This is the single plan for this repository: all current and future work, and th
   5. **Closed.** STA-172 retained all [Stats readers](awareness.md#reader-comparison-with-mactop-2026-12-30-mac177). STA-174 covered [Linux and SSH delivery](integration.md#linux-lane-qualification-2026-12-31). STA-175 passed [labeled replay](awareness.md#labeled-workload-replay) on both platforms. CPU alone remains diagnostic.
   9. **Judge both soaks (STA-176)** after seven full days each, from `~/.local/state/stats-soak/samples.jsonl` on each host. Then remove the recorders: the LaunchAgent `xyz.17166969.stats-soak` on `sentry` and the `stats-soak` line in the user crontab on the Threadripper.
 
-- **XSH host agent.** The [Linux agent in XSH](../packages/xsh-wire/README.md) collects every metric family the Rust agent sends except block latency (eBPF), encodes the same bytes, and has the same retry, queue and shutdown rules. On 2026-12-31 the two ran side by side on Threadripper for 15 minutes against a private receiver: each took 61 samples, and all 61 were accepted without a failure, duplicate or drop. The XSH agent used 7.1 MB of private memory, flat after the first minute, and 0.3 s of CPU. Its proportional memory was 15.2 to 19.2 MB, depending on how many other processes shared the `xsh` binary, so it is at the edge of the 16 MiB budget rather than clearly inside it. The Rust agent used 1.0 to 2.2 MB private and 7.3 s of CPU, most of it in the local awareness service, which the XSH agent does not have. The Rust agent and the TypeScript CLI remain in production. Before switching a host, the owner must approve registering a second, shadow host with the production receiver; the awareness service also needs an owner outside this agent, and macOS is not covered.
+- **XSH host agent.** The [Linux agent in XSH](../packages/xsh-wire/README.md) collects every metric family the Rust agent sends except block latency (eBPF), encodes the same bytes, and has the same retry, queue and shutdown rules. On 2026-12-31 the two ran side by side on Threadripper for 15 minutes against a private receiver: each took 61 samples, and all 61 were accepted without a failure, duplicate or drop. The XSH agent used 7.1 MB of private memory, flat after the first minute, and 0.3 s of CPU. Its proportional memory was 15.2 to 19.2 MB, depending on how many other processes shared the `xsh` binary, so it is at the edge of the 16 MiB budget rather than clearly inside it. The Rust agent used 1.0 to 2.2 MB private and 7.3 s of CPU, most of it in the local awareness service, which the XSH agent does not have. The Rust agent remains in production. Before switching a host, the owner must approve registering a second, shadow host with the production receiver; the awareness service also needs an owner outside this agent, and macOS is not covered.
 
-- **Single receiver platform (owner decision, 2027-01-01).** The Cloudflare and OpenOrange adapters, project and cost features, artifact upload, local Worker stack and compatibility CI are removed. Node on Threadripper is the only receiver. This supersedes [Decision 2](#campaign-simplification-and-self-optimization) and the two capability cuts under [Fewer and faster](#campaign-fewer-and-faster). Schema version 16 and existing rows are unchanged; the retired project tables are no longer read. The owner's goal is the same simplified product in XSH, with no TypeScript, Make or shell scripts left in the repository. The tickets in the campaign below carry the remaining work.
-
-- **[Fleet language displacement](#campaign-xsh-displacement), 2026-12-31.** The [native soak analyzer](../bench/README.md#offline-native-soak-analysis) now runs in XSH. The [development CLI](../packages/xsh-statsctl/README.md) supports project and host discovery through an authenticated loopback proxy. Complete host queries, origin selection and authentication before switching callers. The production CLI and receiver still use TypeScript. Keep the Rust collector in place.
+- **Single receiver platform, written in XSH (owner decision, 2027-01-01).** The Cloudflare and OpenOrange adapters, project and cost features, artifact upload, local Worker stack and compatibility CI are removed. This supersedes [Decision 2](#campaign-simplification-and-self-optimization) and the two capability cuts under [Fewer and faster](#campaign-fewer-and-faster). The receiver, dashboard, CLI, observer, deployment scripts and repository tasks are now XSH, and no TypeScript, Make or shell script remains. Schema version 16 and existing rows are unchanged. **Production still runs the last Node release.** Next: rehearse the release in a disposable guest, change the service units in the IaC repository, then run an owner-authorized canary. The [campaign](#campaign-xsh-displacement) lists what each step needs. Sections below that name `cloudflare/`, Make targets or `.mjs` scripts record work done before this change; the files are in Git at `e2985414`.
 
 **Owner decision, 2026-12-16: pause P6–P9 and speculative performance research indefinitely.** Preserve all drafts and evidence; ordinary production reliability, compatibility, security and necessary maintenance remain in scope. The candidate qualification is separate. Resume performance work only on explicit owner direction identifying a measured operational bottleneck.
 
@@ -28,7 +26,6 @@ This is the single plan for this repository: all current and future work, and th
 
 - [Threadripper consolidation](#campaign-threadripper-consolidation) moved canonical ingress, the receiver deployment path and producer ingress to Threadripper. The shared Lisa edge remains in service.
 - Production revision: `4ec18abadc83` (`stats-node-4ec18abadc83`), CI and lint green on master. The previous release `2ca6601147fb` is the rollback. The earlier accepted revision `7065c9e8` is superseded.
-- The Cloudflare compatibility candidate passed on branch `ci/candidate-qualification` at `d27da4791ac7cf613bbc572d97cb6d033232e083` ([run 48975112244](https://github.com/joshuarli/stats/actions/runs/48975112244)): `@cloudflare/vite-plugin` 2.0.3, `@cloudflare/vitest-plugin` 1.11.3, `cf` 1.1.0, Miniflare 5.20261208.1 and workerd 1.20261208.1, all resolved from upstream npm. The earlier failures had separate causes: upstream npm dropped the `beta` dist-tag when v2 went stable, and the Stuff npm registry serves no dist-tags for `@cloudflare/vite-plugin` and stale `latest` tags for the Vitest plugin (1.10.3) and `cf` (1.0.0-rc.7). The job now selects `latest` and takes the whole group from the registry that resolved the Vite plugin. The candidate needs three migrations that the isolated clone applies and `proposed.diff` records: `bindings.analytics` to `bindings.analyticsSql`, Build Output `v0` to `v1`, and the `analytics-sql` binding type (the local topology now accepts both). The pinned toolchain is unchanged; adopting the candidate group is a separate decision.
 - The Engine incident and failed soak are archived in the [load contention record](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md#load-contention-2026-11-25) and [standby soak](../bench/results/2026-11-22-standby-soak/README.md). The owner waived the 24-hour native soak on November 29.
 - Performance P6–P9 remain unqualified. The fresh fixture preparation and first overhead study are consumed; STUF-90's tenth Engine shutdown is historical evidence.
 - INF-11 Engine promotion is cancelled by the retirement campaign. Observer alert delivery is deferred (STA-130).
@@ -38,39 +35,36 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Campaign XSH displacement
 
-Track delivery in the typed tickets below. The production receiver remains
-`cloudflare/src/node`. Keep the TypeScript implementation as the comparison
-target until the replacement passes each caller's contract.
+The repository has one implementation of each component. What remains is
+qualification and the production change. Production runs Node release
+`4ec18abadc83`, which is also the rollback.
 
-| Work | Evidence before switching callers |
+| Work | Evidence before closing |
 | --- | --- |
-| [X0 · Replace standalone tooling with XSH](../work/tickets/STA-177.json) | Offline fixture parity including failure and interruption |
-| [X1 · Deliver statsctl in XSH](../work/tickets/STA-178.json) | Read and mutation registry, target checks, snapshots, output and exit parity |
-| [X2 · Move observation and deployment to XSH](../work/tickets/STA-179.json) | Observer replay and guest provisioning with rollback |
-| [X3 · Port portable ingest and SQLite to XSH](../work/tickets/STA-180.json) | Cross-language corpus and database round trips in both directions |
+| [X2 · Move observation and deployment to XSH](../work/tickets/STA-179.json) | Guest provisioning and rollback rehearsal |
 | [X4 · Qualify the XSH HTTP receiver](../work/tickets/STA-181.json) | Private traffic replay, resource bounds and authorized single-writer canary |
 | [X5 · Remove Node from production](../work/tickets/STA-182.json) | Clean guest starts and serves the dashboard with no Node runtime |
-| [X6 · Replace legacy test and build infrastructure](../work/tickets/STA-183.json) | Repeatable offline tests and browser builds from a clean checkout |
-| [X7 · Qualify collector alternatives after the server migration](../work/tickets/STA-184.json) | Equal-feature measurement including awareness on each platform |
-| [X8 · Simplify dashboard delivery independently](../work/tickets/STA-185.json) | Authenticated browser behavior, WebP goldens and accessibility |
+| [X7 · Qualify collector alternatives](../work/tickets/STA-184.json) | Equal-feature measurement including awareness on each platform |
+| [X8 · Qualify the server-rendered dashboard](../work/tickets/STA-185.json) | Browser interaction, accessibility and WebP comparisons |
 
-**Receiver boundary.** Reuse STB2/STA2 and the current schema. Run read-only
-comparisons against the same snapshot. Replay writes against independent
-copies, including malformed frames, duplicate and conflicting deliveries,
-interrupted commits and retries. Compare stored rows and query results after
-reopening each database with the other implementation. Keep credentials out
-of traces. Exercise the authenticated HTTP API through the dashboard and CLI.
-Keep Cloudflare and OpenOrange compatibility tests until their consumers are
-accounted for. Node removal from the production service precedes retirement
-of build tools and browser dependencies.
+**Cutover.** The receiver reads and writes the same database as the Node
+release, in both directions, so a rollback needs no data conversion. Before
+the change:
 
-**Runtime gaps.** Record reproducible failures against the pinned XSH
-revision before changing a contract. For example, `bench/rusage.py` needs
-child CPU, peak RSS and block I/O counters. XSH documents no spawned-child
-rusage in its Python porting cases. Retain that wrapper until an equivalent
-measurement exists. Keep the Rust menu bar, OS bindings and performance
-sensitive readers. Evaluate HTML, CSS, SVG and minimal browser JavaScript
-separately, preserving useful charting code.
+1. Install `xsh` at the locked revision on the guest and the observer host,
+   and `openssl` on the observer host.
+2. Rehearse the release, its health check and a rollback in a disposable
+   guest from a copy of the database.
+3. Change both service units in the IaC repository in the same window as the
+   release. The release layout no longer has `cloudflare/src/node/main.mjs`.
+4. Move callers in other repositories from `pnpm --dir cloudflare -s statsctl`
+   to `packages/xsh-statsctl/statsctl.xsh`.
+5. Get the owner's authorization for the canary, and take a backup first.
+
+**Runtime limits.** An unhandled XSH fault ends the process, so the service
+supervisor must restart it. The [architecture](architecture.md) describes how
+the receiver keeps acknowledged data across a restart. Keep the Rust agent,
+menu bar and OS bindings.
 
 ## Charter
 
@@ -80,12 +74,9 @@ Preserve exact acknowledged data, authentication, bounded queues and gap semanti
 
 | ID | Campaign | Owned files | Prerequisites | Acceptance command |
 | --- | --- | --- | --- | --- |
-| NS | Native Stats | `cloudflare/src/node/`, `deploy/node/`, `deploy/observer/` | Parity lane `campaign/native-stats-parity` accepted | Per-stage acceptance in the campaign below |
-| S3 | Simplification | `cloudflare/src/metrics/`, release evaluator | Bring forward the measurements needed by S2 | `make cloudflare-test`; verify the investigation scenarios below |
-| S4 | Simplification | `deploy/orange/`, Stuff runtime build | Isolated runtime baseline | `make orange-test`; compare edit-to-ready and closure against baseline |
-| STA-128 | Performance W4 | `bench/observation-overhead*.mjs` | Classify original browser failure, preserve attempt ledger; no new allowance is implied | `node --test bench/observation-overhead-analysis.test.mjs`; full five-pair study requires its original conditions |
+| STA-128 | Performance W4 | `bench/results/` | Classify original browser failure, preserve attempt ledger; no new allowance is implied | Full five-pair study requires its original conditions and a new harness |
 | FF | Fewer and faster | Per candidate | FF-0 baseline (done) | Per slice in the campaign below |
-| SIG | Stats Signal | `packages/producer/`, `packages/stats-producer/`, `cloudflare/src/observe/`, `cloudflare/src/node/`, CLI and docs | SIG-0 (done); owner confirms the SIG-1 cap values; coordinate with FF; per-slice gates below | Existing affected suites, fixtures and release-policy verification; production evidence per slice |
+| SIG | Stats Signal | `packages/stats-producer/`, `packages/xsh-producer/`, `packages/xsh-observe/`, `packages/xsh-receiver/`, CLI and docs | SIG-0 (done); owner confirms the SIG-1 cap values; coordinate with FF; per-slice gates below | Existing affected suites, fixtures and release-policy verification; production evidence per slice |
 
 ## Campaign: Compute observation
 
@@ -163,7 +154,7 @@ The [ten questions](operations.md#what-the-compute-hosts-did) were asked of prod
 
 Found on the way:
 
-- `make add-host` fails for a Linux host on a machine that cannot run aarch64 programs, such as Threadripper, because `make agent-build` builds both architectures. After the x86_64 half is built, run `deploy/add-host.sh NAME SSH PROFILE`, which the target would call.
+- `make add-host` fails for a Linux host on a machine that cannot run aarch64 programs, such as Threadripper, because `make agent-build` builds both architectures. After the x86_64 half is built, run `deploy/add-host.xsh NAME SSH PROFILE`, which the target would call.
 - Boxes names an operation `boxes.job.detach` but never sends it. The job's own end is reported, so no work is missing.
 - `boxes receipts send` ends with status 0 when another send is at work, so `receipts ls` can still count pending ones right after it.
 
@@ -194,7 +185,7 @@ statsctl service token revoke --service boxes
 
 ### CO-7 short-lived hosts
 
-Done on 2026-12-23 in local virtual machines, with a receiver of their own and no contact with production. [The driver](../bench/README.md#short-lived-hosts) uses `add-host.sh`, the x86_64 agent, Boxes and `statsctl` as they are.
+Done on 2026-12-23 in local virtual machines, with a receiver of their own and no contact with production. [The driver](../bench/README.md#short-lived-hosts) uses `add-host.xsh`, the x86_64 agent, Boxes and `statsctl` as they are.
 
 | Question | Result |
 | --- | --- |
@@ -205,7 +196,7 @@ Done on 2026-12-23 in local virtual machines, with a receiver of their own and n
 | What does a host read as? | `awaiting-first-observation` with no use before its first sample, then `reporting`, `stale`, `offline`, and `revoked` or `retired`. A revoked token is refused. |
 | Does churn lose history? | No. After 3 machines at once and 20 in turn with one name, all 23 histories and 69 operations were readable among 323 retired hosts. |
 
-It found one defect. For a name that was registered, `add-host.sh` rotated the token and gave the new machine the dead one's host ID, against the contract above. It now refuses that for `ephemeral` hosts and names the host to retire. Other profiles still rotate, because a permanent machine may be reinstalled.
+It found one defect. For a name that was registered, `add-host.xsh` rotated the token and gave the new machine the dead one's host ID, against the contract above. It now refuses that for `ephemeral` hosts and names the host to retire. Other profiles still rotate, because a permanent machine may be reinstalled.
 
 Limits:
 
@@ -979,8 +970,8 @@ durability/recovery proof. They are not prerequisites for this campaign.
 | Full runtime identity, bound receipts, two owned OpenOrange patches and unattended recovery exist | [INF qualification record](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md#runtime-release-record-2026-11-20) | Extend these mechanisms; preserve their negative controls. |
 | Standby app deployment has a separate activation/rollback implementation | [standby-deploy.sh](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md#deploying-to-the-standby-writer) reads selection before the lease, checks public health after releasing it, and obtains a new lease for unconditional rollback | A failed deployment can restore its old selection after another deployment has taken ownership. This is a source-level race, not an attributed incident cause. |
 | The supported standby Engine has manually maintained configuration | [standby incident record](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md#standby-incident-2026-11-21) records an untracked Engine definition and manually applied limits | Reproduction and recovery currently depend on facts outside the checkout. |
-| The fast profile is deliberately small | [promotion profile](../deploy/orange/qualification/profiles/promotion.json): 60-second warmup, 600-second measurement, 10 requests/second, 25% relative resource tolerances | Retain its useful functional checks; add representative and failure-specific qualification. Do not label a pass as a performance win. |
-| Metric history has a different recovery contract | [metric store](../cloudflare/src/metrics/store-core.ts) retains 24 hours; [logical backup](../cloudflare/src/cli/commands/backup.ts) covers Installation and observations | Freeze optimization evidence independently of metric retention; explicitly define metrics recovery before claiming all-state portability. |
+| The fast profile is deliberately small | [promotion profile](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/qualification/profiles/promotion.json): 60-second warmup, 600-second measurement, 10 requests/second, 25% relative resource tolerances | Retain its useful functional checks; add representative and failure-specific qualification. Do not label a pass as a performance win. |
+| Metric history has a different recovery contract | [metric store](https://github.com/joshuarli/stats/blob/e2985414/cloudflare/src/metrics/store-core.ts) retains 24 hours; [logical backup](https://github.com/joshuarli/stats/blob/e2985414/cloudflare/src/cli/commands/backup.ts) covers Installation and observations | Freeze optimization evidence independently of metric retention; explicitly define metrics recovery before claiming all-state portability. |
 | Observation overhead is still unqualified | [STA-128](../work/tickets/STA-128.json), [resumption](roadmap.md#campaign-performance) | Preserve the <3% CPU and <5% latency targets and the failed-study record. The 38.8% insertion-batching component win does not close this gate. |
 
 The November 18 clocksource/HPET incident has a separate recorded mechanism.
