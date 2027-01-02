@@ -13,6 +13,9 @@ const REQUIRED_KEYS = ["schemaVersion", "eventId", "atMs", "operation", "outcome
 const TRACE_KEYS = ["traceId", "spanId", "parentSpanId"]
 const TRACE_REQUIRED_KEYS = ["traceId", "spanId"]
 const DIAGNOSTIC_KEYS = ["version", "name", "message", "frames"]
+const ESCAPE_TOKEN = rx"\\\\|\\u[0-9A-Fa-f]{4}"
+const UNICODE_ESCAPE = rx"^\\u([0-9A-Fa-f]{4})$"
+const BOM = "\u{feff}"
 
 type KeyedSeries = {key: Str, item: observe_model.FrameSeries}
 
@@ -69,6 +72,79 @@ pure error_of(value: Any) -> observe_model.ExternalError? {
   observe_model.ExternalError(code:)
 }
 
+pure hex_value(char: Str) -> Int {
+  let value = char.ord() ?? 0
+  if value >= 48 and value <= 57 { return value - 48 }
+  if value >= 97 and value <= 102 { return value - 87 }
+  value - 55
+}
+
+pure hex_code(token: Str) -> Int {
+  (((hex_value(token[2..3]) * 16 + hex_value(token[3..4])) * 16 + hex_value(token[4..5])) * 16) + hex_value(token[5..6])
+}
+
+pure is_high_surrogate(code: Int) -> Bool {
+  code >= 55296 and code <= 56319
+}
+
+pure is_low_surrogate(code: Int) -> Bool {
+  code >= 56320 and code <= 57343
+}
+
+## Replaces lone surrogate escapes with U+FFFD while preserving pairs and escaped backslashes.
+export pure sanitize_surrogates(text: Str) -> Str {
+  if !("\\" in text) { return text }
+  let matches = ESCAPE_TOKEN.find(text)
+  if matches.is_empty() { return text }
+  var parts: List[Str] = []
+  var cursor = 0
+  var index = 0
+  while index < matches.len() {
+    let current = matches[index]
+    if current.start > cursor { parts += [text.byte_slice(cursor, current.start - cursor)] }
+    let token = current.text
+    if token.byte_len() == 6 and UNICODE_ESCAPE.matches(token) {
+      let code = hex_code(token)
+      if is_high_surrogate(code) {
+        if index + 1 < matches.len() {
+          let following = matches[index + 1]
+          if following.start == current.end and following.text.byte_len() == 6 and UNICODE_ESCAPE.matches(following.text) and is_low_surrogate(hex_code(following.text)) {
+            parts += [text.byte_slice(current.start, following.end - current.start)]
+            cursor = following.end
+            index += 2
+            continue
+          }
+        }
+        parts += ["\u{fffd}"]
+        cursor = current.end
+        index += 1
+        continue
+      }
+      if is_low_surrogate(code) {
+        parts += ["\u{fffd}"]
+        cursor = current.end
+        index += 1
+        continue
+      }
+    }
+    parts += [token]
+    cursor = current.end
+    index += 1
+  }
+  if cursor < text.byte_len() { parts += [text.byte_slice(cursor)] }
+  parts.join("")
+}
+
+pure strip_bom(text: Str) -> Str {
+  return text[1..] when text.starts_with(BOM)
+  text
+}
+
+## Parses JSON tolerantly for node-written stored payloads and incoming batches.
+export pure decode_json_tolerant(text: Str) -> Result[Any, Error] {
+  json.decode(sanitize_surrogates(strip_bom(text)))
+}
+
 pure slice_text(text: Str, maximum: Int) -> Str {
   if text.count_chars() <= maximum { return text }
   text[0..maximum]
@@ -90,14 +166,11 @@ pure diagnostics_of(value: Any) -> observe_model.ExternalDiagnostics? {
   guard let message_raw = observe_model.text_of(field(obj, "message")) else { return null }
   guard let raw_frames = observe_model.list_of(field(obj, "frames")) else { return null }
   var joined_frames: List[Str] = []
-  var wanted = 0
   for item in raw_frames {
-    if wanted >= observe_model.MAX_FRAMES_PER_ERROR { break }
     guard let text = observe_model.text_of(item) else { return null }
-    joined_frames += [slice_text(text, 512)]
-    wanted += 1
+    if joined_frames.len() < observe_model.MAX_FRAMES_PER_ERROR { joined_frames += [slice_text(text, 512)] }
   }
-  let frames = observe_grouping.parse_stack(observe_model.truncate_utf8(joined_frames.join("\n"), observe_model.MAX_STACK_BYTES))
+  let frames = observe_grouping.parse_stack(joined_frames.join("\n"))
   let name = slice_text(name_raw, observe_model.MAX_NAME_BYTES)
   let message = observe_grouping.redacted_message(name, slice_text(message_raw, 512)) ?? ""
   var rendered: List[Str] = []
@@ -171,20 +244,6 @@ pure frame_overflow_of(value: Any) -> observe_model.FrameOverflow? {
   observe_model.FrameOverflow(series:, count:, failed:)
 }
 
-pure sort_buckets(buckets: List[List[Int]]) -> List[List[Int]] {
-  var remaining = buckets
-  var ordered: List[List[Int]] = []
-  while !remaining.is_empty() {
-    var least = 0
-    for index in range(remaining.len()) {
-      if remaining[index][0] < remaining[least][0] { least = index }
-    }
-    ordered += [remaining[least]]
-    remaining = remaining[0..least] + remaining[least + 1..]
-  }
-  ordered
-}
-
 pure frame_series_of(value: Any) -> Result[observe_model.FrameSeries, observe_model.DecodeError] {
   guard let obj = observe_model.map_of(value) else { return Err(refuse("invalid_series", "each series entry must be an object")) }
   for key in obj.keys() {
@@ -227,7 +286,7 @@ pure frame_series_of(value: Any) -> Result[observe_model.FrameSeries, observe_mo
     canonical_buckets += [[bucket, bucket_count]]
   }
   if bucket_total != count { return Err(refuse("invalid_histogram", f"histogram buckets sum to {bucket_total}, not {count}")) }
-  canonical_buckets = sort_buckets(canonical_buckets)
+  canonical_buckets = canonical_buckets |> sort-by { |pair| pair[0] }
   guard let raw_work = observe_model.map_of(field(obj, "work")) else { return Err(refuse("invalid_series", "series work must map work keys to [present, total] non-negative integers with present <= count")) }
   if raw_work.keys().len() > observe_model.MAX_WORK_MEASUREMENTS { return Err(refuse("invalid_series", "series work must be at most 16 keys")) }
   var canonical_work: Map[List[Int]] = {}
@@ -423,7 +482,7 @@ export pure decode_batch_value(value: Any, service: Str, now_ms: Int) -> Result[
 
 ## Decodes one JSON batch body.
 export pure decode_batch(text: Str, service: Str, now_ms: Int) -> Result[observe_model.ExternalBatch, observe_model.DecodeError] {
-  match json.decode(text) {
+  match decode_json_tolerant(text) {
     Ok(value) => decode_batch_value(value, service, now_ms)
     Err(_) => Err(refuse("invalid_json", "body is not valid JSON"))
   }
@@ -540,9 +599,23 @@ export pure encode_batch(batch: observe_model.ExternalBatch) -> Str {
   f"{{\"events\":[{events.join(",")}]{tail}}}"
 }
 
-## Parses a stored canonical event payload without applying time or service checks.
+pure stored_diagnostics_of(value: Any) -> observe_model.ExternalDiagnostics? {
+  guard let obj = observe_model.map_of(value) else { return null }
+  guard let version = observe_model.int_of(field(obj, "version")) else { return null }
+  guard let name = observe_model.text_of(field(obj, "name")) else { return null }
+  guard let message = observe_model.text_of(field(obj, "message")) else { return null }
+  guard let raw_frames = observe_model.list_of(field(obj, "frames")) else { return null }
+  var frames: List[Str] = []
+  for item in raw_frames {
+    guard let text = observe_model.text_of(item) else { return null }
+    frames += [text]
+  }
+  observe_model.ExternalDiagnostics(version:, name:, message:, frames:)
+}
+
+## Parses a stored canonical event payload without re-normalizing its fields or applying time or service checks.
 export pure parse_stored_event(payload: Str) -> Result[observe_model.ExternalEvent, Error] {
-  guard let obj = observe_model.map_of(json.decode(payload)?) else { return Err(observe_model.StoreError.Invalid("stored event payload is malformed")) }
+  guard let obj = observe_model.map_of(decode_json_tolerant(payload)?) else { return Err(observe_model.StoreError.Invalid("stored event payload is malformed")) }
   guard let schema = observe_model.int_of(field(obj, "schemaVersion")) else { return Err(observe_model.StoreError.Invalid("stored event payload is malformed")) }
   guard let event_id = observe_model.text_of(field(obj, "eventId")) else { return Err(observe_model.StoreError.Invalid("stored event payload is malformed")) }
   guard let at_ms = observe_model.int_of(field(obj, "atMs")) else { return Err(observe_model.StoreError.Invalid("stored event payload is malformed")) }
@@ -561,7 +634,7 @@ export pure parse_stored_event(payload: Str) -> Result[observe_model.ExternalEve
   var raised_error: observe_model.ExternalError? = null
   if "error" in obj { raised_error = error_of(field(obj, "error")) }
   var diagnostics: observe_model.ExternalDiagnostics? = null
-  if "diagnostics" in obj { diagnostics = diagnostics_of(field(obj, "diagnostics")) }
+  if "diagnostics" in obj { diagnostics = stored_diagnostics_of(field(obj, "diagnostics")) }
   var delivery: observe_model.ProducerDelivery? = null
   if "delivery" in obj { delivery = delivery_of(field(obj, "delivery")) }
   Ok(observe_model.ExternalEvent(delivery:, schemaVersion: schema, eventId: event_id, atMs: at_ms, operation:, outcome:, durationMs: duration, work:, release:, service: event_service, instance:, host:, trace:, error: raised_error, diagnostics:))
@@ -569,7 +642,7 @@ export pure parse_stored_event(payload: Str) -> Result[observe_model.ExternalEve
 
 ## Parses a stored interval frame payload without applying retention checks.
 export pure parse_stored_frame(payload: Str) -> Result[observe_model.IntervalFrame, Error] {
-  let raw = json.decode(payload)?
+  let raw = decode_json_tolerant(payload)?
   guard let obj = observe_model.map_of(raw) else { return Err(observe_model.StoreError.Invalid("stored frame payload is malformed")) }
   guard let to_ms = observe_model.count_of(field(obj, "toMs"), 1) else { return Err(observe_model.StoreError.Invalid("stored frame payload is malformed")) }
   match interval_frame_of(raw, to_ms) {

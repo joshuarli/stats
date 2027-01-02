@@ -34,57 +34,38 @@ const PRODUCER = rx"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
 
 pure bad(message: Str) -> RequestProblem { RequestProblem.Bad(message:) }
 
-pure normalize_json_number(token: Str) -> Str {
-  if token.find("e") != null or token.find("E") != null { return token }
-  guard let dot = token.find(".") else { return token }
-  let fraction = token[dot + 1..]
-  if fraction == "" { return token }
-  for char in fraction {
-    if char != "0" { return token }
-  }
-  let whole = token[0..dot]
-  if whole == "-0" { return "0" }
-  whole
-}
-
-pure node_json_text(text: Str) -> Str {
-  var out: List[Str] = []
-  let length = text.count_chars()
-  var index = 0
-  while index < length {
-    let char = text[index..index + 1]
-    if char == "\"" {
-      out += [char]
-      index += 1
-      while index < length {
-        let inner = text[index..index + 1]
-        out += [inner]
-        index += 1
-        if inner == "\\" and index < length {
-          out += [text[index..index + 1]]
-          index += 1
-        } else if inner == "\"" {
-          break
+pure normalize_json(value: Any) -> Any {
+  match value.require(Map[Any]) {
+    Ok(obj) => {
+      var out: Map[Any] = {}
+      for key in obj.keys() {
+        match obj.get(key) {
+          Ok(item) => out[key] = normalize_json(item)
+          Err(_) => out[key] = null
         }
       }
-    } else if char == "-" or (char >= "0" and char <= "9") {
-      var end = index
-      while end < length {
-        let part = text[end..end + 1]
-        if (part >= "0" and part <= "9") or part == "." or part == "e" or part == "E" or part == "+" or part == "-" { end += 1 } else { break }
-      }
-      out += [normalize_json_number(text[index..end])]
-      index = end
-    } else {
-      out += [char]
-      index += 1
+      return out
     }
+    Err(_) => {}
   }
-  out.join("")
+  match value.require(List[Any]) {
+    Ok(items) => return [normalize_json(item) for item in items]
+    Err(_) => {}
+  }
+  match value.require(Float) {
+    Ok(number) => {
+      match number.floor() {
+        Ok(whole) => { if whole.float() == number { return whole } }
+        Err(_) => {}
+      }
+    }
+    Err(_) => {}
+  }
+  value
 }
 
 proc node_json(value: Any) -> Result[Str, Error] {
-  Ok(node_json_text(json.encode(value)?))
+  Ok(json.encode(normalize_json(value))?)
 }
 
 pure json_response(status: Int, body: Str) -> RouteResponse {
@@ -151,7 +132,7 @@ proc issue_state(text: Str) -> Result[Str, Error] {
 proc read_state(request: ParsedRequest) -> Result[Str, Error] {
   if !observe_http.starts_json(request.content_type) { return Err(bad("application/json required")) }
   if request.body.byte_len() > observe_http.MAX_OBSERVE_BODY_BYTES { return Err(bad("body too large")) }
-  let decoded = json.decode(request.body)
+  let decoded = observe_codec.decode_json_tolerant(request.body)
   if decoded is Err(_) { return Err(bad("body must be valid JSON")) }
   let body = decoded?
   guard let obj = observe_model.map_of(body) else {
@@ -176,25 +157,32 @@ proc with_latest_issue(db: SqliteDb, now_ms: Int, issue: observe_store.IssueSumm
 }
 
 proc with_latest_page(db: SqliteDb, now_ms: Int, page: observe_store.IssuePage) -> Result[observe_store.IssuePage, Error] {
-  var items: List[observe_store.IssueSummary] = []
-  for item in page.items { items += [with_latest_issue(db, now_ms, item)?] }
+  let items: List[observe_store.IssueSummary] = collect {
+    for item in page.items { yield with_latest_issue(db, now_ms, item)? }
+  }
   Ok(observe_store.IssuePage(items:, next: page.next))
 }
 
+proc external_event_item(record: observe_store.ExternalEventRecord) -> Result[Map[Any], Error] {
+  var item: Map[Any] = {eventId: record.eventId, service: record.service, receivedAtMs: record.receivedAtMs, provenance: record.provenance}
+  item["event"] = observe_codec.decode_json_tolerant(record.payload)?
+  Ok(item)
+}
+
+proc external_frame_item(frame: observe_store.IntervalFrameRecord) -> Result[Map[Any], Error] {
+  var item: Map[Any] = {service: frame.service, receivedAtMs: frame.receivedAtMs, provenance: frame.provenance}
+  item["frame"] = observe_codec.decode_json_tolerant(frame.payload)?
+  Ok(item)
+}
+
 proc external_read_value(read: observe_store.ExternalRead) -> Result[Map[Any], Error] {
-  var events: List[Any] = []
-  for record in read.events {
-    var item: Map[Any] = {eventId: record.eventId, service: record.service, receivedAtMs: record.receivedAtMs, provenance: record.provenance}
-    item["event"] = json.decode(record.payload)?
-    events += [item]
+  let events: List[Any] = collect {
+    for record in read.events { yield external_event_item(record)? }
   }
   var root: Map[Any] = {events: events, removedThroughMs: read.removedThroughMs}
   if let frames = read.frames {
-    var items: List[Any] = []
-    for frame in frames {
-      var item: Map[Any] = {service: frame.service, receivedAtMs: frame.receivedAtMs, provenance: frame.provenance}
-      item["frame"] = json.decode(frame.payload)?
-      items += [item]
+    let items: List[Any] = collect {
+      for frame in frames { yield external_frame_item(frame)? }
     }
     root["frames"] = items
   }
@@ -208,11 +196,8 @@ proc operations_value(window: observe_store.ExternalOperationsWindow) -> Result[
 }
 
 proc telemetry_value(telemetry: observe_telemetry.ApplicationTelemetry) -> Result[Map[Any], Error] {
-  var recent: List[Any] = []
-  for record in telemetry.recent {
-    var item: Map[Any] = {eventId: record.eventId, service: record.service, receivedAtMs: record.receivedAtMs, provenance: record.provenance}
-    item["event"] = json.decode(record.payload)?
-    recent += [item]
+  let recent: List[Any] = collect {
+    for record in telemetry.recent { yield external_event_item(record)? }
   }
   var root: Map[Any] = {provenance: telemetry.provenance, fromMs: telemetry.fromMs, toMs: telemetry.toMs, stepMs: telemetry.stepMs, totals: telemetry.totals, openIssues: telemetry.openIssues, buckets: telemetry.buckets, operations: telemetry.operations, moreOperations: telemetry.moreOperations, recent: recent, moreRecent: telemetry.moreRecent}
   root
@@ -405,10 +390,10 @@ export proc handle(request: ParsedRequest, db: SqliteDb, registration: ServiceRe
         if message in ["invalid time window", "invalid cursor", "invalid page size", "application telemetry exceeds exact numeric bounds"] {
           failure(400, "invalid_request", message)
         } else {
-          failure(500, "internal", "internal error")
+          Err(error)
         }
       }
-      else => failure(500, "internal", "internal error")
+      else => Err(error)
     }
   }
 }

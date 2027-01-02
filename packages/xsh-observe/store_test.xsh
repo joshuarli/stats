@@ -290,3 +290,16 @@ test service_stores_isolate_state_and_issues {
     }
   }
 }
+
+test producer_packages_sort_ties_keep_exact_order {
+  let now_ms = 1793966400000
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let _ = db.execute("INSERT INTO observe_external_producers (service, name, version, last_seen_at) VALUES ('tansu', 'beta', '2.0.0', ?)", [now_ms - 1000])?
+    let _ = db.execute("INSERT INTO observe_external_producers (service, name, version, last_seen_at) VALUES ('tansu', 'alpha', '2.0.0', ?)", [now_ms - 1000])?
+    let _ = db.execute("INSERT INTO observe_external_producers (service, name, version, last_seen_at) VALUES ('tansu', 'aaa', '2.0.0-rc.1', ?)", [now_ms - 1000])?
+    let producers = (observe_store.read_external_producers(db, "tansu", now_ms)?).producers
+    assert producers.len() == 3
+    assert producers[0].name == "alpha" and producers[1].name == "beta" and producers[2].name == "aaa"
+  }
+}

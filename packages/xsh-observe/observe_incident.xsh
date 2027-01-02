@@ -77,22 +77,8 @@ pure total_minutes(minutes: List[MinuteCount]) -> FailureShare {
   FailureShare(events:, failed:, cancelled:, share: share_of(events, cancelled, failed), cancelledShare: cancelled_share_of(events, cancelled))
 }
 
-pure sort_floats(values: List[Float]) -> List[Float] {
-  var remaining = values
-  var ordered: List[Float] = []
-  while !remaining.is_empty() {
-    var least = 0
-    for index in range(1, remaining.len()) {
-      if remaining[index] < remaining[least] { least = index }
-    }
-    ordered += [remaining[least]]
-    remaining = remaining[0..least] + remaining[least + 1..]
-  }
-  ordered
-}
-
 pure median(values: List[Float]) -> Float? {
-  let ordered = sort_floats(values)
+  let ordered = values |> sort()
   if ordered.is_empty() { return null }
   ordered[(ordered.len() - 1) / 2]
 }
@@ -252,16 +238,7 @@ export pure silent_lifetimes(lifetimes: List[ProducerLifetime], now_ms: Int) -> 
   for lifetime in lifetimes {
     if !lifetime.final and now_ms - lifetime.lastReportedMs > observe_model.SILENT_AFTER_MS { overdue += [lifetime] }
   }
-  var remaining = overdue
-  var ordered: List[ProducerLifetime] = []
-  while !remaining.is_empty() {
-    var best = 0
-    for index in range(1, remaining.len()) {
-      if remaining[index].lastReportedMs > remaining[best].lastReportedMs { best = index }
-    }
-    ordered += [remaining[best]]
-    remaining = remaining[0..best] + remaining[best + 1..]
-  }
+  let ordered = overdue |> sort-by(desc: true) .lastReportedMs
   var silent: List[SilentProducer] = []
   var replaced = 0
   for lifetime in ordered {
@@ -416,21 +393,9 @@ pure candidate_entries(rows: List[OperationCandidateRow], candidates: List[Candi
 }
 
 pure order_candidates(candidates: List[Candidate]) -> List[Candidate] {
-  var remaining = candidates
-  var ordered: List[Candidate] = []
-  while !remaining.is_empty() {
-    var best = 0
-    for index in range(1, remaining.len()) {
-      let left = remaining[index]
-      let right = remaining[best]
-      var better = false
-      if left.failures > right.failures { better = true } else if left.failures == right.failures and left.cancelled > right.cancelled { better = true } else if left.failures == right.failures and left.cancelled == right.cancelled and left.operation < right.operation { better = true }
-      if better { best = index }
-    }
-    ordered += [remaining[best]]
-    remaining = remaining[0..best] + remaining[best + 1..]
-  }
-  ordered
+  let by_operation = candidates |> sort-by .operation
+  let by_cancelled = by_operation |> sort-by(desc: true) .cancelled
+  by_cancelled |> sort-by(desc: true) .failures
 }
 
 pure state_rank(state: Str) -> Int {
@@ -442,17 +407,7 @@ pure state_rank(state: Str) -> Int {
 }
 
 pure order_operations(operations: List[OperationIncident]) -> List[OperationIncident] {
-  var remaining = operations
-  var ordered: List[OperationIncident] = []
-  while !remaining.is_empty() {
-    var best = 0
-    for index in range(1, remaining.len()) {
-      if state_rank(remaining[index].state) < state_rank(remaining[best].state) { best = index }
-    }
-    ordered += [remaining[best]]
-    remaining = remaining[0..best] + remaining[best + 1..]
-  }
-  ordered
+  operations |> sort-by { |operation| state_rank(operation.state) }
 }
 
 proc unframed_senders(db: SqliteDb, service: Str, since_ms: Int, end_ms: Int, framed: List[Str]) -> Result[List[SenderRow], Error] {
@@ -606,16 +561,7 @@ export pure fewest_reporting(spans: List[ProducerSpan], from_ms: Int, to_ms: Int
   }
   var changes: List[SpanChange] = [SpanChange(atMs: from_ms, delta: 0)]
   for group in groups {
-    var ordered: List[ProducerSpan] = []
-    var remaining = group.spans
-    while !remaining.is_empty() {
-      var least = 0
-      for index in range(1, remaining.len()) {
-        if remaining[index].fromMs < remaining[least].fromMs { least = index }
-      }
-      ordered += [remaining[least]]
-      remaining = remaining[0..least] + remaining[least + 1..]
-    }
+    let ordered = group.spans |> sort-by .fromMs
     var end_ms = -9007199254740991
     for span in ordered {
       let start = max_int(max_int(span.fromMs, from_ms), end_ms)
@@ -625,16 +571,7 @@ export pure fewest_reporting(spans: List[ProducerSpan], from_ms: Int, to_ms: Int
       end_ms = end
     }
   }
-  var remaining = changes
-  var ordered: List[SpanChange] = []
-  while !remaining.is_empty() {
-    var least = 0
-    for index in range(1, remaining.len()) {
-      if remaining[index].atMs < remaining[least].atMs { least = index }
-    }
-    ordered += [remaining[least]]
-    remaining = remaining[0..least] + remaining[least + 1..]
-  }
+  let ordered = changes |> sort-by .atMs
   var reporting = 0
   var fewest = 9007199254740991
   var saw = false

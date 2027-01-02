@@ -121,8 +121,12 @@ pure parse_int_prefix(text: Str) -> Int {
     break when !(char in digits)
     digits_text += char
   }
-  if digits_text == "" { return 0 }
-  digits_text.parse_int_decimal() ?? 0
+  let trimmed = rx"^0+".replace(digits_text, with: "")
+  if trimmed == "" { return 0 }
+  match trimmed.parse_int_decimal() {
+    Ok(value) => value
+    Err(_) => 9223372036854775807
+  }
 }
 
 pure version_parts(version: Str) -> VersionParts {
@@ -137,41 +141,22 @@ pure version_parts(version: Str) -> VersionParts {
   VersionParts(numbers:, prerelease: prerelease.join("-"))
 }
 
-pure compare_versions(left: Str, right: Str) -> Int {
-  let a = version_parts(left)
-  let b = version_parts(right)
-  let count = max_int(a.numbers.len(), b.numbers.len())
-  for index in range(count) {
-    let av = if index < a.numbers.len() { a.numbers[index] } else { 0 }
-    let bv = if index < b.numbers.len() { b.numbers[index] } else { 0 }
-    if av != bv { return av - bv }
+pure version_sort_key(version: Str) -> Str {
+  let parsed = version_parts(version)
+  var numbers = parsed.numbers
+  while !numbers.is_empty() and numbers[numbers.len() - 1] == 0 {
+    numbers = numbers[0..numbers.len() - 1]
   }
-  if a.prerelease == b.prerelease { return 0 }
-  if a.prerelease == "" { return 1 }
-  if b.prerelease == "" { return -1 }
-  if a.prerelease < b.prerelease { return -1 }
-  1
+  var chunks: List[Str] = []
+  for number in numbers { chunks += [observe_model.pad_number(number, 19)] }
+  let marker = if parsed.prerelease == "" { "~" } else { parsed.prerelease }
+  chunks.join("") + "!" + marker
 }
 
 pure producer_sort(rows: List[observe_model.ProducerPackageRecord]) -> List[observe_model.ProducerPackageRecord] {
-  var remaining = rows
-  var ordered: List[observe_model.ProducerPackageRecord] = []
-  while !remaining.is_empty() {
-    var best = 0
-    for index in range(1, remaining.len()) {
-      let left = remaining[index]
-      let right = remaining[best]
-      var better = false
-      if left.lastSeenAtMs > right.lastSeenAtMs { better = true } else if left.lastSeenAtMs == right.lastSeenAtMs {
-        let version_cmp = compare_versions(left.version, right.version)
-        if version_cmp > 0 { better = true } else if version_cmp == 0 and observe_model.compare_text(left.name, right.name) < 0 { better = true }
-      }
-      if better { best = index }
-    }
-    ordered += [remaining[best]]
-    remaining = remaining[0..best] + remaining[best + 1..]
-  }
-  ordered
+  let by_name = rows |> sort-by .name
+  let by_version = by_name |> sort-by(desc: true) { |row| version_sort_key(row.version) }
+  by_version |> sort-by(desc: true) .lastSeenAtMs
 }
 
 ## Reads producer packages seen within retention, newest first.
@@ -387,10 +372,7 @@ export proc read_external_events(db: SqliteDb, service: Str, now_ms: Int, from_m
   let requested = limit ?? 1000
   let bounded = if requested < 1 { 1 } else if requested > 5000 { 5000 } else { requested }
   let rows = sqlite.rows(db, "SELECT event_id, service, received_at, payload FROM observe_external_events WHERE service = ? AND event_at >= ? AND event_at <= ? ORDER BY event_at, event_id LIMIT ?", [service, window.fromMs, window.toMs, bounded])?.require(List[EventRow])?
-  var events: List[ExternalEventRecord] = []
-  for row in rows {
-    events += [ExternalEventRecord(eventId: row.event_id, service: row.service, receivedAtMs: row.received_at, provenance: observe_model.PROVENANCE, event: observe_codec.parse_stored_event(row.payload)?, payload: row.payload)]
-  }
+  let events: List[ExternalEventRecord] = [ExternalEventRecord(eventId: row.event_id, service: row.service, receivedAtMs: row.received_at, provenance: observe_model.PROVENANCE, event: observe_codec.parse_stored_event(row.payload)?, payload: row.payload) for row in rows]
   var frames: List[IntervalFrameRecord] = []
   if include_frames { frames = read_interval_frames(db, service, window.fromMs, window.toMs, false)? }
   let removed_rows = sqlite.rows(db, observe_retention.REMOVED_THROUGH, [service])?.require(List[RemovedRow])?
@@ -410,11 +392,25 @@ export proc read_interval_frames(db: SqliteDb, service: Str, from_ms: Int, to_ms
   } else {
     sqlite.rows(db, query, [service, from_ms, to_ms])?.require(List[FrameRow])?
   }
-  var records: List[IntervalFrameRecord] = []
-  for row in rows {
-    records += [IntervalFrameRecord(service: row.service, receivedAtMs: row.received_at, provenance: observe_model.PROVENANCE, frame: observe_codec.parse_stored_frame(row.payload)?, payload: row.payload)]
-  }
+  let records: List[IntervalFrameRecord] = [IntervalFrameRecord(service: row.service, receivedAtMs: row.received_at, provenance: observe_model.PROVENANCE, frame: observe_codec.parse_stored_frame(row.payload)?, payload: row.payload) for row in rows]
   Ok(records)
+}
+
+pure digest_int(value: Any) -> Int {
+  match value.require(Int) {
+    Ok(found) => found
+    Err(_) => {
+      match value.require(Float) {
+        Ok(number) => {
+          match number.floor() {
+            Ok(whole) => whole
+            Err(_) => 0
+          }
+        }
+        Err(_) => 0
+      }
+    }
+  }
 }
 
 pure digest_series(operations: List[Any]) -> List[observe_model.FrameDigestSeries] {
@@ -423,10 +419,10 @@ pure digest_series(operations: List[Any]) -> List[observe_model.FrameDigestSerie
     guard let fields = observe_model.list_of(entry) else { continue }
     if fields.len() < 5 { continue }
     let operation = observe_model.text_of(fields[0]) ?? ""
-    let success = (observe_model.safe_int(fields[1]) ?? 0) == 1
-    let count = observe_model.safe_int(fields[2]) ?? 0
-    let sum = observe_model.safe_int(fields[3]) ?? 0
-    let maximum = observe_model.safe_int(fields[4]) ?? 0
+    let success = digest_int(fields[1]) == 1
+    let count = digest_int(fields[2])
+    let sum = digest_int(fields[3])
+    let maximum = digest_int(fields[4])
     series += [observe_model.FrameDigestSeries(operation:, outcome: if success { "ok" } else { "failed" }, count:, durationMsSum: sum, durationMsMax: maximum)]
   }
   series
@@ -448,13 +444,13 @@ export proc read_frame_digests(db: SqliteDb, service: Str, from_ms: Int, to_ms: 
   for row in rows {
     guard let parsed = observe_model.list_of(json.decode(row.digest) ?? null) else { continue }
     if parsed.len() < 8 { continue }
-    let started = observe_model.safe_int(parsed[0]) ?? 0
-    let final = (observe_model.safe_int(parsed[1]) ?? 0) == 1
-    let recorded = observe_model.safe_int(parsed[2]) ?? 0
-    let failed = observe_model.safe_int(parsed[3]) ?? 0
-    let overflow_series = observe_model.safe_int(parsed[4]) ?? 0
-    let overflow_count = observe_model.safe_int(parsed[5]) ?? 0
-    let overflow_failed = observe_model.safe_int(parsed[6]) ?? 0
+    let started = digest_int(parsed[0])
+    let final = digest_int(parsed[1]) == 1
+    let recorded = digest_int(parsed[2])
+    let failed = digest_int(parsed[3])
+    let overflow_series = digest_int(parsed[4])
+    let overflow_count = digest_int(parsed[5])
+    let overflow_failed = digest_int(parsed[6])
     let raw_operations = observe_model.list_of(parsed[7]) ?? []
     let series = digest_series(raw_operations)
     let digest = observe_model.FrameDigest(

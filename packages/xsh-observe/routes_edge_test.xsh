@@ -193,3 +193,124 @@ test external_filters_validate_queries_and_time_windows {
     assert (group.get("events")?.require(Int)?) == 1
   }
 }
+
+test duplicate_resend_with_tricky_frames_is_not_conflict {
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let raw_frames = [
+      "    at Object.Object.keys (/app/src/index.ts:1:2)",
+      "    at Foo.bar [as baz] [as q] (/app/src/index.ts:3:4)",
+      "    at async async foo (/app/src/index.ts:5:6)",
+      "    at Object.async foo (/app/src/index.ts:7:8)",
+    ]
+    var events: List[observe_model.ExternalEvent] = []
+    for index in range(raw_frames.len()) {
+      events += [test_support.make_event(f"tricky-frame-{index}", T0 - 60000, outcome: "error", error: observe_model.ExternalError(code: "db.timeout"), diagnostics: observe_model.ExternalDiagnostics(version: 1, name: "E", message: "", frames: [raw_frames[index]]))]
+    }
+    let body = "{\"events\":[" + [observe_codec.encode_event(event) for event in events].join(",") + "]}"
+    let first = call(db, "/ingest/observe/v1/batches", "POST", body, "application/json")?
+    assert first.status == 202, first.body ?? ""
+    let replay = call(db, "/ingest/observe/v1/batches", "POST", body, "application/json")?
+    assert replay.status == 200, replay.body ?? ""
+    assert replay.body == "{\"accepted\":0,\"duplicate\":4}", replay.body ?? ""
+  }
+}
+
+test stored_lone_surrogate_reads_and_resend_tolerantly {
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let payload = r"""{"schemaVersion":1,"eventId":"surrogate-stored","atMs":1793966340000,"operation":"note.save","outcome":"error","durationMs":42,"work":{"bytes":1},"release":"r1","service":"tansu","error":{"code":"db.timeout"},"diagnostics":{"version":1,"name":"E\ud800","message":"","frames":[]}}"""
+    let _ = db.execute("INSERT INTO observe_external_events (service, event_id, received_at, event_at, provenance, payload) VALUES ('tansu', 'surrogate-stored', ?, ?, 'application', ?)", [T0, T0 - 60000, payload])?
+    let external = call(db, "/external")?
+    assert external.status == 200, external.body ?? ""
+    assert "\u{fffd}" in (external.body ?? "")
+    let telemetry = call(db, "/external/telemetry")?
+    assert telemetry.status == 200, telemetry.body ?? ""
+    assert "\u{fffd}" in (telemetry.body ?? "")
+    let resend_body = "{\"events\":[" + payload + "]}"
+    let resend = call(db, "/ingest/observe/v1/batches", "POST", resend_body, "application/json")?
+    assert resend.status == 200, resend.body ?? ""
+    assert resend.body == "{\"accepted\":0,\"duplicate\":1}", resend.body ?? ""
+  }
+}
+
+test stored_occurrence_wide_line_is_accepted {
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let event = test_support.make_event("wide-line", T0 - 60000, outcome: "error", error: observe_model.ExternalError(code: "db.timeout"))
+    assert (test_support.ingest_events(db, "tansu", [event], T0)?).ok
+    let _ = db.execute("UPDATE observe_occurrences SET frames = ?", ["foo\tsrc/a.ts\t10000000000000000000\t10000000000000000000"])?
+    let issues = call(db, "/issues")?
+    assert issues.status == 200, issues.body ?? ""
+    assert "9223372036854775807" in (issues.body ?? "")
+  }
+}
+
+test internal_failure_returns_err_for_the_server_to_log {
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let event = test_support.make_event("bad-frame-internal", T0 - 60000, outcome: "error", error: observe_model.ExternalError(code: "db.timeout"))
+    assert (test_support.ingest_events(db, "tansu", [event], T0)?).ok
+    let _ = db.execute("UPDATE observe_occurrences SET frames = ?", ["bad"])?
+    match call(db, "/issues") {
+      Ok(response) => assert false, f"internal failure should be Err, got status {response.status}"
+      Err(_) => assert true
+    }
+  }
+}
+
+test incoming_lone_surrogate_batch_is_accepted_route {
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let surrogate_body = r"""{"events":[{"schemaVersion":1,"eventId":"surrogate-route","atMs":1793966340000,"operation":"note.save","outcome":"ok","durationMs":1,"work":{},"release":"r1","service":"tansu","diagnostics":{"version":1,"name":"E\ud800\ud83d\ude00\\ud800","message":"","frames":[]}}]}"""
+    let accepted = call(db, "/ingest/observe/v1/batches", "POST", surrogate_body, "application/json")?
+    assert accepted.status == 202, accepted.body ?? ""
+    let read = observe_store.read_external_events(db, "tansu", T0, null, null, null, false)?
+    let diagnostics = read.events[0].event.diagnostics ?? observe_model.ExternalDiagnostics(version: 1, name: "", message: "", frames: [])
+    assert diagnostics.name == "E\u{fffd}\u{1f600}\\ud800"
+  }
+}
+
+test bom_prefixed_ingest_body_is_accepted {
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let golden = p"fixtures/observe-ingest/golden.json".read_text()?
+    let bom = call(db, "/ingest/observe/v1/batches", "POST", "\u{feff}" + golden, "application/json")?
+    assert bom.status == 202, bom.body ?? ""
+  }
+}
+
+test non_string_frame_past_32_returns_400_route {
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let frames: List[Any] = [f"    at f{index} (src/a.ts:1:2)" for index in range(32)]
+    let bad_frames: List[Any] = frames + [123]
+    let diagnostics: Map[Any] = {version: 1, name: "E", message: "", frames: bad_frames}
+    let event: Map[Any] = {schemaVersion: 1, eventId: "bad-frame-route", atMs: 1793966340000, operation: "note.save", outcome: "ok", durationMs: 1, work: {}, release: "r1", service: "tansu", diagnostics: diagnostics}
+    let body = json.encode({events: [event]})?
+    let rejected = call(db, "/ingest/observe/v1/batches", "POST", body, "application/json")?
+    assert rejected.status == 400, rejected.body ?? ""
+    let detail = error_of(rejected)?
+    assert detail.code == "invalid_event"
+  }
+}
+
+test external_operations_keep_large_frame_duration_sum {
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let from_ms = T0 - 120000
+    let max = 9007199254740991
+    let first = test_support.make_series(release: "r1", operation: "note.save", outcome: "ok", count: 1, kept: 1, duration_sum: max, duration_max: 5, buckets: [[5, 1]])
+    let second = test_support.make_series(release: "r2", operation: "note.save", outcome: "ok", count: 1, kept: 1, duration_sum: max, duration_max: 5, buckets: [[5, 1]])
+    let frame = test_support.make_frame("p1", from_ms, 1, from_ms, from_ms + 60000, false, recorded: 2, failed: 0, series: [first, second])
+    assert (test_support.ingest_events(db, "tansu", [], T0, [frame])?).ok
+    let response = call(db, f"/external/operations?from={from_ms}&to={T0}")?
+    assert response.status == 200, response.body ?? ""
+    let body = observe_model.map_of(json.decode(response.body ?? "") ?? null) ?? {}
+    let frames = observe_model.map_of(body.get("frames") ?? null) ?? {}
+    let operations = observe_model.list_of(frames.get("operations") ?? null) ?? []
+    assert operations.len() == 1
+    let operation = observe_model.map_of(operations[0]) ?? {}
+    assert (operation.get("durationMsSum")?.require(Int)? ?? 0) == 18014398509481982
+  }
+}

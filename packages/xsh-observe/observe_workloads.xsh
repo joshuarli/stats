@@ -62,67 +62,27 @@ pure matches(row: WorkloadRow, filter: WorkloadFilter) -> Bool {
 }
 
 pure sorted_counts(entries: List[CountEntry]) -> List[CountEntry] {
-  var remaining = entries
-  var ordered: List[CountEntry] = []
-  while !remaining.is_empty() {
-    var best = 0
-    for index in range(1, remaining.len()) {
-      let left = remaining[index]
-      let right = remaining[best]
-      if left.count > right.count or (left.count == right.count and left.name < right.name) { best = index }
-    }
-    ordered += [remaining[best]]
-    remaining = remaining[0..best] + remaining[best + 1..]
-  }
-  ordered
+  entries |> sort-by .name |> sort-by(desc: true) .count
 }
 
 pure count_by_outcome(rows: List[WorkloadRow]) -> List[CountEntry] {
-  var entries: List[CountEntry] = []
+  var counts: Map[Int] = {}
   for row in rows {
     let name = row.outcome ?? ""
-    var found = false
-    for index in range(entries.len()) {
-      if entries[index].name == name {
-        entries[index].count += 1
-        found = true
-        break
-      }
-    }
-    if !found { entries += [CountEntry(name:, count: 1)] }
+    counts[name] = (counts.get(name) ?? 0) + 1
   }
+  let entries: List[CountEntry] = [CountEntry(name: name, count: counts.get(name) ?? 0) for name in counts.keys()]
   sorted_counts(entries)
 }
 
 pure count_by_release(rows: List[WorkloadRow]) -> List[CountEntry] {
-  var entries: List[CountEntry] = []
+  var counts: Map[Int] = {}
   for row in rows {
     let name = row.release ?? ""
-    var found = false
-    for index in range(entries.len()) {
-      if entries[index].name == name {
-        entries[index].count += 1
-        found = true
-        break
-      }
-    }
-    if !found { entries += [CountEntry(name:, count: 1)] }
+    counts[name] = (counts.get(name) ?? 0) + 1
   }
+  let entries: List[CountEntry] = [CountEntry(name: name, count: counts.get(name) ?? 0) for name in counts.keys()]
   sorted_counts(entries)
-}
-
-pure sort_ints(values: List[Int]) -> List[Int] {
-  var remaining = values
-  var ordered: List[Int] = []
-  while !remaining.is_empty() {
-    var least = 0
-    for index in range(1, remaining.len()) {
-      if remaining[index] < remaining[least] { least = index }
-    }
-    ordered += [remaining[least]]
-    remaining = remaining[0..least] + remaining[least + 1..]
-  }
-  ordered
 }
 
 pure nearest_rank(sorted: List[Int], share: Float) -> Int? {
@@ -134,11 +94,8 @@ pure nearest_rank(sorted: List[Int], share: Float) -> Int? {
 
 pure measure(rows: List[WorkloadRow]) -> WorkloadMeasures {
   let outcomes = count_by_outcome(rows)
-  var known_values: List[Int] = []
-  for row in rows {
-    if row.unknown == 0 { known_values += [row.durationMs ?? 0] }
-  }
-  let sorted = sort_ints(known_values)
+  let known_values: List[Int] = [row.durationMs ?? 0 for row in rows if row.unknown == 0]
+  let sorted = known_values |> sort()
   let ok = if outcomes.is_empty() { 0 } else {
     var value = 0
     for entry in outcomes {
@@ -146,13 +103,7 @@ pure measure(rows: List[WorkloadRow]) -> WorkloadMeasures {
     }
     value
   }
-  var listed_outcomes: List[WorkloadOutcome] = []
-  var count = 0
-  for entry in outcomes {
-    if count >= observe_model.MAX_WORKLOAD_OUTCOMES { break }
-    listed_outcomes += [WorkloadOutcome(outcome: entry.name, events: entry.count)]
-    count += 1
-  }
+  let listed_outcomes: List[WorkloadOutcome] = [WorkloadOutcome(outcome: entry.name, events: entry.count) for entry in outcomes[0..min_int(observe_model.MAX_WORKLOAD_OUTCOMES, outcomes.len())]]
   var last_received = 0
   for row in rows { last_received = max_int(last_received, row.receivedAt) }
   let maximum = if sorted.is_empty() { null } else { sorted[sorted.len() - 1] }
@@ -164,27 +115,17 @@ pure latest_at(group: RowsGroup) -> Int {
 }
 
 pure order_groups(groups: List[RowsGroup], by: Str) -> List[RowsGroup] {
-  var remaining = groups
-  var ordered: List[RowsGroup] = []
-  while !remaining.is_empty() {
-    var best = 0
-    for index in range(1, remaining.len()) {
-      let left = remaining[index]
-      let right = remaining[best]
-      var better = false
-      if by == "release" {
-        let lv = latest_at(left)
-        let rv = latest_at(right)
-        if lv > rv { better = true } else if lv == rv and (left.key ?? "null") < (right.key ?? "null") { better = true }
-      } else {
-        if left.rows.len() > right.rows.len() { better = true } else if left.rows.len() == right.rows.len() and (left.key ?? "null") < (right.key ?? "null") { better = true }
-      }
-      if better { best = index }
-    }
-    ordered += [remaining[best]]
-    remaining = remaining[0..best] + remaining[best + 1..]
+  let by_key = groups |> sort-by { |group| group.key ?? "null" }
+  if by == "release" {
+    by_key |> sort-by(desc: true) { |group| latest_at(group) }
+  } else {
+    by_key |> sort-by(desc: true) { |group| group.rows.len() }
   }
-  ordered
+}
+
+pure workload_group(group: RowsGroup) -> WorkloadGroup {
+  let measured = measure(group.rows)
+  WorkloadGroup(key: group.key, events: measured.events, ok: measured.ok, outcomes: measured.outcomes, moreOutcomes: measured.moreOutcomes, durations: measured.durations, firstAtMs: measured.firstAtMs, lastAtMs: measured.lastAtMs, lastReceivedAtMs: measured.lastReceivedAtMs)
 }
 
 ## Reads grouped workloads for a service window.
@@ -198,53 +139,24 @@ export proc read_workloads(db: SqliteDb, service: Str, now_ms: Int, query: Workl
   var id = ""
   while true {
     let slice = sqlite.rows(db, SLICE_SQL, [service, at, id, requested.toMs])?.require(List[WorkloadRow])?
-    for row in slice {
-      if matches(row, query.filter) { found += [row] }
-    }
+    found += [row for row in slice if matches(row, query.filter)]
     if slice.is_empty() or slice.len() < WORKLOAD_SLICE_ROWS { break }
     let last = slice[slice.len() - 1]
     at = last.at
     id = last.id
   }
   let from_ms = min_int(requested.toMs, first_complete)
-  var rows: List[WorkloadRow] = []
-  for row in found {
-    if row.at >= from_ms { rows += [row] }
-  }
-  var groups: List[RowsGroup] = []
-  for row in rows {
-    let key = key_of(row, query.by)
-    var found_index = -1
-    for index in range(groups.len()) {
-      let existing = groups[index].key
-      if (key == null and existing == null) or (key != null and existing != null and key == existing) {
-        found_index = index
-        break
-      }
-    }
-    if found_index >= 0 {
-      groups[found_index].rows += [row]
-    } else {
-      groups += [RowsGroup(key:, rows: [row])]
+  let rows: List[WorkloadRow] = [row for row in found if row.at >= from_ms]
+  let null_key = "\u{0}"
+  let groups: List[RowsGroup] = collect {
+    for group in rows |> group-by { |row| key_of(row, query.by) ?? null_key } {
+      yield RowsGroup(key: if group.key == null_key { null } else { group.key }, rows: group.items)
     }
   }
   let ordered = order_groups(groups, query.by)
-  var listed: List[WorkloadGroup] = []
-  var count = 0
-  for group in ordered {
-    if count >= observe_model.MAX_WORKLOAD_GROUPS { break }
-    let measured = measure(group.rows)
-    listed += [WorkloadGroup(key: group.key, events: measured.events, ok: measured.ok, outcomes: measured.outcomes, moreOutcomes: measured.moreOutcomes, durations: measured.durations, firstAtMs: measured.firstAtMs, lastAtMs: measured.lastAtMs, lastReceivedAtMs: measured.lastReceivedAtMs)]
-    count += 1
-  }
+  let listed: List[WorkloadGroup] = [workload_group(group) for group in ordered[0..min_int(observe_model.MAX_WORKLOAD_GROUPS, ordered.len())]]
   let release_entries = count_by_release(rows)
-  var releases: List[WorkloadRelease] = []
-  var release_count = 0
-  for entry in release_entries {
-    if release_count >= observe_model.MAX_WORKLOAD_RELEASES { break }
-    releases += [WorkloadRelease(release: entry.name, events: entry.count)]
-    release_count += 1
-  }
+  let releases: List[WorkloadRelease] = [WorkloadRelease(release: entry.name, events: entry.count) for entry in release_entries[0..min_int(observe_model.MAX_WORKLOAD_RELEASES, release_entries.len())]]
   let sampled = !sqlite.rows(db, "SELECT 1 FROM observe_event_evidence WHERE service = ? AND last_event_at >= ? AND first_event_at < ? AND sampled_out = 1 LIMIT 1", [service, from_ms, requested.toMs])?.is_empty()
   let totals = if rows.is_empty() { null } else { measure(rows) }
   Ok(WorkloadRead(provenance: observe_model.PROVENANCE, fromMs: from_ms, toMs: requested.toMs, requestedFromMs: requested.fromMs, by: query.by, sampled:, totals:, groups: listed, groupCount: groups.len(), releases:, releaseCount: release_entries.len()))
