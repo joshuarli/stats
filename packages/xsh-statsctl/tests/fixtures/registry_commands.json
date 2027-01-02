@@ -1,0 +1,27 @@
+{
+  "names": [
+    "backup export",
+    "backup fence",
+    "backup import",
+    "backup objects",
+    "backup status",
+    "check hosts",
+    "deploy mark",
+    "host retire",
+    "hosts",
+    "init",
+    "native series",
+    "observe application",
+    "service check",
+    "service create",
+    "service deployments",
+    "service inspect",
+    "service token revoke",
+    "service token rotate",
+    "service update",
+    "services",
+    "services usage",
+    "verify",
+    "verify release"
+  ]
+}

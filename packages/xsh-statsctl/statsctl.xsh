@@ -1,3 +1,4 @@
+#!/usr/bin/env xsh
 ##! Query, price, and verify the Stats telemetry origin.
 use app
 

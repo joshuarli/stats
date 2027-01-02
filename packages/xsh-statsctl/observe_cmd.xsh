@@ -16,7 +16,6 @@ const WORKLOAD_GROUPINGS = ["host", "release", "backend", "operation", "outcome"
 const WORKLOAD_FILTER_NAMES = ["host", "release", "backend", "operation", "outcome"]
 
 type Window = {from_ms: Int, to_ms: Int, span: Str?}
-type Range = {from_ms: Int, to_ms: Int}
 
 proc time_text(ms: Int?) -> Result[Str, Error] {
   let text = display.timestamp(ms)?
@@ -140,11 +139,6 @@ pure integer(value: Any, what: Str) -> Result[Int, Error] {
   Ok(result)
 }
 
-pure nullable_integer(value: Any?, what: Str) -> Result[Int?, Error] {
-  if value == null { return Ok(null) }
-  Ok(integer(value ?? null, what)?)
-}
-
 pure text_of(value: Any, what: Str, limit = 4096) -> Result[Str, Error] {
   guard let text = value.require(Str) ?? null else { fail what }
   fail what if display.width(text) > limit
@@ -161,18 +155,6 @@ pure as_float(value: Any) -> Float? {
   if let Ok(integer) = value.require(Int) { return integer.float() }
   if let Ok(decimal) = value.require(Float) { return decimal }
   null
-}
-
-pure frame_operation(row: Map[Any], what: Str) -> Result[Map[Any], Error] {
-  Ok({
-    operation: text_of(row.get("operation") ?? null, what + " operation name", 64)?,
-    events: integer(row.get("events") ?? null, what + " events")?,
-    failed: integer(row.get("failed") ?? null, what + " failures")?,
-    durationMsSum: display.json_number(decimal(row.get("durationMsSum") ?? null, what + " duration sum")?),
-    durationMsMax: display.json_number(decimal(row.get("durationMsMax") ?? null, what + " duration max")?),
-    firstAtMs: integer(row.get("firstAtMs") ?? null, what + " first event")?,
-    lastAtMs: integer(row.get("lastAtMs") ?? null, what + " last event")?,
-  })
 }
 
 pure frame_summary(row: Map[Any]) -> Result[Map[Any], Error] {
@@ -400,10 +382,6 @@ proc read_hosts_by_id(origin: Str, host_ids: List[Str]) -> Result[Map[Any], Erro
     }
   }
   Ok(result)
-}
-
-pure format_fixed(value: Float, precision: Int) -> Result[Str, Error] {
-  display.fixed(value, precision)
 }
 
 pure ms_text(value: Int) -> Result[Str, Error] {

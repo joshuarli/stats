@@ -4,18 +4,18 @@ use display
 ## A services response did not satisfy the telemetry contract.
 export error ServiceError = Invalid
 
-## Status of an individual health check.
-export enum CheckStatus { CheckDegraded, CheckDown }
-## Named health check result.
-export type Check = {name: Str, status: CheckStatus}
-## Recorded health probe.
-export type Reading = {at_ms: Int, ms: Int, http_status: Int?, reason: Str?, checks: List[Check]}
+# Status of an individual health check.
+enum CheckStatus { CheckDegraded, CheckDown }
+# Named health check result.
+type Check = {name: Str, status: CheckStatus}
+# Recorded health probe.
+type Reading = {at_ms: Int, ms: Int, http_status: Int?, reason: Str?, checks: List[Check]}
 ## Recorded or pending health state.
 export enum Health { Unprobed, Missing, Healthy(Reading), Degraded(Reading), Down(Reading) }
 ## A service marker deployment.
 export type Marker = {id: Str, at_ms: Int, message: Str?, version: Str}
-## Optional list-view deployment summary.
-export enum Latest { NoDeployment, UnavailableDeployment, AvailableDeployment(Marker) }
+# Optional list-view deployment summary.
+enum Latest { NoDeployment, UnavailableDeployment, AvailableDeployment(Marker) }
 ## Validated service configuration and observed health.
 export type Service = {name: Str, host_ids: List[Str], health_url: Str?, unit: Str?, created_at_ms: Int, expected_producers: Int?, finite: Bool, latest: Latest?, health: Health?}
 
@@ -205,8 +205,8 @@ export pure decode_one(value: Any) -> Result[Service, Error] {
   Ok(items[0])
 }
 
-## The marker associated with a recorded deployment.
-export type HistoryMarker = {deployment_id: Str, marker_id: Str, host_ids: List[Str]}
+# The marker associated with a recorded deployment.
+type HistoryMarker = {deployment_id: Str, marker_id: Str, host_ids: List[Str]}
 ## The decoded service deployment history.
 export type ServiceHistory = {deployments: List[Marker], markers: List[HistoryMarker]}
 

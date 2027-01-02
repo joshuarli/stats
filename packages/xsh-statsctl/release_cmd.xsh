@@ -9,14 +9,7 @@ const MAX_LEDGER_BYTES = 8388608
 const MAX_U64 = "18446744073709551615"
 
 type Evidence = {policy: Map[Any], baseline: Map[Any], candidate: Map[Any], workload: Map[Any], ledger: Map[Any], observations: Map[Any], recovery: Map[Any]?, decision: Map[Any]?, hashes: Map[Str]}
-
-proc resolve_local(file: Str) -> Result[Path, Error] { paths.resolve(file) }
-
-proc time_text(ms: Int?) -> Result[Str, Error] {
-  let text = display.timestamp(ms)?
-  if text.starts_with("+") and text.split("-")[0].byte_len() == 6 { return Ok("+0" + text[1..]) }
-  Ok(text)
-}
+type ReceiptInput = {path: Str, sha256: Str, bytes: Int}
 
 # Validation helpers. Every failure is a usage error at the CLI boundary.
 pure object_of(value: Any, allowed: List[Str], path: Str) -> Result[Map[Any], Error] {
@@ -846,6 +839,118 @@ proc decide_release(evidence: Evidence, now_ms: Int) -> Result[Map[Any], Error] 
   })
 }
 
+const EVIDENCE_FILES = ["policy.json", "baseline.manifest.json", "candidate.manifest.json", "workload.json", "ledger.json", "observations.json", "recovery.json", "decision.json"]
+
+proc bundle_digest() -> Result[Str, Error] {
+  let script = process.script_path()?
+  let resolved = script.resolve()?
+  let directory = resolved.parent()
+  let names = collect {
+    for entry in fs.children(directory)? {
+      if entry.kind == "file" and entry.name.ends_with(".xsh") { yield entry.name }
+    }
+  } |> sort()
+  var listing = ""
+  for name in names {
+    guard name != "" else { fail "empty bundle file name" }
+    let bytes_value = (directory / Path(name)).read_bytes()?
+    listing += bytes_value.sha256().hex() + "  " + name + "\n"
+  }
+  Ok(bytes.from_text(listing).sha256().hex())
+}
+
+proc write_receipt(directory: Str, destination: Str, evidence: Evidence, recorded: Map[Any], recorded_decision: Map[Any], created_at: Int) -> Result[Unit, Error] {
+  let root = paths.resolve(directory)?
+  let real_root = root.resolve()?
+  let entries = collect { for entry in fs.children(real_root)? { yield entry } }
+  if entries.len() != EVIDENCE_FILES.len() {
+    return Err(remote.usage("evidence directory has missing or unexpected files"))
+  }
+  for entry in entries {
+    if entry.kind != "file" or entry.name not in EVIDENCE_FILES {
+      return Err(remote.usage("evidence directory has missing or unexpected files"))
+    }
+  }
+  var inputs: List[ReceiptInput] = []
+  for entry in entries {
+    let bytes_value = (real_root / Path(entry.name)).read_bytes()?
+    let digest = bytes_value.sha256().hex()
+    if (evidence.hashes.get(entry.name) ?? "") != digest {
+      return Err(remote.usage("evidence changed during evaluation"))
+    }
+    inputs += [{path: entry.name, sha256: digest, bytes: bytes_value.len()}]
+  }
+  inputs = inputs |> sort-by .path |> collect()
+  let requested = paths.resolve(destination)?
+  let parent = match requested.parent().resolve() {
+    Ok(value) => value
+    Err(_) => { return Err(remote.usage("--receipt-out parent directory is unavailable")) }
+  }
+  let requested_name = requested.name()
+  let output = parent / Path(requested_name)
+  if output == real_root or output.starts_with(real_root) {
+    return Err(remote.usage("--receipt-out must be outside the evidence directory"))
+  }
+  let digest = bundle_digest()?
+  let version = "xsh"
+  let observations_rows: List[Map[Any]] = collect {
+    for side in ["baseline", "candidate"] {
+      let seen = evidence.observations.get(side)?.require(Map[Any])?
+      let ledger = evidence.ledger.get(side)?.require(Map[Any])?
+      let start = ledger.get("windowStartMs")?.require(Int)?
+      let end = ledger.get("windowEndMs")?.require(Int)?
+      for source in seen.get("sources")?.require(List[Map[Any]])? {
+        yield {
+          source: source.get("source")?.require(Str)?,
+          producer: source.get("producer")?.require(Str)?,
+          releaseId: source.get("releaseId")?.require(Str)?,
+          windowStartMs: start,
+          windowEndMs: end,
+        }
+      }
+    }
+  }
+  let receipt: Map[Any] = {
+    schema: "stats-qualification-receipt/1",
+    profile: evidence.policy.get("profile")?,
+    baseline: evidence.baseline,
+    candidate: evidence.candidate,
+    policy: {id: evidence.policy.get("id")?.require(Str)?, sha256: evidence.hashes.get("policy.json") ?? ""},
+    workload: {id: evidence.workload.get("id")?.require(Str)?, sha256: evidence.hashes.get("workload.json") ?? ""},
+    evaluator: {name: "statsctl verify release", version: version, sha256: digest},
+    observations: observations_rows,
+    inputs: inputs,
+    decision: {
+      verdict: recorded.get("verdict")?.require(Str)?,
+      reasonCodes: [reason.get("code")?.require(Str)? for reason in recorded.get("reasons")?.require(List[Map[Any]])?],
+      evaluatedAtMs: recorded_decision.get("evaluatedAtMs")?.require(Int)?,
+    },
+    createdAtMs: created_at,
+  }
+  let text = json.encode(receipt, pretty: true)? + "\n"
+  if requested_name == "" or requested_name == "/" or requested_name == "." or requested_name == ".." {
+    return Err(remote.usage("cannot create --receipt-out; destination must not exist"))
+  }
+  let temporary = parent / Path("." + requested_name + "." + random.bytes(12)?.hex() + ".tmp")
+  if temporary.name() == "" or !temporary.starts_with(parent) or temporary.parent() != parent {
+    return Err(remote.usage("cannot create --receipt-out; destination must not exist"))
+  }
+  var created = false
+  defer {
+    if created and (temporary.exists() ?? false) and temporary.name() != "" and temporary.parent() == parent and temporary.starts_with(parent) {
+      let _ = temporary.remove()
+    }
+  }
+  match temporary.write_new(text) {
+    Ok(_) => { created = true }
+    Err(_) => { return Err(remote.usage("cannot create --receipt-out; destination must not exist")) }
+  }
+  if temporary.chmod(0o444) is Err(_) { return Err(remote.usage("cannot create --receipt-out; destination must not exist")) }
+  if fs.fsync(temporary) is Err(_) { return Err(remote.usage("cannot create --receipt-out; destination must not exist")) }
+  if temporary.hardlink(at: output) is Err(_) { return Err(remote.usage("cannot create --receipt-out; destination must not exist")) }
+  Ok(())
+}
+
 ## Run verify release against an evidence directory.
 export proc execute(context: outcome.Context) -> Result[outcome.Outcome, Error] {
   let replay = outcome.flag(context, "replay")
@@ -897,19 +1002,7 @@ export proc execute(context: outcome.Context) -> Result[outcome.Outcome, Error] 
     if recorded_verdict != payload_verdict or recorded_verdict != replay_verdict or decision_codes != payload_codes or recorded_codes != payload_codes {
       return Err(remote.usage("--receipt-out requires a replayable decision.json matching the current verdict"))
     }
-    let root = paths.resolve(evidence_dir)?
-    let real_root = root.resolve()?
-    let requested = paths.resolve(destination)?
-    let parent = match requested.parent().resolve() {
-      Ok(value) => value
-      Err(_) => { return Err(remote.usage("--receipt-out parent directory is unavailable")) }
-    }
-    let requested_name = requested.name()
-    let output = parent / Path(requested_name)
-    if output == real_root or output.starts_with(real_root) {
-      return Err(remote.usage("--receipt-out must be outside the evidence directory"))
-    }
-    return Err(remote.usage("--receipt-out requires the built statsctl bundle"))
+    write_receipt(evidence_dir, destination, evidence, recorded, recorded_decision, context.now)?
   }
   let verdict = payload.get("verdict")?.require(Str)?
   let exit_code = match verdict { "pass" => 0, "reject" => 7, "inconclusive" => 6, else => 5 }

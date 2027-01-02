@@ -1,0 +1,438 @@
+{
+  "cases": [
+    {
+      "name": "missing",
+      "names": "missing",
+      "roster": "{\"hosts\":[]}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"missing\",\"state\":\"missing\",\"lastReceivedAtMs\":null}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "duplicate",
+      "names": "duplicate",
+      "roster": "{\"hosts\":[{\"name\":\"duplicate\",\"revoked\":false,\"lastReceivedAtMs\":1},{\"name\":\"duplicate\",\"revoked\":false,\"lastReceivedAtMs\":1}]}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"duplicate\",\"state\":\"ambiguous\",\"lastReceivedAtMs\":null}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "fresh",
+      "names": "fresh",
+      "roster": "{\"hosts\":[{\"name\":\"fresh\",\"revoked\":false,\"lastReceivedAtMs\":1,\"collection\":{\"sampleIntervalMs\":1000},\"freshness\":{\"state\":\"reporting\",\"staleAfterMs\":900000},\"observedSampleIntervalMs\":2000}]}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[{\"code\":\"cadence_mismatch\",\"message\":\"fresh is registered to sample every 1s but samples about every 2s; make its agent configuration and its registration agree\"}],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"fresh\",\"state\":\"reporting\",\"lastReceivedAtMs\":1,\"maxAgeMs\":900000}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "fresh-max-age",
+      "names": "fresh",
+      "roster": "{\"hosts\":[{\"name\":\"fresh\",\"revoked\":false,\"lastReceivedAtMs\":1,\"collection\":{\"sampleIntervalMs\":1000},\"freshness\":{\"state\":\"reporting\",\"staleAfterMs\":900000},\"observedSampleIntervalMs\":2000}]}",
+      "retired": null,
+      "max_age": "2m",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[{\"code\":\"cadence_mismatch\",\"message\":\"fresh is registered to sample every 1s but samples about every 2s; make its agent configuration and its registration agree\"}],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"fresh\",\"state\":\"stale\",\"lastReceivedAtMs\":1}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "quiet",
+      "names": "quiet",
+      "roster": "{\"hosts\":[{\"name\":\"quiet\",\"revoked\":false,\"lastReceivedAtMs\":1,\"collection\":{\"sampleIntervalMs\":1000},\"freshness\":{\"state\":\"reporting\",\"staleAfterMs\":900000},\"observedSampleIntervalMs\":1500}]}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"quiet\",\"state\":\"reporting\",\"lastReceivedAtMs\":1,\"maxAgeMs\":900000}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "gone",
+      "names": "gone",
+      "roster": "{\"hosts\":[],\"retiredHosts\":1}",
+      "retired": "{\"hosts\":[{\"hostId\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"gone\",\"createdAtMs\":1,\"lastReceivedAtMs\":null,\"revoked\":true,\"online\":false,\"retired\":{\"atMs\":2,\"reason\":\"done\"}}],\"next\":null}",
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/retired?name=gone&limit=1"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"gone\",\"state\":\"retired\",\"lastReceivedAtMs\":null}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "missing-retired-page",
+      "names": "missing",
+      "roster": "{\"hosts\":[],\"retiredHosts\":1}",
+      "retired": "{\"hosts\":[],\"next\":null}",
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/retired?name=missing&limit=1"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"missing\",\"state\":\"missing\",\"lastReceivedAtMs\":null}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "fresh-missing",
+      "names": "fresh,missing",
+      "roster": "{\"hosts\":[{\"name\":\"fresh\",\"revoked\":false,\"lastReceivedAtMs\":1,\"collection\":{\"sampleIntervalMs\":1000},\"freshness\":{\"state\":\"reporting\",\"staleAfterMs\":900000},\"observedSampleIntervalMs\":2000},{\"name\":\"unselected\",\"revoked\":false,\"lastReceivedAtMs\":1,\"collection\":{\"sampleIntervalMs\":1000},\"freshness\":{\"state\":\"reporting\",\"staleAfterMs\":900000},\"observedSampleIntervalMs\":2000}]}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[{\"code\":\"cadence_mismatch\",\"message\":\"fresh is registered to sample every 1s but samples about every 2s; make its agent configuration and its registration agree\"}],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"fresh\",\"state\":\"reporting\",\"lastReceivedAtMs\":1,\"maxAgeMs\":900000},{\"name\":\"missing\",\"state\":\"missing\",\"lastReceivedAtMs\":null}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "broken-empty",
+      "names": "broken",
+      "roster": "{}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts did not match the telemetry contract: expected a hosts array\"}}",
+      "stderr": "statsctl: /api/v1/hosts did not match the telemetry contract: expected a hosts array\n"
+    },
+    {
+      "name": "broken-negative",
+      "names": "broken",
+      "roster": "{\"hosts\":[{\"name\":\"broken\",\"revoked\":false,\"lastReceivedAtMs\":-1}]}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts did not match the telemetry contract: invalid host reporting data\"}}",
+      "stderr": "statsctl: /api/v1/hosts did not match the telemetry contract: invalid host reporting data\n"
+    },
+    {
+      "name": "broken-interval",
+      "names": "broken",
+      "roster": "{\"hosts\":[{\"name\":\"broken\",\"revoked\":false,\"lastReceivedAtMs\":null,\"collection\":{\"sampleIntervalMs\":0},\"freshness\":{\"state\":\"reporting\",\"staleAfterMs\":10}}]}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts did not match the telemetry contract: invalid host freshness\"}}",
+      "stderr": "statsctl: /api/v1/hosts did not match the telemetry contract: invalid host freshness\n"
+    },
+    {
+      "name": "broken-retired",
+      "names": "broken",
+      "roster": "{\"hosts\":[],\"retiredHosts\":1}",
+      "retired": "{\"hosts\":[{\"name\":\"broken\"}],\"next\":null}",
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/retired?name=broken&limit=1"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts/retired?name=broken&limit=1 did not match the telemetry contract: invalid host identity\"}}",
+      "stderr": "statsctl: /api/v1/hosts/retired?name=broken&limit=1 did not match the telemetry contract: invalid host identity\n"
+    },
+    {
+      "name": "cadence",
+      "names": "paced,duplicate,disabled",
+      "roster": "{\"hosts\":[{\"name\":\"paced\",\"revoked\":false,\"lastReceivedAtMs\":0,\"freshness\":{\"state\":\"reporting\",\"staleAfterMs\":900000},\"collection\":{\"sampleIntervalMs\":1000},\"observedSampleIntervalMs\":2500},{\"name\":\"duplicate\",\"revoked\":false,\"lastReceivedAtMs\":0},{\"name\":\"duplicate\",\"revoked\":true,\"lastReceivedAtMs\":null},{\"name\":\"disabled\",\"revoked\":true,\"lastReceivedAtMs\":0}],\"retiredHosts\":0}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[{\"code\":\"cadence_mismatch\",\"message\":\"paced is registered to sample every 1s but samples about every 3s; make its agent configuration and its registration agree\"}],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"paced\",\"state\":\"reporting\",\"lastReceivedAtMs\":0,\"maxAgeMs\":900000},{\"name\":\"duplicate\",\"state\":\"ambiguous\",\"lastReceivedAtMs\":null},{\"name\":\"disabled\",\"state\":\"revoked\",\"lastReceivedAtMs\":0}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "cadence-paced",
+      "names": "paced",
+      "roster": "{\"hosts\":[{\"name\":\"paced\",\"revoked\":false,\"lastReceivedAtMs\":0,\"freshness\":{\"state\":\"reporting\",\"staleAfterMs\":900000},\"collection\":{\"sampleIntervalMs\":1000},\"observedSampleIntervalMs\":2500},{\"name\":\"duplicate\",\"revoked\":false,\"lastReceivedAtMs\":0},{\"name\":\"duplicate\",\"revoked\":true,\"lastReceivedAtMs\":null},{\"name\":\"disabled\",\"revoked\":true,\"lastReceivedAtMs\":0}],\"retiredHosts\":0}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[{\"code\":\"cadence_mismatch\",\"message\":\"paced is registered to sample every 1s but samples about every 3s; make its agent configuration and its registration agree\"}],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"paced\",\"state\":\"reporting\",\"lastReceivedAtMs\":0,\"maxAgeMs\":900000}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "wide-cadence",
+      "names": "paced,duplicate,disabled",
+      "roster": "{\"hosts\":[{\"name\":\"paced\",\"revoked\":false,\"lastReceivedAtMs\":0,\"freshness\":{\"state\":\"reporting\",\"staleAfterMs\":1},\"collection\":{\"sampleIntervalMs\":9007199254740991},\"observedSampleIntervalMs\":1000}]}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[{\"code\":\"cadence_mismatch\",\"message\":\"paced is registered to sample every 9007199254740.99s but samples about every 1s; make its agent configuration and its registration agree\"}],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"paced\",\"state\":\"reporting\",\"lastReceivedAtMs\":0,\"maxAgeMs\":1},{\"name\":\"duplicate\",\"state\":\"missing\",\"lastReceivedAtMs\":null},{\"name\":\"disabled\",\"state\":\"missing\",\"lastReceivedAtMs\":null}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "reject-empty",
+      "names": "paced,duplicate,disabled",
+      "roster": "{}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts did not match the telemetry contract: expected a hosts array\"}}",
+      "stderr": "statsctl: /api/v1/hosts did not match the telemetry contract: expected a hosts array\n"
+    },
+    {
+      "name": "reject-missing-last",
+      "names": "paced,duplicate,disabled",
+      "roster": "{\"hosts\":[{\"name\":\"x\",\"revoked\":false}]}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts did not match the telemetry contract: invalid host reporting data\"}}",
+      "stderr": "statsctl: /api/v1/hosts did not match the telemetry contract: invalid host reporting data\n"
+    },
+    {
+      "name": "reject-null-freshness",
+      "names": "paced,duplicate,disabled",
+      "roster": "{\"hosts\":[{\"name\":\"x\",\"revoked\":false,\"lastReceivedAtMs\":null,\"freshness\":null}]}",
+      "retired": null,
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts did not match the telemetry contract: invalid host freshness\"}}",
+      "stderr": "statsctl: /api/v1/hosts did not match the telemetry contract: invalid host freshness\n"
+    },
+    {
+      "name": "lost-json",
+      "names": "lost",
+      "roster": "{\"hosts\":[],\"retiredHosts\":1}",
+      "retired": "{\"hosts\":[{\"hostId\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"lost\",\"createdAtMs\":1,\"lastReceivedAtMs\":0,\"revoked\":true,\"online\":false,\"retired\":{\"atMs\":2,\"reason\":\"done\"}}],\"next\":null}",
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/retired?name=lost&limit=1"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"maxAgeMs\":120000,\"hosts\":[{\"name\":\"lost\",\"state\":\"retired\",\"lastReceivedAtMs\":0}]}}",
+      "stderr": ""
+    },
+    {
+      "name": "lost-malformed",
+      "names": "lost",
+      "roster": "{\"hosts\":[],\"retiredHosts\":1}",
+      "retired": "{\"hosts\":[{}],\"next\":null}",
+      "max_age": "",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/retired?name=lost&limit=1"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts/retired?name=lost&limit=1 did not match the telemetry contract: invalid host identity\"}}",
+      "stderr": "statsctl: /api/v1/hosts/retired?name=lost&limit=1 did not match the telemetry contract: invalid host identity\n"
+    },
+    {
+      "name": "cadence-text",
+      "names": "paced,duplicate,disabled",
+      "roster": "{\"hosts\":[{\"name\":\"paced\",\"revoked\":false,\"lastReceivedAtMs\":0,\"freshness\":{\"state\":\"reporting\",\"staleAfterMs\":900000},\"collection\":{\"sampleIntervalMs\":1000},\"observedSampleIntervalMs\":2500},{\"name\":\"duplicate\",\"revoked\":false,\"lastReceivedAtMs\":0},{\"name\":\"duplicate\",\"revoked\":true,\"lastReceivedAtMs\":null},{\"name\":\"disabled\",\"revoked\":true,\"lastReceivedAtMs\":0}],\"retiredHosts\":0}",
+      "retired": null,
+      "max_age": "",
+      "machine": false,
+      "requests": [
+        "/api/v1/hosts"
+      ],
+      "code": 7,
+      "stdout": "paced      reporting  1970-01-01T00:00:00.000Z\nduplicate  ambiguous  never\ndisabled   revoked    1970-01-01T00:00:00.000Z\n",
+      "stderr": "statsctl: warning cadence_mismatch: paced is registered to sample every 1s but samples about every 3s; make its agent configuration and its registration agree\n"
+    },
+    {
+      "name": "lost-text",
+      "names": "lost",
+      "roster": "{\"hosts\":[],\"retiredHosts\":1}",
+      "retired": "{\"hosts\":[{\"hostId\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"lost\",\"createdAtMs\":1,\"lastReceivedAtMs\":0,\"revoked\":true,\"online\":false,\"retired\":{\"atMs\":2,\"reason\":\"done\"}}],\"next\":null}",
+      "max_age": "",
+      "machine": false,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/retired?name=lost&limit=1"
+      ],
+      "code": 7,
+      "stdout": "lost  retired  1970-01-01T00:00:00.000Z\n",
+      "stderr": ""
+    }
+  ],
+  "invalid_options": [
+    {
+      "id": "--hosts_-false",
+      "local": [
+        "--hosts",
+        ""
+      ],
+      "machine": false,
+      "code": 2,
+      "stdout": "",
+      "stderr": "statsctl: --hosts must list distinct, nonempty names\n"
+    },
+    {
+      "id": "--hosts_-true",
+      "local": [
+        "--hosts",
+        ""
+      ],
+      "machine": true,
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"--hosts must list distinct, nonempty names\"}}",
+      "stderr": "statsctl: --hosts must list distinct, nonempty names\n"
+    },
+    {
+      "id": "--hosts_a,a-false",
+      "local": [
+        "--hosts",
+        "a,a"
+      ],
+      "machine": false,
+      "code": 2,
+      "stdout": "",
+      "stderr": "statsctl: --hosts must list distinct, nonempty names\n"
+    },
+    {
+      "id": "--hosts_a,a-true",
+      "local": [
+        "--hosts",
+        "a,a"
+      ],
+      "machine": true,
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"--hosts must list distinct, nonempty names\"}}",
+      "stderr": "statsctl: --hosts must list distinct, nonempty names\n"
+    },
+    {
+      "id": "--hosts_a, -false",
+      "local": [
+        "--hosts",
+        "a, "
+      ],
+      "machine": false,
+      "code": 2,
+      "stdout": "",
+      "stderr": "statsctl: --hosts must list distinct, nonempty names\n"
+    },
+    {
+      "id": "--hosts_a, -true",
+      "local": [
+        "--hosts",
+        "a, "
+      ],
+      "machine": true,
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"--hosts must list distinct, nonempty names\"}}",
+      "stderr": "statsctl: --hosts must list distinct, nonempty names\n"
+    },
+    {
+      "id": "--hosts_a_--max-age_8d-false",
+      "local": [
+        "--hosts",
+        "a",
+        "--max-age",
+        "8d"
+      ],
+      "machine": false,
+      "code": 2,
+      "stdout": "",
+      "stderr": "statsctl: --max-age must be at most 7d\n"
+    },
+    {
+      "id": "--hosts_a_--max-age_8d-true",
+      "local": [
+        "--hosts",
+        "a",
+        "--max-age",
+        "8d"
+      ],
+      "machine": true,
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"--max-age must be at most 7d\"}}",
+      "stderr": "statsctl: --max-age must be at most 7d\n"
+    },
+    {
+      "id": "--hosts_a_--max-age_0s-false",
+      "local": [
+        "--hosts",
+        "a",
+        "--max-age",
+        "0s"
+      ],
+      "machine": false,
+      "code": 2,
+      "stdout": "",
+      "stderr": "statsctl: --max-age must be a number of seconds, minutes, hours, or days such as 90s, 30m, 2h, or 1d\n"
+    },
+    {
+      "id": "--hosts_a_--max-age_0s-true",
+      "local": [
+        "--hosts",
+        "a",
+        "--max-age",
+        "0s"
+      ],
+      "machine": true,
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"check hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"--max-age must be a number of seconds, minutes, hours, or days such as 90s, 30m, 2h, or 1d\"}}",
+      "stderr": "statsctl: --max-age must be a number of seconds, minutes, hours, or days such as 90s, 30m, 2h, or 1d\n"
+    }
+  ]
+}

@@ -9,7 +9,6 @@ const BACKUP_FORMAT = "stats-backup/1"
 const CHECKPOINT_FORMAT = "stats-backup-checkpoint/1"
 const EXPORT_FORMAT = "stats-export/1"
 const MAX_PAGE_ROWS = 2000
-const MAX_PAGE_BYTES = 4194304
 const IMPORT_PAGE_BYTES = 1048576
 const IMPORT_PAGE_ROWS = 500
 const MAX_ATTEMPTS = 6
@@ -88,7 +87,7 @@ proc read_retry_get(origin: Str, path: Str, body_limit: Int, timeout_ms: Int) ->
       Err(problem) => {
         var retryable = false
         match problem {
-          remote.CliError.Failure {exit: exit_value, code: code_value, message: message_value} => {
+          remote.CliError.Failure {code: code_value, ..} => {
             retryable = code_value == "network" or code_value == "timeout" or rx"^http_5[0-9][0-9]$".matches(code_value)
           }
           else => { retryable = false }
@@ -110,7 +109,7 @@ proc post_retry(origin: Str, path: Str, payload: Any, timeout_ms: Int) -> Result
       Err(problem) => {
         var retryable = false
         match problem {
-          remote.CliError.Failure {exit: exit_value, code: code_value, message: message_value} => {
+          remote.CliError.Failure {exit: exit_value, code: code_value, ..} => {
             retryable = exit_value == 4 and code_value != "contract"
           }
           else => { retryable = false }
@@ -156,7 +155,7 @@ proc decode_manifest(value: Any) -> Result[Map[Any], Error] {
 
 proc decode_page(value: Any) -> Result[Map[Any], Error] {
   guard let page = value.require(Map[Any]) ?? null else { return Err(remote.transport("contract", "export page is malformed")) }
-  guard let rows = page.get("rows")?.require(List[Any]) ?? null else { return Err(remote.transport("contract", "export page is malformed")) }
+  if page.get("rows")?.require(List[Any]) is Err(_) { return Err(remote.transport("contract", "export page is malformed")) }
   guard "next" in page else { return Err(remote.transport("contract", "export page is malformed")) }
   let next = page.get("next")?
   if next != null and next.require(List[Any]) is Err(_) { return Err(remote.transport("contract", "export page is malformed")) }
@@ -276,7 +275,6 @@ proc read_manifest(directory: Path, object: Str) -> Result[Map[Any], Error] {
 }
 
 proc verify_backup(directory: Path) -> Result[List[Map[Any]], Error] {
-  let shown = directory.display()
   let index = read_index(directory)?
   let result: List[Map[Any]] = collect {
     for object in index.objects {

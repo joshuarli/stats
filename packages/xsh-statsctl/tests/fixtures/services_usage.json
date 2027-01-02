@@ -1,0 +1,310 @@
+{
+  "freshness_cases": [
+    {
+      "report": "{\"receivedAtMs\":1955000,\"sample\":{\"services\":[{\"name\":\"web\"}]}}",
+      "expected": "{\"state\":\"not_in_window\",\"detail\":\"the host agent reads this service, but it reported no usage in this window\"}"
+    },
+    {
+      "report": "{\"receivedAtMs\":1954999,\"sample\":{\"services\":[{\"name\":\"web\"}]}}",
+      "expected": "{\"state\":\"stale\",\"detail\":\"the host's newest sample is 45s old (1970-01-01T00:32:34.999Z), so the host is offline or not uploading and the reason is unknown\"}"
+    },
+    {
+      "report": "{\"receivedAtMs\":1999000,\"retired\":{\"atMs\":null},\"sample\":{\"services\":[{\"name\":\"web\"}]}}",
+      "expected": "{\"state\":\"not_in_window\",\"detail\":\"the host agent reads this service, but it reported no usage in this window\"}"
+    },
+    {
+      "report": "{\"receivedAtMs\":1999000,\"staleAfterMs\":5000,\"sample\":{\"services\":[{\"name\":\"web\",\"unavailable\":true}]}}",
+      "expected": "{\"state\":\"unavailable\",\"detail\":\"the host agent lists web but its cgroup cannot be read; check that the unit exists on the host and matches web.service\"}"
+    },
+    {
+      "report": "{\"receivedAtMs\":1999000,\"sample\":{\"services\":[]}}",
+      "expected": "{\"state\":\"not_listed\",\"detail\":\"the host agent lists no services; add {\\\"name\\\":\\\"web\\\",\\\"unit\\\":\\\"web.service\\\"} to the agent's services\"}"
+    }
+  ],
+  "usage_cases": [
+    {
+      "id": "usage_false",
+      "machine": false,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/latest",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/hosts/h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/latest",
+        "/api/v1/hosts/h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 0,
+      "stdout": "host              service     cpu                          peak  share  memory\nbatchhost         2 services  2.00                                      2 MiB\n                  batch       2.00                         2.00  100%   2 MiB\n                  cache       -                            -     -      -\nwebhost           2 services  1.23                                      1 MiB\n                  web         1.13                         1.75  56%    1 MiB\n                  cache       0.10                         0.10  5%     -\nNo host assigned  1 service   -                                         -\n                  idle        no cgroup: no host assigned\n",
+      "stderr": ""
+    },
+    {
+      "id": "usage_true",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/latest",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/hosts/h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/latest",
+        "/api/v1/hosts/h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"window\":\"6h\",\"fromMs\":0,\"toMs\":0,\"hosts\":[{\"hostId\":\"h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"name\":\"batchhost\",\"cpuMeanCores\":2,\"memoryBytes\":2097152,\"services\":[{\"service\":\"batch\",\"reported\":true,\"cpuMeanCores\":2,\"cpuPeakCores\":2,\"memoryBytes\":2097152,\"cpuShareOfBusiest\":1,\"cgroup\":{\"state\":\"reported\",\"detail\":\"cgroup usage reported in this window\"}},{\"service\":\"cache\",\"reported\":true,\"cpuMeanCores\":null,\"cpuPeakCores\":null,\"memoryBytes\":null,\"cpuShareOfBusiest\":null,\"cgroup\":{\"state\":\"reported\",\"detail\":\"cgroup usage reported in this window\"}}]},{\"hostId\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"webhost\",\"cpuMeanCores\":1.225,\"memoryBytes\":1048576,\"services\":[{\"service\":\"web\",\"reported\":true,\"cpuMeanCores\":1.125,\"cpuPeakCores\":1.75,\"memoryBytes\":1048576,\"cpuShareOfBusiest\":0.5625,\"cgroup\":{\"state\":\"reported\",\"detail\":\"cgroup usage reported in this window\"}},{\"service\":\"cache\",\"reported\":true,\"cpuMeanCores\":0.1,\"cpuPeakCores\":0.1,\"memoryBytes\":null,\"cpuShareOfBusiest\":0.05,\"cgroup\":{\"state\":\"reported\",\"detail\":\"cgroup usage reported in this window\"}}]},{\"hostId\":null,\"name\":\"No host assigned\",\"cpuMeanCores\":null,\"memoryBytes\":null,\"services\":[{\"service\":\"idle\",\"reported\":false,\"cpuMeanCores\":null,\"cpuPeakCores\":null,\"memoryBytes\":null,\"cpuShareOfBusiest\":null,\"cgroup\":{\"state\":\"no_host\",\"detail\":\"the service is not assigned to a host, so no agent reports its cgroup; assign a host and add it to that agent's services\"}}]}]}}",
+      "stderr": ""
+    }
+  ],
+  "option_cases": [
+    {
+      "id": "services_usage_--window_bad_--origin_http://127.0.0.1:1",
+      "args": [
+        "services",
+        "usage",
+        "--window",
+        "bad",
+        "--origin",
+        "http://127.0.0.1:1"
+      ],
+      "requests": [],
+      "code": 2,
+      "stdout": "",
+      "stderr": "statsctl: --window must be one of 1h, 6h, 24h, 7d, 30d\n"
+    },
+    {
+      "id": "services_usage_--bad_--origin_http://127.0.0.1:1",
+      "args": [
+        "services",
+        "usage",
+        "--bad",
+        "--origin",
+        "http://127.0.0.1:1"
+      ],
+      "requests": [],
+      "code": 2,
+      "stdout": "",
+      "stderr": "statsctl: Unknown option '--bad'\nrun `statsctl help services usage` for the options of this command\n"
+    },
+    {
+      "id": "services_usage_--window_--origin_http://127.0.0.1:1",
+      "args": [
+        "services",
+        "usage",
+        "--window",
+        "--origin",
+        "http://127.0.0.1:1"
+      ],
+      "requests": [],
+      "code": 2,
+      "stdout": "",
+      "stderr": "statsctl: Option '--window' argument is ambiguous.\nrun `statsctl help services usage` for the options of this command\n"
+    },
+    {
+      "id": "services_usage_--window_bad_--origin_http://127.0.0.1:1_--json",
+      "args": [
+        "services",
+        "usage",
+        "--window",
+        "bad",
+        "--origin",
+        "http://127.0.0.1:1",
+        "--json"
+      ],
+      "requests": [],
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"--window must be one of 1h, 6h, 24h, 7d, 30d\"}}",
+      "stderr": "statsctl: --window must be one of 1h, 6h, 24h, 7d, 30d\n"
+    },
+    {
+      "id": "services_usage_--window_1h_--window_6h_--origin_http://127.0.0.1:1",
+      "args": [
+        "services",
+        "usage",
+        "--window",
+        "1h",
+        "--window",
+        "6h",
+        "--origin",
+        "http://127.0.0.1:1"
+      ],
+      "requests": [],
+      "code": 4,
+      "stdout": "",
+      "stderr": "statsctl: request failed before a response\n"
+    },
+    {
+      "id": "help_services_usage",
+      "args": [
+        "help",
+        "services",
+        "usage"
+      ],
+      "requests": [],
+      "code": 0,
+      "stdout": "usage: statsctl services usage [options]\n\ngroup services by host and rank their CPU and memory over a window\n\nPlaces every service under each host it is assigned to, busiest host first and busiest service first within a host, as the dashboard's Services page does.\nCPU is the window's mean cgroup CPU in cores, peak its highest sample, and memory the latest reading. Share compares each service's mean CPU with the busiest service on any host.\nA service without cgroup data carries a cgroup state saying why: not listed by the host agent, listed but unreadable, an invalid registered unit, or not applicable because the host has no cgroup hierarchy.\n\naccess: read-only\n\noptions:\n  --window RANGE  window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)\n\nglobal options:\n  --json        print one statsctl/1 JSON document on stdout, for failures too\n  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)\n  --help        print this help and exit; works offline\n\nexamples:\n  statsctl services usage\n  statsctl services usage --window 24h --json\n\nlimitations:\n  Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.\n  The reason comes from each host's newest sample, so it describes the host as of that sample, not throughout the window; a sample older than the online window gives no reason.\n\ncredentials:\n  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.\n  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway\n  (or tailscale serve) asserts the caller's tailnet identity. Redirects\n  are never followed.\n  `deploy mark` sends only its service deploy token.\n\nexit codes:\n  0  read succeeded, or verification improved\n  2  usage error, or a deploy marker id already recorded with different content\n  3  authentication: a login page, a redirect, 401, or 403\n  4  transport or contract failure, or a command that is not implemented\n  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation\n  6  verification is unchanged or confounded\n  7  verification regressed, or service check found health down or an ongoing incident\n  8  observe rollouts found settled rollouts with changes to look at\n",
+      "stderr": ""
+    },
+    {
+      "id": "services_usage_--help",
+      "args": [
+        "services",
+        "usage",
+        "--help"
+      ],
+      "requests": [],
+      "code": 0,
+      "stdout": "usage: statsctl services usage [options]\n\ngroup services by host and rank their CPU and memory over a window\n\nPlaces every service under each host it is assigned to, busiest host first and busiest service first within a host, as the dashboard's Services page does.\nCPU is the window's mean cgroup CPU in cores, peak its highest sample, and memory the latest reading. Share compares each service's mean CPU with the busiest service on any host.\nA service without cgroup data carries a cgroup state saying why: not listed by the host agent, listed but unreadable, an invalid registered unit, or not applicable because the host has no cgroup hierarchy.\n\naccess: read-only\n\noptions:\n  --window RANGE  window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)\n\nglobal options:\n  --json        print one statsctl/1 JSON document on stdout, for failures too\n  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)\n  --help        print this help and exit; works offline\n\nexamples:\n  statsctl services usage\n  statsctl services usage --window 24h --json\n\nlimitations:\n  Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.\n  The reason comes from each host's newest sample, so it describes the host as of that sample, not throughout the window; a sample older than the online window gives no reason.\n\ncredentials:\n  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.\n  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway\n  (or tailscale serve) asserts the caller's tailnet identity. Redirects\n  are never followed.\n  `deploy mark` sends only its service deploy token.\n\nexit codes:\n  0  read succeeded, or verification improved\n  2  usage error, or a deploy marker id already recorded with different content\n  3  authentication: a login page, a redirect, 401, or 403\n  4  transport or contract failure, or a command that is not implemented\n  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation\n  6  verification is unchanged or confounded\n  7  verification regressed, or service check found health down or an ongoing incident\n  8  observe rollouts found settled rollouts with changes to look at\n",
+      "stderr": ""
+    }
+  ],
+  "reasons_cases": [
+    {
+      "id": "reasons_false",
+      "machine": false,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/latest",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/hosts/h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/latest",
+        "/api/v1/hosts/h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/services?fromMs=FROM&toMs=TO",
+        "/api/v1/hosts/h_cccccccccccccccccccccccccccccccc/latest",
+        "/api/v1/hosts/h_cccccccccccccccccccccccccccccccc/services?fromMs=FROM&toMs=TO",
+        "/api/v1/hosts/h_dddddddddddddddddddddddddddddddd/latest",
+        "/api/v1/hosts/h_dddddddddddddddddddddddddddddddd/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 0,
+      "stdout": "host              service     cpu                                             peak  share  memory\na                 4 services  -                                                            -\n                  gone        no cgroup: listed but unreadable\n                  invalid     no cgroup: registered unit names no cgroup\n                  missing     no cgroup: not listed by the host agent\n                  seen        no cgroup: no usage in this window\nb                 1 service   -                                                            -\n                  mac         no cgroup: not applicable, host has no cgroups\nc                 1 service   -                                                            -\n                  old         no cgroup: host sample is stale\nd                 1 service   -                                                            -\n                  unknown     no cgroup: host sample unreadable\nNo host assigned  1 service   -                                                            -\n                  unplaced    no cgroup: no host assigned\n",
+      "stderr": ""
+    },
+    {
+      "id": "reasons_true",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/latest",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/hosts/h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/latest",
+        "/api/v1/hosts/h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/services?fromMs=FROM&toMs=TO",
+        "/api/v1/hosts/h_cccccccccccccccccccccccccccccccc/latest",
+        "/api/v1/hosts/h_cccccccccccccccccccccccccccccccc/services?fromMs=FROM&toMs=TO",
+        "/api/v1/hosts/h_dddddddddddddddddddddddddddddddd/latest",
+        "/api/v1/hosts/h_dddddddddddddddddddddddddddddddd/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"window\":\"1h\",\"fromMs\":0,\"toMs\":0,\"hosts\":[{\"hostId\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"a\",\"cpuMeanCores\":null,\"memoryBytes\":null,\"services\":[{\"service\":\"gone\",\"reported\":false,\"cpuMeanCores\":null,\"cpuPeakCores\":null,\"memoryBytes\":null,\"cpuShareOfBusiest\":null,\"cgroup\":{\"state\":\"unavailable\",\"detail\":\"the host agent lists gone but its cgroup cannot be read; check that the unit exists on the host and matches gone.service\"}},{\"service\":\"invalid\",\"reported\":false,\"cpuMeanCores\":null,\"cpuPeakCores\":null,\"memoryBytes\":null,\"cpuShareOfBusiest\":null,\"cgroup\":{\"state\":\"invalid_unit\",\"detail\":\"unit invalid names no cgroup (use openrc.NAME, NAME.service, NAME.scope or NAME.slice); the host agent lists only gone, seen\"}},{\"service\":\"missing\",\"reported\":false,\"cpuMeanCores\":null,\"cpuPeakCores\":null,\"memoryBytes\":null,\"cpuShareOfBusiest\":null,\"cgroup\":{\"state\":\"not_listed\",\"detail\":\"the host agent lists only gone, seen; register a unit and add {\\\"name\\\":\\\"missing\\\",\\\"unit\\\":UNIT} to the agent's services\"}},{\"service\":\"seen\",\"reported\":false,\"cpuMeanCores\":null,\"cpuPeakCores\":null,\"memoryBytes\":null,\"cpuShareOfBusiest\":null,\"cgroup\":{\"state\":\"not_in_window\",\"detail\":\"the host agent reads this service, but it reported no usage in this window\"}}]},{\"hostId\":\"h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"name\":\"b\",\"cpuMeanCores\":null,\"memoryBytes\":null,\"services\":[{\"service\":\"mac\",\"reported\":false,\"cpuMeanCores\":null,\"cpuPeakCores\":null,\"memoryBytes\":null,\"cpuShareOfBusiest\":null,\"cgroup\":{\"state\":\"not_applicable\",\"detail\":\"the host agent has no cgroup v2 hierarchy to read, so no service has cgroup data on this host\"}}]},{\"hostId\":\"h_cccccccccccccccccccccccccccccccc\",\"name\":\"c\",\"cpuMeanCores\":null,\"memoryBytes\":null,\"services\":[{\"service\":\"old\",\"reported\":false,\"cpuMeanCores\":null,\"cpuPeakCores\":null,\"memoryBytes\":null,\"cpuShareOfBusiest\":null,\"cgroup\":{\"state\":\"stale\",\"detail\":\"the host was retired at 1970-01-01T00:00:00.001Z, so it reports nothing any more\"}}]},{\"hostId\":\"h_dddddddddddddddddddddddddddddddd\",\"name\":\"d\",\"cpuMeanCores\":null,\"memoryBytes\":null,\"services\":[{\"service\":\"unknown\",\"reported\":false,\"cpuMeanCores\":null,\"cpuPeakCores\":null,\"memoryBytes\":null,\"cpuShareOfBusiest\":null,\"cgroup\":{\"state\":\"no_sample\",\"detail\":\"the host's newest sample could not be read, so the reason is unknown\"}}]},{\"hostId\":null,\"name\":\"No host assigned\",\"cpuMeanCores\":null,\"memoryBytes\":null,\"services\":[{\"service\":\"unplaced\",\"reported\":false,\"cpuMeanCores\":null,\"cpuPeakCores\":null,\"memoryBytes\":null,\"cpuShareOfBusiest\":null,\"cgroup\":{\"state\":\"no_host\",\"detail\":\"the service is not assigned to a host, so no agent reports its cgroup; assign a host and add it to that agent's services\"}}]}]}}",
+      "stderr": ""
+    }
+  ],
+  "malformed_cases": [
+    {
+      "id": "malformed_empty",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO did not match the telemetry contract: invalid service resources\"}}",
+      "stderr": "statsctl: /api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO did not match the telemetry contract: invalid service resources\n"
+    },
+    {
+      "id": "malformed_level",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO did not match the telemetry contract: invalid resource level\"}}",
+      "stderr": "statsctl: /api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO did not match the telemetry contract: invalid resource level\n"
+    },
+    {
+      "id": "malformed_time",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO did not match the telemetry contract: invalid resource time\"}}",
+      "stderr": "statsctl: /api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO did not match the telemetry contract: invalid resource time\n"
+    },
+    {
+      "id": "malformed_series",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO did not match the telemetry contract: invalid service resource series\"}}",
+      "stderr": "statsctl: /api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO did not match the telemetry contract: invalid service resource series\n"
+    }
+  ],
+  "transport_cases": [
+    {
+      "id": "transport_401",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 3,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"unauthorized\",\"message\":\"/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO answered 401\"}}",
+      "stderr": "statsctl: /api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO answered 401\n"
+    },
+    {
+      "id": "transport_404",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"not_found\",\"message\":\"/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO answered 404\"}}",
+      "stderr": "statsctl: /api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO answered 404\n"
+    },
+    {
+      "id": "transport_500",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO",
+        "/api/v1/services"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"http_500\",\"message\":\"/api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO answered 500\"}}",
+      "stderr": "statsctl: /api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services?fromMs=FROM&toMs=TO answered 500\n"
+    }
+  ],
+  "empty_cases": [
+    {
+      "id": "empty_false",
+      "machine": false,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/services"
+      ],
+      "code": 0,
+      "stdout": "no services configured\n",
+      "stderr": ""
+    },
+    {
+      "id": "empty_true",
+      "machine": true,
+      "requests": [
+        "/api/v1/hosts",
+        "/api/v1/services"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"services usage\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"window\":\"1h\",\"fromMs\":0,\"toMs\":0,\"hosts\":[]}}",
+      "stderr": ""
+    }
+  ]
+}

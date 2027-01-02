@@ -43,8 +43,8 @@ export pure source_for(metric: Str) -> Str? {
   null
 }
 
-## Whether a work metric takes a work key.
-export pure needs_work(metric: Str) -> Bool {
+# Whether a work metric takes a work key.
+pure needs_work(metric: Str) -> Bool {
   for item in work_metrics() { if item[0].require(Str)? == metric { return item[2].require(Bool)? } }
   false
 }

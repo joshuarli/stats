@@ -15,7 +15,6 @@ const PENDING_CODES = ["not-ready", "unsettled", "stale-history"]
 const DATA_CODES = ["no-data", "expired", "truncated"]
 const COVERAGE_BOUND = ["improved", "unchanged", "insufficient-data"]
 const UNRECORDED = ["producer-drops", "rejected-batches", "sequence-gaps"]
-const UUID = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 
 type Side = {name: Str, coverage: Map[Any]}
 
@@ -34,14 +33,6 @@ pure string(value: Any, what: Str, limit = 1000) -> Result[Str, Error] {
   guard let text = value.require(Str) ?? null else { fail what }
   fail what if display.width(text) > limit
   Ok(text)
-}
-
-pure nullable_string_field(row: Map[Any], key: Str, what: Str, limit = 1000) -> Result[Unit, Error] {
-  guard key in row else { fail what }
-  let value = row.get(key)?
-  if value == null { return Ok(()) }
-  let _ = string(value, what, limit)?
-  Ok(())
 }
 
 pure finite_number(value: Any, what: Str) -> Result[Float, Error] {
@@ -409,11 +400,6 @@ pure as_str(value: Any) -> Str? {
   null
 }
 
-pure as_bool(value: Any) -> Bool {
-  if value == null { return false }
-  (value.require(Bool) ?? false)
-}
-
 pure metric_name_for(policy_map: Map[Any]) -> Str {
   let metric = policy_map.get("metric")?.require(Str)? ?? ""
   let operation = as_str(policy_map.get("operation")?)
@@ -660,8 +646,8 @@ proc resolve_latest(origin: Str, service: Str) -> Result[Str, Error] {
   Ok(ordered[0].id)
 }
 
-## Exit category for one verification verdict.
-export pure exit_for_verdict(verdict: Str) -> Int {
+# Exit category for one verification verdict.
+pure exit_for_verdict(verdict: Str) -> Int {
   match verdict {
     "improved" => 0,
     "unchanged" => 6,

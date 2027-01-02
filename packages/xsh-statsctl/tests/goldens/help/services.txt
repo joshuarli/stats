@@ -13,7 +13,7 @@ global options:
 
 examples:
   statsctl services
-  statsctl services --json --origin http://threadripper.tailcf741.ts.net:18790
+  statsctl services --json --origin http://threadripper:18790
 
 limitations:
   Services are created through POST /api/v1/admin/services; see docs/operations.md.

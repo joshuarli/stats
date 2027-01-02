@@ -1,0 +1,28 @@
+{
+  "cases": [
+    {
+      "machine": false,
+      "name": "a & b!~'()*-._",
+      "limit": "2",
+      "before": "x/y",
+      "requests": [
+        "/api/v1/hosts/retired?name=a+%26+b%21%7E%27%28%29*-._&limit=2&before=x%2Fy"
+      ],
+      "code": 0,
+      "stdout": "host                                name  state    profile               last receipt  retired\nh_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  old   retired  persistent (default)  never         1970-01-01T00:00:00.002Z done\nmore: --before cursor\ncannot be known: whether a host would accept another workload now, because Stats receives telemetry and does not schedule; reporting means only that the host sends samples\ncannot be known: machines that were never registered, because a machine without a registration sends nothing that Stats could miss\n",
+      "stderr": ""
+    },
+    {
+      "machine": true,
+      "name": "a & b!~'()*-._",
+      "limit": "2",
+      "before": "x/y",
+      "requests": [
+        "/api/v1/hosts/retired?name=a+%26+b%21%7E%27%28%29*-._&limit=2&before=x%2Fy"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"hosts\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"source\":\"host-telemetry\",\"states\":{\"retired\":1},\"values\":{\"state\":\"inferred\",\"lastReceivedAtMs\":\"measured\",\"profile\":\"registered\",\"release\":\"unavailable\"},\"cannotKnow\":[{\"question\":\"whether a host would accept another workload now\",\"because\":\"Stats receives telemetry and does not schedule; reporting means only that the host sends samples\"},{\"question\":\"machines that were never registered\",\"because\":\"a machine without a registration sends nothing that Stats could miss\"}],\"population\":\"one page of retired hosts\",\"hosts\":[{\"hostId\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"old\",\"createdAtMs\":1,\"lastReceivedAtMs\":null,\"profile\":{\"name\":\"persistent\",\"source\":\"default\",\"sampleIntervalMs\":null,\"uploadIntervalMs\":null},\"state\":\"retired\",\"retired\":{\"atMs\":2,\"reason\":\"done\"}}],\"next\":\"cursor\",\"retiredHosts\":null}}",
+      "stderr": ""
+    }
+  ]
+}

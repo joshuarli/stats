@@ -97,41 +97,6 @@ proc reject(cli: Request, code: Str, message: Str, status: Int) -> Result[Int, E
   Ok(status)
 }
 
-## Report an invalid check hosts option.
-export proc check_usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
-  if machine { print (json.encode(envelope(origin, "check hosts").set("error", {code: "usage", message: message}))?) }
-  eprint f"statsctl: {message}"
-  Ok(2)
-}
-
-## Report a command option error in the statsctl output format.
-export proc usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
-  if machine { print (json.encode(envelope(origin, "hosts").set("error", {code: "usage", message: message}))?) }
-  eprint f"statsctl: {message}"
-  Ok(2)
-}
-
-## Report an invalid service usage window.
-export proc services_usage_error(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
-  if machine { print (json.encode(envelope(origin, "services usage").set("error", {code: "usage", message: message}))?) }
-  eprint f"statsctl: {message}"
-  Ok(2)
-}
-
-## Report an invalid service check option.
-export proc service_check_usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
-  if machine { print (json.encode(envelope(origin, "service check").set("error", {code: "usage", message: message}))?) }
-  eprint f"statsctl: {message}"
-  Ok(2)
-}
-
-## Report an invalid native-series option.
-export proc native_usage(origin: Str, machine: Bool, message: Str) -> Result[Int, Error] {
-  if machine { print (json.encode(envelope(origin, "native series").set("error", {code: "usage", message: message}))?) }
-  eprint f"statsctl: {message}"
-  Ok(2)
-}
-
 pure invalid_field(path: Str, field: Str) -> Str {
   let suffix = if field in ["disk", "filesystem", "network"] { " usage" } else { "" }
   f"{path} did not match the telemetry contract: invalid {field}{suffix}"

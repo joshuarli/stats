@@ -5,18 +5,18 @@ use display
 export error CheckError = Invalid(message: Str)
 ## Host freshness and registration outcomes.
 export enum State { Reporting, Stale, Offline, Awaiting, Unknown, Missing, Ambiguous, Revoked, Retired }
-## Registered cadence evidence.
-export type Cadence = {state: State, stale_after: Int, sample: Int, observed: Int?}
-## One live host in the roster.
-export type Host = {name: Str, revoked: Bool, last: Int?, cadence: Cadence?}
-## Validated live roster and retired count.
-export type Roster = {hosts: List[Host], retired: Int}
+# Registered cadence evidence.
+type Cadence = {state: State, stale_after: Int, sample: Int, observed: Int?}
+# One live host in the roster.
+type Host = {name: Str, revoked: Bool, last: Int?, cadence: Cadence?}
+# Validated live roster and retired count.
+type Roster = {hosts: List[Host], retired: Int}
 ## Result for one expected name.
 export type Report = {name: Str, state: State, last: Int?, max_age: Int?}
-## Code emitted by the host cadence check.
-export enum WarningCode: Str { CadenceMismatch = "cadence_mismatch" }
-## One cadence warning.
-export type Warning = {code: WarningCode, message: Str}
+# Code emitted by the host cadence check.
+enum WarningCode: Str { CadenceMismatch = "cadence_mismatch" }
+# One cadence warning.
+type Warning = {code: WarningCode, message: Str}
 
 pure invalid(message: Str) -> Error { CheckError.Invalid(message) }
 
