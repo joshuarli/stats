@@ -39,7 +39,7 @@ jobs:
       - name: Fetch the macOS dependency sources for the macOS job
         run: cd agent && cargo fetch --locked --target aarch64-apple-darwin
       - name: Build agent (Linux musl)
-        run: make agent-build
+        run: make agent-build AGENT_ARCH=aarch64
       - name: Save the cargo registry for the macOS job
         run: |
           cargo_registry=
@@ -67,8 +67,21 @@ jobs:
         with:
           name: agent-linux
           path: |
-            agent/dist/stats-*-x86_64-unknown-linux-musl
             agent/dist/stats-*-aarch64-unknown-linux-musl
+            agent/dist/SHA256SUMS
+
+  build-agent-linux-x86_64:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build agent (Linux musl)
+        run: make agent-build AGENT_ARCH=x86_64
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: agent-linux-x86_64
+          path: |
+            agent/dist/stats-*-x86_64-unknown-linux-musl
             agent/dist/SHA256SUMS
 
   build-agent-macos:
@@ -131,7 +144,7 @@ jobs:
             dist/SHA256SUMS.statsctl
 
   publish:
-    needs: [build-agent-linux, build-agent-macos, build-statsctl, dashboard-macos]
+    needs: [build-agent-linux, build-agent-linux-x86_64, build-agent-macos, build-statsctl, dashboard-macos]
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7.0.1
@@ -159,6 +172,7 @@ jobs:
           tag="${{ steps.tag.outputs.tag }}"
           mkdir -p release
           find artifacts/agent-linux -type f -name 'stats-*' -exec cp {} release/ \;
+          find artifacts/agent-linux-x86_64 -type f -name 'stats-*' -exec cp {} release/ \;
           find artifacts/agent-macos -type f -name 'stats-*' -exec cp {} release/ \;
           find artifacts/statsctl -type f -name 'statsctl-*' -exec cp {} release/ \;
           cp install.sh release/
