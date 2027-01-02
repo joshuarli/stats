@@ -15,6 +15,12 @@ cli main(dir: Path, condition: Str) {
   outbox.transition(dir, condition, true, true, "2024-01-01T00:00:00.123Z", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")?
 }
 """
+const READ_CHILD = r"""
+use outbox_state as outbox
+cli main(dir: Path) {
+  print (json.encode(outbox.reconstruct(dir)?)?)
+}
+"""
 
 proc replay(ctx: TestContext, enabled: Bool, expected: List[Any]) {
   let root = test.temp_dir(ctx, name: if enabled { "outbox-pending" } else { "outbox-local" })?
@@ -32,10 +38,12 @@ proc replay(ctx: TestContext, enabled: Bool, expected: List[Any]) {
   ]
   let ids = [ID, ID, ID, ID, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", ID, "cccccccc-cccc-cccc-cccc-cccccccccccc", ID, ID]
   var actual: List[Any] = []
+  let reader = root / "readback.xsh"
+  reader.write(READ_CHILD)
   for i in range(events.len()) {
     let event = events[i]
     outbox.transition(xsh_dir, event.condition, event.failed, enabled, DATE, ids[i])
-    let readback = process.capture(process.command_argv(xsh, [xsh, p"deploy/observer/outbox.xsh", p"--", xsh_dir], env: clean_env, env_clear: true, timeout: 5s))?
+    let readback = process.capture(process.command_argv(xsh, [xsh, reader, p"--", xsh_dir], env: clean_env, env_clear: true, timeout: 5s))?
     assert readback.status.ok
     let snapshot = json.decode(readback.stdout as Str)?.require(Snapshot)?
     let lines = (xsh_dir / "alerts.jsonl").read_text()?.split("\n")
@@ -153,4 +161,76 @@ test append_keeps_prior_bytes_and_creation_mode [fs, process, net, time, error] 
   assert file.read_text()?.starts_with(initial)
   assert file.metadata()?.mode.bit_and(0o777) == 0o640
   assert outbox.reconstruct(root)?.open.is_empty()
+}
+
+test complete_records_one_receipt_for_the_first_pending_alert [fs, process, net, time, error] { |ctx|
+  let root = test.temp_dir(ctx, name: "outbox-complete")?
+  let B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+  outbox.transition(root, "smolrunners", true, true, DATE, ID)
+  outbox.transition(root, "smolrunners-worker", true, true, DATE, B)
+  let receipts = root / "runner-delivered.jsonl"
+  assert !outbox.complete(root, false, DATE)?
+  assert !receipts.exists()? and outbox.reconstruct(root)?.pending.len() == 2
+  assert outbox.complete(root, true, DATE)?
+  assert outbox.reconstruct(root)?.pending.len() == 1
+  assert outbox.reconstruct(root)?.pending[0].id == B
+  assert receipts.read_text()? == json.encode({id: ID, at: DATE})? + "\n"
+  assert outbox.complete(root, true, "bad") is Err(_)
+  assert outbox.reconstruct(root)?.pending.len() == 1
+  assert receipts.read_text()? == json.encode({id: ID, at: DATE})? + "\n"
+  assert outbox.complete(root, true, DATE)?
+  assert outbox.reconstruct(root)?.pending.is_empty()
+  assert outbox.complete(root, true, DATE)?
+  assert receipts.read_lines()?.len() == 2
+  let target = root / "target"
+  target.write("")
+  outbox.transition(root, "smolrunners-worker", false, false, DATE, null)?
+  let third = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+  outbox.transition(root, "smolrunners-worker", true, true, DATE, third)?
+  receipts.remove()
+  let before_failure = outbox.reconstruct(root)?.pending.len()
+  receipts.symlink(to: target)
+  assert outbox.complete(root, true, DATE) is Err(_)
+  assert target.read_text()? == ""
+  receipts.remove()
+  assert outbox.reconstruct(root)?.pending.len() == before_failure
+}
+
+const LOCK_READ_CHILD = r"""
+use outbox_state as outbox
+cli main(dir: Path, marker: Path) {
+  marker.write("ready")
+  print (json.encode(outbox.reconstruct(dir)?)?)
+}
+"""
+
+test reconstruct_waits_for_writer_lock_on_partial_journal [fs, process, env, net, time, error] { |ctx|
+  let root = test.temp_dir(ctx, name: "outbox-lock")?
+  let alerts = root / "alerts.jsonl"
+  let first = json.encode({condition: "health", transition: "open", delivery: "unconfigured"})? + "\n"
+  let second = json.encode({condition: "health", transition: "resolve", delivery: "unconfigured"})? + "\n"
+  let half = second[0..second.count_chars() / 2]
+  alerts.write(first + half)
+  let reader = root / "reader.xsh"
+  reader.write(LOCK_READ_CHILD)
+  let marker = root / "ready"
+  let xsh = process.which("xsh")?
+  let scratch = path.absolute(p".work/tmp")?.display()
+  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch, XSH_MODULE_PATH: "deploy/observer"}
+  let lock = fs.lock(root)?
+  let child = process.spawn_duplex(process.command_argv(xsh, [xsh, reader, p"--", root, marker], env: clean_env, env_clear: true), lifetime: 10s)?
+  defer { let _ = child.cancel(signal: "KILL", kill_after: 1s) }
+  let started = time.now()
+  while !marker.exists()? and time.now() - started < 5000 { time.sleep(25ms) }
+  assert marker.exists()?
+  time.sleep(300ms)
+  alerts.write(first + second)
+  fs.unlock(lock)?
+  var output = b""
+  while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+  let status = wait child?
+  assert status.ok, output as Str
+  let snapshot = json.decode(output as Str)?.require(Map[Any])?
+  assert snapshot.get("open")?.require(List[Str])?.is_empty()
+  assert snapshot.get("pending")?.require(List[Any])?.is_empty()
 }

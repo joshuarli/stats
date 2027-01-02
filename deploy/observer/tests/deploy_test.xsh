@@ -78,10 +78,9 @@ test deploy_stages_and_runs_release_tree_from_another_directory [fs, process, en
   assert "--executable observer.xsh" in lines[0]
   assert lines[1].starts_with("deploy stats:observer ")
   assert "--yes" in lines[1]
-  let required = ["observer.xsh", "runners.xsh", "probes.xsh", "stats-check.xsh", "cycle.xsh", "evidence.xsh",
-    "incident.xsh", "outbox_state.xsh", "targets.xsh", "health.xsh", "runner-check.xsh", "runner-health.xsh",
-    "runner-queue.xsh", "hosts-check.xsh", "http-check.xsh", "tcp-check.xsh", "content.xsh", "scan.xsh",
-    "run_scan.xsh", "outbox.xsh", "check_hosts.xsh", "service_check.xsh", "service_incident.xsh", "services.xsh",
+  let required = ["observer.xsh", "runners.xsh", "probes.xsh", "stats-check.xsh", "evidence.xsh",
+    "incident.xsh", "outbox_state.xsh", "targets.xsh", "health.xsh", "runner-check.xsh",
+    "check_hosts.xsh", "service_check.xsh", "service_incident.xsh", "services.xsh",
     "display.xsh", "stuff-content.json", "REVISION"]
   for name in required { assert (packaged / name).exists()?, name }
   assert !(packaged / "deploy.xsh").exists()?
@@ -200,7 +199,7 @@ test staged_tree_runs_loopback_observer_from_elsewhere [fs, process, env, time, 
   observer.cancel(signal: "TERM", kill_after: 1s)
 }
 
-test deploy_requires_xsh_and_openssl_before_packaging [fs, process, env, time, error] {
+test deploy_refuses_unmigrated_iac_workload [fs, process, env, time, error] {
   let root = fs.tempdir_in(p".work/tmp")?
   let dir = root.host_path()?
   let setup = setup_repo(dir)?
@@ -209,29 +208,19 @@ test deploy_requires_xsh_and_openssl_before_packaging [fs, process, env, time, e
   let log = dir / "iac.log"
   let packaged = dir / "packaged"
   let xsh = process.which("xsh")?
-  let support = ["realpath", "uname", "ls"]
-  let missing_xsh = dir / "bin-missing-xsh"
-  missing_xsh.mkdir()
-  for name in support {
-    let target = process.which(name)?
-    (missing_xsh / name).symlink(to: target)
-  }
-  (missing_xsh / "sh").symlink(to: p"/bin/sh")
-  let first = process.capture(process.command_argv(xsh, [xsh, deploy_script(repo)],
-    env: {IAC_ROOT: iac_root.display(), IAC_LOG: log.display(), IAC_PACKAGED: packaged.display(), PATH: missing_xsh.display()}, timeout: 20s))?
-  assert !first.status.ok and first.status.exit_code()? == 1
-  assert "xsh must be on PATH to deploy the observer." in first.stderr.decode_lossy()
-  let missing_openssl = dir / "bin-missing-openssl"
-  missing_openssl.mkdir()
-  (missing_openssl / "xsh").symlink(to: xsh)
-  for name in support {
-    let target = process.which(name)?
-    (missing_openssl / name).symlink(to: target)
-  }
-  (missing_openssl / "sh").symlink(to: p"/bin/sh")
-  let second = process.capture(process.command_argv(xsh, [xsh, deploy_script(repo)],
-    env: {IAC_ROOT: iac_root.display(), IAC_LOG: log.display(), IAC_PACKAGED: packaged.display(), PATH: missing_openssl.display()}, timeout: 20s))?
-  assert !second.status.ok and second.status.exit_code()? == 1
-  assert "openssl must be on PATH to deploy the observer." in second.stderr.decode_lossy()
+  let workload = iac_root / "inventory/workloads/stats.toml"
+  workload.parent().mkdir()?
+  workload.write("[workload.stats-observer]\ncommand = \"/opt/stats-observer/current/observer.mjs\"\nstart_pre = \"test -f /opt/stats-observer/current/observer.mjs\"\npgrep = \"observer.mjs\"\n")
+  let refused = process.capture(process.command_argv(xsh, [xsh, deploy_script(repo)],
+    env: {IAC_ROOT: iac_root.display(), IAC_LOG: log.display(), IAC_PACKAGED: packaged.display()}, timeout: 20s))?
+  assert !refused.status.ok and refused.status.exit_code()? == 1
+  let message = refused.stderr.decode_lossy()
+  assert "observer.mjs" in message and "observer.xsh" in message
+  assert "command" in message and "start_pre" in message and "pgrep" in message
   assert !log.exists()?
+  workload.write("[workload.stats-observer]\ncommand = \"/opt/stats-observer/current/observer.xsh\"\nstart_pre = \"test -f /opt/stats-observer/current/observer.xsh && command -v xsh && command -v openssl\"\npgrep = \"observer.xsh\"\n")
+  let deployed = process.capture(process.command_argv(xsh, [xsh, deploy_script(repo)],
+    env: {IAC_ROOT: iac_root.display(), IAC_LOG: log.display(), IAC_PACKAGED: packaged.display()}, timeout: 30s))?
+  assert deployed.status.ok, deployed.stderr.decode_lossy()
+  assert log.exists()?
 }

@@ -1,7 +1,6 @@
 #!/usr/bin/env xsh
 ##! Independent observer: probes, evidence, alert outbox, runner scans and webhook delivery.
 
-use cycle
 use evidence
 use incident
 use outbox_state as outbox
@@ -15,13 +14,14 @@ const RESERVE_BYTES = 536870912
 const SCAN_WORKERS = 16
 const SCAN_INTERVAL_MS = 40000
 const SCAN_FRESH_MS = 55000
+const MAX_HEALTH_CONNECTIONS = 64
+const CONTENT_WORKERS = 4
 
 enum WorkerKind { MainWorker, DeliveryWorker, ContentWorker, SamplerWorker, HealthWorker, ScanWorker }
 type WorkerSpec = {kind: WorkerKind, index: Int}
 enum CheckKind { HostsCheck, HealthCheck, RunnerCheck, HttpCheck, TcpCheck }
 type CheckDef = {kind: CheckKind, condition: Str, url: Str?, host: Str?, port: Int?}
 type CheckOutcome = {ok: Bool, fields: Map[Any]}
-type Checked = {target: targets.ContentTarget, result: Map[Any], finished_ms: Int, exhausted: Bool}
 type ParsedArgs = {values: Map[Str], missing: Set[Str]}
 type SamplerLane = {spec: runners.LaneSpec, next_ms: Int, has_result: Bool, jobs: List[Map[Any]]?, expires_ms: Int?}
 type WorkerLane = {spec: runners.LaneSpec, next_ms: Int, running: Bool, has_result: Bool, jobs: List[Map[Any]]?, expires_ms: Int?}
@@ -293,50 +293,63 @@ proc observe_loop(cfg: Config) -> Result[Unit, Error] {
   Ok(())
 }
 
-proc content_loop(cfg: Config) -> Result[Unit, Error] {
+proc content_loop(cfg: Config, worker_index: Int, worker_count: Int) -> Result[Unit, Error] {
   var exhausted = false
   var next_check: Map[Int] = {}
   var large: Set[Str] = set.empty()
+  var owned: List[targets.ContentTarget] = []
+  for index in range(cfg.content_targets.len()) {
+    if index % worker_count == worker_index { owned += [cfg.content_targets[index]] }
+  }
   loop {
     let round = iso_now()?
     let now_wall = time.now()
-    let due: List[targets.ContentTarget] = [
-      target for target in cfg.content_targets if (next_check.get(target.name) ?? 0) <= now_wall
-    ]
-    let checked: List[Checked] = try {
-      due |> par-map(jobs: 4) { |target|
-        let result = match probes.content_check(target) {
-          Ok(value) => value,
-          Err(_) => {
-            let row: Map[Any] = {path: "direct", ms: 0, ok: false, error: "EIO"}
-            row
-          },
-        }
-        let finished = time.now()
-        let name = target.name
-        let ok = map_bool(result, "ok")
-        var row = result
-        row["at"] = iso_now()?
-        row["round"] = round
-        row["condition"] = name
-        var evidence_exhausted = false
-        match evidence.append_rotating(cfg.state / "content.jsonl", row, rotated_limit: cfg.rotated_limit) {
-          Ok(_) => (),
-          Err(problem) => {
-            if problem is evidence.EvidenceError.Exhausted {
-              evidence_exhausted = true
-            } else {
-              fail problem.message
+    var due: List[targets.ContentTarget] = []
+    for target in owned {
+      if (next_check.get(target.name) ?? 0) <= now_wall { due += [target] }
+    }
+    if due.is_empty() {
+      let now_after = time.now()
+      var earliest = 9223372036854775807
+      for target in owned {
+        let due_at = next_check.get(target.name) ?? now_after
+        if due_at < earliest { earliest = due_at }
+      }
+      var delay = earliest - now_after
+      if delay > cfg.content_interval_ms { delay = cfg.content_interval_ms }
+      if delay < 1 { delay = 1 }
+      time.sleep(time.millis(delay))
+      continue
+    }
+    for target in due {
+      let result = match probes.content_check(target) {
+        Ok(value) => value,
+        Err(_) => {
+          let row: Map[Any] = {path: "direct", ms: 0, ok: false, error: "EIO"}
+          row
+        },
+      }
+      let finished = time.now()
+      let name = target.name
+      let ok = map_bool(result, "ok")
+      var row = result
+      row["at"] = iso_now()?
+      row["round"] = round
+      row["condition"] = name
+      match evidence.append_rotating(cfg.state / "content.jsonl", row, rotated_limit: cfg.rotated_limit) {
+        Ok(_) => { exhausted = false },
+        Err(problem) => {
+          if problem is evidence.EvidenceError.Exhausted {
+            if !exhausted {
+              evidence.append_durable(cfg.state / "evidence.jsonl", {at: iso_now()?, condition: "content-evidence", ok: false, exhausted: "evidence volume below its reserve"})?
             }
-          },
-        }
-        runners.transition(cfg.state, f"content:{name}", !ok, cfg.webhook)?
-        Checked(target: target, result: result, finished_ms: finished, exhausted: evidence_exhausted)
-      } |> collect()
-    }?
-    for item in checked {
-      let name = item.target.name
-      let result = item.result
+            exhausted = true
+          } else {
+            return Err(problem)
+          }
+        },
+      }
+      runners.transition(cfg.state, f"content:{name}", !ok, cfg.webhook)?
       if "bytes" in result {
         let bytes = match member(result, "bytes") {
           value => { if value == null { 0 } else { value.require(Int)? } },
@@ -347,7 +360,7 @@ proc content_loop(cfg: Config) -> Result[Unit, Error] {
           large = large.remove(name)
         }
       }
-      let next_delay = if let interval = item.target.intervalS {
+      let next_delay = if let interval = target.intervalS {
         let rounded = (interval * 1000.0).round()?
         if rounded < 1 { 1 } else { rounded }
       } else if name in large {
@@ -355,26 +368,8 @@ proc content_loop(cfg: Config) -> Result[Unit, Error] {
       } else {
         cfg.content_interval_ms
       }
-      next_check[name] = item.finished_ms + next_delay
-      if item.exhausted {
-        if !exhausted {
-          evidence.append_durable(cfg.state / "evidence.jsonl", {at: iso_now()?, condition: "content-evidence", ok: false, exhausted: "evidence volume below its reserve"})?
-        }
-        exhausted = true
-      } else {
-        exhausted = false
-      }
+      next_check[name] = finished + next_delay
     }
-    let now_after = time.now()
-    var earliest = 9223372036854775807
-    for target in cfg.content_targets {
-      let due_at = next_check.get(target.name) ?? now_after
-      if due_at < earliest { earliest = due_at }
-    }
-    var delay = earliest - now_after
-    if delay > cfg.content_interval_ms { delay = cfg.content_interval_ms }
-    if delay < 1 { delay = 1 }
-    time.sleep(time.millis(delay))
   }
   Ok(())
 }
@@ -540,15 +535,22 @@ proc health_worker(runtime: Path, listener: TcpListener) -> Result[Unit, Error] 
   let sample_path = runtime / "sample.json"
   var active: List[HealthConn] = []
   loop {
-    match listener.accept(timeout: 20ms) {
-      Ok(connection) => {
-        let deadline = time.monotonic()? + 5000000000
-        active += [HealthConn(connection: connection, buffer: b"", deadline_ns: deadline)]
-      },
-      Err(NetError.Timeout) => (),
-      Err(problem) => { return Err(problem) },
+    loop {
+      match listener.accept(timeout: 0s) {
+        Ok(connection) => {
+          let deadline = time.monotonic()? + 5000000000
+          active += [HealthConn(connection: connection, buffer: b"", deadline_ns: deadline)]
+        },
+        Err(NetError.Timeout) => { break },
+        Err(problem) => { return Err(problem) },
+      }
     }
-    var remaining: List[HealthConn] = []
+    while active.len() > MAX_HEALTH_CONNECTIONS {
+      let oldest = active[0]
+      let _ = oldest.connection.close()
+      active = active[1..]
+    }
+    var pending: List[HealthConn] = []
     for entry in active {
       let now = time.monotonic()?
       let head = match net.parse_request_head(entry.buffer) {
@@ -556,13 +558,35 @@ proc health_worker(runtime: Path, listener: TcpListener) -> Result[Unit, Error] 
         Err(_) => null,
       }
       if let parsed = head {
-        let method = parsed.method
-        let target = parsed.target
-        let _ = reply_health(entry.connection, sample_path, entry.deadline_ns, method, target)
+        let _ = reply_health(entry.connection, sample_path, entry.deadline_ns, parsed.method, parsed.target)
         let _ = entry.connection.close()
       } else if now >= entry.deadline_ns or entry.buffer.len() > 16384 {
         let _ = entry.connection.close()
       } else {
+        pending += [entry]
+      }
+    }
+    if pending.is_empty() {
+      let _ = net.wait_ready(readable: [], listeners: [listener], timeout: 20ms)
+      active = []
+      continue
+    }
+    let connections = [entry.connection for entry in pending]
+    let waited = net.wait_ready(readable: connections, listeners: [listener], timeout: 20ms)
+    let ready = match waited {
+      Ok(value) => value,
+      Err(_) => {
+        for entry in pending { let _ = entry.connection.close() }
+        active = []
+        continue
+      },
+    }
+    var ready_indexes: Set[Int] = set.empty()
+    for position in ready.readable { ready_indexes = ready_indexes.add(position) }
+    var remaining: List[HealthConn] = []
+    for index in range(pending.len()) {
+      let entry = pending[index]
+      if index in ready_indexes {
         match entry.connection.recv(4096, timeout: 1ms) {
           Ok(part) => {
             if part.is_empty() {
@@ -574,6 +598,8 @@ proc health_worker(runtime: Path, listener: TcpListener) -> Result[Unit, Error] 
           Err(NetError.Timeout) => { remaining += [entry] },
           Err(_) => { let _ = entry.connection.close() },
         }
+      } else {
+        remaining += [entry]
       }
     }
     active = remaining
@@ -687,11 +713,16 @@ proc runner_scan_worker(runtime: Path, apps_config: Any, worker_index: Int, work
       publish_scan(runtime, spec.key, spec.name, true, scan_next, state.has_result, state.jobs, state.expires_ms)?
       var jobs: List[Map[Any]]? = null
       var expires: Int? = null
-      match runners.queued_jobs_actions(spec.lane, spec.labels, action_state) {
+      match runners.queued_jobs(spec.lane, spec.labels, action_state, runners.actions_read) {
         Ok(value) => {
           action_state = value.state
-          jobs = value.jobs
-          expires = start_ms + SCAN_FRESH_MS
+          if let found = value.jobs {
+            jobs = found
+            expires = start_ms + SCAN_FRESH_MS
+          } else {
+            jobs = null
+            expires = null
+          }
         },
         Err(_) => {
           jobs = null
@@ -713,8 +744,9 @@ proc run_main_worker(cfg: Config) {
   }
 }
 
-proc run_content_worker(cfg: Config) {
-  match content_loop(cfg) {
+proc run_content_worker(cfg: Config, index: Int) {
+  let count = if cfg.content_targets.len() < CONTENT_WORKERS { cfg.content_targets.len() } else { CONTENT_WORKERS }
+  match content_loop(cfg, index, count) {
     Ok(_) => (),
     Err(problem) => { let _ = runners.warn(f"content loop failed: {problem.message}"); exit 1 },
   }
@@ -771,7 +803,10 @@ proc run_entry(args: List[Str]) -> Result[Unit, Error] {
   let runtime = runtime_root.host_path()?
   var workers: List[WorkerSpec] = [{kind: .MainWorker, index: 0}]
   if cfg.webhook != null { workers += [{kind: .DeliveryWorker, index: 0}] }
-  if !cfg.content_targets.is_empty() { workers += [{kind: .ContentWorker, index: 0}] }
+  if !cfg.content_targets.is_empty() {
+    let count = if cfg.content_targets.len() < CONTENT_WORKERS { cfg.content_targets.len() } else { CONTENT_WORKERS }
+    for index in range(count) { workers += [{kind: .ContentWorker, index: index}] }
+  }
   if cfg.runner_apps != null {
     workers += [{kind: .SamplerWorker, index: 0}]
     if health_listener != null { workers += [{kind: .HealthWorker, index: 0}] }
@@ -781,7 +816,7 @@ proc run_entry(args: List[Str]) -> Result[Unit, Error] {
     match spec.kind {
       MainWorker => run_main_worker(cfg),
       DeliveryWorker => run_delivery_worker(cfg),
-      ContentWorker => run_content_worker(cfg),
+      ContentWorker => run_content_worker(cfg, spec.index),
       SamplerWorker => run_sampler_worker(cfg, runtime),
       HealthWorker => run_health_worker(runtime, health_listener),
       ScanWorker => run_scan_worker(runtime, apps_config, spec.index),

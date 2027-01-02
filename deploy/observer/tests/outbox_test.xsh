@@ -1,3 +1,5 @@
+use outbox_state as outbox
+
 # Expected reconstruction outcomes were recorded once from observer.mjs Outbox
 # under Node 26.13.1 at revision c7a90118. No Node runs here.
 const A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -17,13 +19,9 @@ pure plain(condition: Str, transition: Str) -> Result[Str, Error] {
 }
 pure receipt(id: Str, at = DATE) -> Result[Str, Error] { json.encode({id: id, at: at}) }
 
-test offline_outbox_reconstruction [fs, process, time, error] { |ctx|
+test offline_outbox_reconstruction [fs, time, error] { |ctx|
   let dir = test.temp_dir(ctx, name: "outbox")?
   let expected_all = json.read(p"deploy/observer/tests/fixtures/outbox.json")?.require(List[Expected])?
-  let missing_xsh = run.capture --text --timeout=5s xsh deploy/observer/outbox.xsh -- $dir
-  assert missing_xsh.status.ok
-  let empty = json.decode(missing_xsh.stdout)?.require(Snapshot)?
-  assert empty.open.is_empty() and empty.pending.is_empty()
 
   let one = alert(A, "smolrunners", "open")?
   let two = alert(B, "smolrunners", "resolve")?
@@ -76,25 +74,31 @@ test offline_outbox_reconstruction [fs, process, time, error] { |ctx|
     let expected = expected_all[index]
     alert_file.write(item.alerts)
     receipt_file.write(item.receipts)
-    let actual = run.capture --text --timeout=5s xsh deploy/observer/outbox.xsh -- $dir
+    let actual = outbox.reconstruct(dir)
     if expected.ok and !item.reject {
-      assert actual.status.ok
-      let result = json.decode(actual.stdout)?.require(Snapshot)?
+      let result = match actual {
+        Ok(value) => value,
+        Err(problem) => { fail f"case {index} failed: {problem.message}" },
+      }
       assert result.open == expected.open
-      assert result.pending == expected.pending
-      assert !("private-fixture" in actual.stdout)
+      assert json.decode(json.encode(result.pending)?)? == json.decode(json.encode(expected.pending)?)?
+      assert !("private-fixture" in json.encode(Snapshot(open: result.open, pending: []))?)
     } else {
       if item.reject { assert expected.ok }
-      assert !actual.status.ok
-      assert actual.stdout == ""
-      assert !("private-fixture" in actual.stderr)
+      match actual {
+        Ok(_) => { fail f"case {index} accepted invalid input" },
+        Err(problem) => {
+          assert problem.message == "invalid or unreadable outbox"
+          assert !("private-fixture" in problem.message)
+        },
+      }
     }
     assert alert_file.read_text()? == item.alerts
     assert receipt_file.read_text()? == item.receipts
   }
 }
 
-test outbox_refuses_linked_journals [fs, process, time, error] { |ctx|
+test outbox_refuses_linked_journals [fs, time, error] { |ctx|
   let dir = test.temp_dir(ctx, name: "outbox-links")?
   let target = dir / "other"
   for name in ["alerts.jsonl", "runner-delivered.jsonl"] {
@@ -102,10 +106,10 @@ test outbox_refuses_linked_journals [fs, process, time, error] { |ctx|
     journal.symlink(to: target)
     for present in [false, true] {
       if present { target.write("") }
-      let result = run.capture --text --timeout=5s xsh deploy/observer/outbox.xsh -- $dir
-      assert !result.status.ok
-      assert result.stdout == ""
-      assert "invalid or unreadable outbox" in result.stderr
+      match outbox.reconstruct(dir) {
+        Ok(_) => { fail "linked journal accepted" },
+        Err(problem) => { assert problem.message == "invalid or unreadable outbox" },
+      }
       if present { target.unlink() }
     }
     journal.unlink()

@@ -5,8 +5,6 @@
 enum Transition: Str { Open = "open", Resolve = "resolve" }
 enum Delivery: Str { Pending = "pending", Unconfigured = "unconfigured" }
 enum Runner: Str { Primary = "smolrunners", Worker = "smolrunners-worker" }
-## The simulated result of attempting delivery.
-export enum DeliveryOutcome { Success, Failure }
 type Alert = {condition: Str, transition: Transition, delivery: Delivery}
 type DeliveryRecord = {id: Str, at: Str}
 type PendingAlert = {id: Str, at: Str, condition: Runner, transition: Transition}
@@ -85,6 +83,9 @@ proc read_state(dir: Path) -> Result[Reconstruction, Error] {
 
 ## Reconstruct a snapshot without writing journals or exposing invalid input in errors.
 export proc reconstruct(dir: Path) -> Result[Snapshot, Error] {
+  if !(dir.exists(follow_symlinks: false)?) { return Ok(read_state(dir)?.snapshot) }
+  let lock = fs.lock(dir, shared: true)?
+  defer fs.unlock(lock)
   Ok(read_state(dir)?.snapshot)
 }
 
@@ -143,23 +144,6 @@ proc append(dir: Path, name: Str, line: Str) {
     return Err(problem)
   }
   Ok()
-}
-
-## Apply injected delivery outcomes to pending alerts without sending them.
-export proc flush(dir: Path, outcomes: List[DeliveryOutcome], at: Str) -> Result[Bool, Error] {
-  guard dir.exists(follow_symlinks: false) and dir.is_dir() else { fail "invalid outbox directory" }
-  let lock = fs.lock(dir)?
-  defer fs.unlock(lock)
-  let state = read_state(dir)?
-  for index in range(state.snapshot.pending.len()) {
-    fail "missing delivery outcome" if index >= outcomes.len()
-    return false if outcomes[index] == .Failure
-    let alert = state.snapshot.pending[index]
-    let receipt = DeliveryRecord(id: alert.id, at:)
-    validate_delivery(receipt)
-    append(dir, "runner-delivered.jsonl", json.encode(receipt)? + "\n")
-  }
-  Ok(true)
 }
 
 ## Record the outcome of one delivery attempt for the first pending runner alert.

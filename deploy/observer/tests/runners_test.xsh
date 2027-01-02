@@ -1,19 +1,18 @@
 use outbox_state as outbox
 use runners
 
-type QueueSample = {state: runners.QueueState, sample: Map[Any]}
-
-proc read_queue(repo: Str, path: Str, timeout: Duration) [net, process, time, error] -> Result[Any, Error] {
+proc read_queue(state: runners.ActionsState, repo: Str, path: Str, timeout: Duration) [net, process, time, error] -> Result[runners.ActionRead, Error] {
+  let _ = timeout
   if repo != "owner/pilot" { fail "unavailable" }
   if path.starts_with("runs/8/jobs") {
     let body = r"""{"total_count":3,"jobs":[{"id":21,"status":"queued","labels":["mac"],"created_at":"2026-12-18T12:00:00Z"},{"id":22,"status":"queued","labels":["linux"],"created_at":"2026-12-18T12:00:00Z"},{"id":23,"status":"in_progress","labels":["mac"],"created_at":"2026-12-18T12:00:00Z"}]}"""
-    return Ok(json.decode(body)?)
+    return Ok(runners.ActionRead(state: state, value: json.decode(body)?))
   }
   if "status=in_progress" in path {
     let body = r"""{"total_count":3,"workflow_runs":[{"id":8,"path":"build.yml","event":"push","head_branch":"main"},{"id":9,"path":"build.yml","event":"push","head_branch":"fork"},{"id":10,"path":"build.yml","event":"pull_request","head_branch":"main"}]}"""
-    return Ok(json.decode(body)?)
+    return Ok(runners.ActionRead(state: state, value: json.decode(body)?))
   }
-  Ok(json.decode(r"""{"total_count":0,"workflow_runs":[]}""")?)
+  Ok(runners.ActionRead(state: state, value: json.decode(r"""{"total_count":0,"workflow_runs":[]}""")?))
 }
 
 const PILOT_LANE = r"""{"name":"pilot","trusted_repositories":["owner/pilot"],"trusted_workflows":["build.yml"],"trusted_refs":["refs/heads/main"],"trusted_events":["push"]}"""
@@ -142,106 +141,134 @@ test webhook_flush_retries_in_order_with_receipts [fs, process, env, time, net, 
   assert !("private-token" in log.read_text()?)
 }
 
-proc missing_page(repo: Str, path: Str, timeout: Duration) [net, process, time, error] -> Result[Any, Error] {
-  Ok(json.decode(r"""{"total_count":101,"workflow_runs":[]}""")?)
+proc missing_page(state: runners.ActionsState, repo: Str, path: Str, timeout: Duration) [net, process, time, error] -> Result[runners.ActionRead, Error] {
+  let _ = repo
+  let _ = path
+  let _ = timeout
+  Ok(runners.ActionRead(state: state, value: json.decode(r"""{"total_count":101,"workflow_runs":[]}""")?))
+}
+
+proc failing_read(state: runners.ActionsState, repo: Str, path: Str, timeout: Duration) [net, process, time, error] -> Result[runners.ActionRead, Error] {
+  let _ = state
+  let _ = repo
+  let _ = path
+  let _ = timeout
+  fail "unavailable"
+}
+
+proc job_row(id: Int) -> Map[Any] {
+  let row: Map[Any] = {id: id, created: "2020-01-01T00:00:00Z"}
+  row
+}
+
+pure scan_state(key: Str, name: Str, next_ms: Int, has_result: Bool, jobs: List[Map[Any]]?, expires_ms: Int?) -> runners.ScanStatus {
+  runners.ScanStatus(key:, lane_name: name, next_ms:, has_result:, jobs:, expires_ms:)
 }
 
 test queued_jobs_rejects_incomplete_pages [fs, process, time, net, error] {
   let lane = map_of(r"""{"name":"pilot","trusted_repositories":["owner/pilot"],"trusted_workflows":["build.yml"],"trusted_refs":["refs/heads/main"],"trusted_events":["push"]}""")?
-  assert runners.queued_jobs(lane, ["mac"], missing_page) is Err(_)
-  let accepted = runners.queued_jobs(lane, ["mac"], read_queue)?
-  assert accepted.len() == 1 and accepted[0].get("id")?.require(Int)? == 21
+  let initial = runners.actions_new({}, base: "http://stub.invalid")
+  let incomplete = runners.queued_jobs(lane, ["mac"], initial, missing_page)?
+  assert incomplete.jobs == null
+  let failed = runners.queued_jobs(lane, ["mac"], initial, failing_read)?
+  assert failed.jobs == null
+  let accepted = runners.queued_jobs(lane, ["mac"], initial, read_queue)?
+  let accepted_jobs = accepted.jobs ?? []
+  assert accepted_jobs.len() == 1 and accepted_jobs[0].get("id")?.require(Int)? == 21
 }
 
-test queue_observer_warms_tracks_stalls_and_unknown_lanes [fs, process, time, net, error] {
+test queue_snapshot_warms_tracks_stalls_and_unknown_lanes [fs, process, time, net, error] {
   let pilot = map_of(PILOT_LANE)?
   let other = map_of(OTHER_LANE)?
-  let policy = policy_with([pilot, other])?
+  let lanes = runners.policy_lanes(policy_with([pilot, other])?)?
   let free = map_of(r"""{"active":0,"capacity":1,"verified":true,"disconnected":[],"assigned":{"pilot":0,"other":0}}""")?
   let busy = map_of(r"""{"active":1,"capacity":1,"verified":true,"disconnected":[],"assigned":{"pilot":0,"other":0}}""")?
-  var state = runners.queue_reset()
-  var result = runners.queue_observe(state, policy, free, 0, read_queue)?
-  state = result.state
-  assert result.sample.get("queued")? == null
-  result = runners.queue_observe(state, policy, free, 1, read_queue)?
-  state = result.state
-  let counts = result.sample.get("queued_by_lane")?.require(Map[Int?])?
+  let warming_states = [scan_state(lane.key, lane.name, 40000, false, null, null) for lane in lanes]
+  let warming = runners.queue_snapshot(true, free, 0, lanes, warming_states, {})?
+  assert warming.sample.get("queued")? == null
+  assert warming.sample.get("warming")?.require(Bool)? == true
+  let pilot_state = scan_state(lanes[0].key, lanes[0].name, 40000, true, [job_row(21)], 55000)
+  let unknown_state = scan_state(lanes[1].key, lanes[1].name, 40000, true, null, null)
+  let unknown = runners.queue_snapshot(true, free, 1, lanes, [pilot_state, unknown_state], {})?
+  assert unknown.sample.get("queued")? == null
+  let counts = unknown.sample.get("queued_by_lane")?.require(Map[Int?])?
   assert counts.get("pilot")? == 1 and counts.get("other")? == null
-  assert result.sample.get("queued")? == null
-  result = runners.queue_observe(state, policy, free, 40000, read_queue)?
-  state = result.state
-  result = runners.queue_observe(state, policy, busy, 55000, read_queue)?
-  state = result.state
-  let oldest = result.sample.get("oldest")?.require(Map[Any])?
-  assert oldest.get("reason")?.require(Str)? == "capacity occupied"
-  assert result.sample.get("stalled")?.require(List[Any])?.is_empty()
-  result = runners.queue_observe(state, policy, free, 60001, read_queue)?
-  state = result.state
-  assert result.sample.get("stalled")?.require(List[Any])?.is_empty()
-  result = runners.queue_observe(state, policy, free, 80000, read_queue)?
-  state = result.state
-  result = runners.queue_observe(state, policy, free, 120001, read_queue)?
-  state = result.state
-  assert result.sample.get("queued")? == null
-  let stalled = result.sample.get("stalled")?.require(List[Map[Any]])?
-  assert stalled.len() == 1 and stalled[0].get("reason")?.require(Str)? == "demand unseen"
+  assert (unknown.waiting.get("21") ?? -1) == 1
+  let known_empty = scan_state(lanes[1].key, lanes[1].name, 40000, true, [], 55000)
+  let before_expiry = runners.queue_snapshot(true, free, 54999, lanes, [pilot_state, known_empty], {"21": 1})?
+  assert before_expiry.sample.get("queued")?.require(Int)? == 1
+  let expired = runners.queue_snapshot(true, free, 55000, lanes, [pilot_state, known_empty], {"21": 1})?
+  assert expired.sample.get("queued")? == null
+  assert expired.sample.get("warming")?.require(Bool)? == false
+  let fresh_pilot = scan_state(lanes[0].key, lanes[0].name, 40000, true, [job_row(21)], 100000)
+  let fresh_other = scan_state(lanes[1].key, lanes[1].name, 40000, true, [], 100000)
+  let full = runners.queue_snapshot(true, busy, 61000, lanes, [fresh_pilot, fresh_other], {"21": 1})?
+  let full_oldest = full.sample.get("oldest")?.require(Map[Any])?
+  assert full_oldest.get("reason")?.require(Str)? == "capacity occupied"
+  assert full.sample.get("stalled")?.require(List[Any])?.is_empty()
+  assert full.waiting.len() == 0
+  let before_stall = runners.queue_snapshot(true, free, 60000, lanes, [fresh_pilot, fresh_other], {"21": 1})?
+  assert before_stall.sample.get("stalled")?.require(List[Any])?.is_empty()
+  let stalled = runners.queue_snapshot(true, free, 60001, lanes, [fresh_pilot, fresh_other], {"21": 1})?
+  assert stalled.sample.get("queued")?.require(Int)? == 1
+  let stalled_rows = stalled.sample.get("stalled")?.require(List[Map[Any]])?
+  assert stalled_rows.len() == 1 and stalled_rows[0].get("reason")?.require(Str)? == "demand unseen"
+  assert (stalled.waiting.get("21") ?? -1) == 1
+  let admission_status = map_of(r"""{"active":0,"capacity":1,"verified":true,"disconnected":[],"assigned":{"pilot":1,"other":0}}""")?
+  let admission = runners.queue_snapshot(true, admission_status, 10, lanes, [fresh_pilot, fresh_other], {})?
+  let admission_oldest = admission.sample.get("oldest")?.require(Map[Any])?
+  assert admission_oldest.get("reason")?.require(Str)? == "admission pending"
+  assert admission.sample.get("stalled")?.require(List[Any])?.is_empty()
+  assert (admission.waiting.get("21") ?? -1) == 10
+  let failed_states = [scan_state(lanes[0].key, lanes[0].name, 40000, true, null, null), scan_state(lanes[1].key, lanes[1].name, 40000, false, null, null)]
+  let failed = runners.queue_snapshot(true, free, 1, lanes, failed_states, {})?
+  assert failed.sample.get("warming")?.require(Bool)? == false
+  assert failed.sample.get("queued")? == null
 }
 
-test queue_observer_retired_scans_and_controller_independence [fs, process, time, net, error] {
+test queue_snapshot_retired_lanes_and_expiry [fs, process, time, net, error] {
   let pilot = map_of(PILOT_LANE)?
   let policy = policy_with([pilot])?
   let changed = policy_with([pilot], ["other"])?
+  let specs = runners.policy_lanes(policy)?
+  let changed_specs = runners.policy_lanes(changed)?
+  assert specs.len() == 1 and changed_specs.len() == 1
+  assert specs[0].key != changed_specs[0].key
   let free = map_of(r"""{"active":0,"capacity":1,"verified":true,"disconnected":[],"assigned":{"pilot":0}}""")?
-  var state = runners.queue_reset()
-  var result = runners.queue_observe(state, policy, free, 0, read_queue)?
-  state = result.state
-  result = runners.queue_observe(state, changed, free, 1, read_queue)?
-  state = result.state
-  result = runners.queue_observe(state, changed, free, 2, read_queue)?
-  state = result.state
-  assert result.sample.get("queued")? == 0
-  result = runners.queue_observe(state, policy, free, 3, read_queue)?
-  state = result.state
-  result = runners.queue_observe(state, null, free, 4, read_queue)?
-  state = result.state
-  assert result.sample.get("queued")? == 1
-  result = runners.queue_observe(state, null, free, 61000, read_queue)?
-  state = result.state
-  result = runners.queue_observe(state, null, free, 90000, read_queue)?
-  state = result.state
-  assert result.sample.get("queued")? == 1
-  result = runners.queue_observe(state, null, free, 116000, read_queue)?
-  state = result.state
-  assert result.sample.get("queued")? == null
-  result = runners.queue_observe(state, null, free, 116001, read_queue)?
-  state = result.state
-  assert result.sample.get("queued")? == 1
+  let changed_state = scan_state(changed_specs[0].key, changed_specs[0].name, 40001, true, [], 55001)
+  let changed_snapshot = runners.queue_snapshot(true, free, 2, changed_specs, [changed_state], {})?
+  assert changed_snapshot.sample.get("queued")?.require(Int)? == 0
+  assert changed_snapshot.lane_order == ["pilot"]
+  let old_state = scan_state(specs[0].key, specs[0].name, 40003, true, [job_row(21)], 55003)
+  let without_policy = runners.queue_snapshot(false, free, 4, specs, [old_state], {})?
+  assert without_policy.sample.get("queued")?.require(Int)? == 1
+  let expired = runners.queue_snapshot(false, free, 61000, specs, [old_state], {})?
+  assert expired.sample.get("queued")? == null
+  let refreshed = scan_state(specs[0].key, specs[0].name, 101000, true, [job_row(21)], 116000)
+  let at_90000 = runners.queue_snapshot(false, free, 90000, specs, [refreshed], {})?
+  assert at_90000.sample.get("queued")?.require(Int)? == 1
+  let at_116000 = runners.queue_snapshot(false, free, 116000, specs, [refreshed], {})?
+  assert at_116000.sample.get("queued")? == null
+  let refreshed_again = scan_state(specs[0].key, specs[0].name, 156000, true, [job_row(21)], 171000)
+  let at_116001 = runners.queue_snapshot(false, free, 116001, specs, [refreshed_again], {})?
+  assert at_116001.sample.get("queued")?.require(Int)? == 1
 }
 
-proc failing_read(repo: Str, path: Str, timeout: Duration) [net, process, time, error] -> Result[Any, Error] {
-  fail "unavailable"
-}
-
-test queue_observer_warmup_and_failed_observations [fs, process, time, net, error] {
+test queue_snapshot_warmup_and_failed_observations [fs, process, time, net, error] {
   let pilot = map_of(PILOT_LANE)?
-  let policy = policy_with([pilot])?
+  let lanes = runners.policy_lanes(policy_with([pilot])?)?
   let free = map_of(r"""{"active":0,"capacity":1,"verified":true,"disconnected":[],"assigned":{"pilot":0}}""")?
-  var state = runners.queue_reset()
-  var result = runners.queue_observe(state, policy, free, 0, read_queue)?
-  state = result.state
-  assert result.sample.get("warming")?.require(Bool)? == true
-  result = runners.queue_observe(state, policy, free, 1, read_queue)?
-  state = result.state
-  assert result.sample.get("warming")?.require(Bool)? == false
-  result = runners.queue_observe(state, policy, free, 55000, read_queue)?
-  state = result.state
-  assert result.sample.get("warming")?.require(Bool)? == false
-  var failed_state = runners.queue_reset()
-  var failed = runners.queue_observe(failed_state, policy, free, 0, failing_read)?
-  failed_state = failed.state
-  assert failed.sample.get("warming")?.require(Bool)? == true
-  failed = runners.queue_observe(failed_state, policy, free, 1, failing_read)?
+  let initial_state = scan_state(lanes[0].key, lanes[0].name, 40000, false, null, null)
+  let warm = runners.queue_snapshot(true, free, 0, lanes, [initial_state], {})?
+  assert warm.sample.get("warming")?.require(Bool)? == true
+  let unknown = runners.queue_snapshot(true, free, 1, lanes, [initial_state], {})?
+  assert unknown.sample.get("warming")?.require(Bool)? == true
+  let failed_state = scan_state(lanes[0].key, lanes[0].name, 40000, true, null, null)
+  let failed = runners.queue_snapshot(true, free, 1, lanes, [failed_state], {})?
   assert failed.sample.get("warming")?.require(Bool)? == false
+  let completed_state = scan_state(lanes[0].key, lanes[0].name, 40000, true, [], 95000)
+  let done = runners.queue_snapshot(true, free, 55000, lanes, [completed_state], {})?
+  assert done.sample.get("warming")?.require(Bool)? == false
 }
 
 test health_response_redacts_and_degrades [fs, process, time, error] {
@@ -353,4 +380,71 @@ test actions_reader_rejects_malformed_grant_and_renews [fs, process, net, time, 
   assert result.get("value")?.require(Map[Any])?.get("total_count")?.require(Int)? == 0
   assert result.get("state")?.require(Int)? == 1
   assert !("Bearer" in output as Str)
+}
+
+const FAILING_GITHUB_SERVER = r"""
+let log_path = fp"{args[0]}"
+let listener = net.listen("127.0.0.1", 0)?
+print $listener.port
+io.flush_stdout()?
+loop {
+  let connection = match listener.accept(timeout: 2s) { Ok(value) => value, Err(_) => { break } }
+  var buffer = b""
+  var head = net.parse_request_head(buffer)?
+  while head == null {
+    let part = connection.recv(4096, timeout: 5s)?
+    if part.is_empty() { break }
+    buffer = bytes.concat([buffer, part])
+    head = net.parse_request_head(buffer)?
+  }
+  guard let parsed = head else { let _ = connection.close(); continue }
+  let target = parsed.target
+  let previous = if log_path.exists()? { log_path.read_text()? } else { "" }
+  log_path.write(previous + parsed.method + " " + target + "\n")
+  if target.starts_with("/app/installations/") {
+    let body = "{\"token\":\"test\",\"permissions\":{\"actions\":\"read\"},\"expires_at\":\"2099-01-01T00:00:00.000Z\"}"
+    let wire = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
+    let _ = connection.send(bytes.from_text(wire), timeout: 2s)
+  } else {
+    let _ = connection.send(bytes.from_text("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), timeout: 2s)
+  }
+  let _ = connection.close()
+}
+"""
+
+test five_failing_scans_keep_one_github_token [fs, process, net, time, error] {
+  let openssl = process.which("openssl")?
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  let key = dir / "app.pem"
+  let generated = process.capture(process.command_argv(openssl, [openssl, "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", key.display()]))?
+  assert generated.status.ok
+  let log = dir / "github.log"
+  let script = dir / "server.xsh"
+  script.write(FAILING_GITHUB_SERVER)
+  let runtime = process.which("xsh")?
+  let server = process.spawn_duplex(process.command_argv(runtime, [runtime, script, log]), lifetime: 30s)?
+  defer { server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let port_line = server.read_stdout_line(128, timeout: 10s)? else { fail "github server did not start" }
+  let base = f"http://127.0.0.1:{port_line as Str as Int}"
+  let config: Map[Any] = {owner: {client: "test", installation: 1, key: key.display(), repositories: ["owner/project"]}}
+  let lane = map_of(r"""{"name":"pilot","trusted_repositories":["owner/project"],"trusted_workflows":["build.yml"],"trusted_refs":["refs/heads/main"],"trusted_events":["push"]}""")?
+  var state = runners.actions_new(config, base: base)
+  var scans_ok = true
+  for _ in range(5) {
+    match runners.queued_jobs(lane, ["mac"], state, runners.actions_read) {
+      Ok(value) => {
+        state = value.state
+        let jobs: List[Map[Any]]? = value.jobs
+        if jobs != null { scans_ok = false }
+      },
+      Err(_) => { scans_ok = false },
+    }
+  }
+  assert scans_ok, "failing scans did not return null jobs and state"
+  assert state.tokens.len() == 1
+  assert log.exists()?
+  let requests = log.read_text()?.split("\n")
+  let posts = [line for line in requests if line.starts_with("POST ")].len()
+  assert posts == 1, f"minted {posts} tokens across five failing scans"
 }
