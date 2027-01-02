@@ -1,5 +1,5 @@
 # Expected incident interpretations and transitions were recorded once from
-# observer.mjs under Node 26.13.1 before the Node implementation was deleted.
+# observer.mjs under Node 26.13.1 at revision c7a90118.
 # No Node runs here.
 
 # A subprocess is used only by this test to load the module alongside the fixture.

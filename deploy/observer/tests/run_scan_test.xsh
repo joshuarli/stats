@@ -7,12 +7,32 @@ use run_scan
 use scan
 
 const SERVER = r"""
-import http from 'node:http';
-const server = http.createServer((req, res) => { res.writeHead(req.url === '/fail' ? 503 : 204).end(); });
-server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+let listener = net.listen("127.0.0.1", 0)?
+print $listener.port
+io.flush_stdout()?
+loop {
+  let connection = match listener.accept(timeout: 30s) { Ok(value) => value, Err(_) => { break } }
+  let part = connection.recv(4096, timeout: 5s)
+  match part {
+    Ok(chunk) => {
+      if chunk.is_empty() {
+        let _ = connection.close()
+      } else {
+        let text = chunk.utf8() ?? ""
+        let status = if "/fail" in text { "503 Service Unavailable" } else { "204 No Content" }
+        let response = f"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        let _ = connection.send(bytes.from_text(response), timeout: 5s)
+        let _ = connection.close()
+      }
+    },
+    Err(_) => {
+      let _ = connection.close()
+    },
+  }
+}
 """
-# Expected journals were recorded once from observer.mjs under Node 26.13.1
-# before the Node implementation was deleted. No Node result oracle runs here.
+# Expected journals were recorded once from observer.mjs under Node 26.13.1 at
+# revision c7a90118. No Node result oracle runs here.
 const INTERRUPTED = r"""
 use deploy.observer.cycle
 use deploy.observer.incident
@@ -98,12 +118,12 @@ test two_cycles_execute_ordered_probes_and_reopen_outbox { |ctx|
   let root = test.temp_dir(ctx, name: "run-scan")?
   let scratch = root / "actual"
   scratch.mkdir()
-  let node_dir = root / "node"
-  node_dir.mkdir()
-  let node = process.which("node")?
-  let server = process.spawn_duplex(process.command_argv(node, [node, "--input-type=module", "-e", SERVER], env_clear: true), lifetime: 30s)?
+  let server_script = root / "server.xsh"
+  server_script.write(SERVER)
+  let runtime = process.which("xsh")?
+  let server = process.spawn_duplex(process.command_argv(runtime, [runtime, server_script]), lifetime: 30s)?
   defer { server.cancel(signal: "TERM", kill_after: 1s) }
-  guard let port_line = server.read_stdout_line(128, timeout: 5s)? else { fail "server did not start" }
+  guard let port_line = server.read_stdout_line(128, timeout: 10s)? else { fail "server did not start" }
   let port = port_line as Str as Int
   var state = cycle.State(false)
   let start = time.now()

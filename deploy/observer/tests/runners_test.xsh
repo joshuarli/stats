@@ -315,8 +315,7 @@ proc respond_json(connection: TcpConnection, status: Int, body: Str) {
 }
 
 test actions_reader_rejects_malformed_grant_and_renews [fs, process, net, time, error] {
-  let openssl = process.which("openssl")
-  if openssl is Err(_) { test.skip("openssl is required for RS256 signing") }
+  let openssl = process.which("openssl")?
   let root = fs.tempdir_in(p".work/tmp")?
   let dir = root.host_path()?
   let key = dir / "app.pem"

@@ -1,5 +1,5 @@
 # Expected reconstruction outcomes were recorded once from observer.mjs Outbox
-# under Node 26.13.1 before the Node implementation was deleted. No Node runs here.
+# under Node 26.13.1 at revision c7a90118. No Node runs here.
 const A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 const B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 const C = "cccccccc-cccc-cccc-cccc-cccccccccccc"

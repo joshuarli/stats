@@ -6,7 +6,7 @@ type Snapshot = {open: List[Str], pending: List[Pending]}
 const DATE = "2024-01-01T00:00:00.123Z"
 const ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 # Expected transitions were recorded once from observer.mjs Outbox under Node
-# 26.13.1 before the Node implementation was deleted. No Node runs here.
+# 26.13.1 at revision c7a90118. No Node runs here.
 
 type Event = {condition: Str, failed: Bool}
 const CHILD = r"""
@@ -45,7 +45,7 @@ proc replay(ctx: TestContext, enabled: Bool, expected: List[Any]) {
   assert json.encode(actual)? == json.encode(expected)?
 }
 
-test transitions_match_node_and_restart [fs, process, env, net, time, error] { |ctx|
+test transitions_match_reference_and_restart [fs, process, env, net, time, error] { |ctx|
   let fixture = json.read(p"deploy/observer/tests/fixtures/outbox_transition.json")?.require(Map[Any])?
   replay(ctx, false, fixture.get("local")?.require(List[Any])?)
   replay(ctx, true, fixture.get("enabled")?.require(List[Any])?)

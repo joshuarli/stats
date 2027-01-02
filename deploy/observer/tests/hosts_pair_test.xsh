@@ -1,7 +1,7 @@
 use hosts-check as hosts_check
 
 # Expected observations were recorded once from observer.mjs hostsCheck under
-# Node 26.13.1 before the Node implementation was deleted. No Node runs here.
+# Node 26.13.1 at revision c7a90118. No Node runs here.
 const OBSERVER = r"""
 use deploy.observer.hosts-check as hosts_check
 cli main(origin: Str, names: Str) {
@@ -53,7 +53,7 @@ proc pair(body: Str, status: Int, names: Str, expected_ok: Bool, expected: Map[A
   assert json.encode(normalized)? == json.encode(expected)?, f"hosts pair: {body} {status} {names}"
 }
 
-test observer_and_real_statsctl_match_recorded_node [fs, net, process, error] {
+test observer_and_real_statsctl_match_recorded_reference [fs, net, process, error] {
   let fixtures = json.read(p"deploy/observer/tests/fixtures/hosts_pair.json")?.require(List[Map[Any]])?
   let healthy = r"""{"hosts":[{"name":"alpha","revoked":false,"lastReceivedAtMs":1,"freshness":{"state":"reporting","staleAfterMs":120000},"collection":{"sampleIntervalMs":10000}}],"retiredHosts":0}"""
   let stale = r"""{"hosts":[{"name":"alpha","revoked":false,"lastReceivedAtMs":1,"freshness":{"state":"stale","staleAfterMs":120000},"collection":{"sampleIntervalMs":10000}}],"retiredHosts":0}"""

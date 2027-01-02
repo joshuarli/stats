@@ -1,7 +1,7 @@
 use health
 
 # Expected results were recorded once from observer.mjs healthCheck under Node 26.13.1
-# before the Node implementation was deleted. No Node runs here.
+# at revision c7a90118. No Node runs here.
 type Case = {response: health.Response, expected: Bool, supported: Bool}
 
 pure example(body: Str?, expected: Bool, status = 200, content_type: Str? = "application/json", supported = true) -> Case {
@@ -14,7 +14,7 @@ pure repeated(value: Str, count: Int) -> Str {
   result
 }
 
-test captured_health_matches_recorded_node_results {
+test captured_health_matches_recorded_reference_results {
   let valid = """{"service":"stats","status":"ok","checks":{}}"""
   let prefix = """{"service":"stats","status":"ok","checks":{"db":{"status":"ok","detail": """ + "\""
   let suffix = "\"}}}"

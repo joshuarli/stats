@@ -1,7 +1,7 @@
 use hosts-check as hosts_check
 
 # Expected observations were recorded once from observer.mjs hostsCheck under
-# Node 26.13.1 before the Node implementation was deleted. No Node runs here.
+# Node 26.13.1 at revision c7a90118. No Node runs here.
 const CHILD = r"""#!/usr/bin/env xsh
 let mode = args[3]
 if mode == "hang" {
@@ -41,7 +41,7 @@ proc cases_json() -> Result[Str, Error] {
   Ok(json.encode(cases)?)
 }
 
-test compare_hosts_check_with_recorded_node_observations [fs, process, env, time, error] {
+test compare_hosts_check_with_recorded_reference_observations [fs, process, env, time, error] {
   let root = fs.tempdir_in(p".work/tmp")?
   let dir = root.host_path()?
   let cases = cases_json()?

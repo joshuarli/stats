@@ -1,5 +1,5 @@
 # Expected results were recorded once from runners.mjs queuedJobs under Node 26.13.1
-# before the Node implementation was deleted. No Node runs here.
+# at revision c7a90118. No Node runs here.
 const RUNS = "runs?status=queued&branch=feature%2Ftest&per_page=100"
 const PROGRESS = "runs?status=in_progress&branch=feature%2Ftest&per_page=100"
 const JOBS = "runs/8/jobs?per_page=100"
@@ -42,7 +42,7 @@ proc verify(file: Path, scenario: Scenario, expected: Reference, strict_utc = fa
   }
 }
 
-test offline_queue_matches_node [fs, process, time, error] { |ctx|
+test offline_queue_matches_reference [fs, process, time, error] { |ctx|
   let lane = Lane(name: "pilot", trusted_repositories: ["owner/pilot"], trusted_workflows: ["build.yml"], trusted_refs: ["refs/heads/feature/test"], trusted_events: ["push"])
   let default_run = run_value(8)
   let default_job = job_value(21)

@@ -3,7 +3,7 @@ use incident
 use outbox_state as outbox
 
 # Expected snapshots and flush results were recorded once from observer.mjs
-# under Node 26.13.1 before the Node implementation was deleted. No Node runs here.
+# under Node 26.13.1 at revision c7a90118. No Node runs here.
 const AT = 1704067200123
 const DATE = "2024-01-01T00:00:00.123Z"
 const A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"

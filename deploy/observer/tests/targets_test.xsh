@@ -2,7 +2,7 @@ use incident
 use targets
 
 # Expected parse outcomes were recorded once from observer.mjs under Node 26.13.1
-# before the Node implementation was deleted. No Node runs here.
+# at revision c7a90118. No Node runs here.
 type Case = {kind: Str, present: Bool, value: Any?}
 type Outcome = {ok: Bool, value: Any?}
 proc parse(item: Case) -> Result[Any?, Error] {
@@ -28,7 +28,7 @@ test configured_services_route_each_incident_to_its_own_condition {
   assert incident.transitions(services[1], incident.interpret(null)?.state).is_empty()
 }
 
-test target_configuration_matches_node_offline {
+test target_configuration_matches_reference_offline {
   with root = fs.tempdir_in(p".work/tmp")? {
     let input = r"""[
       {"kind":"service","present":false,"value":null}, {"kind":"service","present":true,"value":"a,stuff-2"},

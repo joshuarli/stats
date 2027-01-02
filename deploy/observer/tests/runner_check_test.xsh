@@ -2,7 +2,7 @@ use cycle
 use runner-check as runner_check
 
 # Expected results were recorded once from observer.mjs runnerCheck under Node
-# 26.13.1 before the Node implementation was deleted. No Node runs here.
+# 26.13.1 at revision c7a90118 before the reference implementation was deleted.
 const CHILD = r"""
 use cycle
 use runner-check as runner_check
@@ -101,7 +101,7 @@ proc verify(root: FsRoot, fixture: Map[Any], mode: Str, fixture_reply: Reply?, k
   Ok(actual)
 }
 
-test runner_check_matches_recorded_node_through_http {
+test runner_check_matches_recorded_reference_through_http {
   with root = fs.tempdir_in(p".work/tmp")? {
     prepare(root)
     let fixture = json.read(p"deploy/observer/tests/fixtures/runner_check.json")?.require(Map[Any])?
@@ -150,7 +150,7 @@ proc unused_demand(policy: Any, status: Map[Any]) -> Result[Map[Any], Error] {
   Ok({queued: 0, stalled: [], warming: false})
 }
 
-test duplicate_keys_fail_closed_unlike_node {
+test duplicate_keys_fail_closed_unlike_reference {
   with root = fs.tempdir_in(p".work/tmp")? {
     prepare(root)
     let fixture = json.read(p"deploy/observer/tests/fixtures/runner_check.json")?.require(Map[Any])?

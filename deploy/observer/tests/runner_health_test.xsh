@@ -1,5 +1,5 @@
 # Expected health responses and runner check results were recorded once from
-# observer.mjs and runners.mjs under Node 26.13.1 before their deletion. No Node runs here.
+# observer.mjs and runners.mjs under Node 26.13.1 at revision c7a90118. No Node runs here.
 type HealthCase = {age: Int, result: Str?}
 
 proc compare(root: FsRoot, sample: Str, expected: Map[Any]) -> Result[Str, Error] {

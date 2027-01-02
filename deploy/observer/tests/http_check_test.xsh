@@ -1,77 +1,78 @@
 use http-check as http_check
 
-const CHILD = r"""
-use http-check as http_check
-cli main(url: Str) {
-  print (json.encode(http_check.check(url)?)?)
-}
-"""
-
-const ORACLE = r"""
-import http from 'node:http';
-import {spawn} from 'node:child_process';
-const child = process.argv[1];
-const httpCheck = url => new Promise(resolveResult => {
-  const req = http.get(url, { timeout: 15000 }, res => {
-    res.resume();
-    resolveResult({ ok: res.statusCode >= 200 && res.statusCode < 300 });
-  });
-  req.on('error', () => resolveResult({ ok: false }));
-  req.setTimeout(15000, () => { req.destroy(); });
-});
-let followed = 0;
-const requests = new Map();
-const pending = new Set();
-const server = http.createServer((req, res) => {
-  requests.set(req.url, (requests.get(req.url) ?? 0) + 1);
-  if (req.url === '/follow') { followed++; res.writeHead(204).end(); return; }
-  if (req.url === '/close') { req.socket.destroy(); return; }
-  if (req.url === '/stall') { pending.add(res); res.on('close', () => pending.delete(res)); return; }
-  if (req.url === '/body') { pending.add(res); res.on('close', () => pending.delete(res)); res.writeHead(200, {'content-length':'1000'}); res.flushHeaders(); return; }
-  if (req.url === '/redirect') { res.writeHead(302, {location:'/follow'}).end(); return; }
-  res.writeHead(Number(req.url.slice(1))).end();
-});
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const origin = `http://127.0.0.1:${server.address().port}`;
-const xsh = url => new Promise((resolve, reject) => {
-  const started = performance.now();
-  const proc = spawn('xsh', [child, '--', url], {stdio:['ignore','pipe','pipe']});
-  let stdout = '', stderr = '';
-  proc.stdout.on('data', chunk => stdout += chunk);
-  proc.stderr.on('data', chunk => stderr += chunk);
-  proc.on('error', reject);
-  proc.on('close', code => { if (code !== 0) reject(new Error(stderr)); else resolve({verdict: JSON.parse(stdout), elapsed: performance.now() - started}); });
-});
-try {
-  const routes = ['/200', '/204', '/299', '/redirect', '/304', '/404', '/503', '/close', '/stall', '/body'];
-  const expected = [true, true, true, false, false, false, false, false, false, true];
-  const results = [];
-  for (let i = 0; i < routes.length; i++) {
-    const url = origin + routes[i];
-    const [node, actual] = await Promise.all([httpCheck(url), xsh(url)]);
-    if (node.ok !== expected[i] || actual.verdict.ok !== node.ok) throw new Error(`verdict mismatch at ${routes[i]}`);
-    if (routes[i] === '/stall' && (actual.elapsed < 14000 || actual.elapsed > 60000)) throw new Error('incorrect timeout');
-    results.push(node.ok);
-    for (const response of pending) response.destroy();
+# Route verdicts below were recorded once from observer.mjs httpCheck under
+# Node 26.13.1 at revision c7a90118. The mock server and assertions are XSH.
+const SERVER = r"""
+let log_path = fp"{args[0]}"
+let listener = net.listen("127.0.0.1", 0)?
+print $listener.port
+io.flush_stdout()?
+var held: List[TcpConnection] = []
+loop {
+  let accepted = listener.accept(timeout: 50ms)
+  match accepted {
+    Ok(connection) => {
+      let part = connection.recv(4096, timeout: 2s)
+      match part {
+        Ok(chunk) => {
+          if chunk.is_empty() {
+            let _ = connection.close()
+          } else {
+            let head = net.parse_request_head(chunk) ?? null
+            let target = if head == null { "" } else { head.target }
+            let previous = if log_path.exists()? { log_path.read_text()? } else { "" }
+            log_path.write(previous + target + "\n")
+            if target == "/close" {
+              let _ = connection.close()
+            } else if target == "/stall" {
+              held += [connection]
+            } else if target == "/body" {
+              let wire = "HTTP/1.1 200 OK\r\ncontent-length: 1000\r\nConnection: close\r\n\r\n"
+              let _ = connection.send(bytes.from_text(wire), timeout: 2s)
+              held += [connection]
+            } else {
+              let status = if target == "/redirect" { "302 Found" } else if target == "/304" { "304 Not Modified" } else if target == "/404" { "404 Not Found" } else if target == "/503" { "503 Service Unavailable" } else { target[1..] + " Synthetic" }
+              let location = if target == "/redirect" { "Location: /follow\r\n" } else { "" }
+              let wire = f"HTTP/1.1 {status}\r\n{location}Content-Length: 0\r\nConnection: close\r\n\r\n"
+              let _ = connection.send(bytes.from_text(wire), timeout: 2s)
+              let _ = connection.close()
+            }
+          }
+        },
+        Err(_) => { let _ = connection.close() },
+      }
+    },
+    Err(NetError.Timeout) => (),
+    Err(_) => { break },
   }
-  if (followed !== 0) throw new Error('redirect was followed');
-  for (const route of ['/redirect', '/stall', '/body']) if (requests.get(route) !== 2) throw new Error(`missing requests at ${route}`);
-  console.log(JSON.stringify(results));
-} finally {
-  for (const response of pending) response.destroy();
-  server.closeAllConnections();
-  await new Promise(resolve => server.close(resolve));
 }
 """
 
-test local_http_status_matches_the_node_observer { |ctx|
-  let root = test.temp_dir(ctx, name: "http-check")?
-  let _ = module.load(p"deploy/observer/http-check.xsh")?
-  (root / "http-check.xsh").write(p"deploy/observer/http-check.xsh".read_text()?)
-  (root / "child.xsh").write(CHILD)
-  let result = run.capture --text --timeout=120s node --input-type=module -e $ORACLE (root / "child.xsh")
-  assert result.status.ok, result.stderr
-  assert json.decode(result.stdout)?.require(List[Bool])? == [true, true, true, false, false, false, false, false, false, true]
+test local_http_status_matches_recorded_reference {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  let log = dir / "requests.log"
+  let script = dir / "server.xsh"
+  script.write(SERVER)
+  let runtime = process.which("xsh")?
+  let server = process.spawn_duplex(process.command_argv(runtime, [runtime, script, log]), lifetime: 60s)?
+  defer { server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let line = server.read_stdout_line(128, timeout: 10s)? else { fail "server did not start" }
+  let origin = f"http://127.0.0.1:{line as Str as Int}"
+  let routes = ["/200", "/204", "/299", "/redirect", "/304", "/404", "/503", "/close", "/stall", "/body"]
+  let expected = [true, true, true, false, false, false, false, false, false, true]
+  for index in range(routes.len()) {
+    let started = time.monotonic()?
+    let verdict = http_check.check(origin + routes[index], timeout: 15s)?
+    let elapsed = (time.monotonic()? - started) / 1000000
+    assert verdict.ok == expected[index], routes[index]
+    if routes[index] == "/stall" {
+      assert elapsed >= 14000 and elapsed <= 60000, f"stall timeout was {elapsed} ms"
+    }
+  }
+  let lines = log.read_text()?.split("\n")
+  for route in routes { assert route in lines, f"missing request for {route}" }
+  assert !("/follow" in lines)
 }
 
 test non_loopback_inputs_fail_before_connecting {

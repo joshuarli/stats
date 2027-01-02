@@ -3,8 +3,8 @@ use incident
 use outbox_state as outbox
 use scan
 
-# Expected snapshots were recorded once from observer.mjs under Node 26.13.1
-# before the Node implementation was deleted. No Node runs here.
+# Expected snapshots were recorded once from observer.mjs under Node 26.13.1 at
+# revision c7a90118. No Node runs here.
 type Snapshot = {name: Str, open: List[Str], evidence: List[Map[Any]], alerts: List[Map[Any]]}
 
 proc rows(dir: Path, name: Str) -> Result[List[Map[Any]], Error] {

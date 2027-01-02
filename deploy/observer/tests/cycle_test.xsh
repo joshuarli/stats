@@ -16,7 +16,7 @@ const FIXTURE = r"""[
 # main-loop closure is reproduced only as the reference driver, not as an oracle
 # substitute for those routines. No observer loop or network client is started.
 # Expected snapshots were recorded once from observer.mjs and cycle semantics under
-# Node 26.13.1 before the Node implementation was deleted. No Node runs here.
+# Node 26.13.1 at revision c7a90118. No Node runs here.
 
 type RunnerInput = {verified: Bool?, disconnected: List[Str]?, pending: Int?, active: Int?, capacity: Int?, reason: cycle.RunnerReason?}
 type CheckInput = {condition: Str, ok: Bool, has_result: Bool, result: Any?, runner: RunnerInput?}
@@ -40,7 +40,7 @@ proc check(condition: Str, ok: Bool) -> cycle.CapturedCheck {
   cycle.CapturedCheck(condition:, result: cycle.CheckResult(ok:, wire: {ok}))
 }
 
-test ordinary_rounds_match_recorded_node [fs, process, env, time, net, error] { |ctx|
+test ordinary_rounds_match_recorded_reference [fs, process, env, time, net, error] { |ctx|
   let _ = module.load(p"deploy/observer/evidence.xsh")?
   let _ = module.load(p"deploy/observer/incident.xsh")?
   let root = test.temp_dir(ctx, name: "cycle-parity")?

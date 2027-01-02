@@ -1,5 +1,5 @@
 # Expected rotation files were recorded once from observer.mjs appendRotating
-# under Node 26.13.1 before the Node implementation was deleted. No Node runs here.
+# under Node 26.13.1 at revision c7a90118 before the reference was deleted. No Node runs here.
 # The module is copied byte-for-byte beside this script because the observer's
 # root test discovery intentionally does not add a module search path.
 const CHILD = r"""
@@ -115,7 +115,7 @@ test durable_restart_and_umask { |ctx|
   assert (existing / "content.jsonl").read_text()? == "old\n{\"index\":5}\n"
 }
 
-test rotation_matches_recorded_node_and_checks_integrity { |ctx|
+test rotation_matches_recorded_reference_and_checks_integrity { |ctx|
   let root = test.temp_dir(ctx, name: "rotation")?
   let child = child_setup(root)?
   let actual = root / "actual"
@@ -160,13 +160,13 @@ test object_key_order_difference_is_explicit { |ctx|
   let out = run.capture --text --timeout=5s xsh $child -- $dir "unordered"
   assert out.status.ok, out.stderr
   let fixture = json.read(p"deploy/observer/tests/fixtures/evidence.json")?.require(Map[Any])?
-  let oracle_text = fixture.get("unordered_node")?.require(Str)?
+  let oracle_text = fixture.get("unordered_reference")?.require(Str)?
   let actual = (dir / "content.jsonl").read_text()?
   assert actual != oracle_text
   assert json.decode(actual)? == json.decode(oracle_text)?
 }
 
-test relative_basename_matches_node { |ctx|
+test relative_basename_matches_reference { |ctx|
   let root = test.temp_dir(ctx, name: "relative")?
   let child = child_setup(root)?
   let actual = root / "actual"

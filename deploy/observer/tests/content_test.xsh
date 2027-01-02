@@ -2,7 +2,7 @@ use content
 use targets
 
 # Expected results were recorded once from observer.mjs contentCheck under Node 26.13.1
-# before the Node implementation was deleted. No Node runs here.
+# at revision c7a90118. No Node runs here.
 type Case = {status: Int, chunks: List[List[Int]], length: Int?, etag: Str?, digest: Str?, abort: Bool}
 
 pure captured(item: Case) -> Result[content.Response, Error] {
@@ -12,7 +12,7 @@ pure captured(item: Case) -> Result[content.Response, Error] {
   Ok(content.Response(status: item.status, chunks:, content_length: item.length, response_complete: !item.abort, completion: if item.abort { .Aborted } else { .End }, error: null, etag: item.etag))
 }
 
-test captured_content_matches_recorded_node_results { |ctx|
+test captured_content_matches_recorded_reference_results { |ctx|
   let root = test.temp_dir(ctx, name: "content")?
   let empty_digest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   let abc_digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

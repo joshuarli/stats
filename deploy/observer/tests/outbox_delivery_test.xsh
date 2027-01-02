@@ -4,7 +4,7 @@ const A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 const B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 const DATE = "2024-01-01T00:00:00.123Z"
 # Expected flush result and receipt were recorded once from observer.mjs
-# Outbox under Node 26.13.1 before the Node implementation was deleted.
+# Outbox under Node 26.13.1 at revision c7a90118.
 type Pending = {id: Str, at: Str, condition: Str, transition: Str}
 type ResultSnapshot = {ok: Bool, open: List[Str], pending: List[Pending]}
 type Receipt = {id: Str, at: Str}
