@@ -64,4 +64,3 @@ test rejects_plaintext_tokens_and_leaves_installation_empty { |ctx|
   let marker_path = directory / "RESET.json"
   assert !marker_path.exists()?
 }
-

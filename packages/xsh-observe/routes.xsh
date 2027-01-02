@@ -153,7 +153,7 @@ proc read_state(request: ParsedRequest) -> Result[Str, Error] {
   if request.body.byte_len() > observe_http.MAX_OBSERVE_BODY_BYTES { return Err(bad("body too large")) }
   let decoded = json.decode(request.body)
   if decoded is Err(_) { return Err(bad("body must be valid JSON")) }
-  let body = decoded? 
+  let body = decoded?
   guard let obj = observe_model.map_of(body) else {
     if let items = observe_model.list_of(body) {
       if items.is_empty() { return Err(bad("state must be open or resolved")) }

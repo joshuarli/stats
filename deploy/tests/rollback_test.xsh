@@ -12,7 +12,7 @@ const ROLLBACK_CALL = "iac [rollback] [stats:production] [b55d8838237c] [--yes]"
 type CountRow = {n: Int}
 type DigestRow = {name: Str}
 type RollbackResult = {code: Int, stderr: Str, stdout: Str, calls: List[Str], stores: List[Path]}
-type RollbackOptions = {args: List[Str], status: Str, status_stopped: Str, status_after: Str, fail_rollback: Str, ancestor: Bool, known: Bool, hold: Bool}
+type RollbackOptions = {args: List[Str], status: Str, status_stopped: Str, status_after: Str, fail_rollback: Str, ancestor: Bool, known: Bool, hold: Bool, drop_script: Bool}
 type Fixture = {data: Path, stores: List[Path]}
 type CaseRow = {name: Str, options: RollbackOptions, message: Str, code: Int}
 
@@ -82,6 +82,7 @@ proc rollback_run(ctx, options: RollbackOptions) -> RollbackResult {
     path.mkdir()?
   }
   for name in ["deploy.xsh", "guest-ssh.xsh", "drop-frame-digests.xsh"] {
+    continue when name == "drop-frame-digests.xsh" and !options.drop_script
     h.copy_file(p"deploy/native" / name, tree / "deploy/native" / name)
   }
   log.write("")?
@@ -156,6 +157,7 @@ proc make_options(args: List[Str], status_text: Str) -> RollbackOptions {
     ancestor: false,
     known: true,
     hold: false,
+    drop_script: true,
   )
 }
 
@@ -275,6 +277,18 @@ test refused_preconditions_change_nothing { |ctx|
     for store in outcome.stores {
       assert digest_objects(store) == DIGEST_OBJECTS
     }
+  }
+}
+
+test unreadable_drop_script_stops_nothing { |ctx|
+  var options = defaults(["--rollback"])
+  options.drop_script = false
+  let outcome = rollback_run(ctx, options)
+  assert outcome.code == 1
+  assert "cannot read drop-frame-digests.xsh" in outcome.stderr
+  assert [call for call in outcome.calls if "guest" in call or "[rollback]" in call].is_empty()
+  for store in outcome.stores {
+    assert digest_objects(store) == DIGEST_OBJECTS
   }
 }
 

@@ -211,6 +211,13 @@ cd (root) {
     if keeps_digests {
       print f"rollback: {target} keeps frame digests; the stores are not changed"
     } else {
+      let drop_script = match (Path("deploy/native/drop-frame-digests.xsh")).read_bytes() {
+        Ok(data) => data
+        Err(error) => {
+          eprint f"rollback: cannot read drop-frame-digests.xsh: {error.message}; nothing was changed."
+          exit 1
+        }
+      }
       print f"rollback: {target} predates frame digests; stopping stats-node.main and dropping them from every observation store"
       if !guest("rc-service stats-node.main stop", b"") {
         eprint "rollback: ERROR: stats-node.main did not stop; nothing was dropped and iac rollback did not run."
@@ -219,13 +226,6 @@ cd (root) {
       stopped = true
       let guest_data_raw = env.get_or("STATS_GUEST_DATA_DIR", "")?
       let guest_data_dir = if guest_data_raw == "" { "/var/lib/stats-node/main" } else { guest_data_raw }
-      let drop_script = match (Path("deploy/native/drop-frame-digests.xsh")).read_bytes() {
-        Ok(data) => data
-        Err(error) => {
-          eprint f"drop-frame-digests: {error.message}"
-          b""
-        }
-      }
       let drop_command = f"doas -u stats-node env STATS_DATA_DIR={guest_data_dir} xsh /dev/stdin"
       if !guest(drop_command, drop_script) {
         restart_receiver(iac, "the digests were not dropped, so iac rollback did not run", false)
