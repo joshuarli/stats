@@ -1,0 +1,45 @@
+usage: statsctl service check --service NAME
+
+check a service's health, latest marker, and whether an incident is happening now
+
+Reads the service, its latest recorded health probe, its deployment history, and the probe's state changes of the last 7 days (time, status, HTTP status, reason).
+Also says whether an incident is happening now. incident.state is incident when an operation's failure share is far above its baseline and has stayed there for at least 3 minutes, with the onset, duration, current share, baseline, threshold and sample sizes; cancelling when cancellations jumped above their baseline without an incident; silent when a producer stopped sending interval frames without a final one and nothing replaced it; insufficient-coverage when fewer producers report than the service expects and none is known to have gone silent, so ok cannot be claimed; unknown when coverage cannot tell; stopped after a clean shutdown; idle when producers send only heartbeats; ok otherwise. A service with expected producer instances configured does not read silent while at least that many lifetimes report. incident.coverage gives the expected, reported and missing producers and the window, whatever the state.
+Exit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending, a producer is silent, producer coverage is insufficient, or the incident state is unknown because an operation is failing at 50% or more with no baseline (unproven), and 0 otherwise. A finite service is one registered as ending by design: it never reads as silent, a missing health URL or marker is not pending, and completeness says that Stats alone cannot judge whether its runs finished. Exit 0 does not mean the incident state is known: read incident.state and the printed coverage note.
+
+access: read-only
+
+options:
+  --service NAME  service name from `statsctl services` (required)
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl service check --service stats-node
+  statsctl service check --service stats-node --json
+
+limitations:
+  The health result is the latest probe recorded by the server.
+  A failure before the producer, such as at the edge, never reaches Stats and is not detected.
+  The failure share divides non-cancelled failures by completed events (events minus cancelled); the cancelled share divides cancelled by all events. Rollups carry an exact cancelled count, so they separate cancellations the same way; rollup rows without one count every non-ok event as a failure.
+  Only a producer that sends interval frames can read as silent, after 7 minutes without one; a killed instance that cannot be told from a replacement reads as silent unless the service's expected producer instances are configured and at least that many report.
+  Probe history starts when the server first records a probe after it gained this table, keeps at most 200 changes per service for 7 days, and keeps each service's newest row however old; a changed health URL clears it.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident
+  8  observe rollouts found settled rollouts with changes to look at

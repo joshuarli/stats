@@ -1,0 +1,6 @@
+usage: statsctl observe <subcommand> [options]
+
+subcommands:
+  observe application  total a service's application telemetry by operation, host, release, backend or outcome
+
+Run `statsctl help observe <subcommand>` for options.

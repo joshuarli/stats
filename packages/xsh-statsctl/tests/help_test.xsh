@@ -1,267 +1,158 @@
-test command_help_matches_node_with_loopback_qualification {
-  for name in ["hosts", "services"] {
-    for arguments in [["help", name], [name, "--help", "--origin", "http://127.0.0.1:1"], [name, "--json", "--help"]] {
-      let actual = run.capture --text xsh statsctl.xsh -- @arguments
-      let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
-      assert actual.status.exit_code()? == reference.status.exit_code()?
-      assert actual.status.ok and actual.stderr == reference.stderr
-      let section = reference.stdout.split("\nglobal options:\n")[0]
-      let expected = section
-      assert actual.stdout.split("\nglobal options:\n")[0] == expected
-      if name == "hosts" {
-        let limits = reference.stdout.split("\nlimitations:\n")[1].split("\n\ncredentials:\n")[0]
-        assert actual.stdout.split("\nlimitations:\n")[1].trim_end() == limits
-      }
-      assert "--origin URL  authenticated loopback proxy with an explicit port (required)" in actual.stdout
-      assert "STATS_URL" not in actual.stdout
-      assert "tailcf741.ts.net" not in actual.stdout
+##! Help output, offline behaviour and reference registry coverage.
+use commands
+
+type CliResult = {stdout: Str, stderr: Str, code: Int}
+
+proc invoke(arguments: List[Str]) -> Result[CliResult, Error] {
+  let result = process.capture(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @arguments]))?
+  Ok(CliResult(stdout: result.stdout as Str, stderr: result.stderr as Str, code: result.status.exit_code()?))
+}
+
+proc golden(name: Str) -> Result[Str, Error] {
+  fp"tests/goldens/{name}".read_text()
+}
+
+test top_and_workflow_help_match_recorded_goldens {
+  let top = golden("top_help.txt")?
+  let workflow = golden("workflow.txt")?
+  for arguments in [["--help"], ["-h"], ["help"]] {
+    let invoked = invoke(arguments)?
+    assert invoked.code == 0 and invoked.stderr == ""
+    assert invoked.stdout == top
+  }
+  let invoked = invoke(["help", "workflow"])?
+  assert invoked.code == 0 and invoked.stderr == ""
+  assert invoked.stdout == workflow
+  for needle in ["services usage", "service check --service", "deploy mark --service", "service deployments --service", "verify --service", "--policy", "check hosts --hosts", "insufficient-data", "insufficient-coverage", "confounded", "inconclusive"] {
+    assert needle in invoked.stdout
+  }
+  assert !rx"coming soon|not yet|TODO".matches(invoked.stdout)
+}
+
+test every_command_help_matches_recorded_golden {
+  for spec in commands.all() {
+    let slug = spec.name.replace(" ", with: "_")
+    let expected = golden(f"help/{slug}.txt")?
+    let words = spec.name.split(" ")
+    let invoked = invoke(["help", @words])?
+    assert invoked.code == 0 and invoked.stderr == ""
+    assert invoked.stdout == expected
+    let flag_run = invoke([@words, "--help"])?
+    assert flag_run.code == 0 and flag_run.stderr == ""
+    assert flag_run.stdout == expected
+  }
+  for group in ["observe", "backup"] {
+    let expected = golden(f"group_{group}.txt")?
+    for arguments in [["help", group], [group, "--help"]] {
+      let invoked = invoke(arguments)?
+      assert invoked.code == 0 and invoked.stderr == ""
+      assert invoked.stdout == expected
     }
   }
 }
 
-test check_hosts_help_and_options_use_the_shared_dispatcher {
-  for arguments in [["help", "check", "hosts"], ["check", "hosts", "--help"]] {
-    let actual = run.capture --text xsh statsctl.xsh -- @arguments
-    let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
-    let expected = reference.stdout.split("\nglobal options:\n")[0]
-    assert actual.status.ok and actual.stderr == ""
-    assert actual.stdout.split("\nglobal options:\n")[0] == expected
-    assert "Ctrl-C or SIGTERM cancels pending requests and retries" in actual.stdout
-    assert "130 for Ctrl-C, 143 for SIGTERM" in actual.stdout
-    assert "A second signal forces termination" in actual.stdout
+test help_paths_work_offline_without_a_socket {
+  let listener = net.listen("127.0.0.1", 0)?
+  var paths: List[List[Str]] = [["--help"], ["-h"], ["help"], ["help", "workflow"], ["observe", "--help"], ["help", "observe"]]
+  for spec in commands.all() {
+    let words = spec.name.split(" ")
+    paths += [[@words, "--help"]]
+    paths += [["help", @words]]
   }
-  let invalid = run.capture --text xsh statsctl.xsh -- check hosts --origin http://127.0.0.1:1 --hosts a --hosts b --json
-  assert invalid.status.exit_code()? == 2
-  assert "cannot be repeated" in invalid.stderr
+  for path in paths {
+    let invoked = invoke(path)?
+    assert invoked.code == 0 and invoked.stdout.byte_len() > 100 and invoked.stderr == ""
+  }
+  assert listener.accept(timeout: 20ms) is Err(.Timeout)
 }
 
-test help_does_not_contact_the_proxy {
+test help_states_what_an_agent_needs {
+  let top = (invoke(["--help"])?).stdout
+  for spec in commands.all() { assert spec.name in top }
+  for needle in ["sends no credential", "half-open", "UTC", "NO_COLOR", "exit codes", "[mutation]"] { assert needle in top }
+  let mark = (invoke(["deploy", "mark", "--help"])?).stdout
+  assert "access: MUTATION" in mark
+  let verify = (invoke(["verify", "--help"])?).stdout
+  assert "--window SPAN" in verify and "access: read-only" in verify
+}
+
+test usage_errors_match_the_reference_contract {
+  for item in [
+    {arguments: ["services", "--bogus"], message: "Unknown option '--bogus'"},
+    {arguments: ["services", "extra"], message: "Unexpected argument 'extra'"},
+    {arguments: ["nosuch"], message: "unknown command nosuch"},
+    {arguments: ["observe"], message: "observe needs a subcommand"},
+    {arguments: ["--json"], message: "the command must come first, before --json"},
+    {arguments: ["service", "inspect"], message: "missing required option --service"},
+    {arguments: ["service", "inspect", "--service", "Bad Name"], message: "--service must be a service name such as stats-node"},
+    {arguments: ["verify", "--service", "web"], message: "missing required option --deployment"},
+    {arguments: ["check", "hosts"], message: "missing required option --hosts"},
+    {arguments: ["services", "--origin", "http://example.com"], message: "origin must be https, or http on loopback or the tailnet"},
+    {arguments: ["services", "--origin", "not a url"], message: "origin is not a URL: not a url"},
+    {arguments: ["help", "unknown"], message: "no help topic unknown"},
+    {arguments: ["help", "hosts", "extra"], message: "no help topic hosts extra"},
+    {arguments: ["hosts", "--retired", "--window", "1h"], message: "--window and --retired cannot be used together"},
+    {arguments: ["observe", "application", "--service", "web", "--from", "1"], message: "--from and --to must be given together"},
+  ] {
+    let arguments = item.arguments
+    let invoked = invoke(arguments)?
+    let joined = arguments.join(" ")
+    assert invoked.code == 2, joined
+    assert item.message in invoked.stderr, f"{joined}: {invoked.stderr}"
+  }
+  let machine = invoke(["services", "--bogus", "--json"])?
+  assert machine.code == 2
+  let envelope = json.decode(machine.stdout)?.require(Map[Any])?
+  assert envelope.get("schema")?.require(Str)? == "statsctl/1"
+  assert envelope.get("command")?.require(Str)? == "services"
+  assert envelope.get("origin")?.require(Str)? == "https://stats.17166969.xyz"
+  let failure = envelope.get("error")?.require(Map[Any])?
+  assert failure.get("code")?.require(Str)? == "usage"
+  assert "bogus" in (failure.get("message")?.require(Str)? ?? "")
+}
+
+test repeated_options_reject_before_connecting {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
-  for name in ["hosts", "services"] {
-    let result = run.capture --text xsh statsctl.xsh -- $name --help --origin $origin
-    assert result.status.ok and result.stderr == ""
+  for arguments in [
+    ["services", "--origin", origin, "--origin", origin],
+    ["hosts", "--help", "-h", "--origin", origin],
+    ["services", "--json", "--json", "--origin", origin],
+  ] {
+    let invoked = invoke(arguments)?
+    assert invoked.code == 2
+    assert "repeat" in invoked.stderr
     assert listener.accept(timeout: 20ms) is Err(.Timeout)
   }
 }
 
-test unknown_help_topics_and_options_match_node {
-  for arguments in [["help", "unknown"], ["help", "hosts", "extra"], ["services", "--help", "--bad"], ["services", "--help", "--bad=value"], ["hosts", "--help", "--retired=x"], ["hosts", "--help", "--name"], ["hosts", "--window", "--retired", "--help"], ["services", "--help", "x"]] {
-    let actual = run.capture --text xsh statsctl.xsh -- @arguments
-    let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
-    assert actual.status.exit_code()? == 2
-    assert reference.status.exit_code()? == 2
-    assert actual.stdout == reference.stdout
-    assert actual.stderr == reference.stderr
-  }
-}
-
-test global_help_lists_only_supported_commands {
-  for arguments in [["help"], ["--help"]] {
-    let output = run.capture --text xsh statsctl.xsh -- @arguments
-    assert output.status.ok and output.stderr == ""
-    for name in ["hosts", "services"] { assert name in output.stdout }
-    assert "authenticated loopback proxy" in output.stdout
-    assert "backup export" not in output.stdout
-    assert "deploy mark" not in output.stdout
-  }
-}
-
-test help_json_errors_keep_node_error_fields {
-  for arguments in [["help", "hosts", "--json"], ["services", "--help", "--bad", "--json"]] {
-    let actual = run.capture --text xsh statsctl.xsh -- @arguments
-    let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
-    assert actual.status.exit_code()? == 2 and reference.status.exit_code()? == 2
-    assert actual.stderr == reference.stderr
-    let got = json.decode(actual.stdout)?.require(Map[Any])?
-    let expected = json.decode(reference.stdout)?.require(Map[Any])?
-    assert json.encode(got.get("error")?)? == json.encode(expected.get("error")?)?
-    assert got.get("command")?.require(Str)? == expected.get("command")?.require(Str)?
-    assert got.get("origin")?.require(Any)? == null
-  }
-}
-
-test global_help_documents_each_command_options_examples_and_legacy {
-  for arguments in [[], ["-h"], ["--help"], ["--help", "--json"], ["--json", "-h"]] {
-    let output = run.capture --text xsh statsctl.xsh -- @arguments
-    assert output.status.ok and output.stderr == ""
-    for text in ["usage: statsctl hosts", "usage: statsctl services", "--name NAME", "--window SPAN", "--retired", "--limit N", "--before CURSOR", "statsctl hosts --origin", "statsctl services --origin", "PORT HOST_ID"] { assert text in output.stdout }
-    assert output.stdout.split("global options:").len() == 2
-    assert output.stdout.split("global options:")[0].split("usage: statsctl hosts").len() == 1
-    assert "Maintained by Joshua Li: https://github.com/joshuarli/stats" in output.stdout
-    assert "https://github.com/joshuarli/stats/issues" in output.stdout
-  }
-}
-
-test option_names_are_unique_in_each_command {
-  for name in ["hosts", "services"] {
-    let output = run.text xsh statsctl.xsh -- $name --help
-    let blocks = output.split("\n\n")
-    var seen = []
-    for block in blocks {
-      if block.starts_with("options:\n") or block.starts_with("global options:\n") {
-        for line in block.split("\n")[1..] {
-          let parts = line.fields()
-          continue when parts.is_empty()
-          let flag = parts[0]
-          assert flag not in seen
-          seen += [flag]
+test every_reference_registry_command_is_dispatched {
+  let directory = p"../../cloudflare/src/cli/commands"
+  var names: List[Str] = []
+  let entries = fs.children(directory)? |> collect()
+  for entry in entries {
+    if !entry.name.ends_with(".ts") or entry.name == "index.ts" { continue }
+    let content = entry.path.read_text()?
+    var pending = false
+    for line in content.split("\n") {
+      if "defineCommand" in line and !line.trim().starts_with("import") { pending = true; continue }
+      if pending {
+        let marker = "name: \""
+        if let at = line.find(marker) {
+          let rest = line[at + marker.byte_len()..]
+          if let end = rest.find("\"") { names += [rest[..end]]; pending = false }
         }
       }
     }
   }
-}
-
-test duplicate_options_reject_before_connect_even_with_help {
-  let listener = net.listen("127.0.0.1", 0)?
-  let origin = f"http://127.0.0.1:{listener.port}"
-  for arguments in [["services", "--origin", origin, "--origin", origin], ["services", "--origin", origin, "--origin=http://127.0.0.1:1"], ["services", "--json", "--json", "--origin", origin], ["hosts", "--help", "-h", "--origin", origin], ["hosts", "--help", "--origin", origin, "--origin", origin], ["hosts", "--name", "a", "--name=b", "--origin", origin], ["--help", "--json", "--json"], ["-h", "--origin", origin, "--origin", origin]] {
-    let output = run.capture --text xsh statsctl.xsh -- @arguments
-    assert output.status.exit_code()? == 2
-    assert "repeat" in output.stderr
-    assert listener.accept(timeout: 20ms) is Err(.Timeout)
-    if "--json" in arguments {
-      let envelope = json.decode(output.stdout)?.require(Map[Any])?
-      assert envelope.get("error")?.require(Map[Any])?.get("code")?.require(Str)? == "usage"
-    }
-  }
-}
-
-test command_help_aliases_work_without_network {
-  let listener = net.listen("127.0.0.1", 0)?
-  let origin = f"http://127.0.0.1:{listener.port}"
-  for name in ["hosts", "services"] {
-    let short = run.capture --text xsh statsctl.xsh -- $name -h --origin $origin
-    let long = run.capture --text xsh statsctl.xsh -- $name --help --origin $origin
-    assert short.status.ok and short.stdout == long.stdout
-    assert listener.accept(timeout: 20ms) is Err(.Timeout)
-    assert "examples:" in short.stdout
-  }
-}
-
-test invalid_origin_keeps_a_machine_usage_envelope {
-  for arguments in [["services", "--json"], ["services", "--origin", "https://example.invalid", "--json"]] {
-    let output = run.capture --text xsh statsctl.xsh -- @arguments
-    assert output.status.exit_code()? == 2
-    let envelope = json.decode(output.stdout)?.require(Map[Any])?
-    assert envelope.get("command")?.require(Str)? == "services"
-    assert envelope.get("error")?.require(Map[Any])?.get("code")?.require(Str)? == "usage"
-    assert envelope.get("origin")?.require(Any)? == null
-  }
-}
-
-test documented_examples_parse_and_reach_their_endpoint {
-  let listener = net.listen("127.0.0.1", 0)?
-  let origin = f"http://127.0.0.1:{listener.port}"
-  for item in [{name: "hosts", path: "/api/v1/hosts", body: """{"hosts":[],"retiredHosts":0}"""},
-               {name: "services", path: "/api/v1/services", body: """{"services":[]}"""}] {
-    let name = item.name
-    let help_text = run.text xsh statsctl.xsh -- $name --help
-    let examples = [line.trim() for line in help_text.split("\n") if line.starts_with("  statsctl ")]
-    assert examples.len() == 1
-    let words = examples[0].fields()
-    assert words[0] == "statsctl"
-    let arguments = [if word == "http://127.0.0.1:8787" { origin } else { word } for word in words[1..]]
-    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @arguments]), lifetime: 10s)?
-    let connection = listener.accept(timeout: 5s)?
-    var request = b""
-    var head = net.parse_request_head(request)?
-    while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
-    assert head != null and head.target == item.path
-    let body = item.body
-    let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-    connection.send(bytes.from_text(response), timeout: 5s)
-    connection.close()
-    while let _ = child.read_stdout(65536, timeout: 5s)? {}
-    while let _ = child.read_stderr(65536, timeout: 5s)? {}
-    assert (wait child?).ok
-  }
-}
-
-test equals_option_forms_match_node {
-  let listener = net.listen("127.0.0.1", 0)?
-  let origin = f"http://127.0.0.1:{listener.port}"
-  let flag = f"--origin={origin}"
-  for item in [
-    {arguments: ["hosts", flag, "--name=a=b", "--json"], path: "/api/v1/hosts", body: """{"hosts":[],"retiredHosts":0}"""},
-    {arguments: ["hosts", flag, "--retired", "--limit=1", "--before=a=b", "--json"], path: "/api/v1/hosts/retired?limit=1&before=a%3Db", body: """{"hosts":[],"next":null}"""},
-    {arguments: ["services", flag, "--json"], path: "/api/v1/services", body: """{"services":[]}"""},
-    {arguments: ["services", flag, "--json", "--"], path: "/api/v1/services", body: """{"services":[]}"""},
-  ] {
-    let options = item.arguments
-    let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options])]
-    let outputs = collect {
-      for command in commands {
-        let child = process.spawn_duplex(command, lifetime: 10s)?
-        let connection = listener.accept(timeout: 5s)?
-        var request = b""
-        var head = net.parse_request_head(request)?
-        while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
-        assert head != null and head.target == item.path
-        let body = item.body
-        let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-        connection.send(bytes.from_text(response), timeout: 5s)
-        connection.close()
-        var output = b""
-        while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
-        while let _ = child.read_stderr(65536, timeout: 5s)? {}
-        assert (wait child?).ok
-        yield json.encode(json.decode(output as Str)?.require(Map[Any])?.set("generatedAtMs", 0))?
-      }
-    }
-    assert outputs[0] == outputs[1]
-  }
-}
-
-test end_of_options_preserves_positional_errors {
-  for arguments in [["services", "--", "--help"], ["services", "--origin", "http://127.0.0.1:1", "--", "--json"]] {
-    let actual = run.capture --text xsh statsctl.xsh -- @arguments
-    let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
-    assert actual.status.exit_code()? == 2 and reference.status.exit_code()? == 2
-    assert actual.stderr == reference.stderr
-    if "--json" in arguments {
-      let got = json.decode(actual.stdout)?.require(Map[Any])?.set("generatedAtMs", 0)
-      let expected = json.decode(reference.stdout)?.require(Map[Any])?.set("generatedAtMs", 0)
-      assert json.encode(got)? == json.encode(expected)?
-    } else { assert actual.stdout == reference.stdout }
-  }
-}
-
-test documented_legacy_example_reaches_latest_endpoint {
-  let listener = net.listen("127.0.0.1", 0)?
-  let text = run.text xsh statsctl.xsh -- --help
-  let examples = [line for line in text.split("\n") if line.starts_with("example: statsctl ")]
-  assert examples.len() == 1
-  let words = examples[0].fields()
-  assert words.len() == 4 and words[0] == "example:" and words[1] == "statsctl"
-  let port = f"{listener.port}"
-  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", port, words[3]]), lifetime: 10s)?
-  let connection = listener.accept(timeout: 5s)?
-  var request = b""
-  var head = net.parse_request_head(request)?
-  while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
-  assert head != null and head.target == f"/api/v1/hosts/{words[3]}/latest"
-  let body = """{"sample":{"atMs":"1","seq":"1","cpu":{"user":"1","system":"1","idle":"1","total":"3"}}}"""
-  let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-  connection.send(bytes.from_text(response), timeout: 5s)
-  connection.close()
-  while let _ = child.read_stdout(65536, timeout: 5s)? {}
-  while let _ = child.read_stderr(65536, timeout: 5s)? {}
-  assert (wait child?).ok
-}
-
-test unknown_commands_match_node_and_invalid_legacy_is_usage {
-  for arguments in [["unknown", "--json"], ["--wat", "--json"]] {
-    let actual = run.capture --text xsh statsctl.xsh -- @arguments
-    let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
-    assert actual.status.exit_code()? == 2 and reference.status.exit_code()? == 2
-    assert actual.stderr == reference.stderr
-    let got = json.decode(actual.stdout)?.require(Map[Any])?.set("generatedAtMs", 0)
-    let expected = json.decode(reference.stdout)?.require(Map[Any])?.set("generatedAtMs", 0)
-    assert json.encode(got)? == json.encode(expected)?
-  }
-  for arguments in [["999999999999999999999999", "h_0123456789abcdef0123456789abcdef"], ["1", "bad-host"]] {
-    let actual = run.capture --text xsh statsctl.xsh -- @arguments
-    assert actual.status.exit_code()? == 2 and "expected PORT and HOST_ID" in actual.stderr
+  assert names.len() == 23, f"{names.len()}"
+  let top = (invoke(["--help"])?).stdout
+  let app_source = p"app.xsh".read_text()?
+  for name in names {
+    assert name in top, name
+    let help_run = invoke(["help", @name.split(" ")])?
+    assert help_run.code == 0, name
+    let needle = "if name == \"" + name + "\""
+    assert needle in app_source, f"{name} is not dispatched"
   }
 }

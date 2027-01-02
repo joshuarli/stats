@@ -1,0 +1,400 @@
+[
+  {
+    "name": "service_create",
+    "args": [
+      "service",
+      "create",
+      "--name",
+      "web",
+      "--host",
+      "h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "--health-url",
+      "https://web.example/health",
+      "--unit",
+      "web.service",
+      "--credential-file",
+      "CREDENTIAL_FILE",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "POST /api/v1/admin/services": {
+        "status": 201,
+        "body": "{\"name\":\"web\",\"hostIds\":[\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"createdAtMs\":1700000000000,\"deployToken\":\"__DEPLOY_TOKEN__\",\"ingestToken\":\"__INGEST_TOKEN__\"}"
+      }
+    },
+    "count": 1,
+    "wants_credential": true,
+    "golden": {
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service create\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"web\",\"hostIds\":[\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"createdAtMs\":1700000000000,\"credentialFile\":\"CREDENTIAL_FILE\"}}",
+      "stderr": ""
+    }
+  },
+  {
+    "name": "deploy_mark",
+    "args": [
+      "deploy",
+      "mark",
+      "--service",
+      "web",
+      "--version",
+      "9df651c",
+      "--token-file",
+      "CREDENTIAL_FILE",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "POST /ingest/services/web/deployments": {
+        "status": 201,
+        "body": "{\"service\":\"web\",\"markerId\":\"v-9df651c\",\"hostIds\":[\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"deployment\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"atMs\":1700000100000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"9df651c\",\"percentage\":100}],\"deferred\":false}}"
+      }
+    },
+    "count": 1,
+    "wants_credential": true,
+    "golden": {
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"deploy mark\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[\"11111111-1111-4111-8111-111111111111\"],\"versionIds\":[\"9df651c\"]},\"payload\":{\"created\":true,\"marker\":{\"service\":\"web\",\"markerId\":\"v-9df651c\",\"hostIds\":[\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"deployment\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"atMs\":1700000100000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"9df651c\",\"percentage\":100}],\"deferred\":false}}}}",
+      "stderr": ""
+    }
+  },
+  {
+    "name": "deploy_mark_conflict",
+    "args": [
+      "deploy",
+      "mark",
+      "--service",
+      "web",
+      "--version",
+      "9df651c",
+      "--token-file",
+      "CREDENTIAL_FILE",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "POST /ingest/services/web/deployments": {
+        "status": 409,
+        "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"different\"}}"
+      }
+    },
+    "count": 1,
+    "wants_credential": true,
+    "golden": {
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"deploy mark\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"marker_conflict\",\"message\":\"/ingest/services/web/deployments answered 409: conflict: different; this marker id was recorded with a different version, message, host set, or at-ms; use a new --marker-id\"}}",
+      "stderr": "statsctl: /ingest/services/web/deployments answered 409: conflict: different; this marker id was recorded with a different version, message, host set, or at-ms; use a new --marker-id\n"
+    }
+  },
+  {
+    "name": "service_inspect",
+    "args": [
+      "service",
+      "inspect",
+      "--service",
+      "web",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "GET /api/v1/services/web": {
+        "status": 200,
+        "body": "{\"name\":\"web\",\"hostIds\":[\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"createdAtMs\":1700000000000}"
+      },
+      "GET /api/v1/services/web/deployments": {
+        "status": 200,
+        "body": "{\"projectId\":\"web\",\"worker\":\"web\",\"enabled\":true,\"sync\":null,\"versions\":[],\"deployments\":[{\"id\":\"11111111-1111-4111-8111-111111111111\",\"atMs\":1700000100000,\"source\":\"marker\",\"message\":\"release\",\"versions\":[{\"id\":\"1.2.3\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"11111111-1111-4111-8111-111111111111\",\"markerId\":\"v-1.2.3\",\"hostIds\":[\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}]}"
+      },
+      "GET /api/observe/web/external/producers": {
+        "status": 200,
+        "body": "{\"producers\":[{\"name\":\"@stats/producer\",\"version\":\"0.4.0\",\"lastSeenAtMs\":1700000200000},{\"name\":\"@stats/producer\",\"version\":\"0.3.0\",\"lastSeenAtMs\":1700000050000}]}"
+      },
+      "GET /api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/latest": {
+        "status": 200,
+        "body": "{\"receivedAtMs\":9007199254740991,\"sample\":{\"services\":[{\"name\":\"web\"}]}}"
+      },
+      "GET /api/v1/hosts/h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/services": {
+        "status": 200,
+        "body": "{\"hostId\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"fromMs\":1,\"toMs\":2,\"stepMs\":60000,\"resolution\":\"1h\",\"services\":[{\"name\":\"web\",\"points\":[]}]}"
+      }
+    },
+    "count": 5,
+    "wants_credential": false,
+    "golden": {
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service inspect\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"service\":{\"name\":\"web\",\"hostIds\":[\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"healthUrl\":\"https://web.example/health\",\"unit\":\"web.service\",\"createdAtMs\":1700000000000},\"latest\":{\"markerId\":\"v-1.2.3\",\"deploymentId\":\"11111111-1111-4111-8111-111111111111\",\"version\":\"1.2.3\",\"atMs\":1700000100000,\"message\":\"release\",\"hostIds\":[\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},\"markers\":1,\"cgroup\":[{\"hostId\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"reported\",\"detail\":\"cgroup usage reported in this window\"}],\"producer\":{\"state\":\"reported\",\"name\":\"@stats/producer\",\"version\":\"0.4.0\",\"lastSeenAtMs\":1700000200000,\"versions\":[{\"name\":\"@stats/producer\",\"version\":\"0.4.0\",\"lastSeenAtMs\":1700000200000},{\"name\":\"@stats/producer\",\"version\":\"0.3.0\",\"lastSeenAtMs\":1700000050000}],\"detail\":\"the newest producer package seen in a batch\"}}}",
+      "stderr": ""
+    }
+  },
+  {
+    "name": "service_token_revoke",
+    "args": [
+      "service",
+      "token",
+      "revoke",
+      "--service",
+      "web",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "DELETE /api/v1/admin/services/web": {
+        "status": 204,
+        "body": ""
+      }
+    },
+    "count": 1,
+    "wants_credential": false,
+    "golden": {
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service token revoke\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"web\",\"credentialFile\":null}}",
+      "stderr": ""
+    }
+  },
+  {
+    "name": "observe_application_json",
+    "args": [
+      "observe",
+      "application",
+      "--service",
+      "tansu",
+      "--window",
+      "6h",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "GET /api/observe/tansu/external/operations": {
+        "status": 200,
+        "body": "{\"fromMs\":1000,\"toMs\":2000,\"operations\":[{\"operation\":\"note.save\",\"events\":40,\"failed\":2,\"durationMsSum\":800,\"durationMsMax\":90,\"firstAtMs\":1100,\"lastAtMs\":1900}]}"
+      },
+      "GET /api/observe/tansu/external/telemetry/summary": {
+        "status": 200,
+        "body": "{\"fromMs\":1000,\"toMs\":2000,\"stepMs\":60000,\"buckets\":[]}"
+      }
+    },
+    "count": 2,
+    "wants_credential": false,
+    "golden": {
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"observe application\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":\"tansu\",\"windows\":[{\"fromMs\":1000,\"toMs\":2000}],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"span\":\"6h\",\"fromMs\":1000,\"toMs\":2000,\"source\":\"application\",\"buckets\":{\"fromMs\":1000,\"toMs\":2000,\"stepMs\":60000,\"items\":[]},\"operations\":[{\"operation\":\"note.save\",\"events\":40,\"failed\":2,\"durationMsSum\":800,\"durationMsMax\":90,\"firstAtMs\":1100,\"lastAtMs\":1900}]}}",
+      "stderr": ""
+    }
+  },
+  {
+    "name": "observe_application_text",
+    "args": [
+      "observe",
+      "application",
+      "--service",
+      "tansu",
+      "--window",
+      "6h",
+      "--origin",
+      "ORIGIN"
+    ],
+    "routes": {
+      "GET /api/observe/tansu/external/operations": {
+        "status": 200,
+        "body": "{\"fromMs\":1000,\"toMs\":2000,\"operations\":[{\"operation\":\"note.save\",\"events\":40,\"failed\":2,\"durationMsSum\":800,\"durationMsMax\":90,\"firstAtMs\":1100,\"lastAtMs\":1900}]}"
+      },
+      "GET /api/observe/tansu/external/telemetry/summary": {
+        "status": 200,
+        "body": "{\"fromMs\":1000,\"toMs\":2000,\"stepMs\":60000,\"buckets\":[]}"
+      }
+    },
+    "count": 2,
+    "wants_credential": false,
+    "golden": {
+      "code": 0,
+      "stdout": "observe application, last 6h: [1970-01-01T00:00:01.000Z, 1970-01-01T00:00:02.000Z)\noperation  events  failed  failed %  mean   max    last\nnote.save  40      2       5.0%      20 ms  90 ms  1970-01-01T00:00:01.900Z\nbuckets of 1 min: 0 with events, 0 with failures\n",
+      "stderr": ""
+    }
+  },
+  {
+    "name": "observe_application_host",
+    "args": [
+      "observe",
+      "application",
+      "--service",
+      "boxes",
+      "--by",
+      "host",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "GET /api/v1/services/boxes": {
+        "status": 200,
+        "body": "{\"name\":\"boxes\",\"hostIds\":[\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1,\"lifecycle\":\"finite\"}"
+      },
+      "GET /api/v1/hosts": {
+        "status": 200,
+        "body": "{\"hosts\":[{\"hostId\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"box\",\"createdAtMs\":1,\"revoked\":false,\"online\":true,\"lastReceivedAtMs\":1}]}"
+      },
+      "GET /api/observe/boxes/external/workloads": {
+        "status": 200,
+        "body": "{\"provenance\":\"application\",\"fromMs\":500,\"toMs\":1000,\"requestedFromMs\":0,\"by\":\"host\",\"sampled\":false,\"totals\":{\"events\":3,\"ok\":3,\"outcomes\":[{\"outcome\":\"ok\",\"events\":3}],\"moreOutcomes\":false,\"durations\":{\"known\":3,\"unknown\":0,\"medianMs\":1,\"p95Ms\":2,\"maxMs\":2},\"firstAtMs\":1,\"lastAtMs\":2,\"lastReceivedAtMs\":3},\"groups\":[{\"key\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"events\":3,\"ok\":3,\"outcomes\":[{\"outcome\":\"ok\",\"events\":3}],\"moreOutcomes\":false,\"durations\":{\"known\":3,\"unknown\":0,\"medianMs\":1,\"p95Ms\":2,\"maxMs\":2},\"firstAtMs\":1,\"lastAtMs\":2,\"lastReceivedAtMs\":3}],\"groupCount\":3,\"releases\":[],\"releaseCount\":0}"
+      }
+    },
+    "count": 3,
+    "wants_credential": false,
+    "golden": {
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"observe application\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":\"boxes\",\"windows\":[{\"fromMs\":500,\"toMs\":1000}],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":{\"events\":\"narrowed\",\"delivery\":\"not proven\"},\"units\":{\"events\":\"finished operations that Stats received\",\"*Ms\":\"milliseconds\",\"okShare\":\"ok events divided by received events\"},\"priced\":[],\"excluded\":[],\"warnings\":[{\"code\":\"window_narrowed\",\"message\":\"events before 1970-01-01T00:00:00.500Z are no longer complete, so the counts start there and not at 1970-01-01T00:00:00.000Z\"},{\"code\":\"groups_truncated\",\"message\":\"1 of 3 groups are listed; totals cover all of them\"}],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"span\":\"24h\",\"source\":\"application\",\"population\":\"only finished operations that Stats received, by the time each reports; undelivered work is not included, so more may have run\",\"undelivered\":null,\"lifecycle\":\"finite\",\"filter\":{},\"provenance\":\"application\",\"by\":\"host\",\"fromMs\":500,\"toMs\":1000,\"requestedFromMs\":0,\"sampled\":false,\"groupCount\":3,\"releases\":[],\"releaseCount\":0,\"totals\":{\"events\":3,\"ok\":3,\"outcomes\":[{\"outcome\":\"ok\",\"events\":3}],\"moreOutcomes\":false,\"durations\":{\"known\":3,\"unknown\":0,\"medianMs\":1,\"p95Ms\":2,\"maxMs\":2},\"firstAtMs\":1,\"lastAtMs\":2,\"lastReceivedAtMs\":3,\"okShare\":1},\"groups\":[{\"key\":\"h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"events\":3,\"ok\":3,\"outcomes\":[{\"outcome\":\"ok\",\"events\":3}],\"moreOutcomes\":false,\"durations\":{\"known\":3,\"unknown\":0,\"medianMs\":1,\"p95Ms\":2,\"maxMs\":2},\"firstAtMs\":1,\"lastAtMs\":2,\"lastReceivedAtMs\":3,\"okShare\":1,\"host\":{\"listed\":true,\"name\":\"box\",\"state\":\"reporting\",\"profile\":\"persistent\"}}],\"truncated\":true,\"values\":{\"events\":\"measured\",\"durations\":\"measured\",\"groups\":\"truncated\",\"host\":\"claimed\",\"backend\":\"inferred\",\"release\":\"claimed\",\"undelivered\":\"unavailable\",\"perWorkloadUse\":\"unavailable\"},\"cannotKnow\":[{\"question\":\"CPU, memory or I/O per workload, and so work per CPU-second or which backend is more efficient\",\"because\":\"no job is accounted for on its own; compare finished jobs, durations and success, and read the machines' use with `statsctl hosts --window`, which is correlated with the machine and never the workload's own\"},{\"question\":\"whether the work was useful or the workloads equivalent\",\"because\":\"an event says that something finished, how, and after how long, not what it was\"},{\"question\":\"how much work ran, or how much was not delivered, on a host or for the service\",\"because\":\"this service is finite: Stats sees only what was sent, so it cannot say whether every run finished; judge completeness from the run's own receipts\"}]}}",
+      "stderr": ""
+    }
+  },
+  {
+    "name": "verify_improved_json",
+    "args": [
+      "verify",
+      "--service",
+      "web",
+      "--deployment",
+      "00000000-0000-4000-8000-000000000002",
+      "--policy",
+      "POLICY_FILE",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "GET /api/v1/services/web/deployments/00000000-0000-4000-8000-000000000002/comparison": {
+        "status": 200,
+        "body": "{\"deploymentId\":\"00000000-0000-4000-8000-000000000002\",\"window\":\"1h\",\"before\":{\"fromMs\":1793617200000,\"toMs\":1793620800000},\"after\":{\"fromMs\":1793621400000,\"toMs\":1793625000000},\"readyAtMs\":1793625900000,\"spec\":{\"before\":{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"versionIds\":[\"1.0.0\"],\"fromMs\":1793617200000,\"toMs\":1793620800000},\"after\":{\"deploymentId\":\"00000000-0000-4000-8000-000000000002\",\"versionIds\":[\"1.1.0\"],\"fromMs\":1793621400000,\"toMs\":1793625000000}},\"reasons\":[],\"reasonCodes\":[],\"warnings\":[\"Resource levels and per-work ratios are descriptive, not causal. A per-work ratio is shown only when the resource is attributable and the work counter is complete; otherwise it is unavailable. Service CPU and I/O per work unit divide by observed work: producer drops, rejected batches and sequence gaps are not recorded, so completion is unproven.\",\"Host rollups include every process on the host, not only this service. Heuristic signals, not significance tests or proof of causation.\",\"Application latency is measured by the application; a successful event has outcome \\\"ok\\\". Application work counts are the application's own measurements, and a missing key makes that ratio unavailable. Service CPU and I/O per work unit are per observed work: completeness requires all reported producer sessions to reconcile their accepted, dropped, queued and sequence evidence through the window. Legacy or incomplete evidence remains unproven; a producer that never reported shows only in producer coverage. A five-minute bucket with no events while the service was up withholds ratios unless delivery reconciles.\",\"Probe times are not user-request latency.\"],\"metrics\":[{\"metric\":\"host.cpu\",\"label\":\"Host CPU used\",\"unit\":\"%\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.memory\",\"label\":\"Host memory used\",\"unit\":\"%\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.pressure.cpu\",\"label\":\"Host CPU pressure (some, 60 s)\",\"unit\":\"%\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.pressure.memory\",\"label\":\"Host memory pressure (some, 60 s)\",\"unit\":\"%\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.pressure.io\",\"label\":\"Host I/O pressure (some, 60 s)\",\"unit\":\"%\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.net\",\"label\":\"Host network throughput (rx + tx, excluding lo)\",\"unit\":\"B/s\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.disk\",\"label\":\"Host disk throughput (read + write)\",\"unit\":\"B/s\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"probe.health.ms\",\"label\":\"Health probe mean response time\",\"unit\":\"ms\",\"before\":400,\"after\":40,\"delta\":-360,\"deltaPercent\":-90,\"verdict\":\"improved\"},{\"metric\":\"probe.health.failure\",\"label\":\"Health probe failure share\",\"unit\":\"%\",\"before\":0,\"after\":0,\"delta\":0,\"deltaPercent\":null,\"verdict\":\"unchanged\"}],\"hostIds\":[\"h_cccccccccccccccccccccccccccccccc\"],\"sources\":[{\"source\":\"hosts\",\"status\":\"unavailable\",\"detail\":\"No host reported enough rollups in both windows.\"},{\"source\":\"cgroup\",\"status\":\"unavailable\",\"detail\":\"No host reported the service's cgroup in both windows; host metrics are used.\"},{\"source\":\"probe\",\"status\":\"available\",\"detail\":\"health URL\"},{\"source\":\"application\",\"status\":\"unavailable\",\"detail\":\"No application events were reported in either window.\"}],\"work\":[],\"applicationSuppression\":null,\"applicationCoverage\":{\"before\":{\"buckets\":12,\"bucketsWithEvents\":0,\"emptyBucketsWhileUp\":12,\"completeness\":\"gaps-observed\",\"unrecorded\":[\"producer-drops\",\"rejected-batches\",\"sequence-gaps\"]},\"after\":{\"buckets\":12,\"bucketsWithEvents\":0,\"emptyBucketsWhileUp\":12,\"completeness\":\"gaps-observed\",\"unrecorded\":[\"producer-drops\",\"rejected-batches\",\"sequence-gaps\"]}},\"producerCoverage\":{\"before\":{\"fromMs\":1793617200000,\"toMs\":1793620800000,\"expected\":null,\"basis\":null,\"reported\":0,\"unframed\":0,\"missing\":{\"count\":0,\"unidentified\":0,\"producers\":[]},\"state\":\"unknown\",\"reason\":\"no expected producer count is declared, and no earlier producer with interval frames shows one\"},\"after\":{\"fromMs\":1793621400000,\"toMs\":1793625000000,\"expected\":null,\"basis\":null,\"reported\":0,\"unframed\":0,\"missing\":{\"count\":0,\"unidentified\":0,\"producers\":[]},\"state\":\"unknown\",\"reason\":\"no expected producer count is declared, and no earlier producer with interval frames shows one\"},\"observed\":[]}}"
+      }
+    },
+    "count": 1,
+    "wants_credential": false,
+    "golden": {
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"verify\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":\"web\",\"windows\":[{\"fromMs\":1793617200000,\"toMs\":1793620800000},{\"fromMs\":1793621400000,\"toMs\":1793625000000}],\"pricingRevision\":null,\"measurementRevision\":\"1\",\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[{\"code\":\"resource-levels-and-work\",\"message\":\"Resource levels and per-work ratios are descriptive, not causal. A per-work ratio is shown only when the resource is attributable and the work counter is complete; otherwise it is unavailable. Service CPU and I/O per work unit divide by observed work: producer drops, rejected batches and sequence gaps are not recorded, so completion is unproven.\"}],\"identities\":{\"deploymentIds\":[\"00000000-0000-4000-8000-000000000002\"],\"versionIds\":[\"1.0.0\",\"1.1.0\"]},\"payload\":{\"kind\":\"service-verdict\",\"verdict\":\"improved\",\"policy\":{\"id\":\"probe-latency\",\"hypothesis\":\"The new build answers the health URL faster than the old one.\",\"service\":\"web\",\"metric\":\"probe.health.ms\",\"operation\":null,\"work\":null},\"deployment\":{\"requested\":\"00000000-0000-4000-8000-000000000002\",\"id\":\"00000000-0000-4000-8000-000000000002\"},\"window\":\"1h\",\"spec\":{\"before\":{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"versionIds\":[\"1.0.0\"],\"fromMs\":1793617200000,\"toMs\":1793620800000},\"after\":{\"deploymentId\":\"00000000-0000-4000-8000-000000000002\",\"versionIds\":[\"1.1.0\"],\"fromMs\":1793621400000,\"toMs\":1793625000000}},\"target\":{\"metric\":\"probe.health.ms\",\"direction\":\"decrease\",\"floor\":10,\"minChangePercent\":10,\"before\":400,\"after\":40,\"delta\":-360,\"deltaPercent\":-90,\"verdict\":\"improved\"},\"producerCoverage\":{\"before\":{\"state\":\"unknown\",\"reason\":\"no expected producer count is declared, and no earlier producer with interval frames shows one\",\"fromMs\":1793617200000,\"toMs\":1793620800000,\"expected\":null,\"basis\":null,\"reported\":0,\"unframed\":0,\"missing\":{\"count\":0,\"unidentified\":0,\"producers\":[]}},\"after\":{\"state\":\"unknown\",\"reason\":\"no expected producer count is declared, and no earlier producer with interval frames shows one\",\"fromMs\":1793621400000,\"toMs\":1793625000000,\"expected\":null,\"basis\":null,\"reported\":0,\"unframed\":0,\"missing\":{\"count\":0,\"unidentified\":0,\"producers\":[]}}},\"sources\":[{\"source\":\"hosts\",\"status\":\"unavailable\",\"detail\":\"No host reported enough rollups in both windows.\"},{\"source\":\"cgroup\",\"status\":\"unavailable\",\"detail\":\"No host reported the service's cgroup in both windows; host metrics are used.\"},{\"source\":\"probe\",\"status\":\"available\",\"detail\":\"health URL\"},{\"source\":\"application\",\"status\":\"unavailable\",\"detail\":\"No application events were reported in either window.\"}],\"reasons\":[],\"caveat\":\"Resource levels and per-work ratios are descriptive, not causal. A per-work ratio is shown only when the resource is attributable and the work counter is complete; otherwise it is unavailable. Service CPU and I/O per work unit divide by observed work: producer drops, rejected batches and sequence gaps are not recorded, so completion is unproven.\"}}",
+      "stderr": ""
+    }
+  },
+  {
+    "name": "verify_improved_text",
+    "args": [
+      "verify",
+      "--service",
+      "web",
+      "--deployment",
+      "00000000-0000-4000-8000-000000000002",
+      "--policy",
+      "POLICY_FILE",
+      "--origin",
+      "ORIGIN"
+    ],
+    "routes": {
+      "GET /api/v1/services/web/deployments/00000000-0000-4000-8000-000000000002/comparison": {
+        "status": 200,
+        "body": "{\"deploymentId\":\"00000000-0000-4000-8000-000000000002\",\"window\":\"1h\",\"before\":{\"fromMs\":1793617200000,\"toMs\":1793620800000},\"after\":{\"fromMs\":1793621400000,\"toMs\":1793625000000},\"readyAtMs\":1793625900000,\"spec\":{\"before\":{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"versionIds\":[\"1.0.0\"],\"fromMs\":1793617200000,\"toMs\":1793620800000},\"after\":{\"deploymentId\":\"00000000-0000-4000-8000-000000000002\",\"versionIds\":[\"1.1.0\"],\"fromMs\":1793621400000,\"toMs\":1793625000000}},\"reasons\":[],\"reasonCodes\":[],\"warnings\":[\"Resource levels and per-work ratios are descriptive, not causal. A per-work ratio is shown only when the resource is attributable and the work counter is complete; otherwise it is unavailable. Service CPU and I/O per work unit divide by observed work: producer drops, rejected batches and sequence gaps are not recorded, so completion is unproven.\",\"Host rollups include every process on the host, not only this service. Heuristic signals, not significance tests or proof of causation.\",\"Application latency is measured by the application; a successful event has outcome \\\"ok\\\". Application work counts are the application's own measurements, and a missing key makes that ratio unavailable. Service CPU and I/O per work unit are per observed work: completeness requires all reported producer sessions to reconcile their accepted, dropped, queued and sequence evidence through the window. Legacy or incomplete evidence remains unproven; a producer that never reported shows only in producer coverage. A five-minute bucket with no events while the service was up withholds ratios unless delivery reconciles.\",\"Probe times are not user-request latency.\"],\"metrics\":[{\"metric\":\"host.cpu\",\"label\":\"Host CPU used\",\"unit\":\"%\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.memory\",\"label\":\"Host memory used\",\"unit\":\"%\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.pressure.cpu\",\"label\":\"Host CPU pressure (some, 60 s)\",\"unit\":\"%\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.pressure.memory\",\"label\":\"Host memory pressure (some, 60 s)\",\"unit\":\"%\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.pressure.io\",\"label\":\"Host I/O pressure (some, 60 s)\",\"unit\":\"%\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.net\",\"label\":\"Host network throughput (rx + tx, excluding lo)\",\"unit\":\"B/s\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"host.disk\",\"label\":\"Host disk throughput (read + write)\",\"unit\":\"B/s\",\"before\":null,\"after\":null,\"delta\":null,\"deltaPercent\":null,\"verdict\":\"insufficient-data\"},{\"metric\":\"probe.health.ms\",\"label\":\"Health probe mean response time\",\"unit\":\"ms\",\"before\":400,\"after\":40,\"delta\":-360,\"deltaPercent\":-90,\"verdict\":\"improved\"},{\"metric\":\"probe.health.failure\",\"label\":\"Health probe failure share\",\"unit\":\"%\",\"before\":0,\"after\":0,\"delta\":0,\"deltaPercent\":null,\"verdict\":\"unchanged\"}],\"hostIds\":[\"h_cccccccccccccccccccccccccccccccc\"],\"sources\":[{\"source\":\"hosts\",\"status\":\"unavailable\",\"detail\":\"No host reported enough rollups in both windows.\"},{\"source\":\"cgroup\",\"status\":\"unavailable\",\"detail\":\"No host reported the service's cgroup in both windows; host metrics are used.\"},{\"source\":\"probe\",\"status\":\"available\",\"detail\":\"health URL\"},{\"source\":\"application\",\"status\":\"unavailable\",\"detail\":\"No application events were reported in either window.\"}],\"work\":[],\"applicationSuppression\":null,\"applicationCoverage\":{\"before\":{\"buckets\":12,\"bucketsWithEvents\":0,\"emptyBucketsWhileUp\":12,\"completeness\":\"gaps-observed\",\"unrecorded\":[\"producer-drops\",\"rejected-batches\",\"sequence-gaps\"]},\"after\":{\"buckets\":12,\"bucketsWithEvents\":0,\"emptyBucketsWhileUp\":12,\"completeness\":\"gaps-observed\",\"unrecorded\":[\"producer-drops\",\"rejected-batches\",\"sequence-gaps\"]}},\"producerCoverage\":{\"before\":{\"fromMs\":1793617200000,\"toMs\":1793620800000,\"expected\":null,\"basis\":null,\"reported\":0,\"unframed\":0,\"missing\":{\"count\":0,\"unidentified\":0,\"producers\":[]},\"state\":\"unknown\",\"reason\":\"no expected producer count is declared, and no earlier producer with interval frames shows one\"},\"after\":{\"fromMs\":1793621400000,\"toMs\":1793625000000,\"expected\":null,\"basis\":null,\"reported\":0,\"unframed\":0,\"missing\":{\"count\":0,\"unidentified\":0,\"producers\":[]},\"state\":\"unknown\",\"reason\":\"no expected producer count is declared, and no earlier producer with interval frames shows one\"},\"observed\":[]}}"
+      }
+    },
+    "count": 1,
+    "wants_credential": false,
+    "golden": {
+      "code": 0,
+      "stdout": "service verdict improved (exit 0) for policy probe-latency\nhypothesis: The new build answers the health URL faster than the old one.\nservice web, deployment 00000000-0000-4000-8000-000000000002, window 1h\nbefore [2026-11-02T11:00:00.000Z, 2026-11-02T12:00:00.000Z)\nafter  [2026-11-02T12:10:00.000Z, 2026-11-02T13:10:00.000Z)\ntarget           direction  before  after  delta  percent  verdict\nprobe.health.ms  decrease   400     40     -360   -90      improved\nproducer coverage before: unknown (no expected producer count is declared, and no earlier producer with interval frames shows one)\nproducer coverage after: unknown (no expected producer count is declared, and no earlier producer with interval frames shows one)\nsources:\n  hosts        unavailable  No host reported enough rollups in both windows.\n  cgroup       unavailable  No host reported the service's cgroup in both windows; host metrics are used.\n  probe        available    health URL\n  application  unavailable  No application events were reported in either window.\ncaveat: Resource levels and per-work ratios are descriptive, not causal. A per-work ratio is shown only when the resource is attributable and the work counter is complete; otherwise it is unavailable. Service CPU and I/O per work unit divide by observed work: producer drops, rejected batches and sequence gaps are not recorded, so completion is unproven.\n",
+      "stderr": "statsctl: warning resource-levels-and-work: Resource levels and per-work ratios are descriptive, not causal. A per-work ratio is shown only when the resource is attributable and the work counter is complete; otherwise it is unavailable. Service CPU and I/O per work unit divide by observed work: producer drops, rejected batches and sequence gaps are not recorded, so completion is unproven.\n"
+    }
+  },
+  {
+    "name": "backup_objects",
+    "args": [
+      "backup",
+      "objects",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "GET /api/v1/admin/objects": {
+        "status": 200,
+        "body": "{\"objects\":[\"installation\",\"observe:stats\"]}"
+      }
+    },
+    "count": 1,
+    "wants_credential": false,
+    "golden": {
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"backup objects\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"objects\":[\"installation\",\"observe:stats\"]}}",
+      "stderr": ""
+    }
+  },
+  {
+    "name": "backup_status",
+    "args": [
+      "backup",
+      "status",
+      "--object",
+      "observe:stats",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "GET /api/v1/admin/objects": {
+        "status": 200,
+        "body": "{\"objects\":[\"installation\",\"observe:stats\"]}"
+      },
+      "GET /api/v1/admin/objects/observe:stats/import/progress": {
+        "status": 200,
+        "body": "{\"object\":\"observe:stats\",\"state\":\"importing\",\"progress\":[{\"table\":\"observe_external_events\",\"rows\":1200}]}"
+      }
+    },
+    "count": 2,
+    "wants_credential": false,
+    "golden": {
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"backup status\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"objects\":[{\"object\":\"observe:stats\",\"state\":\"importing\",\"progress\":[{\"table\":\"observe_external_events\",\"rows\":1200}]}]}}",
+      "stderr": ""
+    }
+  },
+  {
+    "name": "backup_fence_open",
+    "args": [
+      "backup",
+      "fence",
+      "--state",
+      "open",
+      "--origin",
+      "ORIGIN",
+      "--json"
+    ],
+    "routes": {
+      "GET /api/v1/admin/objects": {
+        "status": 200,
+        "body": "{\"objects\":[\"installation\",\"observe:stats\",\"observe:stuff\"]}"
+      },
+      "POST /api/v1/admin/objects/installation/maintenance": {
+        "status": 503,
+        "body": "{\"error\":{\"message\":\"down\"}}"
+      },
+      "POST /api/v1/admin/objects/observe:stats/maintenance": {
+        "status": 200,
+        "body": "{\"object\":\"observe:stats\",\"state\":\"fenced\"}"
+      },
+      "POST /api/v1/admin/objects/observe:stuff/maintenance": {
+        "status": 200,
+        "body": "{\"object\":\"observe:stuff\",\"state\":\"open\"}"
+      }
+    },
+    "count": 4,
+    "wants_credential": false,
+    "golden": {
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"backup fence\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"state\":\"open\",\"objects\":[\"observe:stuff\"],\"unconfirmed\":[{\"object\":\"installation\",\"code\":\"http_503\",\"detail\":\"/api/v1/admin/objects/installation/maintenance answered 503: down\"},{\"object\":\"observe:stats\",\"code\":\"contract\",\"detail\":\"/api/v1/admin/objects/observe:stats/maintenance did not match the telemetry contract: expected observe:stats to be open\"}]}}",
+      "stderr": ""
+    }
+  }
+]

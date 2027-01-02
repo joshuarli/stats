@@ -1,0 +1,47 @@
+usage: statsctl deploy mark --service NAME --version V --token-file FILE [options]
+
+record a deployment marker for a service
+
+MUTATION: writes one deployment marker for the named service. POSTs {markerId, version, message, hostIds, atMs} to /ingest/services/NAME/deployments and prints the stored marker.
+The service deploy token comes from the token file, the JSON returned once when the service was created, and is sent only to the configured origin in the Authorization header. No other credential is sent, on either target.
+The marker id defaults to v-VERSION, so repeating a deploy is idempotent. Exit 0 when the marker was recorded (201) and when an identical marker already existed (200, created false). A marker id already recorded with a different version, message, host set, or at-ms exits 2 with marker_conflict. Use a new --marker-id to record another deploy of the same version, such as a rollback to it; with the default, that rollback records nothing and the newer marker stays latest.
+Exit 3 when the token file or the token is refused, or when a redirect or login page intercepts the request (access_challenge). Exit 4 on transport failure.
+
+access: MUTATION, it changes remote state
+
+options:
+  --service NAME     service name, as created through POST /api/v1/admin/services (required)
+  --version V        what was deployed: a commit, tag, or semver (1-128 of A-Za-z0-9._:+-, starting with a letter or digit) (required)
+  --message TEXT     free text shown on the timeline, at most 1000 characters
+  --host ID[,ID...]  host ids the deploy reached, comma-separated (default: every host of the service, from the token file)
+  --marker-id ID     idempotency key (default: v-VERSION)
+  --at-ms MS         activation time, epoch milliseconds (default: the server receive time; part of the repeat-comparison for the 409 rule)
+  --token-file FILE  service creation response JSON {name, hostIds, deployToken, ingestToken}, mode 0600; never passed in argv (required)
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl deploy mark --service stats-node --version 9df651c1a2b3 --message release --token-file .work/credentials/stats-node-deploy.json --origin http://threadripper.tailcf741.ts.net:18790
+
+limitations:
+  Markers older than 30 days are dropped by the server.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident
+  8  observe rollouts found settled rollouts with changes to look at

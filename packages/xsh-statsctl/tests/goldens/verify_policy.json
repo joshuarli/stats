@@ -1,0 +1,1 @@
+{"schema":"statsctl-policy/1","id":"probe-latency","hypothesis":"The new build answers the health URL faster than the old one.","service":"web","metric":"probe.health.ms","direction":"decrease","minChangePercent":10,"floor":10,"window":"1h"}
