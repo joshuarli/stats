@@ -70,6 +70,7 @@ if source_commit == "" {
 
 let temp_root = root / ".work/tmp"
 temp_root.mkdir()?
+e"STATS_IAC_PID" = ""
 let stage_scope = fs.tempdir_in(temp_root)?
 defer { let _ = stage_scope.close() }
 let stage = stage_scope.host_path()?
@@ -77,7 +78,15 @@ let tree = stage / "tree"
 tree.mkdir()?
 let artifact = stage / "artifact"
 
-proc cleanup_signal(stage: Path, root: Path, signal: Str) [fs, process, error] {
+proc iac_running(pid: Str) -> Bool {
+  let listed = run.capture --text ps -o stat= -p $pid
+  let state = listed.stdout.trim()
+  state != "" and !state.starts_with("Z")
+}
+
+proc cleanup_signal(stage: Path, root: Path, signal: Str) [env, fs, process, time, error] {
+  let iac_pid = env.get_or("STATS_IAC_PID", "")?
+  if iac_pid != "" { while iac_running(iac_pid) { time.sleep(100ms) } }
   let stage_text = stage.display()
   let root_text = root.display()
   if stage_text != "" and stage_text != root_text and stage_text.starts_with(root_text + "/") {
@@ -87,9 +96,18 @@ proc cleanup_signal(stage: Path, root: Path, signal: Str) [fs, process, error] {
   process.kill(process.current_pid()?, signal)
   Ok(())
 }
-on SIGHUP [fs, process, error] { cleanup_signal(stage, temp_root, "HUP")? }
-on SIGINT [fs, process, error] { cleanup_signal(stage, temp_root, "INT")? }
-on SIGTERM [fs, process, error] { cleanup_signal(stage, temp_root, "TERM")? }
+on SIGHUP [env, fs, process, time, error] { cleanup_signal(stage, temp_root, "HUP")? }
+on SIGINT [env, fs, process, time, error] { cleanup_signal(stage, temp_root, "INT")? }
+on SIGTERM [env, fs, process, time, error] { cleanup_signal(stage, temp_root, "TERM")? }
+
+# xsh passes the signal on to iac, which may still be reading the stage while it stops.
+proc iac_step(iac: Path, root: Path, argv: List[Str]) -> Result[Unit, Error] {
+  let child = spawn process.command_argv(iac, [iac.display(), @argv], cwd: root)?
+  e"STATS_IAC_PID" = f"{child.pid}"
+  let status = wait child?
+  e"STATS_IAC_PID" = ""
+  if !status.ok { exit if status.exited() { status.exit_code()? } else { 1 } }
+}
 
 let source_dir = root / "deploy/observer"
 let observer_source = source_dir / "observer.xsh"
@@ -120,16 +138,6 @@ for name in ["check_hosts.xsh", "service_check.xsh", "service_incident.xsh", "se
 (tree / "REVISION").write(source_commit + "\n", mode: 0o644)
 tree.chmod(0o755)
 
-let package_status = process.run(process.command_argv(iac,
-  [iac.display(), "package", "stats:observer", "--tree", tree.display(), "--out", artifact.display(),
-   "--revision", source_commit, "--executable", "observer.xsh"], cwd: root))?
-if !package_status.ok {
-  if package_status.exited() { exit package_status.exit_code()? }
-  exit 1
-}
-let deploy_status = process.run(process.command_argv(iac,
-  [iac.display(), "deploy", "stats:observer", "--artifact", artifact.display(), "--yes"], cwd: root))?
-if !deploy_status.ok {
-  if deploy_status.exited() { exit deploy_status.exit_code()? }
-  exit 1
-}
+iac_step(iac, root, ["package", "stats:observer", "--tree", tree.display(), "--out", artifact.display(),
+  "--revision", source_commit, "--executable", "observer.xsh"])?
+iac_step(iac, root, ["deploy", "stats:observer", "--artifact", artifact.display(), "--yes"])?

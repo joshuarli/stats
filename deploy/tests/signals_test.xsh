@@ -6,6 +6,18 @@ turns=0
 while [ ! -e "$STUB_BLOCKED.signalled" ] && [ "$turns" -lt 300 ]; do sleep 0.1; turns=$((turns + 1)); done
 """
 
+# An iac that needs a second to stop, and still reads the stage while it does.
+const STOPPING_IAC = r"""trap 'sleep 1; [ -d "$4" ] && echo "stage kept until iac ended" >> "$STUB_LOG"; exit 1' HUP INT TERM
+echo "iac package" >> "$STUB_LOG"
+touch "$STUB_BLOCKED"
+turns=0
+while [ "$turns" -lt 300 ]; do sleep 0.1; turns=$((turns + 1)); done
+"""
+
+proc copy_sources(from: Path, to: Path) {
+  for entry in fs.children(from)? { if entry.kind == "file" { h.copy_file(entry.path, to / entry.name) } }
+}
+
 proc blocking_stub(bin: Path, name: Str, tag: Str) {
   h.install_stub(bin, name, BLOCKING.replace("CALL_TAG", with: tag))
 }
@@ -24,7 +36,7 @@ proc signal_run(ctx, kind: Str, script: Path, script_args: List[Str], iac_needed
   let iac_root = directory / "iac"
   if iac_needed {
     (iac_root / "bin").mkdir()?
-    blocking_stub(iac_root / "bin", "iac", "iac package")
+    h.install_stub(iac_root / "bin", "iac", STOPPING_IAC)
   }
   if kind == "deploy-host" {
     h.copy_file(p"deploy/hosts.json", tree / "deploy/hosts.json")
@@ -35,6 +47,19 @@ proc signal_run(ctx, kind: Str, script: Path, script_args: List[Str], iac_needed
   } else if kind == "recovery" {
     h.copy_file(p"deploy/native/recovery-deploy.xsh", tree / "deploy/native/recovery-deploy.xsh")
     (tree / "deploy/native/stats-recovery-vm-watchdog.xsh").write("#!/bin/sh\nexit 0\n")?
+    let _ = h.commit_tree(tree)?
+  } else if kind == "production" {
+    h.copy_file(p"deploy/native/deploy.xsh", tree / "deploy/native/deploy.xsh")
+    h.copy_file(p"xsht-config.ini", tree / "xsht-config.ini")
+    for name in ["xsh-server", "xsh-receiver", "xsh-observe", "xsh-dashboard", "xsh-statsctl"] {
+      let source = tree / "packages" / name / "source.xsh"
+      source.parent().mkdir()?
+      source.write("# content\n")?
+    }
+    let _ = h.commit_tree(tree)?
+  } else if kind == "observer" {
+    copy_sources(p"deploy/observer", tree / "deploy/observer")
+    copy_sources(p"packages/xsh-statsctl", tree / "packages/xsh-statsctl")
     let _ = h.commit_tree(tree)?
   } else if kind == "smoke" {
     h.copy_file(p"deploy/deployed-smoke.xsh", tree / "deploy/deployed-smoke.xsh")
@@ -61,7 +86,7 @@ proc signal_run(ctx, kind: Str, script: Path, script_args: List[Str], iac_needed
   let actual_script = tree / script
   var argv: List[Str] = [xsh.display(), actual_script.display()]
   argv += script_args
-  let plan = process.command_argv(xsh, argv, cwd: p".", env: env, stdin: b"")
+  let plan = process.command_argv(xsh, argv, cwd: if kind == "production" { tree } else { p"." }, env: env, stdin: b"")
   let child = spawn plan?
   var reaped = false
   defer { if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) } }
@@ -85,9 +110,8 @@ proc signal_run(ctx, kind: Str, script: Path, script_args: List[Str], iac_needed
   assert leftovers.is_empty(), f"{kind}: left {left_text}"
   let lines = match log.read_lines() { Ok(value) => value, Err(_) => [] }
   let line_text = lines.join("|")
-  assert lines.len() == 1, f"{kind}: {line_text}"
-  let expected_tag = if iac_needed { "iac package" } else if kind == "smoke" { "curl" } else { "ssh" }
-  assert lines[0] == expected_tag
+  let expected = if iac_needed { ["iac package", "stage kept until iac ended"] } else if kind == "smoke" { ["curl"] } else { ["ssh"] }
+  assert lines == expected, f"{kind}: {line_text}"
 }
 
 test signals_clean_scratch_and_reraises { |ctx|
@@ -96,9 +120,11 @@ test signals_clean_scratch_and_reraises { |ctx|
     {kind: "add-host", script: p"deploy/add-host.xsh", args: ["lab", "root@lab"]},
     {kind: "deploy-host", script: p"deploy/deploy-host.xsh", args: ["threadripper"]},
     {kind: "recovery", script: p"deploy/native/recovery-deploy.xsh", args: []},
+    {kind: "production", script: p"deploy/native/deploy.xsh", args: []},
+    {kind: "observer", script: p"deploy/observer/deploy.xsh", args: []},
   ] {
     for sig in [{name: "HUP", number: 1}, {name: "INT", number: 2}, {name: "TERM", number: 15}] {
-      signal_run(ctx, item.kind, item.script, item.args, item.kind == "deploy-host" or item.kind == "recovery", sig.name, sig.number)
+      signal_run(ctx, item.kind, item.script, item.args, item.kind in ["deploy-host", "recovery", "production", "observer"], sig.name, sig.number)
     }
   }
 }

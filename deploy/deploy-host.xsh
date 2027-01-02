@@ -1,7 +1,15 @@
 #!/usr/bin/env xsh
 ##! Package the agent binary for one host and deploy it through iac.
 
+proc iac_running(pid: Str) -> Bool {
+  let listed = run.capture --text ps -o stat= -p $pid
+  let state = listed.stdout.trim()
+  state != "" and !state.starts_with("Z")
+}
+
 proc die_signal(signal: Str) {
+  let iac_pid = env.get_or("STATS_IAC_PID", "")?
+  if iac_pid != "" { while iac_running(iac_pid) { time.sleep(100ms) } }
   let d = env.get_or("STATS_SCRATCH_DIR", "")?
   let parent = env.get_or("STATS_SCRATCH_PARENT", "")?
   if d != "" and parent != "" and d.starts_with(parent + "/") and d.count_chars() > parent.count_chars() + 1 {
@@ -11,9 +19,10 @@ proc die_signal(signal: Str) {
   let _ = process.kill(process.current_pid()?, signal)
 }
 
-on SIGHUP [env, fs, process, error] { die_signal("HUP") }
-on SIGINT [env, fs, process, error] { die_signal("INT") }
-on SIGTERM [env, fs, process, error] { die_signal("TERM") }
+on SIGHUP [env, fs, process, time, error] { die_signal("HUP") }
+on SIGINT [env, fs, process, time, error] { die_signal("INT") }
+on SIGTERM [env, fs, process, time, error] { die_signal("TERM") }
+e"STATS_IAC_PID" = ""
 e"STATS_SCRATCH_DIR" = ""
 e"STATS_SCRATCH_PARENT" = ""
 
@@ -22,6 +31,15 @@ proc exit_code(status: Status) -> Int {
     Ok(code) => code
     Err(_) => 127
   }
+}
+
+# xsh passes the signal on to iac, which may still be reading the stage while it stops.
+proc iac_step(iac: Str, argv: List[Str]) -> Result[Status, Error] {
+  let child = spawn process.command_argv(iac, [iac, @argv])?
+  e"STATS_IAC_PID" = f"{child.pid}"
+  let status = wait child?
+  e"STATS_IAC_PID" = ""
+  Ok(status)
 }
 
 proc usage() {
@@ -142,11 +160,11 @@ cd (repo) {
     artifact.copy(to: tree / "stats")?
     (tree / "stats").chmod(0o755)?
     (tree / "REVISION").write(source_commit + "\n")?
-    let package = run.status $iac package f"stats:agent-{name}" --tree $tree --out $out_dir --revision $source_commit --executable stats
+    let package = iac_step(iac, ["package", f"stats:agent-{name}", "--tree", tree.display(), "--out", out_dir.display(), "--revision", source_commit, "--executable", "stats"])?
     if !package.ok {
       exit exit_code(package)
     }
-    let deploy = run.status $iac deploy f"stats:agent-{name}" --artifact $out_dir --yes
+    let deploy = iac_step(iac, ["deploy", f"stats:agent-{name}", "--artifact", out_dir.display(), "--yes"])?
     if !deploy.ok {
       exit exit_code(deploy)
     }
