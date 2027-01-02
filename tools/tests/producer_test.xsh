@@ -1,4 +1,5 @@
 ##! The XSH producer and statsctl against a real receiver on the local stack.
+use local
 use observe_codec
 use observe_model
 use stats_producer
@@ -7,29 +8,10 @@ const DAY_MS = 86400000
 const HOST = "h_0123456789abcdef0123456789abcdef"
 const TOKEN = "tok-4f9c2e7a-SECRET"
 
-type Stack = {child: ProcessHandle, directory: Path, statsUrl: Str, ingestOrigin: Str, hostId: Str, healthUrl: Str}
-type Ready = {statsUrl: Str, ingestOrigin: Str, hostId: Str, healthUrl: Str}
 type Credentials = {ingestToken: Str}
 type Ran = {code: Int, output: Str, payload: Any}
 
-proc ready(directory: Path) -> Result[Ready, Error] {
-  for _ in range(500) {
-    let text = (directory / "ready.json").read_text() ?? ""
-    if text.ends_with("\n") { return json.decode(text)?.require(Ready) }
-    time.sleep(20ms)?
-  }
-  fail (directory / "stack.err").read_text()?
-}
-
-proc start(ctx) -> Result[Stack, Error] {
-  let directory = test.temp_dir(ctx, name: "local-stack")?
-  let command = process.command_argv("xsh", ["xsh", "tools/local_stack.xsh", "--", (directory / "state").display()], stdout: directory / "ready.json", stderr: directory / "stack.err")
-  let child = spawn command?
-  let found = ready(directory)?
-  Ok(Stack(child:, directory:, statsUrl: found.statsUrl, ingestOrigin: found.ingestOrigin, hostId: found.hostId, healthUrl: found.healthUrl))
-}
-
-proc statsctl(stack: Stack, arguments: List[Str]) -> Result[Ran, Error] {
+proc statsctl(stack: local.Stack, arguments: List[Str]) -> Result[Ran, Error] {
   let argv = ["xsh", "packages/xsh-statsctl/statsctl.xsh", "--"] + arguments + ["--json"]
   let ran = process.capture(process.command_argv("xsh", argv, env: {STATS_URL: stack.statsUrl}))?
   let output = ran.stdout.decode_lossy() + ran.stderr.decode_lossy()
@@ -124,8 +106,8 @@ test the_producer_refuses_exactly_what_the_receiver_refuses { |ctx|
 }
 
 test a_receiver_stores_recognizes_and_refuses_events { |ctx|
-  let stack = start(ctx)?
-  defer { let _ = stack.child.cancel(signal: "TERM", kill_after: 15s) }
+  let stack = local.start(test.temp_dir(ctx, name: "local-stack")?)?
+  defer { let _ = local.stop(stack) }
   let credentials = stack.directory / "boxes.json"
   let created = statsctl(stack, ["service", "create", "--name", "boxes", "--host", stack.hostId, "--health-url", f"{stack.healthUrl}?service=boxes", "--credential-file", credentials.display()])?
   assert created.code == 0, created.output
@@ -154,8 +136,8 @@ type Application = {source: Str, operations: List[Any]}
 type Verdict = {verdict: Str}
 
 test a_new_service_is_registered_instrumented_and_read_back { |ctx|
-  let stack = start(ctx)?
-  defer { let _ = stack.child.cancel(signal: "TERM", kill_after: 15s) }
+  let stack = local.start(test.temp_dir(ctx, name: "local-stack")?)?
+  defer { let _ = local.stop(stack) }
   let credentials = stack.directory / "shop.json"
   let created = statsctl(stack, ["service", "create", "--name", "shop", "--host", stack.hostId, "--health-url", f"{stack.healthUrl}?service=shop", "--credential-file", credentials.display()])?
   assert created.code == 0, created.output
@@ -196,6 +178,7 @@ test a_new_service_is_registered_instrumented_and_read_back { |ctx|
 proc trickle(listener: TcpListener) -> Result[Str, Error] {
   let connection = listener.accept(timeout: 10s)?
   defer { let _ = connection.close() }
+  let _ = connection.recv(65536, timeout: 5s)?
   connection.send(b"HTTP/1.1 200 OK\r\nContent-Length: 4000\r\n\r\n")?
   for _ in range(40) {
     if connection.send(b" ", timeout: 1s) is Err(_) { break }

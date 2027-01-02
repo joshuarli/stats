@@ -50,11 +50,5 @@ readings on constructed trees, configuration, upload rules and both codecs. The 
 in `fixtures/v2/frames` byte for byte, in delta and absolute form. Four sources
 hold counters above 2^63 - 1, and the test names them.
 
-The integration test starts a temporary installation, runs the agent until it has
-sent one batch from its timer and one from its final flush, and reads the history
-back. It needs Linux, the Node test dependencies and the built dashboard assets:
-
-```sh
-mkdir -p .work/tmp
-STATS_XSH="$(command -v xsh)" node --experimental-strip-types --test --test-name-pattern='XSH Linux agent' cloudflare/test/node-e2e/server.test.ts
-```
+On Linux, `tools/tests/agent_test.xsh` also runs the agent against a real receiver until it has sent one batch from
+its timer and one from its final flush, and reads the host back.
