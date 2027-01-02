@@ -20,7 +20,8 @@ const IDENTITY = rx"\A(user:[^\s,]+|tags:tag:[a-z0-9-]+(,tag:[a-z0-9-]+)*)\z"
 const PAGE = rx"\A/(services|host/[A-Za-z0-9:_-]+|service/[A-Za-z0-9:_-]+)?\z"
 const MARKER = rx"\A/ingest/services/[^/]+/deployments\z"
 const NATIVE_METRICS = "/api/observe/stats-infra/metrics/native"
-const ASSET_CACHE = "private, max-age=31536000, immutable"
+# Asset URLs carry no version, so browsers must revalidate them against the ETag.
+const ASSET_CACHE = "private, no-cache"
 const APPLICATION_EVENT_LIMIT = 5000
 const COMPRESSED_MEDIA = ["application/vnd.stats.history.v1", "application/json", "text/html"]
 const IMPORT_LIMITS: Map[Int] = {

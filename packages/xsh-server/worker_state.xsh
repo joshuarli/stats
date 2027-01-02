@@ -3,22 +3,21 @@ use observations
 use runtime
 
 ## Request worker count; the last slot runs scheduled jobs.
-export const REQUEST_WORKERS = 8
+export const REQUEST_WORKERS = 16
 ## Worker slot that runs scheduled jobs.
-export const SCHEDULER_SLOT = 8
+export const SCHEDULER_SLOT = 16
 ## Total slots in the shared runtime state file.
-export const WORKER_SLOTS = 9
+export const WORKER_SLOTS = 17
 ## Shared state file size in bytes.
-export const STATE_BYTES = 256
+export const STATE_BYTES = 292
 const OFF_SHUTDOWN = 0
-const OFF_DONE = 4
-const OFF_ACTIVE = 44
-const OFF_BYTES_LO = 84
-const OFF_BYTES_HI = 120
-const OFF_CHECKPOINT_VALID = 200
-const OFF_CKPT_BUSY = 204
-const OFF_CKPT_LOG = 208
-const OFF_CKPT_CHECKPOINTED = 212
+const OFF_CHECKPOINT_VALID = 4
+const OFF_CKPT_BUSY = 8
+const OFF_CKPT_LOG = 12
+const OFF_CKPT_CHECKPOINTED = 16
+# Each slot holds four counters: done, active, and the low and high halves of response bytes.
+const OFF_SLOTS = 20
+const SLOT_BYTES = 16
 
 type Counters = {active: Int, response_bytes: Int, checkpoint: runtime.CheckpointInfo?}
 ## What one runtime snapshot describes.
@@ -31,10 +30,10 @@ pure state_u32(data: Bytes, offset: Int) -> Int {
   }
 }
 
-pure done_offset(slot: Int) -> Int { OFF_DONE + slot * 4 }
-pure active_offset(slot: Int) -> Int { OFF_ACTIVE + slot * 4 }
-pure bytes_lo_offset(slot: Int) -> Int { OFF_BYTES_LO + slot * 4 }
-pure bytes_hi_offset(slot: Int) -> Int { OFF_BYTES_HI + slot * 4 }
+pure done_offset(slot: Int) -> Int { OFF_SLOTS + slot * SLOT_BYTES }
+pure active_offset(slot: Int) -> Int { done_offset(slot) + 4 }
+pure bytes_lo_offset(slot: Int) -> Int { done_offset(slot) + 8 }
+pure bytes_hi_offset(slot: Int) -> Int { done_offset(slot) + 12 }
 
 ## Create or reset the shared runtime state file.
 export proc create_state(path: Path) -> Result[Unit, Error] {

@@ -26,7 +26,7 @@ proc stores(root: Path) -> Result[List[Store], Error] {
 }
 
 proc configure(path: Path) -> Result[SqliteDb, Error] {
-  let db = sqlite.open(path, mode: .Create, busy_timeout: 1s)?
+  let db = sqlite.open(path, mode: .Create, busy_timeout: 5s)?
   let _ = db.execute("PRAGMA synchronous = FULL")?
   Ok(db)
 }

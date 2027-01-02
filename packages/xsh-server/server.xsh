@@ -9,8 +9,13 @@ use schema
 use worker_state
 
 const SOCKET_PROBE_TIMEOUT = 100ms
-const ACCEPT_TIMEOUT = 50ms
+const ACCEPT_TIMEOUT = 200ms
+# Workers queue for SQLite's single writer.
+const WRITE_WAIT = 5s
 const STOP_DEADLINE_NS = 9000000000
+# A connection occupies a worker, so one that sends nothing is dropped quickly.
+const FIRST_BYTE_DEADLINE_NS = 500000000
+const HEAD_DEADLINE_NS = 2000000000
 const REQUEST_DEADLINE_NS = 5000000000
 const IMPORT_DEADLINE_NS = 60000000000
 
@@ -20,7 +25,7 @@ type Listener = {
 type Env = {config: config.Config, listener: Listener, assets_dir: Path, subject: worker_state.Subject}
 type Connections = {db: SqliteDb, metrics_db: SqliteDb}
 type VersionRow = {version: Int}
-## Configuration or startup failure with the exit status the Node release uses.
+## A configuration problem exits 2; any other startup failure exits 1.
 error StartupError = ConfigProblem | Fatal
 
 pure is_loopback(host: Str) -> Bool {
@@ -69,7 +74,7 @@ proc setup_listener(settings: config.Config) [fs, net, process, error] -> Result
 }
 
 proc create_database(path: Path) -> Result[SqliteDb, Error] {
-  let db = sqlite.open(path, mode: .Create, busy_timeout: 1s)?
+  let db = sqlite.open(path, mode: .Create, busy_timeout: WRITE_WAIT)?
   let journal = db.query("PRAGMA journal_mode = WAL")?
   fail "SQLite could not enable WAL" unless journal.rows[0][0] == "wal"
   let _ = db.execute("PRAGMA synchronous = FULL")?
@@ -77,13 +82,13 @@ proc create_database(path: Path) -> Result[SqliteDb, Error] {
 }
 
 proc open_database(path: Path) -> Result[SqliteDb, Error] {
-  let db = sqlite.open(path, mode: .ReadWrite, busy_timeout: 1s)?
+  let db = sqlite.open(path, mode: .ReadWrite, busy_timeout: WRITE_WAIT)?
   let _ = db.execute("PRAGMA synchronous = FULL")?
   Ok(db)
 }
 
 proc read_request(wire: http.Wire, started: Int, context: dispatch.Context) -> Result[http.Request, Error] {
-  let pending = http.read_head(wire, started + REQUEST_DEADLINE_NS)?
+  let pending = http.read_head(wire, started + FIRST_BYTE_DEADLINE_NS, started + HEAD_DEADLINE_NS)?
   let limit = dispatch.body_limit(pending.request, context)
   http.read_body(wire, pending, limit, started + (if limit > http.MAX_BODY { IMPORT_DEADLINE_NS } else { REQUEST_DEADLINE_NS }))
 }

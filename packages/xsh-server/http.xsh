@@ -200,18 +200,21 @@ proc parse_head(target: Str, base: Str) -> Result[Target] {
   Ok(Target(target: normalized, path: path, query: query, origin: url.origin ?? "null"))
 }
 
-## Read one bounded HTTP/1.1 request head before the monotonic deadline.
-export proc read_head(wire: Wire, deadline: Int) -> Result[Pending, Error] {
+## Read one bounded HTTP/1.1 request head; its first bytes have a shorter monotonic deadline.
+export proc read_head(wire: Wire, first_deadline: Int, deadline: Int) -> Result[Pending, Error] {
   var buffer = b""
   var head = net.parse_request_head(buffer)?
   while head == null {
     fail "request head too large" when buffer.len() >= MAX_HEAD
-    let chunk = receive(wire, MAX_HEAD - buffer.len(), deadline)?
+    let chunk = receive(wire, MAX_HEAD - buffer.len(), if buffer.is_empty() { first_deadline } else { deadline })?
     fail "incomplete request head" when chunk.is_empty()
     buffer = bytes.concat([buffer, chunk])
     head = net.parse_request_head(buffer)?
   }
   guard let parsed = head else { fail "incomplete request head" }
+  # The parser also splits lines at a bare LF, which a proxy can forward inside a header value.
+  let unframed = buffer[..parsed.consumed].decode_lossy().replace("\r\n", with: "")
+  fail "bare CR or LF in request head" when "\n" in unframed or "\r" in unframed
   fail "HTTP/1.1 required" when parsed.version != "HTTP/1.1"
   var length: Int? = null
   var transfer = false

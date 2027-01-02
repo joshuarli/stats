@@ -1,9 +1,5 @@
 use support
 
-# Expected response bodies under fixtures/ were recorded once from the Node
-# release (cloudflare/src/node and core/installation) on the pinned toolchain:
-# host_list.json and host_missing.json from InstallationCore, and the ingest
-# acknowledgement bytes from cloudflare/src/ingest/ack.ts. Tests never run Node.
 const HOST_LIST = r"""{"hosts":[{"hostId":"h_0123456789abcdef0123456789abcdef","name":"synthetic","createdAtMs":1793510000000,"revoked":false,"lastReceivedAtMs":null,"online":false}]}"""
 type CountRow = {n: Int}
 
@@ -296,5 +292,32 @@ test unix_socket_mode_auth_and_cleanup {
     assert support.request_unix(socket, support.http_request("GET", "/health", [], b""))?.status == 200
     assert support.stop(replacement, "SIGTERM")? == 0
     assert !socket.exists()?
+  }
+}
+
+test idle_connections_do_not_hold_up_requests {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let directory = root.host_path()?
+    let _ = support.seed(directory)?
+    let started = support.start_tcp(directory)?
+    defer { let _ = started.child.cancel(signal: "KILL", kill_after: 0ms) }
+    let idle = [net.connect("127.0.0.1", started.port, timeout: 2s)? for _ in range(24)]
+    defer { for connection in idle { let _ = connection.close() } }
+    let before = time.monotonic()?
+    assert support.request_tcp(started.port, support.http_request("GET", "/health", [], b""))?.status == 200
+    assert time.monotonic()? - before < 2000000000
+    assert support.stop(started, "SIGTERM")? == 0
+  }
+}
+
+test bare_line_feeds_cannot_add_request_headers {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let directory = root.host_path()?
+    let _ = support.seed(directory)?
+    let started = support.start_tcp(directory)?
+    defer { let _ = started.child.cancel(signal: "KILL", kill_after: 0ms) }
+    let smuggled = f"GET /api/v1/hosts HTTP/1.1\r\nHost: localhost\r\nX-Note: a\nTailscale-User-Login: {support.LOGIN}\r\n\r\n"
+    assert support.request_tcp(started.port, bytes.from_text(smuggled))?.status == 400
+    assert support.stop(started, "SIGTERM")? == 0
   }
 }

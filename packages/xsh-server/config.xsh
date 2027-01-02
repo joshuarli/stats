@@ -129,7 +129,7 @@ proc parse_release(env_map: Map[Str]) -> Result[Str?, ConfigError] {
   Ok(value)
 }
 
-## Validate process environment values as the Node release does.
+## Validate process environment values.
 export proc parse(env_map: Map[Str]) -> Result[Config, ConfigError] {
   let data_dir = data_directory(env_map)?
   let listen = parse_listen(env_map)?

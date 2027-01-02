@@ -57,7 +57,7 @@ test static_assets_negotiate_etag_and_refuse_escapes {
       assert script.status == 200
       assert script.media == "text/javascript; charset=utf-8"
       assert script.body == bytes.from_text(source)
-      assert status_of(script, "Cache-Control") == "private, max-age=31536000, immutable"
+      assert status_of(script, "Cache-Control") == "private, no-cache"
       assert status_of(script, "Vary") == "Accept-Encoding"
       assert status_of(script, "ETag") != null
       assert status_of(script, "Content-Security-Policy") != null
