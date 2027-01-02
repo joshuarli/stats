@@ -156,7 +156,7 @@ The [ten questions](https://github.com/joshuarli/stats/blob/e2985414/docs/operat
 
 Found on the way:
 
-- `make add-host` fails for a Linux host on a machine that cannot run aarch64 programs, such as Threadripper, because `make agent-build` builds both architectures. After the x86_64 half is built, run `deploy/add-host.xsh NAME SSH PROFILE`, which the target would call.
+- `xsh tasks.xsh -- add-host` fails for a Linux host on a machine that cannot run aarch64 programs, such as Threadripper, because `agent-build` builds both architectures. After the x86_64 half is built, run `deploy/add-host.xsh NAME SSH PROFILE`, which the target would call.
 - Boxes names an operation `boxes.job.detach` but never sends it. The job's own end is reported, so no work is missing.
 - `boxes receipts send` ends with status 0 when another send is at work, so `receipts ls` can still count pending ones right after it.
 
@@ -165,12 +165,12 @@ What remains:
 1. Removing the backup, 4.1 GB — decision:STA-165/pre-co6:
 
    ```sh
-   sh deploy/native/guest-ssh.sh 'rm -r /var/lib/stats-node/pre-co6'
+   xsh deploy/native/guest-ssh.xsh 'rm -r /var/lib/stats-node/pre-co6'
    ```
 
 2. Comparing releases, once a Boxes version after 0.5.0 has run.
 
-Rules for a rollback of the receiver, `make stats-rollback RELEASE=4ec18abadc83`:
+Rules for a rollback of the receiver, `xsh tasks.xsh -- stats-rollback --release 4ec18abadc83`:
 
 - During it, administer no hosts (register, retire, rotate), because release `4ec18abadc83` can rotate the token of a retired host.
 - A release before the 200-host list cannot show services in its dashboard or `statsctl` once one service lists more than 64 hosts. Shorten that list before rolling back.
@@ -268,7 +268,7 @@ Events by service, 7 days: Stats 42,763 (16 failed, all cancelled bodies), `agen
 
 Storage, measured on a local store built by the production schema (synthetic poll events, 30,000 rows): 1,712 B per event, of which the covering index is 34%; 976 B after dropping that index and vacuuming. At that rate the Stats week above is about 73 MB (derived). Over 200,000 events the raw operations read took 196 ms warm and the same totals from minute rollups 0.6 ms. Deleting 1,000 expired rows took 58 to 69 ms at 20 events a second and 15 to 18 ms without the rollup delete trigger. Times are indicative: the host's load average was 16 to 20.
 
-Reproduce from the repository root with `S="pnpm --dir cloudflare -s statsctl"`:
+Reproduce from the repository root with `S=packages/xsh-statsctl/statsctl.xsh`:
 
 ```sh
 $S services --json
