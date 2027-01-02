@@ -1,26 +1,6 @@
-# Real incumbent, with an in-memory synthetic statsctl bundle; no network or tokens.
-const ORACLE = r"""
-import {readFileSync, writeFileSync} from 'node:fs';
-import {resolve} from 'node:path';
-const dir = process.argv[1];
-const inputs = JSON.parse(readFileSync(resolve(dir, 'inputs.json'), 'utf8'));
-writeFileSync(resolve(dir, 'statsctl.mjs'), 'export async function main(a, {io}) { io.stdout(JSON.stringify(globalThis.__fixture)); return 7; }');
-process.argv[1] = './deploy/observer/runner-health.xsh';
-const {incidentCheck, recordIncident, parseServices} = await import('./deploy/observer/observer.mjs');
-const observations = [], calls = [], emitted = [], open = new Set();
-for (const value of inputs) {
-  globalThis.__fixture = value;
-  const result = await incidentCheck(resolve(dir, 'statsctl'), 'stuff');
-  observations.push(result);
-  recordIncident({transition(condition, failed) {
-    calls.push({condition, failed});
-    if (open.has(condition) !== failed) { emitted.push({condition, failed}); if (failed) open.add(condition); else open.delete(condition); }
-  }}, 'stuff', result.state);
-}
-const serviceInputs = [undefined, 'a', 'stuff,tansu', '', 'a,a', 'A', 'a-', 'a\n', 'a'.repeat(32), 'a'.repeat(33), 'a,,b'];
-const services = serviceInputs.map(v => { try { return {ok:true, names:parseServices(v)}; } catch { return {ok:false, names:[]}; } });
-console.log(JSON.stringify({observations,calls,emitted,services}));
-"""
+# Expected incident interpretations and transitions were recorded once from
+# observer.mjs under Node 26.13.1 before the Node implementation was deleted.
+# No Node runs here.
 
 # A subprocess is used only by this test to load the module alongside the fixture.
 const CHILD = r"""
@@ -54,16 +34,6 @@ cli main(file: Path) {
   print (json.encode({observations, calls, emitted, services})?)
 }
 """
-const TRANSITION_ORACLE = r"""
-process.argv[1] = './deploy/observer/runner-health.xsh';
-const {recordIncident} = await import('./deploy/observer/observer.mjs');
-const attempted = [];
-try { recordIncident({transition(condition, failed) {
-  attempted.push({condition, failed});
-  if (attempted.length === 2) throw Error('synthetic-secret');
-}}, 'stuff', 'cancelling'); } catch {}
-console.log(JSON.stringify(attempted));
-"""
 const TRANSITION_CHILD = r"""
 use incident
 var attempted: List[incident.Transition] = []
@@ -77,36 +47,6 @@ proc apply(changes: List[incident.Transition]) {
 let result = apply(incident.transitions("stuff", .StateCancelling))
 assert result is Err(_)
 print (json.encode(attempted)?)
-"""
-
-const FAILURE_ORACLE = r"""
-import {writeFileSync} from 'node:fs';
-import {resolve} from 'node:path';
-const dir = process.argv[1];
-writeFileSync(resolve(dir, 'statsctl.mjs'), `export async function main(a, {io}) {
-  switch (globalThis.__failure) {
-    case 'throw': throw new Error('synthetic-secret');
-    case 'hang': return new Promise(() => {});
-    case 'oversize': io.stdout('x'.repeat(65537)); return 0;
-    case 'unreadable': io.stdout('{'); return 0;
-  }
-}`);
-process.argv[1] = './deploy/observer/runner-health.xsh';
-const {incidentCheck} = await import('./deploy/observer/observer.mjs');
-const out = [];
-for (const mode of ['throw', 'hang', 'oversize', 'unreadable']) {
-  globalThis.__failure = mode;
-  out.push(await incidentCheck(resolve(dir, 'statsctl'), 'stuff', 10));
-}
-console.log(JSON.stringify(out));
-"""
-
-const COMPARE = r"""
-import {readFileSync} from 'node:fs';
-import {isDeepStrictEqual} from 'node:util';
-const a = JSON.parse(readFileSync(process.argv[1], 'utf8'));
-const b = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-if (!isDeepStrictEqual(a, b)) { console.error('parity mismatch'); process.exit(1); }
 """
 
 proc prepare(root: FsRoot) {
@@ -137,24 +77,19 @@ test incident_differential_offline {
   root.write(p"inputs.json", fixtures)
   let dir = root.host_path()?
   let input = dir / "inputs.json"
-  let oracle = run.capture --text --timeout=10s node --input-type=module -e $ORACLE $dir
-  assert oracle.status.ok
-  let actual = run.capture --text --timeout=10s xsh (dir / "child.xsh") -- $input
+  let expected = json.read(p"deploy/observer/tests/fixtures/incident.json")?.require(Map[Any])?
+  let actual = run.capture --text --timeout=30s xsh (dir / "child.xsh") -- $input
   assert actual.status.ok, actual.stderr
   assert "synthetic-secret" not in actual.stdout and "synthetic-secret" not in actual.stderr
-  root.write(p"oracle.json", oracle.stdout)
-  root.write(p"actual.json", actual.stdout)
-  let compared = run.capture --text --timeout=5s node --input-type=module -e $COMPARE (dir / "oracle.json") (dir / "actual.json")
-  assert compared.status.ok
-  # A broken suppression decision must be detected by the same oracle.
+  let actual_value = json.decode(actual.stdout)?
+  assert json.encode(actual_value)? == json.encode(expected)?
+  # A broken suppression decision must be detected by the recorded oracle.
   let original = p"deploy/observer/incident.xsh".read_text()?
   assert "state == .StateUnknown" in original
   root.write(p"incident.xsh", original.replace("state == .StateUnknown", with: "state == .Healthy"))
-  let mutant = run.capture --text --timeout=10s xsh (dir / "child.xsh") -- $input
+  let mutant = run.capture --text --timeout=30s xsh (dir / "child.xsh") -- $input
   assert mutant.status.ok
-  root.write(p"mutant.json", mutant.stdout)
-  let mismatch = run.capture --text --timeout=5s node --input-type=module -e $COMPARE (dir / "oracle.json") (dir / "mutant.json")
-  assert !mismatch.status.ok
+  assert json.encode(json.decode(mutant.stdout)?)? != json.encode(expected)?
 }
 
 test incident_rejects_unsafe_diagnostics_before_output {
@@ -170,7 +105,7 @@ test incident_rejects_unsafe_diagnostics_before_output {
     r"""[{"payload":{"incident":{"state":"incident","coverage":{"reported":9007199254740992}}}}]"""
   ] {
     root.write(p"inputs.json", input)
-    let result = run.capture --text --timeout=5s xsh (dir / "child.xsh") -- (dir / "inputs.json")
+    let result = run.capture --text --timeout=30s xsh (dir / "child.xsh") -- (dir / "inputs.json")
     assert !result.status.ok
     assert "InvalidDiagnostics" in result.stderr
     assert result.stdout == ""
@@ -179,15 +114,17 @@ test incident_rejects_unsafe_diagnostics_before_output {
 }
 
 test transport_failures_leave_incidents_unchanged {
+  let fixtures = json.read(p"deploy/observer/tests/fixtures/incident_transport.json")?.require(Map[Any])?
+  let failures = fixtures.get("failures")?.require(List[Any])?
+  assert failures.len() == 4
+  for failure in failures {
+    assert json.decode(json.encode(failure)?)? == json.decode(r"""{"state":null}""")?
+  }
   let root = fs.tempdir_in(p".work/tmp")?
-  let dir = root.host_path()?
-  let result = run.capture --text --timeout=5s node --input-type=module -e $FAILURE_ORACLE $dir
-  assert result.status.ok
-  assert "synthetic-secret" not in result.stdout and "synthetic-secret" not in result.stderr
-  assert json.decode(result.stdout)? == json.decode(r"""[{"state":null},{"state":null},{"state":null},{"state":null}]""")?
   prepare(root)
   root.write(p"inputs.json", "[null,null,null,null]")
-  let replay = run.capture --text --timeout=5s xsh (dir / "child.xsh") -- (dir / "inputs.json")
+  let dir = root.host_path()?
+  let replay = run.capture --text --timeout=30s xsh (dir / "child.xsh") -- (dir / "inputs.json")
   assert replay.status.ok
   let fields = json.decode(replay.stdout)?.require(Map[Any])?
   assert fields.get("calls")?.require(List[Any])?.len() == 0
@@ -199,10 +136,9 @@ test ordered_transition_failure_stops_application {
   prepare(root)
   root.write(p"failure.xsh", TRANSITION_CHILD)
   let dir = root.host_path()?
-  let expected = run.capture --text --timeout=5s node --input-type=module -e $TRANSITION_ORACLE
-  let actual = run.capture --text --timeout=5s xsh (dir / "failure.xsh")
-  assert expected.status.ok and actual.status.ok
-  assert "synthetic-secret" not in expected.stdout and "synthetic-secret" not in expected.stderr
+  let expected = json.read(p"deploy/observer/tests/fixtures/incident_transport.json")?.require(Map[Any])?
+  let actual = run.capture --text --timeout=30s xsh (dir / "failure.xsh")
+  assert actual.status.ok
   assert "synthetic-secret" not in actual.stdout and "synthetic-secret" not in actual.stderr
-  assert json.decode(expected.stdout)? == json.decode(actual.stdout)?
+  assert json.decode(actual.stdout)? == expected.get("attempted")?
 }

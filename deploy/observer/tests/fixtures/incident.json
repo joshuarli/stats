@@ -84,7 +84,7 @@
             "failed": 2,
             "cancelled": 0,
             "share": 0.5,
-            "cancelledShare": 0,
+            "cancelledShare": 0.0,
             "fromMs": 1,
             "toMs": 2
           },

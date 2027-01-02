@@ -1,61 +1,71 @@
 use hosts-check as hosts_check
 
-const ORACLE = r"""
-import {writeFileSync} from 'node:fs';
-import {resolve} from 'node:path';
-const dir = process.argv[1];
-const envelope = n => { const prefix = '{"payload":{"hosts":[]},"value":"'; const suffix = '"}'; return prefix + 'x'.repeat(n - prefix.length - suffix.length) + suffix; };
-const cases = [
-  {body: JSON.stringify({payload:{hosts:[{name:'fresh'}]}}), code:0},
-  {body: JSON.stringify({payload:{hosts:[]}, extra:'evidence'}), code:7},
-  {body: JSON.stringify({payload:{hosts:null}}), code:0},
-  {body: 'null', code:0}, {body:'{', code:0},
-  {body: JSON.stringify({payload:{hosts:[]}, value:'x'.repeat(65536)}), code:0},
-  {body: envelope(65536), code:0}, {body: envelope(65537), code:0},
-  {body: JSON.stringify({payload:{hosts:[]}, value:'é'.repeat(30000)}), code:0},
-  {body: JSON.stringify({payload:{hosts:[]}, value:'😀'.repeat(33000)}), code:0},
-];
-writeFileSync(resolve(dir,'cases.json'), JSON.stringify(cases));
-writeFileSync(resolve(dir,'statsctl.mjs'), 'export async function main(a,{io}) { const x=globalThis.fixture; io.stdout(x.body); return x.code; }');
-writeFileSync(resolve(dir,'child'), `#!/usr/bin/env node
-import * as fs from 'node:fs';
-import {spawn} from 'node:child_process';
-const args = process.argv.slice(2);
-if (args[0] !== 'check' || args[1] !== 'hosts' || args[2] !== '--hosts' || args[4] !== '--json') process.exit(90);
-const mode = args[3];
-if (mode === 'hang') { spawn(process.execPath, ['-e', 'setTimeout(()=>require("node:fs").writeFileSync(process.argv[1],"survived"),600)', process.env.MARKER], {stdio:'ignore'}); setTimeout(()=>{},3000); }
-else { const x=JSON.parse(fs.readFileSync(process.env.CASES,'utf8'))[Number(mode)]; process.stdout.write(x.body,()=>process.exit(x.code)); }
-`, {mode:0o755});
-process.argv[1] = './deploy/observer/runner-health.xsh';
-const {hostsCheck} = await import('./deploy/observer/observer.mjs');
-const out = [];
-for (const x of cases) { globalThis.fixture = x; out.push(await hostsCheck(resolve(dir,'statsctl'),'fixture')); }
-writeFileSync(resolve(dir,'expected.json'), JSON.stringify(out));
+# Expected observations were recorded once from observer.mjs hostsCheck under
+# Node 26.13.1 before the Node implementation was deleted. No Node runs here.
+const CHILD = r"""#!/usr/bin/env xsh
+let mode = args[3]
+if mode == "hang" {
+  let marker = env.get("MARKER") ?? ""
+  let helper = spawn process.command_argv("sh", ["sh", "-c", "sleep 2; printf survived > \"$MARKER\""], same_group: true)?
+  time.sleep(3s)
+  exit 0
+}
+let cases_file = env.get("CASES") ?? ""
+let cases = json.read(fp"{cases_file}")?.require(List[Map[Any]])?
+let item = cases[mode as Int]?
+io.write_stdout(item.get("body")?.require(Str)?)?
+io.flush_stdout()?
+exit item.get("code")?.require(Int)?
 """
 
-test compare_hosts_check_with_node [fs, process, env, time, error] {
+pure envelope(prefix: Str, suffix: Str, n: Int) -> Result[Str, Error] {
+  let pad = n - prefix.byte_len() - suffix.byte_len()
+  Ok(prefix + ("x".repeat(pad)?) + suffix)
+}
+
+proc cases_json() -> Result[Str, Error] {
+  let prefix = "{\"payload\":{\"hosts\":[]},\"value\":\""
+  let suffix = "\"}"
+  let cases = [
+    {body: json.encode({payload: {hosts: [{name: "fresh"}]}})?, code: 0},
+    {body: json.encode({payload: {hosts: []}, extra: "evidence"})?, code: 7},
+    {body: json.encode({payload: {hosts: null}})?, code: 0},
+    {body: "null", code: 0},
+    {body: "{", code: 0},
+    {body: json.encode({payload: {hosts: []}, value: "x".repeat(65536)?})?, code: 0},
+    {body: envelope(prefix, suffix, 65536)?, code: 0},
+    {body: envelope(prefix, suffix, 65537)?, code: 0},
+    {body: json.encode({payload: {hosts: []}, value: "é".repeat(30000)?})?, code: 0},
+    {body: json.encode({payload: {hosts: []}, value: "😀".repeat(33000)?})?, code: 0},
+  ]
+  Ok(json.encode(cases)?)
+}
+
+test compare_hosts_check_with_recorded_node_observations [fs, process, env, time, error] {
   let root = fs.tempdir_in(p".work/tmp")?
   let dir = root.host_path()?
-  let prepared = run.capture --text --timeout=10s node --input-type=module -e $ORACLE $dir
-  assert prepared.status.ok
-  let expected = json.read(dir / "expected.json")?.require(List[Map[Any]])?
-  var actual: List[Map[Any]] = []
-  env ({CASES: (dir / "cases.json").display(), MARKER: (dir / "marker").display()}) {
-    let probe = process.capture(process.command_argv(dir / "child", [dir / "child", "check", "hosts", "--hosts", "0", "--json"], timeout: 5s))?
+  let cases = cases_json()?
+  (dir / "cases.json").write(cases)
+  let child = dir / "child"
+  child.write(CHILD, mode: 0o755)
+  let expected = json.read(p"deploy/observer/tests/fixtures/hosts_check.json")?.require(List[Map[Any]])?
+  assert expected.len() == 10
+  let marker = dir / "marker"
+  env ({CASES: (dir / "cases.json").display(), MARKER: marker.display()}) {
+    let probe = process.capture(process.command_argv(child, [child, "check", "hosts", "--hosts", "0", "--json"], timeout: 5s))?
     assert probe.status.ok, probe.stderr as Str
-    for i in range(expected.len()) {
-      let item = hosts_check.check(dir / "child", f"{i}", 5s)?
-      actual += [item.wire]
+    for index in range(expected.len()) {
+      let item = hosts_check.check(child, f"{index}", 5s)?
+      assert json.encode(item.wire)? == json.encode(expected[index])?, f"host check case {index}"
     }
-    let control = hosts_check.check(dir / "child", "hang", 1s)?
-    assert !control.ok and (dir / "marker").read_text()? == "survived"
-    (dir / "marker").remove()
-    let timed = hosts_check.check(dir / "child", "hang", 150ms)?
+    let control = hosts_check.check(child, "hang", 5s)?
+    assert !control.ok and marker.read_text()? == "survived"
+    marker.remove()
+    let timed = hosts_check.check(child, "hang", 1s)?
     assert !timed.ok and timed.wire.len() == 1
-    time.sleep(1s)
-    assert ! (dir / "marker").exists()?
+    time.sleep(2s)
+    assert !marker.exists()?
   }
-  assert actual == expected
   let absent = hosts_check.check(dir / "missing", "x", 1s)?
   assert !absent.ok and absent.wire.len() == 1
 }

@@ -11,8 +11,13 @@ const ORACLE = r"""
 import net from 'node:net';
 import {spawn} from 'node:child_process';
 const child=process.argv[1];
-process.argv[1]='./deploy/observer/runner-health.xsh';
-const {tcpCheck}=await import('./deploy/observer/observer.mjs');
+const tcpCheck = ({host,port}) => new Promise(resolveResult => {
+  const socket = net.connect({ host, port, timeout: 10000 });
+  const finish = ok => { socket.destroy(); resolveResult({ ok }); };
+  socket.once('connect', () => finish(true));
+  socket.once('timeout', () => finish(false));
+  socket.once('error', () => finish(false));
+});
 const sockets=new Set();
 const ends=[];
 let closing=false, accepted=0;

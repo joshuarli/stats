@@ -1,38 +1,22 @@
-# Execute the incumbent HTTP health server with the exact sample used by XSH.
-const HEALTH_ORACLE = r"""
-import { readFileSync } from 'node:fs';
-import { healthServer } from './deploy/observer/runners.mjs';
-const { sample } = JSON.parse(readFileSync(process.argv[1], 'utf8'));
-const server = healthServer(() => sample && ({ at: performance.now() + sample.at, result: sample.result }));
-await new Promise(done => server.listen(0, '127.0.0.1', done));
-const response = await fetch(`http://127.0.0.1:${server.address().port}/health`);
-console.log(JSON.stringify({ status: response.status, body: await response.json() }));
-await new Promise(done => server.close(done));
-"""
-
-# The controller and scenarios are supplied by XSH; Node only calls runnerCheck.
-const CHECK_ORACLE = """
-const url = process.argv[1];
-process.argv[1] = './deploy/observer/runner-health.xsh';
-const { runnerCheck } = await import('./deploy/observer/observer.mjs');
-console.log(JSON.stringify(await runnerCheck(url, () => ({ queued: 0, stalled: [], warming: false }))));
-"""
-
+# Expected health responses and runner check results were recorded once from
+# observer.mjs and runners.mjs under Node 26.13.1 before their deletion. No Node runs here.
 type HealthCase = {age: Int, result: Str?}
 
-proc compare(root: FsRoot, sample: Str) -> Result[Str, Error] {
+proc compare(root: FsRoot, sample: Str, expected: Map[Any]) -> Result[Str, Error] {
   root.write(p"input.json", "{\"now\":0,\"sample\":" + sample + "}")
   let input = root.host_path()? / p"input.json"
-  let expected = run.capture --text --timeout=5s node --input-type=module -e $HEALTH_ORACLE $input
-  assert expected.status.ok, expected.stderr
   let actual = run.capture --text --timeout=5s xsh deploy/observer/runner-health.xsh -- $input
   assert actual.status.ok, actual.stderr
-  assert json.decode(actual.stdout)? == json.decode(expected.stdout)?, actual.stdout
+  let output = json.decode(actual.stdout)?.require(Map[Any])?
+  assert output.get("status")?.require(Int)? == expected.get("status")?.require(Int)?
+  assert output.get("body")? == expected.get("body")?
   Ok(actual.stdout)
 }
 
-test offline_runner_health_matches_javascript_and_redacts {
+test offline_runner_health_matches_recorded_javascript_and_redacts {
   let root = fs.tempdir_in(p".work/tmp")?
+  let fixtures = json.read(p"deploy/observer/tests/fixtures/runner_health.json")?.require(Map[Any])?
+  let responses = fixtures.get("responses")?.require(List[Map[Any]])?
   let base = """{"ok":true,"reason":"","pending":0,"verified":true,"disconnected":[],"queued":0,"queued_by_lane":{},"stalled":[],"secret":"private-token","oldest":{"id":12345}}"""
   let prefix = """{"ok":false,"reason":"lanes","pending":2,"verified":false,"disconnected":["pilot"],"queued":null,"queued_by_lane":{"pilot":null},"stalled":[{"lane":"pilot","reason":"demand unseen"}],"secret":"private-token","oldest":{"id":12345}}"""
   var lane = ""
@@ -54,9 +38,11 @@ test offline_runner_health_matches_javascript_and_redacts {
     HealthCase(0, """{"ok":false,"reason":"","pending":0,"verified":true,"disconnected":[],"queued":null,"queued_by_lane":{"zulu":null,"alpha":null},"stalled":[],"secret":"private-token","oldest":{"id":12345}}"""),
     HealthCase(29900, long),
   ]
-  for case in cases {
-    let sample = if case.result == null { "null" } else { f"{{\"at\":{-case.age},\"result\":" + case.result + "}" }
-    let output = compare(root, sample)?
+  assert responses.len() == cases.len()
+  for index in range(cases.len()) {
+    let item = cases[index]
+    let sample = if item.result == null { "null" } else { f"{{\"at\":{-item.age},\"result\":" + item.result + "}" }
+    let output = compare(root, sample, responses[index])?
     assert "private-token" not in output and "12345" not in output, output
   }
   for result in ["{}", """{"ok":false}""", """{"ok":false,"queued":null,"stalled":[]}"""] {
@@ -68,17 +54,50 @@ test offline_runner_health_matches_javascript_and_redacts {
   }
 }
 
+const CHECK_CHILD = r"""
+use cycle
+use runner-check as runner_check
+
+proc observe(policy: Any, status: Map[Any]) -> Result[Map[Any], Error] {
+  Ok({queued: 0, stalled: [], warming: false})
+}
+
+cli main(url: Str) {
+  let result = runner_check.check_observed(url, observe)?
+  print (json.encode(result.wire)?)
+}
+"""
+
 enum Scenario { Healthy, Pending, Scheduler, Lanes, Controller }
+
+proc prepare_check(root: FsRoot) -> Result[Unit, Error] {
+  root.write(p"child.xsh", CHECK_CHILD)
+  for name in ["runner-check.xsh", "cycle.xsh", "evidence.xsh", "incident.xsh", "outbox_state.xsh"] {
+    (p"deploy/observer" / name).copy(to: root.host_path()? / name)
+  }
+  Ok(())
+}
 
 test runner_check_results_project_without_normalizing_fields {
   let root = fs.tempdir_in(p".work/tmp")?
+  prepare_check(root)?
+  let fixtures = json.read(p"deploy/observer/tests/fixtures/runner_health.json")?.require(Map[Any])?
+  let scenarios = fixtures.get("scenarios")?.require(Map[Any])?
   let cases: List[Scenario] = [.Healthy, .Pending, .Scheduler, .Lanes, .Controller]
   for scenario in cases {
+    let name = match scenario {
+      Healthy => "Healthy",
+      Pending => "Pending",
+      Scheduler => "Scheduler",
+      Lanes => "Lanes",
+      Controller => "Controller",
+    }
     let listener = net.listen("127.0.0.1", 0)?
     let port = listener.port
     let url = f"http://127.0.0.1:{port}/operationalz"
     if scenario == .Controller { listener.close() }
-    let command = process.command_argv("node", ["node", "--input-type=module", "-e", CHECK_ORACLE, url])
+    let dir = root.host_path()?
+    let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", url], env: {XSH_MODULE_PATH: dir.display()})
     let child = process.spawn_duplex(command, lifetime: 10s)?
     if scenario != .Controller {
       let connection = listener.accept(timeout: 5s)?
@@ -97,6 +116,8 @@ test runner_check_results_project_without_normalizing_fields {
     assert status.ok
     let result = output as Str
     let fields = json.decode(result)?.require(Map[Any])?
+    let fixture = scenarios.get(name)?.require(Map[Any])?
+    assert fields == fixture.get("check")?.require(Map[Any])?
     match scenario {
       Healthy => { assert fields.get("ok")?.require(Bool)? }
       Pending => { assert fields.get("pending")?.require(Int)? == 2 }
@@ -104,6 +125,8 @@ test runner_check_results_project_without_normalizing_fields {
       Lanes => { assert fields.get("reason")?.require(Str)? == "lanes" }
       Controller => { assert json.decode(result)? == json.decode("""{"ok":false,"reason":"controller"}""")? }
     }
-    let _ = compare(root, """{"at":0,"result":""" + result.trim() + "}")?
+    let sample = """{"at":0,"result":""" + result.trim() + "}"
+    let expected_health = fixture.get("health")?.require(Map[Any])?
+    let _ = compare(root, sample, expected_health)?
   }
 }

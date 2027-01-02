@@ -1,11 +1,5 @@
-const ORACLE = r"""
-const file = process.argv[1];
-process.argv[1] = './deploy/observer/runners.mjs';
-const {appendRotating} = await import('./deploy/observer/observer.mjs');
-const RealDate = Date;
-globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [1704067200123])); } static now() { return 1704067200123; } };
-for (let index = 0; index < 24; index++) appendRotating(file, {index, pad:'p'.repeat(100)}, {rotateBytes:300, rotatedLimit:3, reserveBytes:0});
-"""
+# Expected rotation files were recorded once from observer.mjs appendRotating
+# under Node 26.13.1 before the Node implementation was deleted. No Node runs here.
 # The module is copied byte-for-byte beside this script because the observer's
 # root test discovery intentionally does not add a module search path.
 const CHILD = r"""
@@ -64,27 +58,6 @@ cli main(dir: Path, mode: Str, value: Int = 0) {
   } else { fail "unknown test operation" }
 }
 """
-const RELATIVE_ORACLE = r"""
-const dir = process.argv[1];
-process.argv[1] = './deploy/observer/runners.mjs';
-const {appendRotating} = await import('./deploy/observer/observer.mjs');
-const RealDate = Date;
-globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [1704067200123])); } static now() { return 1704067200123; } };
-process.chdir(dir);
-for (let index = 0; index < 8; index++) appendRotating('content.jsonl', {index, pad:'p'.repeat(100)}, {rotateBytes:300, rotatedLimit:2, reserveBytes:0});
-"""
-const LIMIT_ORACLE = r"""
-import {statfsSync} from 'node:fs';
-const dir = process.argv[1];
-process.argv[1] = './deploy/observer/runners.mjs';
-const {appendRotating, EvidenceExhausted} = await import('./deploy/observer/observer.mjs');
-let invalid = false, exhausted = false;
-try { appendRotating(dir + '/invalid.jsonl', {}, {rotatedLimit:0, reserveBytes:0}); } catch (e) { invalid = e.message === 'rotated limit must be positive'; }
-try { appendRotating(dir + '/full.jsonl', {}, {reserveBytes:Number.MAX_SAFE_INTEGER}); } catch (e) { exhausted = e instanceof EvidenceExhausted; }
-appendRotating(dir + '/control.jsonl', {index:1}, {reserveBytes:0});
-const fs = statfsSync(dir);
-console.log(JSON.stringify({invalid, exhausted, blockSize:fs.bsize, available:fs.bavail}));
-"""
 const UMASK_CHILD = r"""
 import {spawnSync} from 'node:child_process';
 import {statSync, openSync, writeSync, fsyncSync, closeSync} from 'node:fs';
@@ -137,22 +110,19 @@ test durable_restart_and_umask { |ctx|
   assert (existing / "content.jsonl").read_text()? == "old\n{\"index\":5}\n"
 }
 
-test rotation_matches_node_and_checks_integrity { |ctx|
+test rotation_matches_recorded_node_and_checks_integrity { |ctx|
   let root = test.temp_dir(ctx, name: "rotation")?
   let child = child_setup(root)?
   let actual = root / "actual"
-  let expected = root / "expected"
   actual.mkdir()
-  expected.mkdir()
   let file = actual / "content.jsonl"
-  let oracle = run.capture --text --timeout=10s node --input-type=module -e $ORACLE (expected / "content.jsonl")
-  assert oracle.status.ok, oracle.stderr
+  let fixture = json.read(p"deploy/observer/tests/fixtures/evidence.json")?.require(Map[Any])?
+  let expected = fixture.get("rotate")?.require(Map[Str])?
   let out = run.capture --text --timeout=15s xsh $child -- $actual "rotate"
   assert out.status.ok, out.stderr
-  assert names(actual)? == names(expected)?
   assert names(actual)? == ["content-20240101T000000123Z.jsonl", "content-20240101T000000123Z0.jsonl", "content-20240101T000000123Z00.jsonl", "content.jsonl"]
   for name in names(actual)? {
-    assert (actual / name).read_bytes()? == (expected / name).read_bytes()?, name
+    assert (actual / name).read_text()? == (expected.get(name) ?? ""), name
   }
   let lines = file.read_lines()?
   let head = json.decode(lines[0])?.require(Head)?
@@ -184,44 +154,38 @@ test object_key_order_difference_is_explicit { |ctx|
   let child = child_setup(dir)?
   let out = run.capture --text --timeout=5s xsh $child -- $dir "unordered"
   assert out.status.ok, out.stderr
-  let script = "process.stdout.write(JSON.stringify({z:1,a:2})+'\\n')"
-  let oracle = run.capture --text --timeout=5s node --input-type=module -e $script
-  assert oracle.status.ok, oracle.stderr
+  let fixture = json.read(p"deploy/observer/tests/fixtures/evidence.json")?.require(Map[Any])?
+  let oracle_text = fixture.get("unordered_node")?.require(Str)?
   let actual = (dir / "content.jsonl").read_text()?
-  assert actual != oracle.stdout
-  assert json.decode(actual)? == json.decode(oracle.stdout)?
+  assert actual != oracle_text
+  assert json.decode(actual)? == json.decode(oracle_text)?
 }
 
 test relative_basename_matches_node { |ctx|
   let root = test.temp_dir(ctx, name: "relative")?
   let child = child_setup(root)?
   let actual = root / "actual"
-  let expected = root / "expected"
   actual.mkdir()
-  expected.mkdir()
-  let oracle = run.capture --text --timeout=10s node --input-type=module -e $RELATIVE_ORACLE $expected
-  assert oracle.status.ok, oracle.stderr
+  let fixture = json.read(p"deploy/observer/tests/fixtures/evidence.json")?.require(Map[Any])?
+  let expected = fixture.get("relative")?.require(Map[Str])?
   let out = run.capture --text --timeout=10s xsh $child -- $actual "relative"
   assert out.status.ok, out.stderr
-  assert names(actual)? == names(expected)?
-  for name in names(actual)? { assert (actual / name).read_bytes()? == (expected / name).read_bytes()?, name }
+  let expected_names = [name for name in expected.keys()]
+  assert names(actual)? == (expected_names |> sort())
+  for name in names(actual)? { assert (actual / name).read_text()? == (expected.get(name) ?? ""), name }
 }
 
 test reserve_and_limit_reject_before_mutation { |ctx|
   let dir = test.temp_dir(ctx, name: "reserve")?
   let child = child_setup(dir)?
-  let node = run.capture --text --timeout=5s node --input-type=module -e $LIMIT_ORACLE $dir
-  assert node.status.ok, node.stderr
-  let reference = json.decode(node.stdout)?.require(LimitControl)?
   let stats = fs.statvfs(dir)?
-  assert reference.invalid and reference.exhausted
-  assert reference.blockSize == stats.block_size
-  assert reference.available > 0 and stats.blocks_available > 0
+  assert stats.block_size > 0
+  assert stats.blocks_available > 0
   let out = run.capture --text --timeout=10s xsh $child -- $dir "reserve"
   assert out.status.ok, out.stderr
   assert names(dir)? == ["content.jsonl"]
   assert !(dir / "invalid.jsonl").exists()? and !(dir / "full.jsonl").exists()?
-  assert (dir / "content.jsonl").read_bytes()? == (dir / "control.jsonl").read_bytes()?
+  assert (dir / "content.jsonl").read_text()? == "{\"index\":1}\n"
 }
 
 test failed_open_releases_descriptors { |ctx|

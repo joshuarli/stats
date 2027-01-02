@@ -84,7 +84,7 @@ on SIGTERM [fs, process, error] { cleanup_signal(stage, temp_root, "TERM")? }
 
 let source_dir = root / "deploy/observer"
 for entry in fs.children(source_dir)? {
-  if entry.kind != "file" or !entry.name.ends_with(".xsh") { continue }
+  if entry.kind != "file" or !entry.name.ends_with(".xsh") or entry.name == "deploy.xsh" { continue }
   entry.path.copy(to: tree / entry.name)
   (tree / entry.name).chmod(if entry.name == "observer.xsh" { 0o755 } else { 0o644 })
 }

@@ -267,3 +267,28 @@ export proc check_observed(url: Str, observe: proc(policy: Any, status: Map[Any]
   let ok = status.ok and demand_queued != null and stalled.is_empty()
   Ok(Check(ok:, reason: status.reason, wire: merged.set("warming", warming).set("ok", ok)))
 }
+
+## Validated controller status with the policy and assigned counts needed to observe demand.
+export type Probed = {check: Check, policy: Any?, assigned: Any?}
+
+## Fetch and validate a runner health URL without merging queue demand.
+export proc probe_observed(url: Str) -> Result[Probed, Error] {
+  let data = match load(url) {
+    Ok(value) => value
+    Err(problem) => {
+      return Err(problem) when problem is Canceled
+      return Ok(Probed(check: controller(), policy: null, assigned: null))
+    }
+  }
+  let interpreted = interpret(data.body, data.status, time.now(), true)
+  let status = interpreted ?? { |problem|
+    return Err(problem) when problem is Canceled
+    return Ok(Probed(check: controller(), policy: null, assigned: null))
+  }
+  let fields = status_map(status, true)
+  let root = data.body.require(Map[Any])?
+  let scheduler = member(root, "scheduler")
+  let assigned = member(scheduler, "assigned")
+  let policy = member(root, "policy")
+  Ok(Probed(check: Check(ok: status.ok, reason: status.reason, wire: fields), policy: policy, assigned: assigned))
+}

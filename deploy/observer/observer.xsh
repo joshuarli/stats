@@ -25,8 +25,7 @@ type Config = {
   rotated_limit: Int, webhook: Str?, smolrunners: Str?, runner_apps: Path?, runner_health_port: Str?,
 }
 
-var runner_actions: runners.ActionsState = runners.actions_new({})
-var runner_queue: runners.QueueState = runners.queue_reset()
+var actions_file: Path = p"/dev/null"
 
 pure member(fields: Map[Any], key: Str) -> Any? {
   (fields.get(key) ?? null).require(Any?) ?? null
@@ -330,20 +329,14 @@ proc content_loop(cfg: Config) -> Result[Unit, Error] {
   Ok(())
 }
 
-proc read_github(repo: Str, path: Str, timeout: Duration) -> Result[Any, Error] {
-  let outcome = runners.actions_read(runner_actions, repo, path, timeout)?
-  runner_actions = outcome.state
+proc read_github(repo: Str, path: Str, timeout: Duration) [fs, net, process, time, error] -> Result[Any, Error] {
+  let state = if actions_file.exists()? { runners.actions_decode(actions_file.read_text()?)? } else { runners.actions_new({}) }
+  let outcome = runners.actions_read(state, repo, path, timeout)?
+  actions_file.write_atomic(runners.actions_encode(outcome.state)?)?
   Ok(outcome.value)
 }
 
-proc observe_runner(policy: Any, status: Map[Any]) -> Result[Map[Any], Error] {
-  let now = time.monotonic()? / 1000000
-  let outcome = runners.queue_observe(runner_queue, policy.require()?, status, now, read_github)?
-  runner_queue = outcome.state
-  Ok(outcome.sample)
-}
-
-proc handle_health(connection: TcpConnection, latest: Map[Any]?) -> Result[Unit, Error] {
+proc handle_health(connection: TcpConnection, latest: Map[Any]?, lane_order: List[Str]) -> Result[Unit, Error] {
   var buffer = b""
   var head = match net.parse_request_head(buffer) {
     Ok(value) => value,
@@ -370,7 +363,7 @@ proc handle_health(connection: TcpConnection, latest: Map[Any]?) -> Result[Unit,
     return Ok(())
   }
   let now_ms = time.monotonic()? / 1000000
-  let reply = runners.health_response(now_ms, latest, runners.queue_lanes(runner_queue))?
+  let reply = runners.health_response(now_ms, latest, lane_order)?
   let body = json.encode(reply.body)?
   let reason = if reply.status == 200 { "OK" } else { "Service Unavailable" }
   let head_text = f"HTTP/1.1 {reply.status} {reason}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n"
@@ -385,8 +378,8 @@ proc watch_runners(cfg: Config) -> Result[Unit, Error] {
     Ok(value) => value,
     Err(_) => { fail "invalid apps file" },
   }
-  runner_actions = runners.actions_new(apps)
-  runner_queue = runners.queue_reset()
+  actions_file.write_atomic(runners.actions_encode(runners.actions_new(apps))?)?
+  var queue_state = runners.queue_reset()
   var listener: TcpListener? = null
   if let port_raw = cfg.runner_health_port {
     let port = match port_raw.parse_int() {
@@ -398,16 +391,36 @@ proc watch_runners(cfg: Config) -> Result[Unit, Error] {
   }
   var latest: Map[Any]? = null
   loop {
-    let checked = runner_check.check_observed(url, observe_runner)?
-    var wire = checked.wire
-    let ok = checked.ok
-    if checked.reason != null and checked.reason == .Controller {
-      let controller_now = time.monotonic()? / 1000000
-      let demand = runners.queue_observe(runner_queue, null, wire, controller_now, read_github)?
-      runner_queue = demand.state
-      for {key: key, value: value} in demand.sample { wire = wire.set(key, value) }
-    }
+    let probed = runner_check.probe_observed(url)?
+    var wire = probed.check.wire
+    let status_ok = map_bool(wire, "ok")
+    var ok = probed.check.ok
     let now_ms = time.monotonic()? / 1000000
+    if probed.check.reason != null and probed.check.reason == .Controller {
+      let outcome = runners.queue_observe(queue_state, null, wire, now_ms, read_github)?
+      queue_state = outcome.state
+      for {key: key, value: value} in outcome.sample { wire = wire.set(key, value) }
+      ok = false
+    } else {
+      var callback_status = wire
+      if probed.assigned != null { callback_status = callback_status.set("assigned", probed.assigned) }
+      let outcome = runners.queue_observe(queue_state, probed.policy, callback_status, now_ms, read_github)?
+      queue_state = outcome.state
+      let demand = outcome.sample
+      var merged = wire
+      for {key: key, value: value} in demand { merged = merged.set(key, value) }
+      let stalled_value = demand.get("stalled") ?? null
+      var stalled_empty = false
+      if stalled_value != null {
+        let rows = stalled_value.require(List[Any]) ?? { |_| [] }
+        stalled_empty = rows.is_empty()
+      }
+      let demand_warming = map_bool(demand, "warming")
+      let demand_queued = demand.get("queued") ?? null
+      let warming = status_ok and demand_warming and stalled_empty
+      ok = status_ok and demand_queued != null and stalled_empty
+      wire = merged.set("warming", warming).set("ok", ok)
+    }
     var sample: Map[Any] = {at: now_ms, result: wire}
     latest = sample
     if !map_bool(wire, "warming") {
@@ -437,7 +450,7 @@ proc watch_runners(cfg: Config) -> Result[Unit, Error] {
         let pause = time.millis((left + 999999) / 1000000)
         match socket.accept(timeout: pause) {
           Ok(connection) => {
-            let _ = handle_health(connection, latest)
+            let _ = handle_health(connection, latest, runners.queue_lanes(queue_state))
             let _ = connection.close()
           },
           Err(NetError.Timeout) => break,
@@ -479,6 +492,12 @@ proc run_delivery_worker(cfg: Config) {
 
 proc run_entry(args: List[Str]) -> Result[Unit, Error] {
   let cfg = load_config(args)?
+  var scratch_holder: FsRoot? = null
+  if cfg.runner_apps != null {
+    let scratch = fs.tempdir()?
+    scratch_holder = scratch
+    actions_file = scratch.host_path()? / "actions.json"
+  }
   var workers: List[WorkerKind] = [.MainWorker]
   if cfg.webhook != null { workers += [.DeliveryWorker] }
   if !cfg.content_targets.is_empty() { workers += [.ContentWorker] }

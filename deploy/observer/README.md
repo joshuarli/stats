@@ -8,7 +8,9 @@ every XSH module it needs (including the `packages/xsh-statsctl` check logic)
 and deploys it through IaC.
 
 The host unit is owned by another repository. It must provide `xsh` on `PATH`
-(the staged `observer.xsh` is executable with `#!/usr/bin/env xsh`) and run:
+(the staged `observer.xsh` is executable with `#!/usr/bin/env xsh`) and
+`openssl` on `PATH` for GitHub App RS256 token signing when `--runner-apps` is
+used, and run:
 
 ```text
 command="/opt/stats-observer/current/observer.xsh"

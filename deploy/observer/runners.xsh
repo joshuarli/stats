@@ -23,6 +23,8 @@ export type QueueState = {scans: List[Scan], waiting: Map[Int], lane_order: List
 ## Result of one queue observation step and its updated state.
 export type QueueResult = {state: QueueState, sample: Map[Any]}
 type TokenResult = {tokens: List[Token], token: Str}
+## Page reader supplied to queued job scans.
+export type Reader = proc(repo: Str, path: Str, timeout: Duration) [fs, net, process, time, error] -> Result[Any, Error]
 ## Result of one Actions API read and its updated token cache.
 export type ActionRead = {state: ActionsState, value: Any}
 
@@ -38,6 +40,14 @@ pure as_bool(value: Any?) -> Bool {
 pure as_str(value: Any?) -> Result[Str?, Error] {
   guard value != null else { return Ok(null) }
   Ok(value.require(Str)?)
+}
+
+pure safe_str(value: Any?) -> Str {
+  guard value != null else { return "" }
+  match value.require(Str) {
+    Ok(text) => text,
+    Err(_) => "",
+  }
 }
 
 pure as_int(value: Any?) -> Result[Int?, Error] {
@@ -75,7 +85,7 @@ proc uuid_v4() -> Result[Str, Error] {
 }
 
 ## Read and validate the single HTTPS runner webhook destination.
-export proc webhook_url(file: Path) -> Result[Str, Error] {
+export proc webhook_url(file: Path) [fs, error] -> Result[Str, Error] {
   let text = file.read_text()?.trim()
   let parsed = net.parse_url(text) ?? { |_| fail "invalid runner webhook file" }
   let fields = parsed.require(Map[Any])?
@@ -91,7 +101,7 @@ export proc webhook_url(file: Path) -> Result[Str, Error] {
 }
 
 ## Record one observer condition transition, pending only for runner alerts when a webhook is configured.
-export proc transition(dir: Path, condition: Str, failed: Bool, webhook: Str?, now_ms: Int? = null) -> Result[Unit, Error] {
+export proc transition(dir: Path, condition: Str, failed: Bool, webhook: Str?, now_ms: Int? = null) [env, fs, time, error] -> Result[Unit, Error] {
   let at = if let value = now_ms { time.format_ms(value, "%Y-%m-%dT%H:%M:%S.%3NZ", utc: true)? } else { iso_now()? }
   let send = webhook != null and condition in RUNNER_CONDITIONS
   let id = if send { uuid_v4()? } else { null }
@@ -137,7 +147,7 @@ proc flush_one(dir: Path, webhook: Str, now_ms: Int?) -> Result[Bool, Error] {
 }
 
 ## Deliver pending runner alerts in order, stopping at the first failure.
-export proc flush(dir: Path, webhook: Str, now_ms: Int? = null) -> Result[Bool, Error] {
+export proc flush(dir: Path, webhook: Str, now_ms: Int? = null) [fs, net, time, error] -> Result[Bool, Error] {
   loop {
     let before = outbox.reconstruct(dir)?
     if before.pending.is_empty() { return Ok(true) }
@@ -150,7 +160,7 @@ export proc flush(dir: Path, webhook: Str, now_ms: Int? = null) -> Result[Bool, 
 }
 
 ## Deliver pending runner alerts forever at the incumbent retry cadence.
-export proc delivery_loop(dir: Path, webhook: Str) -> Result[Unit, Error] {
+export proc delivery_loop(dir: Path, webhook: Str) [fs, net, process, time, error] -> Result[Unit, Error] {
   loop {
     let result = flush(dir, webhook)
     if result is Err(_) {
@@ -184,9 +194,18 @@ proc parse_iso_ms(text: Str) -> Result[Int?, Error] {
   Ok(ns / 1000000 + fraction)
 }
 
-proc enum_text(value: Any) -> Result[Str, Error] {
+pure enum_text(value: Any) -> Result[Str, Error] {
   let encoded = json.encode(value)?
   json.decode(encoded)?.require(Str)
+}
+
+pure safe_reason(value: Any?) -> Str {
+  guard value != null else { return "" }
+  if let Ok(text) = value.require(Str) { return text }
+  match enum_text(value) {
+    Ok(text) => text,
+    Err(_) => "",
+  }
 }
 
 proc sign_jwt(key_path: Path, data: Str) -> Result[Bytes, Error] {
@@ -229,12 +248,21 @@ proc renew_grant(base: Str, app: Map[Any]) -> Result[Map[Any], Error] {
   let permissions: Map[Any] = {actions: "read"}
   let body: Map[Any] = {permissions: permissions}
   let result = github_request(base, f"app/installations/{installation}/access_tokens", jwt, "POST", body, 8s)?
-  let fields = result.require(Map[Any])?
-  let token = as_str(member(fields, "token"))? ?? ""
+  let fields = match result.require(Map[Any]) {
+    Ok(value) => value,
+    Err(_) => { fail "invalid Actions grant" },
+  }
+  let token = safe_str(member(fields, "token"))
   let permissions_value = member(fields, "permissions")
-  let permission_fields: Map[Any] = if permissions_value == null { {} } else { permissions_value.require(Map[Any])? }
-  let actions = as_str(member(permission_fields, "actions"))? ?? ""
-  let expires_raw = as_str(member(fields, "expires_at"))? ?? ""
+  var permission_fields: Map[Any] = {}
+  if permissions_value != null {
+    match permissions_value.require(Map[Any]) {
+      Ok(value) => permission_fields = value,
+      Err(_) => (),
+    }
+  }
+  let actions = safe_str(member(permission_fields, "actions"))
+  let expires_raw = safe_str(member(fields, "expires_at"))
   let expires = parse_iso_ms(expires_raw)?
   if token.trim() == "" or actions != "read" or expires == null or (expires ?? 0) <= time.now() {
     fail "invalid Actions grant"
@@ -261,7 +289,7 @@ proc owner_token(base: Str, tokens: List[Token], owner: Str, app: Map[Any]) -> R
 }
 
 ## Perform one Actions API read with the supplied app configuration and token cache.
-export proc actions_read(state: ActionsState, repo: Str, path: Str, timeout: Duration) -> Result[ActionRead, Error] {
+export proc actions_read(state: ActionsState, repo: Str, path: Str, timeout: Duration) [net, process, time, error] -> Result[ActionRead, Error] {
   let owner = repo.split("/")[0]
   let config = state.config.require(Map[Any]) ?? {}
   let app_value = config.get(owner) ?? null
@@ -317,7 +345,7 @@ proc valid_job_date(value: Str) -> Result[Bool, Error] {
   time.from_calendar(year, month, day, hour: hour, minute: minute, second: second, utc: true, normalize: true) is Ok(_)
 }
 
-proc list_rows(read: proc(repo: Str, path: Str, timeout: Duration) -> Result[Any, Error], repo: Str, path: Str, key: Str, deadline: Int) -> Result[List[Map[Any]], Error] {
+proc list_rows(read: Reader, repo: Str, path: Str, key: Str, deadline: Int) [fs, net, process, time, error] -> Result[List[Map[Any]], Error] {
   var rows: Map[Map[Any]] = {}
   var keys: List[Str] = []
   var total: Int? = null
@@ -375,7 +403,7 @@ proc list_rows(read: proc(repo: Str, path: Str, timeout: Duration) -> Result[Any
 }
 
 ## Read pending queue demand for one trusted lane through the supplied page reader.
-export proc queued_jobs(lane: Map[Any], labels: List[Str], read: proc(repo: Str, path: Str, timeout: Duration) -> Result[Any, Error]) -> Result[List[Map[Any]], Error] {
+export proc queued_jobs(lane: Map[Any], labels: List[Str], read: Reader) [fs, net, process, time, error] -> Result[List[Map[Any]], Error] {
   let deadline = time.monotonic()? + 15000000000
   let lane_name = as_str(member(lane, "name"))? ?? ""
   let repositories = as_str_list(member(lane, "trusted_repositories"))?
@@ -450,6 +478,26 @@ export proc queued_jobs(lane: Map[Any], labels: List[Str], read: proc(repo: Str,
   Ok(pending)
 }
 
+## Serialize queue observer state for an observer process.
+export pure queue_encode(state: QueueState) -> Result[Str, Error] {
+  json.encode(state)
+}
+
+## Decode queue observer state from its serialized form.
+export proc queue_decode(text: Str) [error] -> Result[QueueState, Error] {
+  json.decode(text)?.require(QueueState)
+}
+
+## Serialize the GitHub app state for an observer process.
+export pure actions_encode(state: ActionsState) -> Result[Str, Error] {
+  json.encode(state)
+}
+
+## Decode the GitHub app state from its serialized form.
+export proc actions_decode(text: Str) [error] -> Result[ActionsState, Error] {
+  json.decode(text)?.require(ActionsState)
+}
+
 ## Return an empty queue observer state.
 export pure queue_reset() -> QueueState {
   QueueState(scans: [], waiting: {}, lane_order: [])
@@ -465,7 +513,7 @@ pure scan_active(scans: List[Scan], key: Str) -> Bool {
 
 ## Run one queue observation step with explicit state and clock. Scans due for
 ## this step run after the returned snapshot, matching the incumbent's async start.
-export proc queue_observe(state: QueueState, policy: Any?, status: Map[Any], now: Int, read: proc(repo: Str, path: Str, timeout: Duration) -> Result[Any, Error]) -> Result[QueueResult, Error] {
+export proc queue_observe(state: QueueState, policy: Any?, status: Map[Any], now: Int, read: Reader) [fs, net, process, time, error] -> Result[QueueResult, Error] {
   var state_scans = state.scans
   if policy != null {
     let fields = policy.require(Map[Any])?
@@ -600,7 +648,7 @@ pure truncate_units(text: Str, limit: Int) -> Str {
 }
 
 ## Build the redacted loopback health response for one runner sample.
-export proc health_response(now_ms: Int, sample: Map[Any]?, lane_order: List[Str]) -> Result[HealthReply, Error] {
+export proc health_response(now_ms: Int, sample: Map[Any]?, lane_order: List[Str]) [error] -> Result[HealthReply, Error] {
   var checks: Map[Check] = {}
   let result: Map[Any]? = if sample == null { null } else {
     let raw = member(sample ?? {}, "result")
@@ -615,7 +663,7 @@ export proc health_response(now_ms: Int, sample: Map[Any]?, lane_order: List[Str
     return Ok(HealthReply(status: 503, body: HealthBody(service: "smolrunners-macos", status: "down", checks: checks)))
   }
   let fields = result ?? {}
-  let reason = as_str(member(fields, "reason"))? ?? ""
+  let reason = safe_reason(member(fields, "reason"))
   if reason == "lanes" { checks["lanes"] = Check(status: "degraded", detail: "configuration mismatch") }
   if reason == "scheduler" { checks["scheduler"] = Check(status: "degraded", detail: "missing, invalid or stale snapshot") }
   let pending = as_int(member(fields, "pending"))?
@@ -626,7 +674,7 @@ export proc health_response(now_ms: Int, sample: Map[Any]?, lane_order: List[Str
   let disconnected = as_str_list(member(fields, "disconnected"))?
   for lane in disconnected { checks[lane] = Check(status: "degraded", detail: "session stale") }
   let queued_value = member(fields, "queued")
-  if queued_value == null {
+  if "queued" in fields and queued_value == null {
     let lanes_value = member(fields, "queued_by_lane")
     var lanes: Map[Int?] = {}
     if lanes_value != null {
