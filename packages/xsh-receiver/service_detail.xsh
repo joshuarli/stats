@@ -232,8 +232,8 @@ export pure matches(path: Str) -> Bool {
   rx"\A/api/v1/services/[A-Za-z0-9:_-]+(?:/(?:deployments|health/transitions|health))?\z".matches(path)
 }
 
-## Handle the matched full canonical GET target; the caller owns authentication and dispatch.
-export proc response(database: Path, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
+## Handle the matched service detail target using a caller-opened connection.
+export proc response_open(db: SqliteDb, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
   let path = target.split("?")[0]
   fail "unsupported service detail target" unless matches(path)
   let parts = path.split("/")
@@ -242,11 +242,16 @@ export proc response(database: Path, target: Str, now_ms: Int) -> Result[transpo
     if parts.len() == 6 { Health } else { Transitions }
   } else { fail "unsupported service detail target" }
   fail "clock outside safe integer range" when now_ms < -9007199254740991 or now_ms > 9007199254740991
+  db.begin()
+  defer { if db.in_transaction() { let _ = db.rollback() } }
+  maintenance.check(db, false)?
+  let result = inner(db, name, mode, target, now_ms)
+  if let Ok(value) = result { Ok(value) } else { Ok(reply(500, r"""{"error":{"code":"internal","message":"internal error"}}""")) }
+}
+
+## Handle the matched full canonical GET target; the caller owns authentication and dispatch.
+export proc response(database: Path, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
   with db = sqlite.open(database, mode: .ReadOnly)? {
-    db.begin()
-    defer { if db.in_transaction() { db.rollback() } }
-    maintenance.check(db, false)
-    let result = inner(db, name, mode, target, now_ms)
-    if let Ok(value) = result { value } else { reply(500, r"""{"error":{"code":"internal","message":"internal error"}}""") }
+    response_open(db, target, now_ms)?
   }?
 }
