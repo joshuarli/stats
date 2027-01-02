@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createObserveService } from "../../src/observe/core/service.ts";
 import { readApplicationSummary, readApplicationSummaryTimed, readApplicationTelemetry, summarizeExternalOperations } from "../../src/observe/application/telemetry.ts";
 import { cleanup, initializeStore, ingestExternal, listIssues } from "../../src/observe/core/store.ts";
-import { APPLICATION_ROLLUP_TABLE, APPLICATION_SNAPSHOT_POLICY, APPLICATION_SUMMARY_TABLE } from "../../src/observe/application/schema.ts";
+import { APPLICATION_ROLLUP_TABLE, APPLICATION_SUMMARY_TABLE } from "../../src/observe/application/schema.ts";
 import { initializeMaintenance } from "../../src/core/export/maintenance.ts";
 import { beginImport, exportManifest, exportPage, finishImport, importRows, setFence } from "../../src/core/export/snapshot.ts";
 import { nodeSqlScopes } from "../../src/node/sql.ts";
@@ -15,6 +15,8 @@ import type { SqlValue } from "../../src/core/sql.ts";
 import type { ExternalEvent } from "../../src/observe/ingest/model.ts";
 import { handleApi } from "../../src/observe/http/api.ts";
 import { database, wrap, T0, H, D, type TestDatabase } from "./support.ts";
+
+const APPLICATION_SNAPSHOT_POLICY = { derivedTables: new Set<string>([APPLICATION_SUMMARY_TABLE, "observe_frame_digests"]) };
 
 const event = (index: number, service = "stats"): ExternalEvent => ({
   schemaVersion: 1, eventId: `event-${index}`, atMs: T0 - H + index,
@@ -36,7 +38,7 @@ function legacyDatabase() {
     setFence(sql, true);
     const manifest = exportManifest(sql, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
     const canonical = manifest.tables.filter(table => !ACCUMULATED_TABLES.has(table.name));
-    assert.equal(canonical.length, 19);
+    assert.equal(canonical.length, 7);
     const legacy = wrap(new DatabaseSync(":memory:"));
     for (const table of canonical) legacy.run(table.sql);
     return legacy;
@@ -162,7 +164,7 @@ await test("snapshot import rebuilds the projection, keeps rollups whose raw row
     for (const sql of [from, to]) initializeMaintenance(sql);
     setFence(from, true);
     const manifest = exportManifest(from, "observe:stats", T0, null, APPLICATION_SNAPSHOT_POLICY);
-    assert.equal(manifest.tables.length, 21);
+    assert.equal(manifest.tables.length, 9);
     beginImport(to, manifest, APPLICATION_SNAPSHOT_POLICY);
     for (const table of manifest.tables) {
       const page = exportPage(from, table.name, null, 2000, APPLICATION_SNAPSHOT_POLICY);
@@ -243,7 +245,7 @@ await test("summary reads preserve complete aggregates without loading recent ev
     assert.equal(reads.mock.callCount(), 2);
     assert.equal("recent" in summary, false);
     assert.doesNotMatch(JSON.stringify(summary), /private-request-id/);
-    const store = createObserveService(db, { now: () => T0, databaseBytes: () => 0 });
+    const store = createObserveService(db, { now: () => T0 });
     const response = await handleApi(new Request("https://observe/external/telemetry/summary"), "/external/telemetry/summary", store, "stats", T0);
     assert.equal(response.status, 200);
     assert.match(response.headers.get("Server-Timing")!, /app-store;dur=\d+\.\d{3}, app-query;dur=\d+\.\d{3}, app-issues;dur=\d+\.\d{3}, app-read;dur=\d+\.\d{3}, app-encode;dur=\d+\.\d{3}/u);
@@ -258,7 +260,7 @@ await test("application telemetry uses a half-open window and rejects malformed 
     ingestExternal(db, "stats", await receiveEvents("stats", batch), T0);
     const result = readApplicationTelemetry(db, "stats", T0, { fromMs: T0 - H, toMs: T0 });
     assert.equal(result.totals?.events, 1);
-    const store = createObserveService(db, { now: () => T0, databaseBytes: () => 0 });
+    const store = createObserveService(db, { now: () => T0 });
     const response = await handleApi(new Request("https://observe/external/telemetry?from=1&from=2"), "/external/telemetry", store, "stats", T0);
     assert.equal(response.status, 400);
     const valid = await handleApi(new Request(`https://observe/external/telemetry?from=${T0 - H}&to=${T0}`), "/external/telemetry", store, "stats", T0);

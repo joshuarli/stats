@@ -38,7 +38,7 @@ if (action === 'frame' || action === 'gpu-frame') {
       sql: nodeSqlScopes(db), clock: {now: () => 1793510460000},
       scheduler: {pending: async () => null, at: async () => {}},
       operations: {invocation: () => {}, operation: () => {}}, probesServices: false
-    }, {projects: () => '[]', deploymentsEnabled: () => false});
+    });
     if (action === 'ingest' || action === 'replay' || action === 'gpu-ingest') {
       const response = await core.fetch(new Request('https://installation/ingest', {
         method: 'POST', headers: {authorization: `Bearer ${token}`, 'content-type': 'application/vnd.stats.ingest.v2'}, body: frame

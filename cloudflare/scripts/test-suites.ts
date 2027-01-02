@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, matchesGlob, resolve } from "node:path";
 
 export const ROOT = resolve(import.meta.dirname, "..");
-export const NODE_DIRECTORIES = ["binary", "ingest", "deployments", "cost", "cli", "scripts", "observe", "node", "producer", "metrics"];
+export const NODE_DIRECTORIES = ["binary", "ingest", "deployments", "cli", "scripts", "observe", "node", "producer", "metrics"];
 export interface TestFile {
   readonly file: string;
   readonly owner: string;
@@ -11,15 +11,8 @@ export interface TestFile {
   readonly optIn: boolean;
 }
 const SPECIAL: Readonly<Record<string, readonly [string, readonly string[], boolean?]>> = {
-  "test/node/parity.test.ts": ["parity", ["stats", "observe"]],
-  "test/node/http-parity.test.ts": ["parity", ["stats", "observe"]],
-  "test/observe/budget.test.ts": ["observe-runtime", ["observe"]],
   "test/scripts/node-bundle.test.ts": ["node-package", ["node-bundle-in-test"]],
-  "test/scripts/build-preparation.test.ts": ["build-orchestration", ["isolated-builds-in-test"]],
-  "test/scripts/offline.test.ts": ["offline", ["chromium"], true],
-  "test/scripts/development.test.ts": ["dev-orchestration", ["isolated-builds-in-test", "chromium"]],
-  "test/external/services.test.ts": ["services-external", ["TANSU_DIR", "NICEFORGE_DIR"], true],
-  "test/producer/checkout.test.ts": ["producer-external", ["stats", "observe", "NANOSHOP_DIR"], true]
+  "test/external/services.test.ts": ["services-external", ["TANSU_DIR", "NICEFORGE_DIR"], true]
 };
 
 export function inventory(root = ROOT): TestFile[] {
@@ -35,11 +28,10 @@ export function inventory(root = ROOT): TestFile[] {
       let optIn = false;
       const special = SPECIAL[file];
       if (special !== undefined) [owner, prerequisites, optIn = false] = special;
-      else if (directory === "ui") { owner = "browser"; runner = "playwright"; prerequisites = ["stats", ...(entry.name === "local-stack.spec.ts" ? ["observe"] : [])]; optIn = true; }
-      else if (!file.slice(5).includes("/")) { owner = "worker"; runner = "vitest"; prerequisites = ["worker-source"]; }
-      else if (NODE_DIRECTORIES.includes(directory)) owner = directory;
-      else if (["local", "observe-e2e", "profile"].includes(directory)) { owner = directory; prerequisites = ["stats", "observe"]; }
-      else if (["agent-e2e", "node-e2e"].includes(directory)) { owner = directory; prerequisites = ["stats", directory === "node-e2e" ? "node" : "observe", "agent-debug"]; optIn = true; }
+      else if (directory === "ui") { owner = "browser"; runner = "playwright"; prerequisites = ["assets"]; optIn = true; }
+      else if (!file.slice(5).includes("/")) { owner = "unit"; runner = "vitest"; }
+      else if (NODE_DIRECTORIES.includes(directory)) { owner = directory; if (directory === "cli") prerequisites = ["assets"]; }
+      else if (directory === "node-e2e") { owner = directory; prerequisites = ["assets", "node", "agent-debug"]; optIn = true; }
       else throw new Error(`unowned test: ${file}; declare its execution route in scripts/test-suites.mjs`);
       return { file, owner, runner, prerequisites, optIn };
     }).sort((a, b) => a.file.localeCompare(b.file));

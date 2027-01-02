@@ -20,7 +20,7 @@ const db = new DatabaseSync(path, { readOnly: true });
 try {
   const versions = db.prepare('SELECT version FROM schema_version').all();
   if (versions.length !== 1 || versions[0]?.version !== 16) throw new Error('unexpected fixture schema');
-  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => now }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => now }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false });
   const response = await core.fetch(new Request(`http://127.0.0.1${target.slice('/api/v1'.length)}`));
   process.stdout.write(JSON.stringify({status: response.status, media: response.headers.get('content-type'), body: await response.json()}));
 } finally { db.close(); }

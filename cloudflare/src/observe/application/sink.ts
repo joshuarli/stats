@@ -1,7 +1,4 @@
-import { diagnosticsOf } from "../ingest/codec.ts";
-import { ERROR_CODE } from "../ingest/model.ts";
-import type { ErrorReport, OperationSummary } from "../producer/channel.ts";
-import type { OperationSink } from "../../operations.ts";
+import type { OperationSummary } from "../producer/channel.ts";
 import type { ExternalEvent } from "../ingest/model.ts";
 
 export const APPLICATION_EVENTS_SERVICE = "stats";
@@ -55,22 +52,4 @@ export function postApplicationEvent(event: ExternalEvent, options: ApplicationE
     if (!ok) console.error(JSON.stringify({ event: "application_event_failed" }));
   }).catch(() => { console.error(JSON.stringify({ event: "application_event_failed" })); });
   if (options.waitUntil !== undefined) options.waitUntil(promise);
-}
-
-export function applicationEventErrorReporter(options: ApplicationEventSinkOptions): (message: unknown) => void {
-  return message => {
-    if (typeof message !== "object" || message === null || !("kind" in message) || message.kind !== "error") return;
-    const report = message as ErrorReport<string>;
-    if (typeof report.operation !== "string" || !ERROR_CODE.test(report.operation) || typeof report.name !== "string" || typeof report.message !== "string" || (report.stack !== null && typeof report.stack !== "string")) return;
-    const diagnostics = diagnosticsOf({ version: 1, name: report.name, message: report.message, frames: report.stack?.split("\n") ?? [] });
-    if (diagnostics === null) return;
-    postApplicationEvent({ schemaVersion: 1, eventId: crypto.randomUUID(), atMs: options.now(), operation: report.operation, outcome: "error", durationMs: 0, work: {}, release: options.release, service: options.service ?? APPLICATION_EVENTS_SERVICE, error: { code: report.operation }, diagnostics }, options);
-  };
-}
-
-export function applicationEventOperations(options: ApplicationEventSinkOptions): OperationSink {
-  return {
-    invocation: () => {},
-    operation: summary => postApplicationEvent(toApplicationEvent(summary, options), options)
-  };
 }

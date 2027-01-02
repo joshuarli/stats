@@ -1,5 +1,5 @@
-export { catalog, CATALOG_VERSION } from "../../../packages/infra-collector/src/catalog.ts";
-export type { Family } from "../../../packages/infra-collector/src/catalog.ts";
+/** The reserved service that owns this receiver's own runtime samples; it also names their database file. */
+export const RUNTIME_METRICS_SERVICE = "stats-infra";
 
 const nativeTypes = {
   cpu_user_us: "counter", cpu_system_us: "counter", rss_bytes: "gauge", heap_used_bytes: "gauge", heap_total_bytes: "gauge",

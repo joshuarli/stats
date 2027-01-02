@@ -31,7 +31,6 @@ export type HostKind = HistoryKind;
 export type HostField<K extends HostKind> = keyof (typeof SCHEMAS)[K] & string;
 export type SummaryField = HostField<"summary">;
 export const PROJECT_METRIC_KINDS = ["worker", "routes", "durable-objects", "r2", "d1", "d1-statements", "probes"] as const;
-export type ProjectMetricKind = (typeof PROJECT_METRIC_KINDS)[number];
 
 const REQUIRED: Readonly<Record<HostKind, readonly string[]>> = {
   summary: ["atMs", "coverageMs", "partial"],

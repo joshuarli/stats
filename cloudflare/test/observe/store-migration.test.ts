@@ -21,6 +21,8 @@ function previousStore(): TestDatabase {
 }
 
 const schema = (db: TestDatabase) => db.rows<{ type: string; name: string; sql: string | null }>("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").map(row => ({ ...row, sql: row.sql?.replace(/\s+/gu, " ") ?? null }));
+/** Tables from retired collectors stay in an existing store; only the live schema has to converge. */
+const liveSchema = (db: TestDatabase) => { const live = new Set(schema(database()).map(row => row.name)); return schema(db).filter(row => live.has(row.name)); };
 const contents = (db: TestDatabase) => ["observe_external_events", "observe_application_projection", "observe_application_rollups"].map(table => db.rows(`SELECT * FROM ${table}`));
 
 await test("a store of the previous release converges on the fresh schema and keeps its rows, rollups and answers", () => {
@@ -28,7 +30,7 @@ await test("a store of the previous release converges on the fresh schema and ke
   const before = contents(db);
   const raw = db.rows("SELECT operation, COUNT(*) AS events, SUM(outcome <> 'ok') AS failed, SUM(duration_ms) AS durationMsSum, MAX(duration_ms) AS durationMsMax, MIN(event_at) AS firstAtMs, MAX(event_at) AS lastAtMs FROM observe_application_projection WHERE service = 'stats' AND event_at < ? GROUP BY operation ORDER BY events DESC, operation", T0).map(row => ({ ...row as object }));
   initializeStore(db);
-  assert.deepEqual(schema(db), schema(fresh));
+  assert.deepEqual(liveSchema(db), schema(fresh));
   assert.deepEqual(contents(db), before);
   assert.deepEqual(summarizeExternalOperations(db, "stats", T0).operations, raw);
   assert.deepEqual(db.rows("SELECT * FROM observe_external_retention ORDER BY service").map(row => ({ ...row as object })),
@@ -37,7 +39,7 @@ await test("a store of the previous release converges on the fresh schema and ke
   db.run("DELETE FROM observe_external_events");
   assert.deepEqual(readApplicationSummary(db, "stats", T0, {}), summary);
   initializeStore(db);
-  assert.deepEqual(schema(db), schema(fresh));
+  assert.deepEqual(liveSchema(db), schema(fresh));
   assert.deepEqual(readApplicationSummary(db, "stats", T0, {}), summary);
 });
 
@@ -55,7 +57,7 @@ await test("a migration that stops at any statement leaves the previous store in
     }
   }
   assert.ok(stopped > 40);
-  assert.deepEqual(schema(db), schema(database()));
+  assert.deepEqual(liveSchema(db), schema(database()));
   assert.deepEqual(contents(db), rows);
 });
 

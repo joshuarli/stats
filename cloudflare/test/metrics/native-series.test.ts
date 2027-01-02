@@ -22,16 +22,14 @@ interface Wire { readonly bytes: number; readonly body: Record<string, unknown> 
 async function readThroughCli(family: string, families: (index: number) => Record<string, unknown>, identityAt: (index: number) => unknown) {
   const store = new MetricStore();
   const target: StatsTarget = {
-    observeExports: false,
-    capabilities: { projectSource: "services", analyticsCollection: false, cloudflareDeployments: false, tailEvents: false, applicationEvents: true, infraMetrics: true },
+    health: () => Promise.resolve(new Response(null, { status: 404 })),
     authorize: () => Promise.resolve({ ok: true }),
     authorizeIngest: () => Promise.resolve(false),
     serviceExists: () => Promise.resolve(false),
-    metricsAvailable: true,
-    metrics: request => handleMetricRequest(request, store),
+    metrics: async request => handleMetricRequest(request, store),
     installation: () => Promise.resolve(new Response(null, { status: 404 })),
     assets: () => Promise.resolve(new Response(null, { status: 404 })),
-    observe: null
+    observe: () => Promise.resolve(new Response(null, { status: 404 }))
   };
   const wire: Wire[] = [];
   try {
@@ -48,7 +46,7 @@ async function readThroughCli(family: string, families: (index: number) => Recor
       }
     });
     const options: Record<string, string> = { family, window: "24h" };
-    const { result } = await nativeSeriesCommand.execute({ origin: "https://stats", target: "node", http, signal, now: () => NOW, option: name => options[name], flag: () => false });
+    const { result } = await nativeSeriesCommand.execute({ origin: "https://stats", http, signal, now: () => NOW, option: name => options[name], flag: () => false });
     return { payload: result.payload as NativeSeriesPayload, wire: wire[0]!, first };
   } finally {
     store.close();

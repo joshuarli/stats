@@ -29,7 +29,7 @@ const [file, target, now] = process.argv.slice(1);
 if (!target.startsWith('/api/v1/services/')) throw Error('target');
 const db = new DatabaseSync(file, {readOnly: true});
 try {
- const core = new InstallationCore({sql:nodeSqlScopes(db),clock:{now:()=>Number(now)},scheduler:{pending:async()=>null,at:async()=>{}},operations:{invocation:()=>{},operation:()=>{}},probesServices:false},{projects:()=> '[]',deploymentsEnabled:()=>false});
+ const core = new InstallationCore({sql:nodeSqlScopes(db),clock:{now:()=>Number(now)},scheduler:{pending:async()=>null,at:async()=>{}},operations:{invocation:()=>{},operation:()=>{}},probesServices:false});
  const response = await core.fetch(new Request('http://127.0.0.1' + target.slice('/api/v1'.length)));
  process.stdout.write(JSON.stringify({status:response.status,media:response.headers.get('content-type'),body:await response.json()}));
 } finally { db.close(); }

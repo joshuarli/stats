@@ -13,19 +13,15 @@ import { mediaProblem } from "../../ingest/http.ts";
 import { computeDelta, parseDelta } from "../../delta.ts";
 import { sinceBootVolume, type HostVolume } from "../../host-volume.ts";
 import { combineRollups, downsample, historyQuery, kindValue, kindsValue, pointsFromRows, rollupPoints, rollupFromRaw, type HistoryPoints, type HistoryQuery, type RawRow, type RollupPayload } from "../../aggregate.ts";
-import { encodeHostBundle, encodeHostHistory, encodeProjectBundle, encodeProjectHistory, hostHistoryColumns, type HostHistory, type HostHistoryColumns } from "../../history-frame.ts";
-import { HOUR_MS, HOUR_RETENTION_MS, MAX_BODY_BYTES, MAX_POINTS, MINUTE_MS, MINUTE_RETENTION_MS, ONLINE_WINDOW_MS, PROJECT_SETTLE_MS, RAW_HISTORY_SPAN_MS, RAW_RETENTION_MS, RAW_STEP_MS, RANGE_MS, type HistoryKind, type RangeKey } from "../../limits.ts";
+import { encodeHostBundle, encodeHostHistory, hostHistoryColumns, type HostHistory, type HostHistoryColumns } from "../../history-frame.ts";
+import { HOUR_MS, HOUR_RETENTION_MS, MAX_BODY_BYTES, MAX_POINTS, MINUTE_MS, MINUTE_RETENTION_MS, ONLINE_WINDOW_MS, RAW_HISTORY_SPAN_MS, RAW_RETENTION_MS, RAW_STEP_MS, RANGE_MS, type HistoryKind, type RangeKey } from "../../limits.ts";
 import type { ErrorCode } from "../../codes.ts";
-import { parseProjects, type ProjectConfig } from "../../projects/config.ts";
-import { windowStartMs } from "../../projects/metrics.ts";
-import { latestCollectorRunId, projectHistorySource, projectKind, type ProjectKind, projectKindsValue, readProjectHistories, summarizeCollector } from "../../projects/history.ts";
-import { collectedPoints, purgeExpired, recordRun, upsertPoints, type CollectorRun } from "../../projects/store.ts";
-import { COMPARISON_WINDOWS, compareDeployment, comparisonBounds, DEPLOYMENT_BUCKET_MS, isComparisonWindow, type MetricRow } from "../../deployments/compare.ts";
-import { UUID, type DeploymentHistory, type DeploymentPoll } from "../../deployments/model.ts";
-import { hasSettledWindow, rememberSettledWindow, initializeDeployments, purgeDeployments, readDeployments, readLatestDeployment, readDeploymentSync, readVersions, readVersionIds, saveDeploymentPoll } from "../../deployments/store.ts";
+import { purgeExpired, upsertPoints, type ProbePoint } from "../../projects/store.ts";
+import { COMPARISON_WINDOWS, comparisonBounds, DEPLOYMENT_BUCKET_MS, isComparisonWindow, type MetricRow } from "../../deployments/compare.ts";
+import { UUID } from "../../deployments/model.ts";
 import { readLimitedBytes, readLimitedText } from "../../body.ts";
 import { reportError } from "../../observe/producer/report.ts";
-import { hostHistoryClass, hostHistoryExtent, OperationRun, projectHistoryClass, projectHistoryExtent, type HostHistoryResolution, type OperationSink } from "../../operations.ts";
+import { hostHistoryClass, hostHistoryExtent, OperationRun, type HostHistoryResolution, type OperationSink } from "../../operations.ts";
 import type { Clock, Scheduler } from "../ports.ts";
 import type { SqlDatabase, SqlScopes } from "../sql.ts";
 import { MAX_RETIREMENT_BODY_BYTES, readRetiredHosts, RETIRED_PAGE_RULE, retiredQuery, RETIREMENT_RULE, retirementReason, type HostRetirement } from "./host-retirement.ts";
@@ -50,7 +46,6 @@ const HISTORY_WINDOWS_KEPT = 4;
 const RETENTION_BACKLOG_ROWS = 1000;
 const PENDING_HOURS_PER_PASS = 1000;
 const SNAPSHOT_POLICY: SnapshotPolicy = { derivedTables: new Set(), replacedTables: new Set(["service_probe_round"]) };
-const COMPARISON_METRICS_SQL = "SELECT metric, bucket_ms, value FROM project_samples WHERE project = ? AND bucket_ms >= ? AND bucket_ms < ? AND (metric IN ('worker.invocations', 'worker.cpuMsSum', 'worker.status.5xx', 'do.invocations', 'do.cpuMsSum', 'do.wallMsSum', 'd1.queries', 'd1.rowsRead', 'd1.rowsWritten') OR metric LIKE 'route.%.invocations' OR metric LIKE 'r2.%.ops.%' OR metric LIKE 'probe.%.up' OR metric LIKE 'probe.%.ms')";
 
 export interface InstallationPorts {
   readonly sql: SqlScopes;
@@ -60,18 +55,6 @@ export interface InstallationPorts {
   readonly operations: OperationSink;
   readonly probesServices: boolean;
   readonly readApplicationEvents?: (service: string, fromMs: number, toMs: number) => Promise<ExternalRead>;
-}
-
-export interface InstallationConfig {
-  projects(): string;
-  deploymentsEnabled(): boolean;
-}
-
-function coverageSkippingFirstBucket(atMs: number): { fromMs: number; toMs: number } {
-  return {
-    fromMs: windowStartMs(atMs) + DEPLOYMENT_BUCKET_MS,
-    toMs: Math.floor((atMs - PROJECT_SETTLE_MS) / DEPLOYMENT_BUCKET_MS) * DEPLOYMENT_BUCKET_MS
-  };
 }
 
 type HostRow = {
@@ -155,20 +138,17 @@ interface HistoryWindow {
 
 export class InstallationCore {
   private readonly ports: InstallationPorts;
-  private readonly config: InstallationConfig;
   private readonly historyCache = new Map<string, HistoryWindow>();
   private readonly rawRows = new RawRowCache();
   private probingServices = false;
 
-  constructor(ports: InstallationPorts, config: InstallationConfig) {
+  constructor(ports: InstallationPorts) {
     this.ports = ports;
-    this.config = config;
   }
 
   initialize(): void {
     const sql = this.ports.sql.open();
     migrate(sql);
-    initializeDeployments(sql);
     initializeMaintenance(sql);
   }
 
@@ -474,64 +454,6 @@ export class InstallationCore {
     };
   }
 
-  private projectRegistry(): ProjectConfig[] | Response {
-    try {
-      return parseProjects(this.config.projects());
-    } catch (error) {
-      reportError("projects.config", error);
-      console.error(JSON.stringify({ event: "projects_config_invalid" }));
-      return json({ error: { code: "unavailable", message: "project configuration is invalid" } }, 503);
-    }
-  }
-
-  private projectList(sql: SqlDatabase): Response {
-    const projects = this.projectRegistry();
-    if (projects instanceof Response) return projects;
-    const collector = summarizeCollector(sql, this.now());
-    return json(projects.map(project => {
-      try { return { ...project, collector, latestDeployment: readLatestDeployment(sql, project.id, project.worker, this.now()) }; }
-      catch (error) { reportError("deployments.api", error); return { ...project, collector, latestDeployment: { status: "unavailable" } }; }
-    }));
-  }
-
-  private projectHistory(run: OperationRun, projectId: string, params: URLSearchParams, request: Request): Response {
-    const projects = this.projectRegistry();
-    if (projects instanceof Response) return projects;
-    const project = projects.find(candidate => candidate.id === projectId);
-    if (project === undefined) return failure("not_found", "project not found", 404);
-    const query = params.has("range") || params.has("from") || params.has("to") ? historyQuery(params) : null;
-    const now = this.now();
-    if (query === null || ("fromMs" in query && query.fromMs >= now)) return failure("invalid_request", "a range or a from and to window, and a kind, are required and must be supported", 400);
-    const sql = run.sql;
-    const kindsParam = params.get("kinds");
-    const kindParam = params.get("kind");
-    const version = latestCollectorRunId(sql);
-    const windowKey = historyWindowKey(query);
-    let kinds: ProjectKind[];
-    if (kindsParam !== null) {
-      if (kindParam !== null) return failure("invalid_request", "kind and kinds cannot be combined", 400);
-      const requested = projectKindsValue(kindsParam);
-      if (requested === null) return failure("invalid_request", "kinds must be supported project kinds", 400);
-      kinds = requested;
-    } else {
-      const kind = projectKind(kindParam);
-      if (kind === null) return failure("invalid_request", "a range or a from and to window, and a kind, are required and must be supported", 400);
-      kinds = [kind];
-    }
-    const workloadClass = projectHistoryClass(projectHistorySource(query, kinds, now), kinds);
-    const etag = historyEtag(`project:coverage-v2:${project.id}`, version, windowKey, kinds.join("+"));
-    if (etagMatches(request, etag)) {
-      run.describe(() => ({ operation: "project.history", workloadClass, work: { points: 0, cells: 0, outputBytes: 0, cache: "hit-304" } }));
-      return notModified(etag);
-    }
-    const { histories } = readProjectHistories(sql, project, query, kinds, now);
-    const built = kinds.map(kind => histories[kind]!);
-    const frame = kindsParam !== null ? encodeProjectBundle(project.id, built) : encodeProjectHistory(built[0]!);
-    const extent = projectHistoryExtent(built);
-    run.describe(() => ({ operation: "project.history", workloadClass, work: { ...extent, outputBytes: frame.byteLength, cache: "rebuilt" } }));
-    return frameResponse(frame, etag);
-  }
-
   async armRetention(): Promise<void> {
     await this.ensureAlarm(this.now());
   }
@@ -541,90 +463,11 @@ export class InstallationCore {
     if (alarm === null) await this.ports.scheduler.at(now + 10 * 60 * 1000);
   }
 
-  async knownDeploymentVersions(project: string, worker: string): Promise<readonly string[]> {
-    const operation = this.operationRun();
-    try {
-      if (!parseProjects(this.config.projects()).some(item => item.id === project && item.worker === worker)) throw new Error("unknown deployment project");
-      return readVersionIds(operation.sql, project, worker);
-    } finally {
-      operation.finish();
-    }
-  }
-
-  async recordDeploymentPoll(poll: DeploymentPoll): Promise<void> {
-    const operation = this.operationRun();
-    operation.describe(() => ({ operation: "deployments.poll" }));
-    try {
-      this.assertOpen(operation.sql);
-      if (!parseProjects(this.config.projects()).some(item => item.id === poll.project && item.worker === poll.worker)) throw new Error("unknown deployment project");
-      if (!Number.isSafeInteger(poll.atMs) || poll.atMs < 0 || poll.deployments.length > 300 || poll.versions.length > 4) throw new Error("invalid deployment poll");
-      saveDeploymentPoll(operation.sql, poll);
-      if (await this.ports.scheduler.pending() === null) await this.ports.scheduler.at(this.now() + 600_000);
-    } finally {
-      operation.finish();
-    }
-  }
-
-  async recordCollectorRun(run: CollectorRun): Promise<{ metricRowsWritten: number }> {
-    const operation = this.operationRun();
-    try {
-      this.assertOpen(operation.sql);
-      const result = await this.storeCollectorRun(operation, run);
-      if (run.ok) {
-        try {
-          const projects = parseProjects(this.config.projects());
-          operation.sql.transaction(() => {
-            for (const entry of run.collected) {
-              const project = projects.find(item => item.id === entry.project);
-              if (project === undefined) continue;
-              const coverage = coverageSkippingFirstBucket(run.atMs);
-              rememberSettledWindow(operation.sql, project.id, project.worker, coverage.fromMs, coverage.toMs);
-            }
-          });
-        } catch (error) {
-          reportError("deployments.coverage", error);
-          console.error(JSON.stringify({ event: "deployment_coverage_unrecorded" }));
-        }
-      }
-      return result;
-    } finally {
-      operation.finish();
-    }
-  }
-
-  private async storeCollectorRun(operation: OperationRun, run: CollectorRun): Promise<{ metricRowsWritten: number }> {
-    const sql = operation.sql;
-    let metricRowsWritten = 0;
-    let metricRows = 0;
-    let hourRollups = 0;
-    operation.describe(() => ({ operation: "collector.record", work: { runs: run.ok ? 1 : 0, metricRows, hourRollups, upstreamQueries: run.upstreamQueries } }));
-    sql.transaction(() => {
-      let written = 0;
-      let samples = 0;
-      let hours = 0;
-      if (run.ok) {
-        for (const entry of collectedPoints(run, sql.databaseBytes())) {
-          const upserted = upsertPoints(sql, entry.project, entry.points);
-          written += upserted.rowsWritten;
-          samples += upserted.samples;
-          hours += upserted.hours;
-        }
-      }
-      recordRun(sql, run);
-      metricRowsWritten = written;
-      metricRows = samples;
-      hourRollups = hours;
-    });
-    await this.ensureAlarm(this.now());
-    return { metricRowsWritten };
-  }
-
   async alarm(): Promise<void> {
     const operation = this.operationRun();
     try {
       if (maintenanceState(operation.sql) !== "open") return;
       try {
-        purgeDeployments(operation.sql, this.now());
         purgeServiceDeployments(operation.sql, this.now());
         purgeProbeTransitions(operation.sql, this.now());
       }
@@ -785,7 +628,6 @@ export class InstallationCore {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const deployments = /^\/projects\/([a-z][a-z0-9-]{0,31})\/deployments(?:\/([0-9a-f-]{36})\/comparison)?$/i.exec(url.pathname);
     const operation = this.operationRun();
     try {
       if (url.pathname.startsWith("/admin/")) {
@@ -800,7 +642,6 @@ export class InstallationCore {
       // The credential check for service events is a POST that only reads.
       const denied = maintenanceDenial(operation.sql, url.pathname === "/ingest/observe-auth" ? "GET" : request.method);
       if (denied !== null) return denied;
-      if (deployments !== null) return await this.deploymentsApi(request, url, deployments, operation);
       return await this.route(request, operation);
     } finally {
       operation.finish();
@@ -876,9 +717,6 @@ export class InstallationCore {
         operation.describe(() => ({ operation: "host.history", workloadClass, work: { ...extent, outputBytes: frame.byteLength, cache: "rebuilt" } }));
         return frameResponse(frame, etag);
       }
-      if (path === "/projects" && request.method === "GET") return this.projectList(sql);
-      const projectHistory = /^\/projects\/([a-z][a-z0-9-]{0,31})\/history$/u.exec(path);
-      if (projectHistory !== null && request.method === "GET") return this.projectHistory(operation, projectHistory[1]!, new URL(request.url).searchParams, request);
       if (path === "/admin/hosts" && request.method === "POST") {
         let body: unknown;
         try {
@@ -1063,10 +901,10 @@ export class InstallationCore {
             const service = readService(operation.sql, entry.name);
             if (service?.healthUrl !== entry.url) continue;
             const owner = serviceProbeOwner(entry.name);
-            const prefix = `probe.${SERVICE_PROBE_NAME}`;
+            const prefix = `probe.${SERVICE_PROBE_NAME}` as const;
             const previous = operation.sql.rows<{ metric: string; value: number }>("SELECT metric, value FROM project_samples WHERE project = ? AND bucket_ms = ?", owner, bucketMs);
             const value = (metric: string, fallback: number) => previous.find(row => row.metric === `${prefix}.${metric}`)?.value ?? fallback;
-            const points = [
+            const points: readonly ProbePoint[] = [
               { metric: `${prefix}.up`, bucketMs, value: Math.min(value("up", 1), entry.result.status === "down" ? 0 : 1) },
               { metric: `${prefix}.ms`, bucketMs, value: Math.max(value("ms", 0), entry.result.ms) },
               { metric: `${prefix}.degraded`, bucketMs, value: Math.max(value("degraded", 0), entry.result.status === "degraded" ? 1 : 0) }
@@ -1099,44 +937,4 @@ export class InstallationCore {
     return json(result.value.marker, result.value.created ? 201 : 200);
   }
 
-  private async deploymentsApi(request: Request, url: URL, match: RegExpExecArray, operation: OperationRun): Promise<Response> {
-    try {
-    const failure = (status: number, message: string) => Response.json({ error: { code: status === 404 ? "not_found" : status === 503 ? "unavailable" : "invalid_request", message } }, { status });
-    if (request.method !== "GET") return failure(405, "method not allowed");
-    let project;
-    try { project = parseProjects(this.config.projects()).find(item => item.id === match[1]); }
-    catch (error) {
-      reportError("projects.config", error);
-      return failure(503, "project configuration unavailable");
-    }
-    if (project === undefined) return failure(404, "project not found");
-    const now = this.now();
-    const sql = operation.sql;
-    const deployments = readDeployments(sql, project.id, project.worker, now);
-    const sync = readDeploymentSync(sql, project.id, project.worker);
-    const enabled = this.config.deploymentsEnabled();
-    if (match[2] === undefined) {
-      if ([...url.searchParams].length !== 0) return failure(400, "unexpected query parameters");
-      const history: DeploymentHistory = { projectId: project.id, worker: project.worker, enabled, sync, deployments, versions: readVersions(sql, project.id, project.worker) };
-      return Response.json(history);
-    }
-    if (!UUID.test(match[2])) return failure(400, "invalid deployment id");
-    const windows = url.searchParams.getAll("window");
-    if (windows.length > 1 || [...url.searchParams.keys()].some(key => key !== "window")) return failure(400, "invalid comparison window");
-    const window = windows[0] ?? "1h";
-    if (!isComparisonWindow(window)) return failure(400, `window must be one of ${Object.keys(COMPARISON_WINDOWS).join(", ")}`);
-    const deployment = deployments.find(item => item.id === match[2]?.toLowerCase());
-    if (deployment === undefined) return failure(404, "deployment not found");
-    const bounds = comparisonBounds(deployment.atMs, window);
-    const rows = sql.rows<MetricRow>(
-      COMPARISON_METRICS_SQL,
-      project.id, bounds.before.fromMs, bounds.after.toMs,
-    );
-    return Response.json(compareDeployment({ deployment, deployments, rows, window, now, settleMs: PROJECT_SETTLE_MS, lastSuccessAtMs: sync?.lastSuccessAtMs ?? null, truncated: sync?.truncated ?? false, enabled, metricsSettled: hasSettledWindow(sql, project.id, project.worker, bounds.before.fromMs, bounds.before.toMs) && hasSettledWindow(sql, project.id, project.worker, bounds.after.fromMs, bounds.after.toMs), hasD1: project.d1Databases.length > 0, hasDurableObjects: project.durableObjectNamespaces.length > 0, buckets: project.buckets, probes: project.probes.map(probe => probe.name) }));
-    } catch (error) {
-      reportError("deployments.api", error);
-      console.error(JSON.stringify({ event: "deployment_api_failed" }));
-      return Response.json({ error: { code: "internal", message: "deployment history unavailable" } }, { status: 500 });
-    }
-  }
 }

@@ -12,7 +12,7 @@ if (!parent.startsWith(scratch + sep) || (statSync(parent).mode & 0o077) !== 0 |
 if (!["setup", "read"].includes(action) || !Number.isSafeInteger(Number(clock)) || (query !== "" && !query.startsWith("?"))) throw new Error("invalid fixture operation");
 const db = new DatabaseSync(file, { readOnly: action === "read" });
 try {
-  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => Number(clock) }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => "[]", deploymentsEnabled: () => false });
+  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => Number(clock) }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false });
   if (action === "setup") core.initialize();
   else {
     const response = await core.fetch(new Request(`http://127.0.0.1/services${query}`));

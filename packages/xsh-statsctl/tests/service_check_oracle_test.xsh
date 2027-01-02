@@ -119,7 +119,7 @@ test help_and_invalid_options_match_node {
     let reference = process.capture(command(true, origin, args)?)?
     assert actual.status.exit_code()? == reference.status.exit_code()?
     if "--help" in args {
-      let expected = (reference.stdout as Str).split("\nglobal options:\n")[0].replace("targets: orange origin and Node origin; exits 2 with unsupported_on_target on another target", with: "targets: authenticated loopback proxy")
+      let expected = (reference.stdout as Str).split("\nglobal options:\n")[0]
       assert (actual.stdout as Str).split("\nglobal options:\n")[0] == expected
     } else {
       assert actual.stderr == reference.stderr

@@ -137,14 +137,14 @@ await test("a node:sqlite database file keeps its hosts and samples across a clo
   const directory = scratchDirectory("node-installation");
   const path = join(directory, "stats.sqlite");
   try {
-    const first = openNodeInstallation({ path, projects: "[]", clock: { now: () => NOW_MS } });
+    const first = openNodeInstallation({ path, clock: { now: () => NOW_MS } });
     const created = await first.core.createHost("durable");
     assert.ok(created.ok);
     const body = withHost(fixtureBytes("frames/linux-normal.stb2"), created.value.hostId);
     assert.equal((await first.core.fetch(ingestRequest(created.value.token, body))).status, 200);
     first.close();
 
-    const second = openNodeInstallation({ path, projects: "[]", clock: { now: () => NOW_MS } });
+    const second = openNodeInstallation({ path, clock: { now: () => NOW_MS } });
     try {
       assert.deepEqual((await second.core.listHosts()).map(host => host.hostId), [created.value.hostId]);
       const replay = decodeAck(new Uint8Array(await (await second.core.fetch(ingestRequest(created.value.token, body))).arrayBuffer()), fixtureSource("sources/linux-normal.json").samples.map(sample => BigInt(String(sample.seq))));
@@ -161,10 +161,10 @@ await test("a second server on the same database file fails to open while the fi
   const directory = scratchDirectory("node-lock");
   const path = join(directory, "stats.sqlite");
   try {
-    const first = openNodeInstallation({ path, projects: "[]", clock: { now: () => NOW_MS } });
-    assert.throws(() => openNodeInstallation({ path, projects: "[]", clock: { now: () => NOW_MS } }), DatabaseInUseError);
+    const first = openNodeInstallation({ path, clock: { now: () => NOW_MS } });
+    assert.throws(() => openNodeInstallation({ path, clock: { now: () => NOW_MS } }), DatabaseInUseError);
     first.close();
-    openNodeInstallation({ path, projects: "[]", clock: { now: () => NOW_MS } }).close();
+    openNodeInstallation({ path, clock: { now: () => NOW_MS } }).close();
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

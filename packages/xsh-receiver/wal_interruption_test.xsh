@@ -13,7 +13,7 @@ const db = new DatabaseSync(path);
 db.exec('PRAGMA journal_mode=WAL; PRAGMA cache_size=1; PRAGMA cache_spill=ON; CREATE TABLE crash_spill (data BLOB);');
 db.function('crash_pause', () => { writeFileSync(ready + '.tmp', 'ready'); renameSync(ready + '.tmp', ready); openSync(fifo, 'r'); return 0; });
 db.exec('CREATE TRIGGER crash_boundary AFTER INSERT ON samples BEGIN INSERT INTO crash_spill VALUES (zeroblob(2097152)); SELECT crash_pause(); END; PRAGMA wal_checkpoint(TRUNCATE);');
-const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false });
 await core.fetch(new Request(`http://127.0.0.1:${port}/ingest`, { method: 'POST', headers: { authorization: 'Bearer nft_' + 'a'.repeat(43), 'content-type': 'application/vnd.stats.ingest.v2' }, body: readFileSync('fixtures/v2/frames/minimal.stb2') }));
 throw new Error('writer crossed the pause');
 """

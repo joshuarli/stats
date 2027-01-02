@@ -240,7 +240,7 @@ await test("a receiver restart keeps the registration and judges by the last rec
   const directory = scratchDirectory("host-cadence");
   const path = join(directory, "stats.sqlite");
   let nowMs = START;
-  const open = () => openNodeInstallation({ path, projects: "[]", clock: { now: () => nowMs } });
+  const open = () => openNodeInstallation({ path, clock: { now: () => nowMs } });
   try {
     let node = open();
     const created = await node.core.createHost("box", { profile: "economical" });

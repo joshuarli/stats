@@ -10,9 +10,7 @@ From a device on the owner's tailnet, send no credential:
 
 A request that does not come through the gateway answers 401. Errors are `{"error":{"code","message"}}`. Do not call the `/admin/*` routes; they create, rotate, revoke, retire, and purge hosts and services.
 
-## Native projects and application events
-
-Native projects are registered services. Read capabilities first; the default enables applicationEvents and disables analyticsCollection, cloudflareDeployments and tailEvents.
+## Services and application events
 
     GET /api/v1/services
     GET /api/v1/services/:name/deployments
@@ -24,14 +22,6 @@ Service lists include bounded latestDeployment summaries. Native deployment mark
 
 Application telemetry retains seven days. Its provenance is application; totals summarize all events in the half-open window, buckets are sparse, operations lists the 20 busiest operations, and recent contains the newest 50 event records. moreOperations and moreRecent indicate omitted detail. Empty totals is null; missing buckets are gaps. HTTP events carry work.http_status and elapsed time to response headers. Other events report application work. durationMsSum divided by events is mean event wall time, including waits, not CPU time. Request URLs, headers, query strings and bodies are never captured. Cancelled requests have no invented HTTP status. Accepted events persist; failed request-event delivery is best effort.
 
-## Projects (Cloudflare Workers and R2)
-
-The Cloudflare provider adapter is retained but disabled in the production Node deployment. Imported project history remains readable. Read GET /api/v1/capabilities before assuming provider collection, tails or live project metrics are available.
-
-    GET /api/v1/projects
-    GET /api/v1/projects/:id/history?range=1h|6h|24h|7d|30d&kind=worker|routes|durable-objects|r2|probes|collector
-    GET /api/v1/projects/:id/history?range=1h&kinds=worker,r2,collector
-
 ## Native runtime series
 
 The native server stores bounded runtime samples with their release, source commit, Node version and process start time. Read one family over a safe window; each point carries the identity that produced it.
@@ -40,30 +30,6 @@ The native server stores bounded runtime samples with their release, source comm
     statsctl native series --family rss_bytes --window 24h --json
 
 `family` must be a catalogued family; an unknown family or invalid window is 400. Empty points is a valid result, not a failure. The read path is authenticated by the same gateway as other data routes.
-
-`/projects` lists the configured project ids, resources and collector status. `workerBilling` distinguishes `requests-and-cpu` from `cpu-only`. `kinds` replaces `kind` and returns the selected histories as one bundle, decoded `{projectId, histories: {kind: history}}`. History responses carry `ETag`; send `If-None-Match` to receive `304` when the source data has not changed.
-
-Decoded, a response for any kind except `collector` is:
-
-    {projectId, range, kind, fromMs, toMs, stepMs, series: [{metric, values}]}
-
-Every `values` array is aligned to `fromMs + i * stepMs` (epoch ms). `null` means no data, never zero. The newest bucket is unsettled for about 45 minutes because analytics rows arrive late.
-
-Metrics:
-
-- worker: `worker.invocations`, `worker.cpuMsSum`, `worker.cpuMsMax`, `worker.status.2xx|3xx|4xx|5xx|other`
-- routes: `route.<METHOD path>.invocations` and `route.<METHOD path>.cpuMsSum` for the 15 routes with the most CPU. Ids in paths show as `:id`, and a path level with many distinct values (package names, hashes) shows as `:*`. Series come back busiest first, and the set can change from run to run. Divide the two for per-route average CPU. For `stats` this separates the front Worker (`POST /ingest/v2/batches`; `POST /ingest/v1/batches` before the binary ingest cutover) from the Durable Object (`POST /ingest`, `Installation.jsrpc`, `* * * * *`).
-- durable-objects (projects that list namespaces; `stats` does): `do.invocations`, `do.errors`, `do.cpuMsSum`, `do.cpuMsMax`, `do.wallMsSum`, all in milliseconds. Prefer these over the Worker series for Durable Object CPU; they have microsecond precision.
-- r2, per bucket: `r2.<bucket>.ops.success|userError|other`, `r2.<bucket>.storageBytes`, `r2.<bucket>.objects`
-- probes: `probe.<name>.up` (1 or 0), `probe.<name>.ms`
-
-Reading them:
-
-- Average CPU per invocation is `worker.cpuMsSum / worker.invocations` per index. It is CPU time, not latency, and `cpuMsMax` is approximate. There are no quantiles.
-- Worker counts are exact counts of logged invocation events; R2, D1, and Durable Object counts come from sampled analytics (`SUM(sampleInterval)`) and move in coarse steps. Do not trust a bucket with under 100 events.
-- For the `stats` project, invocations include its Durable Object calls, so one ingest counts twice: once in the front Worker and once in the Durable Object.
-- `userError` on R2 is mostly expected 404 traffic.
-- `kind=collector` returns `runs: [{atMs, ok, detail, rowsRead, durationMs}]` instead of `series`.
 
 ## Hosts (agent telemetry)
 
@@ -80,19 +46,18 @@ Data rules: u64 counters and timings arrive as decimal strings. A missing value 
 
 ## History frames
 
-Host and project history answers with content type `application/vnd.stats.history.v1`, not JSON: a 16-byte header, a JSON descriptor, then little-endian numeric columns. Send `Accept-Encoding: br, gzip` (`curl --compressed`); the body is compressed on the wire and your client decodes it. Absent cells are missing, never zero. The layout, node shapes, and field names are in [Architecture](/docs/architecture.md#history-frames). Errors are still JSON.
+Host history answers with content type `application/vnd.stats.history.v1`, not JSON: a 16-byte header, a JSON descriptor, then little-endian numeric columns. Send `Accept-Encoding: br, gzip` (`curl --compressed`); the body is compressed on the wire and your client decodes it. Absent cells are missing, never zero. The layout, node shapes, and field names are in [Architecture](/docs/architecture.md#history-frames). Errors are still JSON.
 
 ## statsctl
 
-For cost, comparison, and deployment-verification questions, use `statsctl` instead of calling these routes by hand. It reads through the tailnet gateway without a human credential and prints one `statsctl/1` JSON document with `--json`:
+For usage, incident and deployment-verification questions, use `statsctl` instead of calling these routes by hand. It reads through the tailnet gateway without a human credential and prints one `statsctl/1` JSON document with `--json`:
 
     pnpm --dir cloudflare -s statsctl help workflow
-    pnpm --dir cloudflare -s statsctl health --project stats --json
     pnpm --dir cloudflare -s statsctl services usage --window 1h --json
     pnpm --dir cloudflare -s statsctl hosts --window 24h --json
     pnpm --dir cloudflare -s statsctl observe application --service boxes --by host --backend any --window 24h --json
 
-`statsctl help workflow` has the recipes and `statsctl help verify` the policy fields. Exit 5 means pending or insufficient data, 6 unchanged or confounded, 7 regressed; none of them is a pass. `observe rollouts` exits 8 when a settled rollout has a new issue group, a regression, or a change beyond spread. `verify --service NAME` compares a service's resource levels around a deployment marker; it cannot show fewer resources for the same work.
+`statsctl help workflow` has the recipes and `statsctl help verify` the policy fields. Exit 5 means pending or insufficient data, 6 unchanged or confounded, 7 regressed; none of them is a pass. `verify --service NAME` compares a service's resource levels around a deployment marker; it cannot show fewer resources for the same work.
 
 Service administration writes one owner-only credential file and never prints either token:
 
@@ -102,7 +67,7 @@ Service administration writes one owner-only credential file and never prints ei
     pnpm --dir cloudflare -s statsctl service token rotate --service tansu --kind ingest --credential-file .work/credentials/tansu.json
     pnpm --dir cloudflare -s statsctl service check --service tansu
 
-Only explicitly classified mutation commands write. `deploy mark` writes a service marker, and service administration changes the named service and protected credential file. Command help lists access and target capabilities.
+Only explicitly classified mutation commands write. `deploy mark` writes a service marker, and service administration changes the named service and protected credential file. Command help lists access.
 
 ## More
 

@@ -72,7 +72,7 @@ function storeRollups(db: TestDatabase, fromMs: number, toMs: number, traffic: T
 }
 
 async function readAt(db: TestDatabase, nowMs: number, expectedProducers?: number): Promise<IncidentRead> {
-  const service = createObserveService(db, { now: () => nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => nowMs });
   let body: unknown;
   if (expectedProducers === undefined) {
     const response = await handleApi(new Request("https://observe.test/external/incident"), "/external/incident", service, SERVICE, nowMs);
@@ -432,7 +432,7 @@ await test("a producer without interval frames is never called missing", async (
 
 await test("the read takes no parameters", async () => {
   await withStore(async db => {
-    const service = createObserveService(db, { now: () => ONSET, databaseBytes: () => 0 });
+    const service = createObserveService(db, { now: () => ONSET });
     assert.equal((await handleApi(new Request("https://observe.test/external/incident?from=1"), "/external/incident", service, SERVICE, ONSET)).status, 400);
   });
 });
@@ -440,7 +440,7 @@ await test("the read takes no parameters", async () => {
 await test("a finite service never reads as silent or short of producers, and an incident in it still does", async () => {
   const nowMs = clock(20, 0);
   const read = async (db: TestDatabase) => {
-    const incident = await createObserveService(db, { now: () => nowMs, databaseBytes: () => 0 }).incident(SERVICE, { finite: true });
+    const incident = await createObserveService(db, { now: () => nowMs }).incident(SERVICE, { finite: true });
     assert.deepEqual(decodeIncident(incident), incident);
     return incident;
   };

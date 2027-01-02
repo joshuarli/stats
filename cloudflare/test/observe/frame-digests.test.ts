@@ -4,7 +4,7 @@ import { RETENTION_MS } from "../../src/observe/core/limits.ts";
 import { initializeMaintenance } from "../../src/core/export/maintenance.ts";
 import { beginImport, exportManifest, exportPage, finishImport, importRows, setFence, type SnapshotPolicy } from "../../src/core/export/snapshot.ts";
 import { nodeSqlScopes } from "../../src/node/sql.ts";
-import { APPLICATION_SNAPSHOT_POLICY, APPLICATION_SUMMARY_TABLE, FRAME_DIGEST_TABLE } from "../../src/observe/application/schema.ts";
+import { APPLICATION_SUMMARY_TABLE, FRAME_DIGEST_TABLE } from "../../src/observe/application/schema.ts";
 import { REMOVED_THROUGH } from "../../src/observe/application/retention.ts";
 import { cleanup, eventWindow, ingestExternal, initializeStore, readFrameDigests, readIntervalFrames, type ExternalOperationsWindow, type ExternalOperationTotals } from "../../src/observe/core/store.ts";
 import { FRAME_EVENT_EVIDENCE, OPERATIONS_SQL, rollupIntervals, rollupWindow, summarizeExternalOperations } from "../../src/observe/application/telemetry.ts";
@@ -12,6 +12,8 @@ import { receiveEvents } from "../../src/observe/ingest/failures.ts";
 import { evaluateFrameSide, frameCoverageSummary, type FrameEventEvidenceItem } from "./frames-b55d8838.ts";
 import type { ExternalEvent, ExternalFilter, FrameSeries, IntervalFrame, IntervalFrameRecord } from "../../src/observe/ingest/model.ts";
 import { database, T0, type TestDatabase } from "./support.ts";
+
+const APPLICATION_SNAPSHOT_POLICY = { derivedTables: new Set<string>([APPLICATION_SUMMARY_TABLE, FRAME_DIGEST_TABLE]) };
 
 const SERVICE = "digest";
 const MINUTE = 60_000;

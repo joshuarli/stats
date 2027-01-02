@@ -8,7 +8,7 @@ export interface RuntimeIdentity {
   readonly release: string | null;
   readonly sourceCommit: string | null;
   readonly node: string;
-  readonly schemas: { readonly installation: number; readonly applicationEvents: number; readonly metrics: string; readonly metricsCatalog: number; readonly observations: null };
+  readonly schemas: { readonly installation: number; readonly applicationEvents: number; readonly observations: null };
 }
 
 export interface SqlObservation {

@@ -16,19 +16,6 @@ operation summaries, and coverage rule are in
 [Operations and coverage](architecture.md#operations-and-coverage). This page
 holds the design rationale, the data model, the limits, and the invariants.
 
-## What it adds to Cloudflare's own tools
-
-| Existing | Covers | Lacks |
-| --- | --- | --- |
-| Workers Issues | Grouping of uncaught exceptions, 5xx, and `console.error` errors, source-mapped | Owned data, a query API, trace links, a stated retention, use outside Cloudflare |
-| Workers traces (10% head-sampled) | Handler, fetch, binding, and per-statement SQLite spans | Error grouping, full capture, owned storage |
-| Project page analytics | Requests, routes, and CPU for a Worker | Per-invocation detail |
-
-So `stats-observe` owns its storage and protocol, links issues to traces, and
-keeps a core that a non-Cloudflare producer could reuse. It does not repeat the
-request and CPU charts of the project page, and it does not copy per-statement
-SQL spans, which stay in Workers traces.
-
 ## Design
 
 | Area | Decision |
@@ -56,42 +43,6 @@ stats Worker ─┐                      stats-observe Worker
 Installation ─┘  (after invocation)
 Browser ─▶ tailnet gateway ─▶ /api/observe/* ─▶ service binding ─┘
 ```
-
-### Tail behavior the design depends on
-
-Measured on 2026-11-03 with a throwaway producer and consumer, locally and in
-production:
-
-- **Classic tail only.** Production delivers classic tail events. A
-  `streaming: true` consumer is accepted at deploy time but never called.
-- **Durable Object invocations are delivered.** Fetch, RPC, and alarm each
-  arrive as their own item with `durableObjectId`, `entrypoint`, and the RPC
-  method or request URL.
-- **Stages link only through a published trace id.** Classic events do not
-  link stages. Each stage publishes `tracing.getActiveSpan().spanContext()`
-  once, and the shared `traceId` links them, even for the 90% of requests that
-  traces do not sample. An alarm is its own root.
-- **CPU and wall time are real** but whole milliseconds, so most small
-  invocations read 0 or 1 ms CPU. Aggregates over many calls resolve finer.
-- **Uncaught errors** arrive in `exceptions[]` with a stack the platform
-  source-maps. An object's uncaught error also appears on the calling Worker
-  with the same name and message and no stack, so the collector attributes it to
-  the stage that has the stack and counts it once.
-- **Caught errors** reach the collector through `logs[].errorInfo` for
-  `console.error(error)` and through the published `{ operation, error }`
-  message. Neither stack is source-mapped. A fixed JSON log line carries no
-  error.
-- **Diagnostics publishes do not reach Workers Logs**, so they stay off the
-  shared logs allowance.
-- **Header redaction is partial.** Classic events replace `authorization`,
-  `cookie`, and `cf-access-jwt-assertion` with `REDACTED` but keep the query
-  string, `cf-connecting-ip`, and `x-real-ip`. The collector therefore keeps
-  only method, route template, and status, and drops every header, the query
-  string, and the full URL before anything else reads the event.
-- **A failing consumer changes nothing** for the producer's responses or timing.
-- **Rollout order is enforced by the platform.** Deploying a producer whose tail
-  consumer does not exist fails with `[10203]`, and deleting a consumer a
-  producer still references fails with `[100109]`.
 
 ## Data model
 
@@ -275,7 +226,7 @@ wrapper sets `OBSERVE_LOCAL_SERVICES` for the collector copy that tails that
 producer, and the collector admits those names with the `PROFILE_POLICY` (keep
 every invocation, capture its operation account). The deployed
 `stats-observe` sets no such variable, so production still drops any other
-script name as `unknown-service`. See [Local profiling](profiling.md).
+script name as `unknown-service`. See [Local profiling](https://github.com/joshuarli/stats/blob/e2985414/docs/profiling.md).
 
 ## Command line
 
@@ -299,14 +250,6 @@ dependencies, and fails a command whose response does not validate against
 own exit codes ([Operations](operations.md#measuring-a-deployment-with-statsctl)).
 `make observe-sourcemap` depends on the codes above, so they do not change.
 
-## Cloudflare rollout order
-
-Deploy `stats-observe` first, because a producer cannot reference a consumer
-that does not exist. Then deploy the producer with `tailConsumers` and register
-its map. To roll back, remove `tailConsumers` from the producer first, because a
-referenced consumer cannot be deleted; deleting `stats-observe` and its data is
-a separate decision.
-
 ## Budgets
 
 | Budget | Target |
@@ -322,7 +265,7 @@ a separate decision.
 At the 2026-11-02 volume of about 10,000 tail calls a day, these come to about
 1.8M rows written and 300,000 Durable Object requests a month, against 50M and
 1M included on Workers Paid. The measured costs of sampled services are in
-[Observation billing facts](observe-billing.md).
+[Observation billing facts](https://github.com/joshuarli/stats/blob/e2985414/docs/observe-billing.md).
 
 ## Limits
 
@@ -363,6 +306,6 @@ ingestion, and a non-Cloudflare server. The agent and `stuff` are not
 instrumented. Request-rate and CPU charts stay on the project page. Rollouts have
 no CI write path, because the stats proxy refuses rollout writes on purpose.
 Local per-operation resource profiling is a local-stack tool only
-([Local profiling](profiling.md)); it is not a production feature.
+([Local profiling](https://github.com/joshuarli/stats/blob/e2985414/docs/profiling.md)); it is not a production feature.
 
 Caught application errors can carry version 1 diagnostics with normalized stack frames. Error messages are suppressed under the tail policy; uploaded maps resolve frames for the event release. Application events do not supply provider CPU measurements. See [integration](integration.md) for bounds.

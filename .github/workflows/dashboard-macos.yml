@@ -47,7 +47,7 @@ jobs:
         run: pnpm --filter @stats/telemetry exec playwright install chromium
 
       - name: Build dashboard
-        run: pnpm --filter @stats/telemetry build:all
+        run: pnpm --filter @stats/telemetry build
 
       - name: Dashboard tests
         run: pnpm --filter @stats/telemetry test:ui

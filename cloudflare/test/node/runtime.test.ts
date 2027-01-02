@@ -18,9 +18,9 @@ await test("runtime samples are stored, expose unavailable data honestly, and re
   const metrics = new MetricStore(join(directory, "metrics.sqlite"));
   const runtime = new NodeRuntime(() => metrics);
   runtime.setIdentity({ release: "stats-node-test", sourceCommit: "0123456789abcdef", node: process.version,
-    schemas: { installation: 1, applicationEvents: 1, metrics: "test", metricsCatalog: 1, observations: null } });
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", runtime });
-  const server = createStatsServer({ installation: request => installation.core.fetch(request), assets: async () => new Response("ok"), transport: "tcp", runtime });
+    schemas: { installation: 1, applicationEvents: 1, observations: null } });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), runtime });
+  const server = createStatsServer({ metrics: async () => Response.json({}), installation: request => installation.core.fetch(request), assets: async () => new Response("ok"), transport: "tcp", runtime });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
@@ -131,7 +131,7 @@ await test("expired runtime samples are deleted once an hour, and readers still 
 await test("runtime remains readable when a sample cannot be exported", async () => {
   const runtime = new NodeRuntime(() => { throw new Error("storage unavailable"); });
   const error = mock.method(console, "error", () => {});
-  const server = createStatsServer({ installation: async () => new Response(null), assets: async () => new Response(null), transport: "tcp", runtime });
+  const server = createStatsServer({ metrics: async () => Response.json({}), installation: async () => new Response(null), assets: async () => new Response(null), transport: "tcp", runtime });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   try {
     runtime.sample();
@@ -151,7 +151,7 @@ await test("runtime remains readable when a sample cannot be exported", async ()
 await test("runtime counts active requests, streams and delivered response bytes", async () => {
   const runtime = new NodeRuntime(() => { throw new Error("unused"); });
   let finish: (() => void) | undefined;
-  const server = createStatsServer({ installation: async () => new Response(null), transport: "tcp", runtime, assets: async () => new Response(new ReadableStream<Uint8Array>({
+  const server = createStatsServer({ metrics: async () => Response.json({}), installation: async () => new Response(null), transport: "tcp", runtime, assets: async () => new Response(new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(new TextEncoder().encode("first"));
       finish = () => { finish = undefined; controller.enqueue(new TextEncoder().encode("last")); controller.close(); };

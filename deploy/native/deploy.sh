@@ -95,7 +95,7 @@ status=$(git status --porcelain --untracked-files=no)
 test -z "$status" || { echo 'Commit tracked changes before deploying a receiver release.' >&2; exit 1; }
 source_commit=$(git rev-parse HEAD)
 
-pnpm --dir cloudflare build:native
+pnpm --dir cloudflare build
 mkdir -p "$root/.work/tmp"
 stage=$(mktemp -d "$root/.work/tmp/native-release.XXXXXX")
 cleanup() { rm -rf "$stage"; }
@@ -106,11 +106,11 @@ trap 'interrupt INT' INT
 trap 'interrupt TERM' TERM
 trap 'interrupt QUIT' QUIT
 tree=$stage/tree
-assets=$tree/cloudflare/.cloudflare/output/v0/workers/default/assets
+assets=$tree/cloudflare/.build/assets
 mkdir -p "$tree/cloudflare/src/node" "$assets"
 cp .work/tmp/node-bundle/main.mjs "$tree/cloudflare/src/node/"
 chmod 0755 "$tree/cloudflare/src/node/main.mjs"
-cp -RL cloudflare/.cloudflare/native-assets/. "$assets/"
+cp -RL cloudflare/.build/assets/. "$assets/"
 printf '%s\n' "$source_commit" > "$tree/REVISION"
 chmod -R a+rX,go-w "$tree"
 

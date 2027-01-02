@@ -3,8 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { useLocation } from "@solidjs/router";
 import type { HistoryQuery } from "./api";
 import { TimeBar } from "./components/TimeBar";
-import { createListQuery, loadCapabilities, loadHosts } from "./queries";
-import { nativeProjects } from "./pages/project/native-series";
+import { createListQuery, loadHosts } from "./queries";
 import { createUpdateEffect } from "./effect";
 import type { TimeWindow } from "./chart-data";
 import { createViewState, DEFAULT_RANGE, LIVE_INTERVAL_MS, rangeMs, ranges, smallestRangeCovering, TelemetryContext, useTelemetry, type Range } from "./state";
@@ -14,14 +13,9 @@ import { observeProjectNavigation } from "./project-journey";
 
 const HOST_PATH = /^\/host\/(h_[0-9a-f]{32})$/u;
 const SERVICE_PATH = /^\/service\/([a-z][a-z0-9-]{0,31})$/u;
-const PROJECT_PATH = /^\/project\/([a-z][a-z0-9-]{0,31})$/u;
 
 function isHostsPath(path: string): boolean {
   return path === "/" || path.startsWith("/host/");
-}
-
-function isProjectsPath(path: string): boolean {
-  return path === "/projects" || PROJECT_PATH.test(path);
 }
 
 function isServicesPath(path: string): boolean {
@@ -127,7 +121,6 @@ export function Shell(props: ParentProps): JSX.Element {
         <div class="topbar-start">
           <nav class="primary-nav" aria-label="Primary">
             <a href={routeWithRange("#/", range())} aria-current={isHostsPath(location.pathname) ? "page" : "false"}>Hosts</a>
-            <Errored fallback={null}><Loading fallback={null}><ProjectsLink current={isProjectsPath(location.pathname)} href={routeWithRange("#/projects", range())} /></Loading></Errored>
             <a href={routeWithRange("#/services", range())} aria-current={isServicesPath(location.pathname) ? "page" : "false"}>Services</a>
           </nav>
           <Breadcrumb />
@@ -137,11 +130,6 @@ export function Shell(props: ParentProps): JSX.Element {
       <main class="content"><Loading fallback={null}>{props.children}</Loading></main>
     </TelemetryContext>
   );
-}
-
-function ProjectsLink(props: { readonly current: boolean; readonly href: string }): JSX.Element {
-  const capabilities = createMemo(loadCapabilities);
-  return <Show when={!nativeProjects(capabilities())}><a href={props.href} aria-current={props.current ? "page" : "false"}>Projects</a></Show>;
 }
 
 function Breadcrumb(): JSX.Element {

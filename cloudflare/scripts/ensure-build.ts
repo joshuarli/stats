@@ -10,13 +10,10 @@ import { requirePinnedNode } from "./toolchain.ts";
 export const ROOT = resolve(import.meta.dirname, "..");
 const REPO = dirname(ROOT);
 const CACHE = join(REPO, ".work/tmp/builds");
-const BUILD_ENV: Readonly<Record<BuildTarget, readonly string[]>> = { stats: ["STATS_DOMAIN"], assets: [], observe: [], node: [] };
-export type BuildTarget = "stats" | "assets" | "observe" | "node";
-export interface BuiltArtifact { readonly target: BuildTarget; readonly identity: string; readonly output: string; readonly generation: string; readonly outputHash: string; readonly typesHash: string | null }
+export type BuildTarget = "assets" | "node";
+export interface BuiltArtifact { readonly target: BuildTarget; readonly identity: string; readonly output: string; readonly generation: string; readonly outputHash: string }
 const TARGETS = {
-  stats: { config: "vite.config.ts", entries: ["src/cloudflare/index.ts", "src/client/index.tsx", "cloudflare.config.ts", "vite.config.ts", "scripts/dashboard-build.ts", "scripts/served-docs.mjs"], output: ".cloudflare/output", publish: ".cloudflare/output" },
-  assets: { config: "vite.assets.config.ts", entries: ["src/client/index.tsx", "vite.assets.config.ts", "scripts/dashboard-build.ts", "scripts/served-docs.mjs"], output: ".cloudflare/native-assets", publish: ".cloudflare/native-assets" },
-  observe: { config: "observe-worker/vite.config.ts", entries: ["src/observe/cloudflare/worker.ts", "observe-worker/cloudflare.config.ts", "observe-worker/vite.config.ts"], output: "observe-worker/.cloudflare/output", publish: "observe-worker/.cloudflare/output" },
+  assets: { config: "vite.assets.config.ts", entries: ["src/client/index.tsx", "vite.assets.config.ts", "scripts/dashboard-build.ts", "scripts/served-docs.mjs"], output: ".build/assets", publish: ".build/assets" },
   node: { config: "vite.node.config.ts", entries: ["src/node/main.ts", "vite.node.config.ts"], output: "../.work/tmp/node-bundle", publish: "../.work/tmp/node-bundle" }
 } as const;
 
@@ -31,7 +28,7 @@ function files(directory: string): string[] {
 
 export function buildInputs(target: BuildTarget): Map<string, Buffer> {
   const pending: string[] = TARGETS[target].entries.map(path => join(ROOT, path));
-  if (target === "stats" || target === "assets") pending.push(join(ROOT, "index.html"), ...files(join(ROOT, "public")), ...SERVED_DOCS.map(file => join(REPO, "docs", file)));
+  if (target === "assets") pending.push(join(ROOT, "index.html"), ...files(join(ROOT, "public")), ...SERVED_DOCS.map(file => join(REPO, "docs", file)));
   const inputs = new Map<string, Buffer>();
   while (pending.length > 0) {
     const path = pending.pop()!;
@@ -54,7 +51,7 @@ export function buildInputs(target: BuildTarget): Map<string, Buffer> {
 }
 
 function identity(target: BuildTarget, inputs: ReadonlyMap<string, Buffer>, mode: string): string {
-  const hash = createHash("sha256").update(JSON.stringify({ schema: 1, target, mode, node: process.version, platform: process.platform, arch: process.arch, env: Object.fromEntries(BUILD_ENV[target].map(name => [name, process.env[name] ?? null])), command: ["vite", "build", "--config", TARGETS[target].config] }));
+  const hash = createHash("sha256").update(JSON.stringify({ schema: 1, target, mode, node: process.version, platform: process.platform, arch: process.arch, command: ["vite", "build", "--config", TARGETS[target].config] }));
   hash.update(readFileSync(join(REPO, "node_modules/.pnpm/lock.yaml")));
   for (const [path, bytes] of [...inputs].sort(([a], [b]) => a.localeCompare(b))) hash.update(relative(REPO, path)).update("\0").update(bytes).update("\0");
   return hash.digest("hex");
@@ -76,15 +73,6 @@ function publish(link: string, destination: string): void {
   finally { rmSync(pending, { force: true }); }
 }
 
-function typesPath(generation: string, target: BuildTarget): string | null {
-  return target === "node" || target === "assets" ? null : join(generation, "cloudflare", target === "observe" ? "observe-worker/.cloudflare/types" : ".cloudflare/types");
-}
-
-function publishTypes(generation: string, target: BuildTarget): void {
-  const types = typesPath(generation, target);
-  if (types !== null) publish(join(ROOT, target === "observe" ? "observe-worker/.cloudflare/types" : ".cloudflare/types"), types);
-}
-
 export async function ensureBuild(target: BuildTarget, { clean = false, mode = "production", signal = new AbortController().signal }: { readonly clean?: boolean; readonly mode?: string; readonly signal?: AbortSignal } = {}): Promise<BuiltArtifact> {
   requirePinnedNode();
   const release = await acquireOwnership(join(CACHE, `${target}.sqlite`), signal);
@@ -101,10 +89,8 @@ export async function ensureBuild(target: BuildTarget, { clean = false, mode = "
         const cached = JSON.parse(readFileSync(recordPath, "utf8")) as BuiltArtifact;
         if (cached.identity === key && existsSync(cached.output)) {
           try {
-            const types = typesPath(cached.generation, target);
-            if (outputHash(cached.output) === cached.outputHash && (types === null || outputHash(types) === cached.typesHash)) {
+            if (outputHash(cached.output) === cached.outputHash) {
               publish(resolve(ROOT, TARGETS[target].publish), cached.output);
-              publishTypes(cached.generation, target);
               console.error(`build: ${target} hit ${key.slice(0, 12)}`);
               return cached;
             }
@@ -121,18 +107,16 @@ export async function ensureBuild(target: BuildTarget, { clean = false, mode = "
           writeFileSync(copy, bytes);
         }
         symlinkSync(join(ROOT, "node_modules"), join(workspace, "node_modules"), "dir");
-        const env = Object.fromEntries(["PATH", "HOME", "TMPDIR", "SYSTEMROOT", ...BUILD_ENV[target]].flatMap(name => process.env[name] === undefined ? [] : [[name, process.env[name]!]]));
+        const env = Object.fromEntries(["PATH", "HOME", "TMPDIR", "SYSTEMROOT"] .flatMap(name => process.env[name] === undefined ? [] : [[name, process.env[name]!]]));
         console.error(`build: ${target} miss ${key.slice(0, 12)} (${clean ? "clean requested" : "inputs, toolchain, mode, environment, or output changed"})`);
         await owner.run(target, process.execPath, [join(ROOT, "node_modules/vite/bin/vite.js"), "build", "--config", TARGETS[target].config, "--mode", mode], { cwd: workspace, env });
         signal.throwIfAborted();
         if (identity(target, buildInputs(target), mode) !== key) { console.error(`build: ${target} superseded; retrying current inputs`); continue; }
         const output = resolve(workspace, TARGETS[target].output);
-        const types = typesPath(generation, target);
-        const result = { target, identity: key, output, generation, outputHash: outputHash(output), typesHash: types === null ? null : outputHash(types) };
+        const result = { target, identity: key, output, generation, outputHash: outputHash(output) };
         const pending = `${recordPath}.${randomUUID()}`;
         writeFileSync(pending, JSON.stringify(result));
         publish(resolve(ROOT, TARGETS[target].publish), output);
-        publishTypes(generation, target);
         renameSync(pending, recordPath);
         retained = true;
         return result;
@@ -153,7 +137,7 @@ export async function ensureBuilds(targets: readonly BuildTarget[], options: Par
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: { target: { type: "string", multiple: true }, clean: { type: "boolean" }, mode: { type: "string", default: "production" } } });
-  const targets = values.target ?? ["stats", "observe"];
+  const targets = values.target ?? ["assets", "node"];
   for (const target of targets) if (!Object.hasOwn(TARGETS, target)) throw new Error(`unknown build target ${target}`);
   try { await ensureBuilds(targets as BuildTarget[], { clean: values.clean ?? false, mode: values.mode }); }
   catch (error) { console.error(error); process.exitCode ||= 1; }

@@ -248,7 +248,7 @@ await test("a window that has not settled is pending and exits 5", async () => {
   assert.equal(pending.document.payload?.verdict, "pending");
 });
 
-await test("--service refuses --project, --wait, and a policy for another service, and project verify refuses a Node origin", async () => {
+await test("--service refuses unknown options and a policy for another service", async () => {
   const policy = policyFile("policy.json");
   const base = ["verify", "--service", "web", "--deployment", CANDIDATE.id, "--policy", policy, "--json"];
   for (const extra of [["--project", "stats"], ["--wait"], ["--readiness"], ["--safety-check-file", "x"]]) {
@@ -258,9 +258,6 @@ await test("--service refuses --project, --wait, and a policy for another servic
   const other = await runCli(["verify", "--service", "api", "--deployment", CANDIDATE.id, "--policy", policy, "--json"], {});
   assert.equal(other.code, 2);
   assert.match(other.stderr, /policy is for service web, not api/u);
-  const node = await runCli(["verify", "--project", "stats", "--deployment", CANDIDATE.id, "--policy", policy, "--origin", "http://threadripper:18790", "--json"], {});
-  assert.equal(node.code, 2);
-  assert.equal((JSON.parse(node.stdout) as Document).error?.code, "unsupported_on_target");
 });
 
 function withApplicationRead(read: { readonly applicationTruncation?: ApplicationTruncation; readonly applicationProblem?: string }, events: readonly ExternalEventRecord[]) {

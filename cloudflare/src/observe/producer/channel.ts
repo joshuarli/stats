@@ -5,17 +5,9 @@ export const OBSERVE_CHANNEL = "stats.observe";
 
 export const OPERATIONS = [
   "installation.request",
-  "projects.config",
   "services.probes",
-  "collector.record",
-  "deployments.collect",
-  "deployments.poll",
-  "deployments.record",
-  "deployments.version",
-  "deployments.coverage",
   "deployments.retention",
-  "deployments.api",
-  "deployments.forward"
+  "deployments.api"
 ] as const;
 
 export type Operation = typeof OPERATIONS[number];
@@ -34,11 +26,7 @@ export interface ErrorReport<O extends string = Operation> {
   readonly stack: string | null;
 }
 
-export const OPERATION_IDS = ["host.ingest", "host.history", "project.history", "collector.record", "cleanup.retention", "deployments.poll"] as const;
-
-export type OperationId = typeof OPERATION_IDS[number];
-
-export const WORKLOAD_CLASS = /^[a-z0-9][a-z0-9_.:+-]{0,63}$/u;
+export const OPERATION_IDS = ["host.ingest", "host.history", "cleanup.retention"] as const;
 
 export interface RowAccount {
   readonly read: number;
@@ -66,13 +54,6 @@ export interface HistoryWork {
   readonly cache: "hit-304" | "rebuilt";
 }
 
-export interface CollectorWork {
-  readonly runs: number;
-  readonly metricRows: number;
-  readonly hourRollups: number;
-  readonly upstreamQueries: number;
-}
-
 export interface RetentionWork {
   readonly expired: number;
   readonly backlog: number;
@@ -80,10 +61,8 @@ export interface RetentionWork {
 
 export type OperationSummary = { readonly rows: RowAccount; readonly durationMs?: number } & (
   | { readonly operation: "host.ingest"; readonly work: IngestWork }
-  | { readonly operation: "host.history" | "project.history"; readonly workloadClass: string; readonly work: HistoryWork }
-  | { readonly operation: "collector.record"; readonly work: CollectorWork }
+  | { readonly operation: "host.history"; readonly workloadClass: string; readonly work: HistoryWork }
   | { readonly operation: "cleanup.retention"; readonly work: RetentionWork }
-  | { readonly operation: "deployments.poll" }
 );
 
 export type OperationMessage = { readonly kind: "operation"; readonly traceId: string; readonly spanId: string } & OperationSummary;

@@ -3,8 +3,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { installSqlCounter } from "../../bench/sql-count.ts";
-import { arrivalMs, sampleAt } from "../../local/samples.ts";
+import { installSqlCounter } from "../support/sql-count.ts";
+import { arrivalMs, sampleAt } from "../support/samples.ts";
 import { encodeFrame } from "../../src/ingest/encode.ts";
 import { MetricStore } from "../../src/metrics/store.ts";
 import { openAssets } from "../../src/node/assets.ts";
@@ -44,10 +44,10 @@ await test("self-observation stays within its budget per unit of work", async ()
   let nowMs = arrivalMs(1);
   let metrics: MetricStore | undefined;
   const runtime = new NodeRuntime(() => metrics!, 3_600_000);
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", telemetry: FULL_DETAIL, runtime, clock: { now: () => nowMs } });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), release: "release-123", telemetry: FULL_DETAIL, runtime, clock: { now: () => nowMs } });
   metrics = new MetricStore(join(directory, "metrics.sqlite"), runtime.database("metrics:infra", join(directory, "metrics.sqlite")));
   const application = installation.application!;
-  const server = createStatsServer({ installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets: await openAssets(assets), transport: "tcp", application, runtime });
+  const server = createStatsServer({ metrics: async () => Response.json({}), installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets: await openAssets(assets), transport: "tcp", application, runtime });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const settle = async (): Promise<void> => { await new Promise<void>(resolve => setImmediate(resolve)); await application.flush(); };
@@ -128,7 +128,7 @@ await test("self-observation stays within its budget per unit of work", async ()
 
 await test("the shipped self-telemetry policy keeps the observation rows of 100 polled reads within its budget", async () => {
   const directory = scratchDirectory("node-self-observation-sampled");
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123" });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), release: "release-123" });
   const application = installation.application!;
   try {
     await application.flush();

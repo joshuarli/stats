@@ -173,7 +173,7 @@ try {
   const results = [];
   for (const item of cases) {
     const operations = [];
-    const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: value => operations.push(value) }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+    const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: value => operations.push(value) }, probesServices: false });
     const headers = { 'content-type': item.media, ...(item.token ? { authorization: `Bearer ${item.token}` } : {}) };
     const response = await core.fetch(new Request('https://installation/ingest', { method: item.method, headers, body: frame }));
     if (operations.length !== 1 || operations[0].operation !== 'host.ingest') throw new Error('missing host.ingest');

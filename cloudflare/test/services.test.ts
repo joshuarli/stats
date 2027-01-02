@@ -1,25 +1,16 @@
-import { createExecutionContext, env, runInDurableObject, SELF } from "cloudflare:test";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { gatewayHeaders } from "./gateway-headers";
-import worker from "../src/cloudflare/index";
-import { CloudflareSql } from "../src/cloudflare/sql";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authenticateDeployToken, authenticateIngestToken } from "../src/core/installation/services";
 import type { DeploymentHistory } from "../src/deployments/model";
-import { probeService } from "../src/projects/service-probes";
+import { openReceiver, ORIGIN, type Receiver } from "./support/receiver.ts";
 
 const NOW = 1_793_510_415_000;
-const ORIGIN = "https://example.com";
-const stub = () => env.INSTALLATION.get(env.INSTALLATION.idFromName("installation"));
+let receiver: Receiver;
+beforeEach(() => { receiver = openReceiver(() => Promise.resolve(new Response(null, { status: 202 }))); });
+const admin: Receiver["admin"] = (...request) => receiver.admin(...request);
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-async function admin(path: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers);
-  for (const [name, value] of Object.entries(gatewayHeaders())) headers.set(name, value);
-  return SELF.fetch(`${ORIGIN}/api/v1${path}`, { ...init, headers });
-}
 
 async function createHost(name: string): Promise<string> {
   const response = await admin("/admin/hosts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
@@ -32,7 +23,7 @@ async function createService(body: unknown): Promise<Response> {
 }
 
 function mark(name: string, token: string | null, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
-  return SELF.fetch(`${ORIGIN}/ingest/services/${name}/deployments`, {
+  return receiver.fetch(`${ORIGIN}/ingest/services/${name}/deployments`, {
     method: "POST",
     headers: { ...(token === null ? {} : { Authorization: `Bearer ${token}` }), "Content-Type": "application/json", ...headers },
     body: typeof body === "string" ? body : JSON.stringify(body)
@@ -40,7 +31,7 @@ function mark(name: string, token: string | null, body: unknown, headers: Record
 }
 
 async function markerRows(name: string): Promise<number> {
-  return runInDurableObject(stub(), async (_instance, state) => state.storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM service_deployments WHERE service = ?", name).one().count);
+  return receiver.exec<{ count: number }>("SELECT COUNT(*) AS count FROM service_deployments WHERE service = ?", name)[0]!.count;
 }
 
 async function provisioned(name: string, hostNames: readonly string[] = ["web-1", "web-2"]): Promise<{ hostIds: string[]; deployToken: string; ingestToken: string }> {
@@ -53,11 +44,6 @@ async function provisioned(name: string, hostNames: readonly string[] = ["web-1"
 }
 
 describe("services", () => {
-  it("classifies a contract probe in the Worker runtime", async () => {
-    const result = await probeService({ name: "web", url: "https://web.example/health", now: NOW, fetch: async () => Response.json({ status: "degraded", service: "web", checks: { database: { status: "down" } } }) });
-    expect(result.status).toBe("degraded");
-    expect(result.checks).toEqual([{ name: "database", status: "down" }]);
-  });
   it("refuses to purge a host a service lists with 409, and purges it once no service lists it", async () => {
     const lone = await createHost("lonely");
     expect((await admin(`/admin/hosts/${lone}/purge`, { method: "DELETE" })).status).toBe(204);
@@ -103,7 +89,7 @@ describe("services", () => {
       expect(text).not.toContain(deployToken);
       expect(text).not.toContain(ingestToken);
     }
-    const verifiers = await runInDurableObject(stub(), async (_instance, state) => state.storage.sql.exec<{ token_hash: string; ingest_token_hash: string }>("SELECT token_hash, ingest_token_hash FROM services WHERE name = 'api'").one());
+    const verifiers = receiver.exec<{ token_hash: string; ingest_token_hash: string }>("SELECT token_hash, ingest_token_hash FROM services WHERE name = 'api'")[0]!;
     expect(verifiers.token_hash).toMatch(/^[0-9a-f]{64}$/u);
     expect(verifiers.ingest_token_hash).toMatch(/^[0-9a-f]{64}$/u);
     expect(verifiers.token_hash).not.toBe(verifiers.ingest_token_hash);
@@ -119,34 +105,32 @@ describe("services", () => {
 
   it("accepts each service credential only on its own capability", async () => {
     const { hostIds, deployToken, ingestToken } = await provisioned("split", ["a"]);
-    await runInDurableObject(stub(), async (_instance, state) => {
-      const sql = new CloudflareSql(state.storage);
-      expect(await authenticateDeployToken(sql, "split", deployToken)).toBe(true);
-      expect(await authenticateDeployToken(sql, "split", ingestToken)).toBe(false);
-      expect(await authenticateIngestToken(sql, "split", ingestToken)).toBe(true);
-      expect(await authenticateIngestToken(sql, "split", deployToken)).toBe(false);
-      expect(await authenticateDeployToken(sql, "split", null)).toBe(false);
-      expect(await authenticateIngestToken(sql, "split", null)).toBe(false);
-      expect(await authenticateDeployToken(sql, "absent", deployToken)).toBe(false);
-      expect(await authenticateIngestToken(sql, "absent", ingestToken)).toBe(false);
-    });
+    {
+      expect(await authenticateDeployToken(receiver.sql, "split", deployToken)).toBe(true);
+      expect(await authenticateDeployToken(receiver.sql, "split", ingestToken)).toBe(false);
+      expect(await authenticateIngestToken(receiver.sql, "split", ingestToken)).toBe(true);
+      expect(await authenticateIngestToken(receiver.sql, "split", deployToken)).toBe(false);
+      expect(await authenticateDeployToken(receiver.sql, "split", null)).toBe(false);
+      expect(await authenticateIngestToken(receiver.sql, "split", null)).toBe(false);
+      expect(await authenticateDeployToken(receiver.sql, "absent", deployToken)).toBe(false);
+      expect(await authenticateIngestToken(receiver.sql, "absent", ingestToken)).toBe(false);
+    }
     expect((await mark("split", ingestToken, { markerId: "m1", version: "1", hostIds: [hostIds[0]] })).status).toBe(401);
   });
 
   it("checks a service's ingest credential while writes are paused, and answers for a retry while a restore fills it", async () => {
     const { ingestToken } = await provisioned("paused", ["a"]);
-    const store = { ...env, OBSERVE: { fetch: () => Promise.resolve(new Response(null, { status: 202 })) } } as unknown as Parameters<typeof worker.fetch>[1];
-    const post = (token: string) => worker.fetch(new Request(`${ORIGIN}/ingest/observe/v1/paused/batches`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" }), store, createExecutionContext());
+    const post = (token: string) => receiver.fetch(`${ORIGIN}/ingest/observe/v1/paused/batches`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" });
     expect((await post(ingestToken)).status).toBe(202);
     try {
       const paused = await admin("/admin/objects/installation/maintenance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fenced: true }) });
       expect(paused.status).toBe(200);
       expect((await post(ingestToken)).status).toBe(202);
       expect((await post(`nft_${"x".repeat(43)}`)).status).toBe(401);
-      await runInDurableObject(stub(), async (_instance, state) => { state.storage.sql.exec("UPDATE stats_maintenance SET state = 'importing'"); });
+      { receiver.exec("UPDATE stats_maintenance SET state = 'importing'"); }
       expect((await post(ingestToken)).status).toBe(503);
     } finally {
-      await runInDurableObject(stub(), async (_instance, state) => { state.storage.sql.exec("DELETE FROM stats_maintenance"); });
+      { receiver.exec("DELETE FROM stats_maintenance"); }
     }
   });
 
@@ -175,13 +159,12 @@ describe("services", () => {
     expect(ingest.ingestToken).not.toBe(ingestToken);
     expect(JSON.stringify(ingest)).not.toContain(deploy.deployToken);
 
-    await runInDurableObject(stub(), async (_instance, state) => {
-      const sql = new CloudflareSql(state.storage);
-      expect(await authenticateDeployToken(sql, "rotating", deployToken)).toBe(false);
-      expect(await authenticateIngestToken(sql, "rotating", ingestToken)).toBe(false);
-      expect(await authenticateDeployToken(sql, "rotating", deploy.deployToken)).toBe(true);
-      expect(await authenticateIngestToken(sql, "rotating", ingest.ingestToken)).toBe(true);
-    });
+    {
+      expect(await authenticateDeployToken(receiver.sql, "rotating", deployToken)).toBe(false);
+      expect(await authenticateIngestToken(receiver.sql, "rotating", ingestToken)).toBe(false);
+      expect(await authenticateDeployToken(receiver.sql, "rotating", deploy.deployToken)).toBe(true);
+      expect(await authenticateIngestToken(receiver.sql, "rotating", ingest.ingestToken)).toBe(true);
+    }
 
     expect((await admin("/admin/services/missing/rotate", { method: "POST" })).status).toBe(404);
     expect((await admin("/admin/services/missing/token/rotate", { method: "POST" })).status).toBe(404);
@@ -197,19 +180,18 @@ describe("services", () => {
     expect((await mark("gone", deployToken, { markerId: "m2", version: "1", hostIds: [hostIds[0]] })).status).toBe(401);
     expect((await admin("/services/gone")).status).toBe(404);
     expect((await admin("/admin/services/gone", { method: "DELETE" })).status).toBe(404);
-    await runInDurableObject(stub(), async (_instance, state) => {
-      const sql = new CloudflareSql(state.storage);
-      expect(await authenticateDeployToken(sql, "gone", deployToken)).toBe(false);
-      expect(await authenticateIngestToken(sql, "gone", ingestToken)).toBe(false);
-    });
+    {
+      expect(await authenticateDeployToken(receiver.sql, "gone", deployToken)).toBe(false);
+      expect(await authenticateIngestToken(receiver.sql, "gone", ingestToken)).toBe(false);
+    }
   });
 
-  it("requires Access on every service route except the marker post", async () => {
+  it("requires an identity on every service route except the marker post", async () => {
     for (const [path, method] of [
       ["/admin/services", "POST"], ["/admin/services/api/rotate", "POST"], ["/admin/services/api/token/rotate", "POST"], ["/admin/services/api", "DELETE"],
       ["/services", "GET"], ["/services/api", "GET"], ["/services/api/deployments", "GET"]
     ] as const) {
-      const response = await SELF.fetch(`${ORIGIN}/api/v1${path}`, { method, headers: { "Content-Type": "application/json" }, ...(method === "POST" ? { body: "{}" } : {}) });
+      const response = await receiver.fetch(`${ORIGIN}/api/v1${path}`, { method, headers: { "Content-Type": "application/json" }, ...(method === "POST" ? { body: "{}" } : {}) });
       expect(response.status, `${method} ${path}`).toBe(401);
     }
   });
@@ -322,7 +304,7 @@ describe("services", () => {
       expect(response.status, `${name} ${JSON.stringify(body).slice(0, 80)} ${JSON.stringify(headers ?? {})}`).toBe(status);
     }
     const streamed = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode(JSON.stringify({ ...valid, message: "x".repeat(9000) }))); controller.close(); } });
-    const unsized = await SELF.fetch(`${ORIGIN}/ingest/services/shop/deployments`, { method: "POST", headers: { Authorization: `Bearer ${deployToken}`, "Content-Type": "application/json" }, body: streamed, duplex: "half" } as RequestInit);
+    const unsized = await receiver.fetch(`${ORIGIN}/ingest/services/shop/deployments`, { method: "POST", headers: { Authorization: `Bearer ${deployToken}`, "Content-Type": "application/json" }, body: streamed, duplex: "half" } as RequestInit);
     expect(unsized.status).toBe(413);
     const underAccess = await admin("/services/shop/deployments", { method: "POST", headers: { Authorization: `Bearer ${deployToken}`, "Content-Type": "application/json" }, body: JSON.stringify(valid) });
     expect(underAccess.status).toBe(405);

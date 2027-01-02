@@ -27,10 +27,6 @@ export function hostAxis(view: TableView): Times {
   return times;
 }
 
-export function gridAxis(rows: number, fromMs: number, stepMs: number): Times {
-  return Array.from({ length: rows }, (_, row) => fromMs + row * stepMs);
-}
-
 /** A table of named numeric columns that share one time axis. Absent cells are null, never zero. */
 export class Table<Field extends string> {
   readonly rows: number;

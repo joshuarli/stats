@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { RETENTION_MS } from "../../src/observe/core/limits.ts";
 import { createObserveService } from "../../src/observe/core/service.ts";
-import { decodeBatch, encodeBatch } from "../../src/observe/ingest/codec.ts";
+import { decodeBatch } from "../../src/observe/ingest/codec.ts";
+import { encodeBatch } from "../support/observe-ingest.ts";
 import { decodeExternalProducers } from "../../src/observe/client/decode.ts";
 import { handleApi } from "../../src/observe/http/api.ts";
 import { database } from "./support.ts";
@@ -74,7 +75,7 @@ await test("a batch with events, producer and intervals decodes and re-encodes t
 await test("the receiver stores each producer package once per service and reads it back, unknown for older producers", async () => {
   let now = NOW_MS;
   const db = database();
-  const store = createObserveService(db, { now: () => now, databaseBytes: () => 0 });
+  const store = createObserveService(db, { now: () => now });
   const read = async (service: string) => decodeExternalProducers(await (await handleApi(new Request("https://observe.test/external/producers"), "/external/producers", store, service, now)).json());
   assert.deepEqual(await read(SERVICE), { producers: [] });
 
@@ -108,7 +109,7 @@ await test("the receiver stores each producer package once per service and reads
 });
 
 await test("versions last seen in the same window order the higher version first", async () => {
-  const store = createObserveService(database(), { now: () => NOW_MS, databaseBytes: () => 0 });
+  const store = createObserveService(database(), { now: () => NOW_MS });
   for (const version of ["0.10.0", "0.9.0", "0.10.0-rc.1", "0.9.10"]) {
     const response = await handleApi(post(body({ name: "stats-producer", version }, `tie-${version}`)), BATCH_PATH, store, SERVICE, NOW_MS);
     assert.equal(response.status, 202);
@@ -119,7 +120,7 @@ await test("versions last seen in the same window order the higher version first
 await test("producer packages expire with retention and one service keeps at most sixteen", async () => {
   let now = NOW_MS;
   const db = database();
-  const store = createObserveService(db, { now: () => now, databaseBytes: () => 0 });
+  const store = createObserveService(db, { now: () => now });
   for (let index = 0; index < 20; index += 1) {
     now = NOW_MS + index * 1000;
     const response = await handleApi(post(body({ name: "stats-producer", version: `1.0.${index}` }, `cap-${index}`)), BATCH_PATH, store, SERVICE, now);

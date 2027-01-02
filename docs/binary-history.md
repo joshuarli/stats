@@ -144,64 +144,6 @@ validation per column. Build output: client JavaScript grew from 260,363 to
 270,562 bytes (95,004 to 98,624 gzipped), the Worker bundle from 150,779 to
 166,173 bytes (36,696 to 40,686 gzipped).
 
-## Measured results before integration: 2026-11-02
-
-Local Linux x86-64 container, AMD EPYC 9V74, Node **22.16.0**, five rounds of
-100 operations after warm-up. These are not production, browser, workerd or
-Cloudflare cost measurements. JSON parsing timings do not include the existing
-API's schema decoding. Binary opening includes structural and history-schema
-validation but does not reconstruct point objects.
-
-A direct checkout/dependency install was unavailable in the execution container.
-The inspected GitHub files supplied two complete capture fixtures and the full
-raw-ingest fixture for local execution. All other large workloads below are
-explicitly **synthetic**, not a claim about the deployed host's captured 1h or
-24h responses. The harness discovers the remaining captures when run in the
-complete repository.
-
-Table entries are JSON / binary. Sizes are bytes, and time is median microseconds.
-Gzip is level 6; Brotli measurements in the JSON report use quality 5.
-
-| Case | Uncompressed bytes | Gzip bytes | JSON parse / validated binary views, us |
-| --- | ---: | ---: | ---: |
-| `worker-1h.json` | 883 / 2,200 | 368 / 574 | 3.5 / 32.3 |
-| `summary-7d.json` | 3,048 / 2,720 | 893 / 1,228 | 13.5 / 57.5 |
-| `summary-240` | 79,788 / 52,880 | 5,464 / 3,412 | 416.9 / 94.5 |
-| `host-bundle-240` | 265,283 / 119,392 | 18,606 / 7,685 | 1143.4 / 177.1 |
-| `host-bundle-900` | 994,454 / 431,080 | 69,480 / 32,304 | 4171.1 / 417.1 |
-
-These measured the generic point-object encoder and a columnar-JSON control that
-no longer exist in the tree. The layout-only control matters. For the synthetic 900-point host bundle:
-
-- Object JSON: 994,454 bytes; 69,480 gzip bytes; 4,171.1 us native parse.
-- Columnar JSON: 32,128 gzip bytes; 1,581.2 us native parse, without schema validation.
-- Binary: 431,080 bytes; 32,304 gzip bytes; 417.1 us validated views.
-
-Most of the compression improvement comes from columnar layout. Binary is not
-always smallest after compression: columnar JSON slightly wins gzip for that
-bundle, and also wins Brotli for the synthetic summary cases. Binary's distinct
-benefit is avoiding per-point object/number-array construction on the read path.
-
-Encoding existing point objects generically is not free. The same 900-point
-bundle took about 4.13 ms to stringify and 9.32 ms through the generic encoder,
-and converting the binary back into point objects loses its read advantage. The
-integration therefore builds typed columns per field and the client reads
-columns directly.
-
-Small actual captures regress: `worker-1h.json` grew from 368 to 574 gzip bytes;
-the 10-point `summary-7d.json` grew from 893 to 1,228 gzip bytes. The owner chose
-one representation anyway, so small responses carry this cost.
-
-The generic storage candidate reduced the two full-ingest sample sizes from
-1,685/1,532 to 1,459/1,223 bytes, but gzip got larger (643/625 to 811/774), and
-object decode was about 5x slower (53.3/36.7 versus 11.0/6.9 us). That is a
-negative result: **do not migrate `samples.payload`, `samples.delta` or
-`rollups.payload` to this codec.** A read-optimized columnar projection/page is a
-separate storage design to benchmark, not a proven drop-in BLOB optimization.
-
-No billed-cost or end-to-end zero-copy claim follows from these measurements.
-FlatBuffers was not benchmarked.
-
 ## Numeric frame v1 (STC1)
 
 All integers and payload values are little-endian. The header is 16 bytes:
@@ -270,39 +212,3 @@ it does not inspect cells, so a caller must supply finite values, zero in
 absent slots, and a zero-padded bitmap. `decodeColumns` rejects anything else.
 Columns that share one values array are written once and referenced. Encoding
 requires a little-endian host.
-
-## Experimental storage format (STR1), for reproducibility only
-
-The test-only candidate uses a 16-byte header: `STR1`, a one-byte kind
-(sample=0, delta=1, rollup=2), version=1, two zero reserved bytes, total length
-u32, and key count u32. A sorted property-key dictionary precedes a tagged
-value tree. Tags are null=0, false=1, true=2, f64=3, string=4, decimal-u64=5,
-array=6, object=7. Lengths and key indexes use canonical unsigned base-128
-varints. Object key indexes are strictly increasing. Strings have an escape
-flag and UTF-8 byte length; lone UTF-16 surrogates use a JSON-string fallback.
-Decimal strings outside u64, leading zeroes and fixed-point text stay strings,
-so rollup sums larger than u64 do not overflow. Decoder limits bound bytes,
-strings, keys, depth and total nodes; prototype-named properties remain data.
-
-This is NOT a wire-v2 proposal and NOT a new database schema. The helpers return
-unknown; domain validation remains separate. Malformed binary does not fall
-back to JSON. Existing STRICT TEXT columns cannot accept BLOBs simply because a
-helper can read both: a real stored-format change needs an explicit migration.
-
-## Remaining work
-
-1. Time the dashboard in the target browser and the Worker in workerd under
-   load, including GC and a cold Durable Object. The numbers above are Node.
-2. A stacked layout (one table per kind with a series index) would remove the
-   per-column cost for hosts with many short-lived devices and the 7d and 90d
-   size growth. It needs a row limit above 16,384 and a new frame version.
-3. Leave exact counters, canonical duplicate/conflict comparison and raw JSON
-   storage unchanged unless an independent storage experiment wins.
-   Binary bytes from different versions are not a replacement for canonical
-   sample equality. A derived columnar BLOB cache must retain a way to rebuild
-   from authoritative samples and repair affected buckets.
-4. Incremental refresh is not implemented. It needs an explicit cursor/reset
-   contract for late corrections, removals, rolling windows and downsampling;
-   append-only polling would be incorrect. Introduce it as a separately tested
-   change rather than hiding a semantic change inside serialization.
-5. Compare production before and after the first deploy on the same workloads.

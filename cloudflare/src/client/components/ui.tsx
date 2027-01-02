@@ -1,13 +1,5 @@
-import {
-  Badge,
-  CollapsiblePanel as UiCollapsiblePanel,
-  ErrorState as UiErrorState,
-  Notice as UiNotice,
-  Segmented as UiSegmented,
-  type Tone as UiTone
-} from "@laputa-systems/ui-dashboard";
-import { createMemo, createSignal, onSettled, Show, type ParentProps } from "solid-js";
-import { useNavigate } from "@solidjs/router";
+import { CollapsiblePanel as UiCollapsiblePanel, ErrorState as UiErrorState, Notice as UiNotice, Segmented as UiSegmented, type Tone as UiTone } from "@laputa-systems/ui-dashboard";
+import { createMemo, createSignal, Show, type ParentProps } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { errorMessage } from "../format";
 import { HEALTH_GLYPH, HEALTH_LABEL, type Health } from "../health";
@@ -32,17 +24,6 @@ export function EntityCell(props: {
         <a ref={element => props.onLinkMount?.(element)} class="entity-name" href={props.href} onClick={event => { if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) props.onNavigate?.(); }} onMouseEnter={hover(true)} onFocus={hover(true)} onMouseLeave={hover(false)} onBlur={hover(false)}>{props.name}</a>
         <span class={props.note === undefined ? "entity-id" : "entity-id entity-note"} title={props.id}>{props.note ?? props.id}</span>
       </div>
-    </div>
-  );
-}
-
-export function StateCell(props: { readonly tone: Tone; readonly label: string; readonly note?: string | undefined }): JSX.Element {
-  return (
-    <div class="state-cell">
-      <Badge tone={props.tone} dot>{props.label}</Badge>
-      <Show when={props.note !== undefined}>
-        <span class="cell-note">{props.note}</span>
-      </Show>
     </div>
   );
 }
@@ -173,10 +154,4 @@ export function ShowMore(props: { readonly hidden: number; readonly noun: string
       <button type="button" class="list-more" onClick={() => props.onMore()}>Show {props.hidden} more {props.noun}</button>
     </Show>
   );
-}
-
-export function Redirect(props: { readonly href: string }): JSX.Element {
-  const navigate = useNavigate();
-  onSettled(() => { navigate(props.href, { replace: true }); });
-  return null;
 }

@@ -3,7 +3,6 @@ import type { BlockPoint, DiskPoint, FilesystemPoint, NetPoint, Series, SummaryP
 import { encodeColumns, type ColumnView, type TableView } from "./binary/columns.ts";
 import { SCHEMAS, type HostField, type HostKind, type ObjectValue } from "./binary/history.ts";
 import type { RangeKey } from "./limits.ts";
-import type { ProjectHistory } from "./projects/history.ts";
 
 interface HostHistoryBase {
   readonly hostId: string;
@@ -169,36 +168,4 @@ export function encodeHostBundle(hostId: string, columns: readonly HostHistoryCo
   const tables = new Tables();
   const entries = columns.map(entry => ({ name: entry.kind, node: hostNode(tables, entry) }));
   return frame({ form: "bundle", metadata: { hostId, ...(volume === undefined ? {} : { volume }) }, entries }, tables);
-}
-
-function projectNode(tables: Tables, history: ProjectHistory) {
-  if (history.kind === "collector") return { form: "collector", value: history };
-  const { projectId, range, kind, fromMs, toMs, stepMs } = history;
-  const rows = history.series[0]?.values.length ?? 0;
-  const columns = history.series.map((entry): ColumnView => {
-    if (entry.values.length !== rows) throw new Error("project history series does not cover its window");
-    const values = new Float64Array(rows);
-    const validity = new Uint8Array((rows + 7) >> 3);
-    let found = 0;
-    for (let row = 0; row < rows; row += 1) {
-      const value = entry.values[row];
-      if (value === null || value === undefined) continue;
-      values[row] = value;
-      validity[row >> 3]! |= 1 << (row & 7);
-      found += 1;
-    }
-    return { name: entry.metric, type: "f64", values, validity: found === rows ? null : validity };
-  });
-  return { form: "metrics", metadata: { projectId, ...(range === undefined ? {} : { range }), kind, fromMs, toMs, stepMs }, table: tables.add({ rows, columns }) };
-}
-
-export function encodeProjectHistory(history: ProjectHistory): Uint8Array<ArrayBuffer> {
-  const tables = new Tables();
-  return frame(projectNode(tables, history), tables);
-}
-
-export function encodeProjectBundle(projectId: string, histories: readonly ProjectHistory[]): Uint8Array<ArrayBuffer> {
-  const tables = new Tables();
-  const entries = histories.map(history => ({ name: history.kind, node: projectNode(tables, history) }));
-  return frame({ form: "bundle", metadata: { projectId }, entries }, tables);
 }

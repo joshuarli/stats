@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { EXPORT_FORMAT, MAX_PAGE_BYTES, MAX_PAGE_ROWS, type MaintenanceState, type ObjectManifest, type Page } from "../../core/export/snapshot.ts";
 import type { SqlValue } from "../../core/sql.ts";
 import { HISTORY_BODY_LIMIT } from "../http.ts";
 import { CommandError, EXIT, transportError, usageError } from "../exit.ts";
 import { defineCommand, type CommandContext } from "../registry.ts";
-import { invocationDirectory } from "../snapshot-store.ts";
+import { resolveInvocationPath } from "../paths.ts";
 
 const BACKUP_FORMAT = "stats-backup/1";
 const CHECKPOINT_FORMAT = "stats-backup-checkpoint/1";
@@ -321,7 +321,6 @@ async function importObject(context: CommandContext, directory: string, object: 
 
 export const backupObjectsCommand = defineCommand<ObjectsPayload>({
   name: "backup objects",
-  targets: ["orange", "node"],
   summary: "list the durable objects a backup covers",
   description: ["Lists the Installation object and one observation store per known service, as named by the export and import routes."],
   access: "read",
@@ -338,7 +337,6 @@ export const backupObjectsCommand = defineCommand<ObjectsPayload>({
 
 export const backupStatusCommand = defineCommand<{ readonly objects: readonly (Progress & { readonly object: string })[] }>({
   name: "backup status",
-  targets: ["orange", "node"],
   summary: "read backup maintenance state and acknowledged import offsets",
   description: ["Reads the durable import progress for each selected object. Use a single object to inspect a running restore."],
   access: "read",
@@ -370,7 +368,6 @@ interface MaintenanceResult {
 
 export const backupFenceCommand = defineCommand<MaintenanceResult>({
   name: "backup fence",
-  targets: ["orange", "node"],
   summary: "pause or resume writes on durable objects for a consistent backup",
   description: [
     "MUTATION: --state fenced pauses every write (agents and producers receive 503 and retry) while reads continue; --state open resumes writes and re-arms maintenance alarms.",
@@ -419,7 +416,6 @@ export const backupFenceCommand = defineCommand<MaintenanceResult>({
 
 export const backupExportCommand = defineCommand<{ readonly directory: string; readonly objects: readonly { readonly object: string; readonly tables: number; readonly rows: number }[] }>({
   name: "backup export",
-  targets: ["orange", "node"],
   requestTimeoutMs: 120_000,
   summary: "export every fenced durable object to a new verified backup directory",
   description: [
@@ -436,12 +432,12 @@ export const backupExportCommand = defineCommand<{ readonly directory: string; r
   examples: ["statsctl backup export --out .work/backups/2026-11-14"],
   limitations: ["index.json is written after all pages pass verification. Resume into a new output from the previous DIR.partial, with the same source and selection."],
   async run(context) {
-    const directory = resolve(invocationDirectory(), context.option("out") ?? "");
+    const directory = resolveInvocationPath(context.option("out") ?? "");
     if (existsSync(directory) && (lstatSync(directory).isSymbolicLink() || readdirSync(directory).length > 0)) throw usageError(`${directory} must be a new or empty directory`);
     const objects = selected(context, await listObjects(context));
     const staging = `${directory}.partial`;
     const resume = context.option("resume-from");
-    const previous = resume === undefined ? undefined : resolve(invocationDirectory(), resume);
+    const previous = resume === undefined ? undefined : resolveInvocationPath(resume);
     const checkpointSource = { format: CHECKPOINT_FORMAT, origin: context.origin, objects };
     const sourceJson = JSON.stringify(checkpointSource);
     if (previous !== undefined) {
@@ -475,7 +471,6 @@ export const backupExportCommand = defineCommand<{ readonly directory: string; r
 
 export const backupImportCommand = defineCommand<{ readonly objects: readonly { readonly object: string; readonly rows: number }[] }>({
   name: "backup import",
-  targets: ["orange", "node"],
   requestTimeoutMs: 120_000,
   summary: "restore a verified backup into fresh, empty durable objects",
   description: [
@@ -491,7 +486,7 @@ export const backupImportCommand = defineCommand<{ readonly objects: readonly { 
   examples: ["statsctl backup import --in .work/backups/2026-11-14 --serial --origin http://127.0.0.1:8787"],
   limitations: ["An object with existing data refuses a new import. Start in a fresh namespace or storage scope."],
   async run(context) {
-    const directory = resolve(invocationDirectory(), context.option("in") ?? "");
+    const directory = resolveInvocationPath(context.option("in") ?? "");
     verifyBackup(directory);
     const index = readIndex(directory);
     const objects = selected(context, index.objects);

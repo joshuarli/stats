@@ -25,17 +25,14 @@ export async function runTests(args = process.argv.slice(2)) {
   console.log(`tests: selected ${selected.length}/${all.length} files; ${all.filter(test => test.optIn && !selected.includes(test)).length} explicit opt-in files excluded`);
   const owner = processOwner("tests");
   const env = { ...process.env };
-  env["CLOUDFLARE_DEV_REGISTRY_PATH"] = join(owner.directory, "registry");
   try {
     const prerequisites = new Set(selected.flatMap(test => test.prerequisites));
-    if (prerequisites.has("NANOSHOP_DIR") && process.env.NANOSHOP_DIR === undefined) throw new Error("producer-external needs NANOSHOP_DIR; see docs/testing.md");
     for (const variable of ["TANSU_DIR", "NICEFORGE_DIR"]) if (prerequisites.has(variable) && process.env[variable] === undefined) throw new Error(`services-external needs ${variable}; see docs/testing.md`);
     if (prerequisites.has("agent-debug")) await owner.run("agent-debug", "cargo", ["build", "--manifest-path", "../agent/Cargo.toml"], { cwd: ROOT, env: process.env });
-    const targets = ["stats", "observe", "node"].filter(target => prerequisites.has(target)) as BuildTarget[];
+    const targets = ["assets", "node"].filter(target => prerequisites.has(target)) as BuildTarget[];
     if (targets.length > 0) {
       const { ensureBuilds } = await import("./ensure-build.ts");
       const artifacts = await ensureBuilds(targets, { signal: owner.signal });
-      for (const artifact of artifacts) if (artifact.target !== "node") env[artifact.target === "stats" ? "STATS_STATS_OUTPUT" : "STATS_OBSERVE_OUTPUT"] = join(artifact.output, "v0/workers/default");
       if (targets.includes("node")) env["STATS_NODE_ENTRYPOINT"] = (await import("./stage-node.ts")).stageNode(artifacts, owner.directory);
     }
     if (values.gate) {

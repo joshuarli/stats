@@ -31,7 +31,7 @@ request() {
 
 repo=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 frame="$repo/fixtures/v2/frames/minimal.stb2"
-built_index="$repo/cloudflare/.cloudflare/output/v0/workers/default/assets/index.html"
+built_index="$repo/cloudflare/.build/assets/index.html"
 [ -f "$frame" ] || fail "missing $frame"
 fake="nft_smokeSMOKEsmokeSMOKEsmokeSMOKEsmokeSMOKE000"
 ingest="$base/ingest/v2/batches"

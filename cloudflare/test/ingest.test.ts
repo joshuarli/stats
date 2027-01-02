@@ -1,9 +1,16 @@
-import { env, runInDurableObject, SELF } from "cloudflare:test";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Installation } from "../src/cloudflare/installation";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeFrame, type SourceBatch } from "../src/ingest/encode.ts";
 import { canonicalJson } from "../src/protocol";
-import { ACK_TYPE, INGEST_TYPE, INGEST_URL, fixtureBytes, fixtureText, frame, frameFor, post, readAck, source } from "./ingest-worker";
-import type { SourceBatch } from "../src/ingest/encode.ts";
+import { fixtureBytes } from "./node/support.ts";
+import { ACK_TYPE, fixtureText, frameFor, INGEST_URL, openReceiver, readAck, source, type Receiver } from "./support/receiver.ts";
+
+const INGEST_TYPE = "application/vnd.stats.ingest.v2";
+let receiver: Receiver;
+beforeEach(() => { receiver = openReceiver(); });
+
+const createHost = (name?: string) => receiver.createHost(name);
+const post: Receiver["post"] = (...request) => receiver.post(...request);
+const frame = (batch: SourceBatch) => encodeFrame(batch);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -18,16 +25,6 @@ interface MalformedCase { readonly name: string; readonly code: string; readonly
 const manifest = JSON.parse(fixtureText("manifest.json")) as { batches: BatchCase[] };
 const malformed = (JSON.parse(fixtureText("malformed.json")) as { cases: MalformedCase[] }).cases;
 
-function stub() {
-  return env.INSTALLATION.get(env.INSTALLATION.idFromName("installation"));
-}
-
-async function createHost(name = "test"): Promise<{ hostId: string; token: string }> {
-  const result = await runInDurableObject(stub(), async (instance: Installation) => instance.createHost(name));
-  if (!result.ok) throw new Error(result.message);
-  return result.value;
-}
-
 function withHost(bytes: Uint8Array<ArrayBuffer>, hostId: string): Uint8Array<ArrayBuffer> {
   const copy = bytes.slice();
   for (let index = 0; index < 16; index += 1) copy[6 + index] = Number.parseInt(hostId.slice(2 + index * 2, 4 + index * 2), 16);
@@ -39,14 +36,12 @@ function hex(text: string): Uint8Array<ArrayBuffer> {
 }
 
 async function storedPayloads(hostId: string): Promise<Record<string, string>> {
-  const rows = await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) =>
-    state.storage.sql.exec<{ seq: string; payload: string }>("SELECT seq, payload FROM samples WHERE host_id = ? ORDER BY mono_ms", hostId).toArray()
-  );
+  const rows = receiver.exec<{ seq: string; payload: string }>("SELECT seq, payload FROM samples WHERE host_id = ? ORDER BY mono_ms", hostId);
   return Object.fromEntries(rows.map(row => [row.seq, row.payload]));
 }
 
 async function sampleCount(): Promise<number> {
-  return runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) => state.storage.sql.exec<{ count: number }>("SELECT count(*) AS count FROM samples").one().count);
+  return receiver.exec<{ count: number }>("SELECT count(*) AS count FROM samples")[0]!.count;
 }
 
 function cpuSample(seq: number, monoMs: number, atMs: number): Record<string, unknown> {
@@ -57,7 +52,7 @@ function batchOf(hostId: string, samples: readonly Record<string, unknown>[], bo
   return frame({ hostId, bootId, samples });
 }
 
-describe("binary ingest corpus through the Worker and Durable Object", () => {
+describe("binary ingest corpus through the public routes", () => {
   it("stores every golden frame's accepted samples as their canonical source and rejects the rest per sample", async () => {
     for (const entry of manifest.batches) {
       const host = await createHost(entry.name);
@@ -105,7 +100,7 @@ describe("binary ingest corpus through the Worker and Durable Object", () => {
 });
 
 describe("ingest", () => {
-  it("stores a batch exactly once and preserves it across an object abort", async () => {
+  it("stores a batch exactly once", async () => {
     const host = await createHost();
     const body = frameFor("linux-normal", host.hostId);
     const first = await post(host.token, body);
@@ -113,21 +108,8 @@ describe("ingest", () => {
     expect(await readAck(first)).toEqual({ accepted: 2, duplicates: 0, rejected: [] });
     expect(await readAck(await post(host.token, body))).toEqual({ accepted: 0, duplicates: 2, rejected: [] });
 
-    const latest = await runInDurableObject(stub(), async (instance: Installation) => instance.latest(host.hostId));
+    const latest = await receiver.core.latest(host.hostId);
     expect(latest?.sample.seq).toBe("900015");
-
-    let aborted = false;
-    let abortError: unknown;
-    try {
-      await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) => state.abort());
-    } catch (error) {
-      aborted = true;
-      abortError = error;
-    }
-    expect(aborted).toBe(true);
-    expect(abortError).toBeInstanceOf(Error);
-    const persisted = await runInDurableObject(stub(), async (instance: Installation) => instance.latest(host.hostId));
-    expect(persisted?.sample.seq).toBe("900015");
   });
 
   it("treats a sample as a duplicate whatever its position, encoding, or dictionary indexes in a later request", async () => {
@@ -147,9 +129,7 @@ describe("ingest", () => {
       expect((await readAck(await post(split.token, frame({ ...backlog, hostId: split.hostId, samples: backlog.samples.slice(start, end) })))).accepted).toBe(end - start);
     }
     expect(await readAck(await post(split.token, frame({ ...backlog, hostId: split.hostId, samples: backlog.samples.slice(3, 9) })))).toEqual({ accepted: 0, duplicates: 6, rejected: [] });
-    const rows = async (hostId: string) => runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) =>
-      state.storage.sql.exec<{ seq: string; elapsed_ms: number; delta: string; payload: string }>("SELECT seq, elapsed_ms, delta, payload FROM samples WHERE host_id = ? ORDER BY mono_ms", hostId).toArray()
-    );
+    const rows = async (hostId: string) => receiver.exec<{ seq: string; elapsed_ms: number; delta: string; payload: string }>("SELECT seq, elapsed_ms, delta, payload FROM samples WHERE host_id = ? ORDER BY mono_ms", hostId);
     expect(await rows(split.hostId)).toEqual(await rows(whole.hostId));
   });
 
@@ -193,9 +173,7 @@ describe("ingest", () => {
     const host = await createHost();
     expect((await post(host.token, frameFor("linux-normal", host.hostId))).status).toBe(200);
     expect((await post(host.token, frameFor("out-of-order-late", host.hostId))).status).toBe(200);
-    const rows = await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) =>
-      state.storage.sql.exec<{ seq: string; elapsed_ms: number }>("SELECT seq, elapsed_ms FROM samples WHERE host_id = ? ORDER BY mono_ms", host.hostId).toArray()
-    );
+    const rows = receiver.exec<{ seq: string; elapsed_ms: number }>("SELECT seq, elapsed_ms FROM samples WHERE host_id = ? ORDER BY mono_ms", host.hostId);
     expect(rows.map(row => [row.seq, row.elapsed_ms])).toEqual([["900000", 0], ["900007", 7500], ["900015", 7500]]);
   });
 
@@ -205,13 +183,9 @@ describe("ingest", () => {
     expect((await post(host.token, frameFor("reboot-after", host.hostId))).status).toBe(200);
     const other = await createHost("reset");
     expect((await post(other.token, frameFor("counter-reset", other.hostId))).status).toBe(200);
-    const boots = await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) =>
-      state.storage.sql.exec<{ boot_id: string }>("SELECT DISTINCT boot_id FROM samples WHERE host_id = ?", host.hostId).toArray().map(row => row.boot_id)
-    );
+    const boots = receiver.exec<{ boot_id: string }>("SELECT DISTINCT boot_id FROM samples WHERE host_id = ?", host.hostId).map(row => row.boot_id);
     expect(boots.sort()).toEqual([BOOT, source("reboot-after").bootId].sort());
-    const deltas = await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) =>
-      state.storage.sql.exec<{ delta: string }>("SELECT delta FROM samples WHERE host_id = ? ORDER BY mono_ms", other.hostId).toArray().map(row => JSON.parse(row.delta) as { cpu?: unknown; intervalMs: number })
-    );
+    const deltas = receiver.exec<{ delta: string }>("SELECT delta FROM samples WHERE host_id = ? ORDER BY mono_ms", other.hostId).map(row => JSON.parse(row.delta) as { cpu?: unknown; intervalMs: number });
     expect(deltas[1]?.intervalMs).toBe(15_000);
     expect(deltas[1]?.cpu).toBeUndefined();
   });
@@ -219,7 +193,7 @@ describe("ingest", () => {
   it("stores the announced system details in their canonical form", async () => {
     const host = await createHost();
     expect((await post(host.token, frameFor("system", host.hostId))).status).toBe(200);
-    const system = await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) => state.storage.sql.exec<{ payload: string }>("SELECT payload FROM host_system WHERE host_id = ?", host.hostId).one().payload);
+    const system = receiver.exec<{ payload: string }>("SELECT payload FROM host_system WHERE host_id = ?", host.hostId)[0]!.payload;
     expect(system).toBe(canonicalJson(source("system").system));
   });
 
@@ -241,7 +215,7 @@ describe("ingest", () => {
         controller.close();
       }
     });
-    const streamed = await SELF.fetch(INGEST_URL, { method: "POST", headers: { Authorization: `Bearer ${host.token}`, "Content-Type": INGEST_TYPE }, body: stream, duplex: "half" } as RequestInit);
+    const streamed = await receiver.fetch(INGEST_URL, { method: "POST", headers: { Authorization: `Bearer ${host.token}`, "Content-Type": INGEST_TYPE }, body: stream, duplex: "half" } as RequestInit);
     expect(streamed.status).toBe(413);
     expect((await streamed.json() as { error: { code: string } }).error.code).toBe("too_large");
     expect(await storedPayloads(host.hostId)).toEqual({});
@@ -250,10 +224,10 @@ describe("ingest", () => {
   it("refuses JSON, other media types, and content encodings instead of guessing", async () => {
     const host = await createHost();
     const legacy = fixtureText("sources/linux-normal.json");
-    const old = await SELF.fetch("https://example.com/ingest/v1/batches", { method: "POST", headers: { Authorization: `Bearer ${host.token}`, "Content-Type": "application/json" }, body: legacy });
+    const old = await receiver.fetch("https://example.com/ingest/v1/batches", { method: "POST", headers: { Authorization: `Bearer ${host.token}`, "Content-Type": "application/json" }, body: legacy });
     expect(old.status).toBe(410);
     expect((await old.json() as { error: { code: string } }).error.code).toBe("gone");
-    expect((await SELF.fetch("https://example.com/ingest/v1/batches")).status).toBe(410);
+    expect((await receiver.fetch("https://example.com/ingest/v1/batches")).status).toBe(410);
     expect((await post(host.token, legacy, { "Content-Type": "application/json" })).status).toBe(415);
     expect((await post(host.token, frameFor("minimal", host.hostId), { "Content-Type": "application/octet-stream" })).status).toBe(415);
     expect((await post(host.token, frameFor("minimal", host.hostId), { "Content-Encoding": "gzip" })).status).toBe(415);
@@ -262,7 +236,7 @@ describe("ingest", () => {
     expect((await jsonAsFrame.json() as { error: { code: string } }).error.code).toBe("invalid_frame");
     expect((await post(host.token, frameFor("minimal", host.hostId), { "Content-Type": `${INGEST_TYPE}; charset=binary` })).status).toBe(200);
     expect((await post(host.token, frameFor("macos-single", host.hostId), { "Content-Encoding": "identity" })).status).toBe(200);
-    expect((await SELF.fetch(INGEST_URL)).status).toBe(405);
+    expect((await receiver.fetch(INGEST_URL)).status).toBe(405);
     expect(await storedPayloads(host.hostId)).not.toEqual({});
   });
 
@@ -273,7 +247,7 @@ describe("ingest", () => {
     expect((await post(null, body)).status).toBe(401);
     expect((await post("nft_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", body)).status).toBe(401);
     expect((await post(other.token, body)).status).toBe(401);
-    await runInDurableObject(stub(), async (instance: Installation) => instance.revokeHost(host.hostId));
+    await receiver.core.revokeHost(host.hostId);
     expect((await post(host.token, body)).status).toBe(401);
   });
 
@@ -283,25 +257,19 @@ describe("ingest", () => {
   });
 
   it("rolls back samples when the rollup rebuild fails", async () => {
-    const object = env.INSTALLATION.get(env.INSTALLATION.idFromName("rollup-transaction"));
-    await runInDurableObject(object, async (instance: Installation, state: DurableObjectState) => {
-      const host = await instance.createHost("rollback");
-      if (!host.ok) throw new Error(host.message);
-      (instance as unknown as { core: { rebuildRollups: () => void } }).core.rebuildRollups = () => { throw new Error("rollup failed"); };
-      const response = await instance.fetch(new Request("https://installation/ingest", { method: "POST", headers: { Authorization: `Bearer ${host.value.token}`, "Content-Type": INGEST_TYPE }, body: frameFor("linux-normal", host.value.hostId) }));
-      expect(response.status).toBe(500);
-      expect(state.storage.sql.exec<{ count: number }>("SELECT count(*) AS count FROM samples").one().count).toBe(0);
-    });
+    const host = await createHost("rollback");
+    (receiver.core as unknown as { rebuildRollups: () => void }).rebuildRollups = () => { throw new Error("rollup failed"); };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await post(host.token, frameFor("linux-normal", host.hostId))).status).toBe(500);
+    expect(await sampleCount()).toBe(0);
   });
 
   it("purges a host with its samples and rollups", async () => {
     const host = await createHost();
     const body = frameFor("linux-normal", host.hostId);
     expect((await post(host.token, body)).status).toBe(200);
-    expect(await runInDurableObject(stub(), async (instance: Installation) => instance.purgeHost(host.hostId))).toEqual({ ok: true, value: null });
-    const counts = await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) =>
-      state.storage.sql.exec<{ hosts: number; samples: number; rollups: number }>("SELECT (SELECT count(*) FROM hosts WHERE host_id = ?) AS hosts, (SELECT count(*) FROM samples WHERE host_id = ?) AS samples, (SELECT count(*) FROM rollups WHERE host_id = ?) AS rollups", host.hostId, host.hostId, host.hostId).one()
-    );
+    expect(await receiver.core.purgeHost(host.hostId)).toEqual({ ok: true, value: null });
+    const counts = receiver.exec<{ hosts: number; samples: number; rollups: number }>("SELECT (SELECT count(*) FROM hosts WHERE host_id = ?) AS hosts, (SELECT count(*) FROM samples WHERE host_id = ?) AS samples, (SELECT count(*) FROM rollups WHERE host_id = ?) AS rollups", host.hostId, host.hostId, host.hostId)[0]!;
     expect(counts).toEqual({ hosts: 0, samples: 0, rollups: 0 });
     expect((await post(host.token, body)).status).toBe(401);
   });
@@ -323,19 +291,16 @@ describe("ingest", () => {
     expect(log).toHaveBeenCalledWith(JSON.stringify({ event: "ingest_rejected", hostId: host.hostId, code: "invalid_sample" }));
   });
 
-  it("logs the Worker gate and the 500 catch-all without exception text", async () => {
+  it("logs the credential gate and the 500 catch-all without exception text", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await post(null, "notbinary")).status).toBe(401);
     expect(log).toHaveBeenCalledWith(JSON.stringify({ event: "ingest_rejected", code: "unauthorized" }));
 
-    const object = env.INSTALLATION.get(env.INSTALLATION.idFromName("log-500"));
-    await runInDurableObject(object, async (instance: Installation) => {
-      (instance as unknown as { core: { createHost: () => never } }).core.createHost = () => { throw new Error("secret detail"); };
-      const response = await instance.fetch(new Request("https://installation/admin/hosts", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"name":"x"}' }));
-      expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({ error: { code: "internal", message: "internal error" } });
-      expect(log).toHaveBeenCalledWith(JSON.stringify({ event: "request_failed", code: "internal" }));
-    });
+    receiver.core.createHost = () => { throw new Error("secret detail"); };
+    const response = await receiver.admin("/admin/hosts", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"name":"x"}' });
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: { code: "internal", message: "internal error" } });
+    expect(log).toHaveBeenCalledWith(JSON.stringify({ event: "request_failed", code: "internal" }));
   });
 
   it("rejects future and too-old observations", async () => {

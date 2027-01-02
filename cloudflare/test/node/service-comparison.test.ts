@@ -74,7 +74,6 @@ await test("a service comparison reports host level changes around a marker and 
 
     const result = await comparison(harness, "web", deploymentId);
     assert.deepEqual(result.reasonCodes, []);
-    assert.equal(result.beforeInvocations, null);
     assert.equal(metric(result, "host.cpu").verdict, "regressed");
     assert.ok(Math.abs(metric(result, "host.cpu").before! - 20) < 1);
     assert.ok(Math.abs(metric(result, "host.cpu").after! - 50) < 1);
@@ -159,7 +158,7 @@ await test("a cgroup that reports in only one window leaves the host series in p
 });
 
 await test("while the after window is still open, a source measured before the marker says it is waiting for that window, not that nothing reported", async () => {
-  const harness = openHarness("[]", { probesServices: true });
+  const harness = openHarness({ probesServices: true });
   try {
     const host = await createHost(harness, "open-1");
     const token = await createService(harness, { name: "open", hostIds: [host.hostId], healthUrl: "https://open.example.com/health" });
@@ -236,7 +235,7 @@ await test("a service comparison withholds a verdict before the after window set
 });
 
 await test("probe results land in the comparison, and a failing probe after the marker regresses the failure share", async () => {
-  const harness = openHarness("[]", { probesServices: true });
+  const harness = openHarness({ probesServices: true });
   try {
     const host = await createHost(harness, "probed");
     const token = await createService(harness, { name: "probed", hostIds: [host.hostId], healthUrl: "https://probed.example.com/health" });
@@ -303,7 +302,7 @@ await test("the Node server probes services on the one-minute boundary with the 
   const calls: number[] = [];
   const installation = openNodeInstallation({
     path: `${directory}/stats.sqlite`,
-    projects: "[]",
+
     clock: { now: () => Date.now() },
     probeFetch: async () => {
       calls.push(Date.now());
@@ -338,7 +337,7 @@ await test("a comparison that reaches removed application events is truncated wi
   const directory = scratchDirectory("evicted-comparison");
   const start = NOW_MS - 12 * HOUR;
   let now = start;
-  const open = () => openNodeInstallation({ path: `${directory}/stats.sqlite`, projects: "[]", clock: { now: () => now } });
+  const open = () => openNodeInstallation({ path: `${directory}/stats.sqlite`, clock: { now: () => now } });
   let installation = open();
   try {
     const host = await installation.core.createHost("evicted");
@@ -403,7 +402,7 @@ await test("shutdown cancels and joins an active service probe before closing it
   let signal: AbortSignal | undefined;
   let rejectProbe: ((reason?: unknown) => void) | undefined;
   const installation = openNodeInstallation({
-    path: `${directory}/stats.sqlite`, projects: "[]", clock: { now: () => Date.now() },
+    path: `${directory}/stats.sqlite`, clock: { now: () => Date.now() },
     probeFetch: (_url, init) => new Promise((_resolve, reject) => {
       signal = init.signal;
       rejectProbe = reject;
@@ -437,7 +436,7 @@ await test("a service comparison reads interval frames from the service store ov
   const directory = scratchDirectory("frames-comparison");
   const start = NOW_MS - 12 * HOUR;
   let now = start;
-  const installation = openNodeInstallation({ path: `${directory}/stats.sqlite`, projects: "[]", clock: { now: () => now } });
+  const installation = openNodeInstallation({ path: `${directory}/stats.sqlite`, clock: { now: () => now } });
   try {
     const host = await installation.core.createHost("framed");
     assert.ok(host.ok);

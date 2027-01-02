@@ -126,7 +126,7 @@ await test("a service update changes only the given fields and rejects unknown h
 });
 
 await test("the service list reports latest health and missing legacy URLs", async () => {
-  const harness = openHarness("[]", { probesServices: true });
+  const harness = openHarness({ probesServices: true });
   let now = NOW_MS;
   let status = 200;
   try {
@@ -158,7 +158,7 @@ await test("service health history buckets probe results into bars, counting fai
   const directory = scratchDirectory("service-health-bars");
   let now = NOW_MS;
   let status = 200;
-  const installation = openNodeInstallation({ path: `${directory}/stats.sqlite`, projects: "[]", clock: { now: () => now }, probeFetch: async () => ({ status, body: null }) });
+  const installation = openNodeInstallation({ path: `${directory}/stats.sqlite`, clock: { now: () => now }, probeFetch: async () => ({ status, body: null }) });
   try {
     const host = await installation.core.createHost("lisa");
     assert.ok(host.ok);
@@ -190,7 +190,7 @@ await test("service health history buckets probe results into bars, counting fai
 });
 
 await test("a finite service needs no health URL, is never missing, and keeps its lifecycle through updates", async () => {
-  const harness = openHarness("[]", { probesServices: true });
+  const harness = openHarness({ probesServices: true });
   try {
     const host = await harness.core.createHost("box");
     assert.ok(host.ok);

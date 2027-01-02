@@ -1,12 +1,8 @@
-##! Read project and CPU data through a local authenticated Stats proxy.
+##! Read host and service data through a local authenticated Stats proxy.
 use check_hosts
-use compare
 use discovery
 use help
 use native_series
-use rollout
-
-enum StatsTarget: Str { Orange = "orange", Node = "node" }
 
 type Counters = {user: Str, system: Str, idle: Str, total: Str}
 type Sample = {atMs: Str, seq: Str, cpu: Counters}
@@ -41,46 +37,10 @@ let decision = help.dispatch(args)?
 if let .Handled(status) = decision { exit status }
 
 if let .Run(input) = decision {
-  let {name, project, machine, retired, limit, before, window, ..} = input
+  let {name, machine, retired, limit, before, window, ..} = input
   let origin = input.origin ?? ""
   if !rx"^http://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$".matches(origin) or (origin.split(":")[2].parse_int() ?? 0) > 65535 {
     exit help.origin_error(input.topic, machine)?
-  }
-  if input.topic is .ObserveRollouts {
-    if let Ok(target) = e"STATSCTL_TARGET" {
-      guard let selected_target = (if target == "" { "orange" } else { target }).require(StatsTarget) else { exit discovery.rollout_error(origin, machine, "usage", f"STATSCTL_TARGET must be orange or node, not {target}")? }
-      if selected_target == .Node { exit discovery.rollout_error(origin, machine, "unsupported_on_target", f"observe rollouts is not available on the node target {origin}")? }
-    }
-    let observed = rollout.observed_services()
-    if let selected = project {
-      if selected not in observed { exit discovery.rollout_error(origin, machine, "not_observed", f"only {observed.join(", ")} are observed, not {selected}")? }
-    }
-    let settle = input.settle ?? rollout.DEFAULT_WINDOW.settle
-    let within_value = input.within ?? rollout.DEFAULT_WINDOW.within
-    for option in [{name: "settle", value: settle}, {name: "within", value: within_value}] {
-      guard rx"^[1-9][0-9]{0,3}[mhd]$".matches(option.value) else {
-        exit discovery.rollout_error(origin, machine, "usage", f"--{option.name} must be a number of minutes, hours, or days such as 90m, 3h, or 2d")?
-      }
-    }
-    guard let span = rollout.window(settle, within_value, time.now()) else { exit discovery.rollout_error(origin, machine, "usage", "--settle must be shorter than --within")? }
-    exit discovery.read(discovery.Request(origin, .Rollouts(project, span), machine))?
-  }
-  if input.topic is .Deployments {
-    let selected = project ?? ""
-    if !rx"^[a-z][a-z0-9-]{0,31}$".matches(selected) {
-      exit discovery.deployment_usage(origin, machine, "--project must be a project id such as stats")?
-    }
-    exit discovery.read(discovery.Request(origin, .Deployments(selected), machine))?
-  }
-  if input.topic is .Compare {
-    let selected = project ?? ""
-    if !rx"^[a-z][a-z0-9-]{0,31}$".matches(selected) { exit discovery.compare_usage(origin, machine, "--project must be a project id such as stats")? }
-    guard let span = compare.window_parse(window ?? "1h") else { exit discovery.compare_usage(origin, machine, "--window must be 1h, 6h, or 24h")? }
-    let requested = input.deployment ?? ""
-    if requested != "latest" and !rx"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$".matches(requested) {
-      exit discovery.compare_usage(origin, machine, "--deployment must be a deployment id or latest")?
-    }
-    exit discovery.read(discovery.Request(origin, .Compare(selected, requested, span), machine))?
   }
   if input.topic is .Services { exit discovery.read(discovery.Request(origin, .Services, machine))? }
   if input.topic is .ServiceCheck {
@@ -89,11 +49,6 @@ if let .Run(input) = decision {
     exit discovery.read(discovery.Request(origin, .ServiceCheck(selected), machine))?
   }
   if input.topic is .NativeSeries {
-    let raw_target = e"STATSCTL_TARGET" ?? ""
-    guard let target = (if raw_target == "" { "orange" } else { raw_target }).require(StatsTarget) else {
-      exit discovery.native_usage(origin, machine, f"STATSCTL_TARGET must be orange or node, not {raw_target}")?
-    }
-    if target == .Orange { exit discovery.native_wrong_target(origin, machine)? }
     let family = input.family ?? ""
     if family == "" { exit discovery.native_usage(origin, machine, "--family is required")? }
     let selected = native_series.parse_family(family)
@@ -138,7 +93,7 @@ if let .Run(input) = decision {
     }
     limit_value = value as Int
   }
-  let query: discovery.Query = if input.topic is .Projects { .Projects } else if retired { .Retired(name, limit_value, before) } else if let span = range { .Window(name, span) } else { .Hosts(name) }
+  let query: discovery.Query = if retired { .Retired(name, limit_value, before) } else if let span = range { .Window(name, span) } else { .Hosts(name) }
   exit discovery.read(discovery.Request(origin, query, machine))?
 }
 if args.len() == 2 {

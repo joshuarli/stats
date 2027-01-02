@@ -17,7 +17,7 @@ await test("the shipped Node bundle serves without workspace dependencies", { ti
 
     const stage = join(scratch, "app/cloudflare");
     const entry = join(stage, "src/node/main.mjs");
-    const assets = join(stage, ".cloudflare/output/v0/workers/default/assets");
+    const assets = join(stage, ".build/assets");
     const data = join(scratch, "data");
     mkdirSync(join(stage, "src/node"), { recursive: true });
     mkdirSync(assets, { recursive: true });

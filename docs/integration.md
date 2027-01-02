@@ -29,13 +29,13 @@ operator reads. Its name is the path parameter in
   `lifecycle` appears only as `finite`. `expectedProducers` is omitted when unset, so behavior stays as before.
   Both may also carry `latestDeployment`, the newest retained deployment
   summary with the same `{ status: "none" | "unavailable" | "available", ... }`
-  shape as project lists. It is optional for compatibility; absence means the
+  shape. Absence means the
   summary is not known, so render the row without a marker rather than "none
   recorded".
 - The `service` field of an event must equal the path's service. A mismatch
   rejects the whole batch as `invalid_service`.
-- A service is not a Stats host and not a Cloudflare project. It may share a
-  name with either, but the identities are separate.
+- A service is not a Stats host. It may share a
+  name with one, but the identities are separate.
 
 ### Finite services
 
@@ -50,9 +50,6 @@ runs to an end, such as a command or a job.
 - `statsctl service check` needs no probe result or marker for it and exits 0 unless there is an
   incident or a down probe. Its `payload.completeness` says that Stats sees only what
   was sent: whether every run finished must come from the run's own receipts.
-
-The Cloudflare and OpenOrange adapters do not pass the registration to the incident read, so its
-state can still say `silent` there; `service check` does not fail a finite service for it.
 
 ## 2. Host identity
 
@@ -368,12 +365,6 @@ events outside that detail limit. `failed` includes every non-`ok` outcome;
 `requestDurationMsSum`/`requestDurationMsMax` use only events with a valid
 integer `work.http_status`; background event duration stays separate. Durations
 are application-reported elapsed milliseconds, with no CPU or billing claim.
-
-`GET /api/v1/capabilities` declares `projectSource: "services" | "cloudflare"`.
-Production Node uses the service catalog. The retained Cloudflare adapter
-uses its configured project catalog, including stored history when provider
-collection is unavailable. Clients must use this explicit source rather than
-infer it from the collection flags.
 
 ## 6. Credential scope
 
@@ -740,23 +731,6 @@ uses the private tailnet endpoint. The versions above define this contract.
 The XSH producer `stats-xsh` is at 0.1.0 and is in no registry: a consumer copies its one file and pins the
 commit and digest ([copy step](../packages/xsh-producer/README.md#copy-it-into-a-consumer)). It sends events only,
 without interval frames or trace context.
-
-## Infrastructure metrics
-
-The private native-host collector uses a reserved `stats-infra` credential.
-Configure its `INFRA_COLLECTOR_CONFIG` environment variable with the path to a
-JSON file containing `name`, `targets` (loopback URLs with Worker or Engine
-IDs), `releaseFile`, `tokenFile`, and the Stats ingest `endpoint`. The release
-file contains `runtime` and `app` identifiers. The token can instead be provided
-as `INFRA_METRICS_TOKEN`. The receiver takes the SHA-256 verifier in
-`INFRA_METRICS_TOKEN_SHA256`. Tokens do not belong in command arguments.
-
-The collector posts typed batches to `/ingest/metrics/v1/batches`. Authorized
-readers query `/api/observe/stats-infra/metrics/sources` with `from`, `to`, and
-`release=runtime` or `release=app`. Metrics have a separate store and are not
-included in logical backups. Scrape failures and queue drops remain visible in
-the source evidence.
-
 
 ## Local agent awareness (STA-167)
 

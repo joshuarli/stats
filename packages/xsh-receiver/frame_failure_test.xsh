@@ -10,7 +10,7 @@ import { InstallationCore } from './cloudflare/src/core/installation/installatio
 import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
 const db = new DatabaseSync(':memory:');
 try {
-  const core = new InstallationCore({sql: nodeSqlScopes(db), clock: {now: () => 1793510460000}, scheduler: {pending: async () => null, at: async () => {}}, operations: {invocation: () => {}, operation: () => {}}, probesServices: false}, {projects: () => '[]', deploymentsEnabled: () => false});
+  const core = new InstallationCore({sql: nodeSqlScopes(db), clock: {now: () => 1793510460000}, scheduler: {pending: async () => null, at: async () => {}}, operations: {invocation: () => {}, operation: () => {}}, probesServices: false});
   core.initialize();
   const response = await core.fetch(new Request('https://installation/ingest', {method:'POST', headers:{authorization:'Bearer nft_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'content-type':'application/vnd.stats.ingest.v2'}, body:Buffer.from(process.argv[1], 'hex')}));
   process.stdout.write(JSON.stringify({status:response.status, body:await response.text()}));

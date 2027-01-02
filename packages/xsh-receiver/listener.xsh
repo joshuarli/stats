@@ -7,7 +7,7 @@ export proc open() -> Result[TcpListener, Error] {
 }
 
 ## Serves count requests serially before the deadline and closes the listener returned by open.
-export proc serve(socket: TcpListener, database: Path, gateway_secret: Str, now_ms: Int, count: Int, deadline: Duration, projects: Str? = null) -> Result[Unit, Error] {
+export proc serve(socket: TcpListener, database: Path, gateway_secret: Str, now_ms: Int, count: Int, deadline: Duration) -> Result[Unit, Error] {
   defer socket.close()
   fail "listener must bind 127.0.0.1" when socket.host != "127.0.0.1"
   fail "request count must be positive" when count <= 0
@@ -15,7 +15,7 @@ export proc serve(socket: TcpListener, database: Path, gateway_secret: Str, now_
     for _ in range(count) {
       let connection = socket.accept()?
       defer connection.close()
-      receiver.serve(connection, database, gateway_secret, now_ms, projects)
+      receiver.serve(connection, database, gateway_secret, now_ms)
     }
   }?
 }

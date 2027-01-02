@@ -171,13 +171,13 @@ export pure retired_page(data: Any) -> Result[List[Int?], Error] {
 ## Parse the incumbent command's bounded duration syntax.
 export pure duration(value: Str) -> Result[Int, Error] {
   guard rx"^[1-9][0-9]{0,5}[smhd]$".matches(value) else {
-    return Err(invalid("--timeout must be a number of seconds, minutes, hours, or days such as 90s, 30m, 2h, or 1d"))
+    return Err(invalid("--max-age must be a number of seconds, minutes, hours, or days such as 90s, 30m, 2h, or 1d"))
   }
   let amount = value[..value.byte_len() - 1] as Int
   let unit = value[value.byte_len() - 1..]
   let factor = match unit { "s" => 1000, "m" => 60000, "h" => 3600000, else => 86400000 }
   let result = amount * factor
-  return Err(invalid("--timeout must be at most 7d")) when result > 604800000
+  return Err(invalid("--max-age must be at most 7d")) when result > 604800000
   Ok(result)
 }
 

@@ -79,7 +79,7 @@ test.beforeAll(async () => {
   mkdirSync(root, { recursive: true });
   scratch = mkdtempSync(join(root, "playwright-services-"));
   const probes: ProbeFetch = async () => Response.json({ status: "ok", service: "web", checks: {} });
-  installation = openNodeInstallation({ path: join(scratch, "stats.sqlite"), projects: "[]", clock: { now: () => nowMs }, monotonic: () => nowMs, probeFetch: probes });
+  installation = openNodeInstallation({ path: join(scratch, "stats.sqlite"), clock: { now: () => nowMs }, monotonic: () => nowMs, probeFetch: probes });
 
   const host = await createHost("web-1");
   const token = await createService({ name: "web", hostIds: [host.hostId], healthUrl: "https://web.example.com/health", unit: "web.service" });
@@ -112,10 +112,10 @@ test.beforeAll(async () => {
   installation.close();
   const db = new DatabaseSync(join(scratch, "stats.sqlite"));
   try { db.prepare("UPDATE services SET health_url = NULL WHERE name = 'batch'").run(); } finally { db.close(); }
-  installation = openNodeInstallation({ path: join(scratch, "stats.sqlite"), projects: "[]", clock: { now: () => nowMs }, monotonic: () => nowMs, probeFetch: probes });
+  installation = openNodeInstallation({ path: join(scratch, "stats.sqlite"), clock: { now: () => nowMs }, monotonic: () => nowMs, probeFetch: probes });
   nowMs = NOW;
 
-  server = createStatsServer({ installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets: await openAssets(BUILT_ASSETS), transport: "tcp" });
+  server = createStatsServer({ metrics: async () => Response.json({}), installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets: await openAssets(BUILT_ASSETS), transport: "tcp" });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("service test server has no TCP address");
@@ -174,16 +174,6 @@ test("the Services page shows current health and a failing reason", async ({ pag
   await expect(page.getByRole("region", { name: "All services" })).toContainText("1 down, 1 degraded");
 });
 
-test("the Services list does not load the project search stylesheet", async ({ page }) => {
-  const styles: Promise<string>[] = [];
-  page.on("response", response => {
-    if (new URL(response.url()).pathname.endsWith(".css")) styles.push(response.text());
-  });
-  await page.goto(`${origin}/#/services`);
-  await expect(page.getByRole("table", { name: "Services" })).toBeVisible();
-  await page.waitForLoadState("networkidle");
-  expect((await Promise.all(styles)).join("\n")).not.toContain(".projects-scroll-hint");
-});
 
 test("a service page compares its cgroup in place of host levels, labels the source, and keeps host-only metrics", async ({ page }) => {
   await page.goto(`${origin}/#/service/web?section=deploys`);
@@ -487,7 +477,7 @@ test("native projects show service deployments, application requests, errors and
   ]);
   const reads: string[] = [];
   page.on("request", request => { if (request.url().includes("/api/")) reads.push(new URL(request.url()).pathname); });
-  await page.goto(`${origin}/#/projects?range=6h`);
+  await page.goto(`${origin}/#/services?range=6h`);
   await expect(page.getByRole("table", { name: "Services" }).getByRole("link", { name: "web", exact: true })).toBeVisible();
   await page.getByRole("table", { name: "Services" }).getByRole("link", { name: "web", exact: true }).click();
   reads.length = 0;
@@ -519,7 +509,7 @@ test("refreshing a native project keeps its requests scoped to one detail view",
     await route.continue();
   });
   page.on("request", request => { if (request.url().includes("/api/")) requests.push(new URL(request.url()).pathname); });
-  await page.goto(`${origin}/#/project/web?range=6h`);
+  await page.goto(`${origin}/#/service/web?range=6h`);
   await expect(page.getByRole("region", { name: "Service summary" })).toBeVisible();
   await expect.poll(() => requests.filter(path => path.endsWith("/external/telemetry/summary")).length).toBe(1);
   requests.length = 0;
@@ -537,7 +527,7 @@ test("refreshing a native project keeps its requests scoped to one detail view",
 });
 
 test("a failed native overview refresh preserves its last successful charts", async ({ page }) => {
-  await page.goto(`${origin}/#/project/web?range=6h`);
+  await page.goto(`${origin}/#/service/web?range=6h`);
   const overview = page.locator(".service-overview");
   await expect(overview.locator(".event-plot canvas")).toBeVisible();
   const work = overview.locator(".strip-cell", { hasText: /Requests|Work/u }).locator(".tile-value");
@@ -551,7 +541,7 @@ test("a failed native overview refresh preserves its last successful charts", as
 });
 
 test("returning to a native overview range before its replacement loads reads fresh data", async ({ page }) => {
-  await page.goto(`${origin}/#/project/web?range=6h`);
+  await page.goto(`${origin}/#/service/web?range=6h`);
   await expect(page.locator(".service-overview")).toBeVisible();
   let release: (() => void) | undefined;
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -570,32 +560,30 @@ test("returning to a native overview range before its replacement loads reads fr
   } finally { release!(); }
 });
 
-for (const section of ['services', 'projects']) {
-  test(`@mobile the native ${section} directory retains rows on refresh failure and updates them on recovery`, async ({ page }) => {
-    let fail = false;
-    let changed = false;
-    await page.route('**/api/v1/services', async route => {
-      if (fail) return route.fulfill({ status: 503, body: 'unavailable' });
-      const response = await route.fetch();
-      const body = await response.json() as { services: { name: string; healthUrl: string | null }[] };
-      if (changed) for (const service of body.services) service.healthUrl = null;
-      return route.fulfill({ json: body });
-    });
-    await page.goto(`${origin}/#/${section}`);
-    const table = page.getByRole('table', { name: 'Services', exact: true });
-    const row = table.locator('tbody tr').filter({ has: page.getByRole('link', { name: 'web', exact: true }) });
-    await expect(row).toBeVisible();
-    const original = await row.elementHandle();
-    fail = true;
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(page.locator('.notice-warn')).toHaveCount(1);
-    await expect(row).toBeVisible();
-    expect(await original!.evaluate(node => node.isConnected)).toBe(true);
-    fail = false;
-    changed = true;
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(page.locator('.notice-warn')).toHaveCount(0);
-    await expect(row.locator('td').nth(1)).toHaveText('Not probed');
-    expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+test(`@mobile the services directory retains rows on refresh failure and updates them on recovery`, async ({ page }) => {
+  let fail = false;
+  let changed = false;
+  await page.route('**/api/v1/services', async route => {
+    if (fail) return route.fulfill({ status: 503, body: 'unavailable' });
+    const response = await route.fetch();
+    const body = await response.json() as { services: { name: string; healthUrl: string | null }[] };
+    if (changed) for (const service of body.services) service.healthUrl = null;
+    return route.fulfill({ json: body });
   });
-}
+  await page.goto(`${origin}/#/services`);
+  const table = page.getByRole('table', { name: 'Services', exact: true });
+  const row = table.locator('tbody tr').filter({ has: page.getByRole('link', { name: 'web', exact: true }) });
+  await expect(row).toBeVisible();
+  const original = await row.elementHandle();
+  fail = true;
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.locator('.notice-warn')).toHaveCount(1);
+  await expect(row).toBeVisible();
+  expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+  fail = false;
+  changed = true;
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.locator('.notice-warn')).toHaveCount(0);
+  await expect(row.locator('td').nth(1)).toHaveText('Not probed');
+  expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+});

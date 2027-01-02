@@ -1,7 +1,6 @@
 import { expect, test, type Page, type Route } from "./fixtures";
 import { HISTORY_CONTENT_TYPE } from "../../src/binary/history";
 import { fulfillHistory } from "./history-route";
-import { answer, buildScenario, scenarioComparison } from "./observe-scenario";
 
 const HOST_A = "h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const HOST_B = "h_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -130,69 +129,6 @@ function fleetBundle(hostId: string, range: string, cpuUser: number) {
   };
 }
 
-function projectBundle(projectId: string, invocationsPerBucket: number) {
-  const stepMs = 300_000;
-  const points = 12;
-  const fromMs = NOW - points * stepMs;
-  const toMs = NOW;
-  const col = (val: number) => Array.from({ length: points }, () => val);
-  return {
-    projectId,
-    histories: {
-      worker: {
-        projectId,
-        kind: "worker",
-        fromMs,
-        toMs,
-        stepMs,
-        series: [
-          { metric: "worker.invocations", values: col(invocationsPerBucket) },
-          { metric: "worker.cpuMsSum", values: col(invocationsPerBucket * 3) },
-          { metric: "worker.cpuMsMax", values: col(12) },
-          { metric: "worker.status.2xx", values: col(invocationsPerBucket) },
-          { metric: "worker.status.3xx", values: col(0) },
-          { metric: "worker.status.4xx", values: col(0) },
-          { metric: "worker.status.5xx", values: col(0) },
-          { metric: "worker.status.other", values: col(0) }
-        ]
-      },
-      routes: {
-        projectId,
-        kind: "routes",
-        fromMs,
-        toMs,
-        stepMs,
-        series: [
-          { metric: "route.GET /api.invocations", values: col(invocationsPerBucket) },
-          { metric: "route.GET /api.cpuMsSum", values: col(invocationsPerBucket * 2) }
-        ]
-      },
-      r2: {
-        projectId,
-        kind: "r2",
-        fromMs,
-        toMs,
-        stepMs,
-        series: []
-      },
-      collector: {
-        projectId,
-        kind: "collector",
-        fromMs,
-        toMs,
-        stepMs,
-        runs: Array.from({ length: points }, (_, index) => ({
-          atMs: fromMs + index * stepMs,
-          ok: true,
-          detail: "ok",
-          rowsRead: 1000,
-          durationMs: 200
-        }))
-      }
-    }
-  };
-}
-
 const THREE_HOSTS = [
   { hostId: HOST_A, name: "alpha-node", createdAtMs: NOW - 86_400_000, revoked: false, lastReceivedAtMs: NOW - 5_000, online: true },
   { hostId: HOST_B, name: "bravo-node", createdAtMs: NOW - 86_400_000, revoked: false, lastReceivedAtMs: NOW - 5_000, online: true },
@@ -250,47 +186,6 @@ test("host A to B navigation aborts A's deferred history and renders only B", as
   await expect(page.locator(".strip-cell", { hasText: "CPU" })).toContainText("77%");
 });
 
-test("project A to B navigation at the same range never shows A's data under B", async ({ page }) => {
-  await installBaseRoutes(page);
-  const gateB = createGate();
-  const aborted: string[] = [];
-  page.on("requestfailed", req => {
-    if (req.url().includes("/projects/")) aborted.push(new URL(req.url()).pathname);
-  });
-
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route("**/api/v1/projects", route => route.fulfill({
-    json: [
-      { id: "alpha", name: "alpha", worker: "alpha", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false } },
-      { id: "bravo", name: "bravo", worker: "bravo", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false } }
-    ]
-  }));
-  await page.route("**/api/v1/projects/*/deployments", route => {
-    const projectId = /\/projects\/([^/]+)\/deployments/u.exec(route.request().url())?.[1] ?? "alpha";
-    return route.fulfill({ json: { projectId, worker: projectId, enabled: true, sync: null, deployments: [], versions: [] } });
-  });
-  await page.route("**/api/v1/projects/*/history*", async route => {
-    const url = new URL(route.request().url());
-    if (url.pathname.includes("/projects/bravo/")) {
-      await gateB.wait;
-      await fulfillHistory(route, projectBundle("bravo", 5_000));
-      return;
-    }
-    await fulfillHistory(route, projectBundle("alpha", 1_000));
-  });
-
-  await page.goto("/#/project/alpha");
-  await expect(page.getByRole("heading", { name: "alpha", level: 1 })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Cost ledger" })).toContainText("3,000 req");
-
-  await page.evaluate(() => { window.location.hash = "#/project/bravo"; });
-  await expect(page.getByRole("heading", { name: "bravo", level: 1 })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Cost ledger" })).toHaveCount(0);
-  await expect(page.locator(".skeleton-ledger")).toBeVisible();
-
-  gateB.release();
-  await expect(page.getByRole("region", { name: "Cost ledger" })).toContainText("15,000 req");
-});
 
 test("host A to B where B fails never shows A's data under B", async ({ page }) => {
   await installBaseRoutes(page);
@@ -604,7 +499,6 @@ test("malformed history frame and auth 401 during refresh surface explicit error
 
 test("disposal during an active chart load aborts the load and leaves no uplot roots", async ({ page }) => {
   await installBaseRoutes(page);
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
   const gate = createGate();
   let aborted = false;
   page.on("requestfailed", req => {
@@ -774,7 +668,6 @@ test("service health bars refetch every few minutes, not on every live tick", as
   const names = ["alpha", "bravo", "charlie"];
   const service = (name: string) => ({ name, hostIds: [HOST_A], healthUrl: "https://example.test/health", unit: `${name}.service`, createdAtMs: NOW - 86_400_000, health: { status: "ok", atMs: NOW - 5_000, ms: 5, httpStatus: 200, reason: null, checks: [] } });
   const healthCalls: string[] = [];
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "services", analyticsCollection: false, cloudflareDeployments: false, tailEvents: false, applicationEvents: true, infraMetrics: true } }));
   await page.route("**/api/v1/services", route => route.fulfill({ json: { services: names.map(service) } }));
   await page.route(/\/api\/v1\/services\/[^/]+\/health/u, route => {
     const name = /services\/([^/]+)\/health/u.exec(route.request().url())?.[1] ?? "";
@@ -928,120 +821,8 @@ test("fleet scheduler keeps concurrency at most 4, starts the 5th host before sl
   expect(seenHosts.has(twelveHosts[11]!.hostId)).toBe(false);
 });
 
-test("projects overview requests no from=0 or eager range history, reuses ledger histories for trends, and falls back to range history on ledger failure", async ({ page }) => {
-  await installBaseRoutes(page);
-  const historyUrls: string[] = [];
 
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route("**/api/v1/projects", route => route.fulfill({
-    json: [
-      { id: "alpha", name: "alpha", worker: "alpha", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false } },
-      { id: "broken", name: "broken", worker: "broken", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false } }
-    ]
-  }));
-  await page.route("**/api/v1/projects/*/deployments", route => {
-    const projectId = /\/projects\/([^/]+)\/deployments/u.exec(route.request().url())?.[1] ?? "alpha";
-    return route.fulfill({ json: { projectId, worker: projectId, enabled: true, sync: null, deployments: [], versions: [] } });
-  });
-  await page.route("**/api/v1/projects/*/history*", async route => {
-    const url = new URL(route.request().url());
-    historyUrls.push(`${url.pathname}${url.search}`);
-    if (url.pathname.includes("/projects/broken/") && url.searchParams.has("from")) {
-      await route.fulfill({ status: 500, json: { error: { code: "internal", message: "ledger failed" } } });
-      return;
-    }
-    const projectId = url.pathname.includes("/projects/broken/") ? "broken" : "alpha";
-    await fulfillHistory(route, projectBundle(projectId, 500));
-  });
 
-  await page.goto("/#/projects");
-  await expect(page.getByRole("table", { name: "Projects" })).toContainText("alpha");
-  await expect(page.getByRole("table", { name: "Projects" })).toContainText("unavailable");
-
-  expect(historyUrls.some(url => url.includes("from=0"))).toBe(false);
-  expect(historyUrls.some(url => url.includes("range="))).toBe(false);
-
-  const countBeforeAlphaExpand = historyUrls.length;
-  await page.getByRole("button", { name: "Show alpha trends" }).click();
-  await expect(page.locator(".projects-trends").first()).toBeVisible();
-  expect(historyUrls.length).toBe(countBeforeAlphaExpand);
-
-  await page.getByRole("button", { name: "Show broken trends" }).click();
-  await expect.poll(() => historyUrls.some(url => url.includes("/projects/broken/history?range=1h"))).toBe(true);
-  await expect(page.locator(".projects-trends")).toHaveCount(2);
-});
-
-test("a paused projects overview requests no ledger history as the wall clock rolls past a bucket", async ({ page }) => {
-  await installBaseRoutes(page);
-  const historyUrls: string[] = [];
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route("**/api/v1/projects", route => route.fulfill({
-    json: [{ id: "alpha", name: "alpha", worker: "alpha", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false } }]
-  }));
-  await page.route("**/api/v1/projects/*/deployments", route => route.fulfill({ json: { projectId: "alpha", worker: "alpha", enabled: true, sync: null, deployments: [], versions: [] } }));
-  await page.route("**/api/v1/projects/*/history*", async route => {
-    const url = new URL(route.request().url());
-    historyUrls.push(`${url.pathname}${url.search}`);
-    await fulfillHistory(route, projectBundle("alpha", 500));
-  });
-
-  await page.goto("/#/projects");
-  await expect(page.getByRole("table", { name: "Projects" })).toContainText("/mo");
-  await page.getByRole("button", { name: /^Live/u }).click();
-  await expect(page.getByRole("button", { name: /^Live/u })).toHaveAttribute("aria-pressed", "false");
-  const settled = historyUrls.length;
-  await page.clock.runFor(10 * 60_000);
-  await expect(page.getByRole("table", { name: "Projects" })).toContainText("/mo");
-  expect(historyUrls.slice(settled)).toEqual([]);
-});
-
-test("closed project page defers comparison and occurrences until their sections open", async ({ page }) => {
-  await installBaseRoutes(page);
-  const scenario = await buildScenario(NOW);
-  let comparisonCalls = 0;
-  let occurrenceCalls = 0;
-  let healthCalls = 0;
-  let issuesCalls = 0;
-
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route("**/api/v1/projects", route => route.fulfill({
-    json: [
-      { id: "stats", name: "stats", worker: "stats", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: ["b25c2595ba784bb1bd51a87a3e87c62b"], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false } }
-    ]
-  }));
-  await page.route("**/api/v1/projects/stats/deployments", route => route.fulfill({ json: scenario.deployments }));
-  await page.route("**/api/v1/projects/stats/deployments/*/comparison*", route => {
-    comparisonCalls += 1;
-    const match = /\/deployments\/([^/]+)\/comparison/u.exec(route.request().url());
-    const body = scenarioComparison(scenario, match?.[1] ?? "", "1h");
-    return route.fulfill({ json: body ?? {} });
-  });
-  await page.route("**/api/v1/projects/stats/history*", route => fulfillHistory(route, projectBundle("stats", 1_000)));
-  await page.route("**/api/observe/stats/**", async route => {
-    const url = new URL(route.request().url());
-    const path = url.pathname.slice("/api/observe/stats".length);
-    if (path === "/health") healthCalls += 1;
-    if (path === "/issues") issuesCalls += 1;
-    if (path.endsWith("/occurrences")) occurrenceCalls += 1;
-    const response = await answer(scenario, NOW, new Request(`https://observe${path}${url.search}`, { method: route.request().method() }));
-    return route.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "application/json", body: await response.text() });
-  });
-
-  await page.goto("/#/project/stats");
-  await expect(page.getByRole("heading", { name: "stats", level: 1 })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Cost ledger" })).toBeVisible();
-  await expect.poll(() => healthCalls).toBe(1);
-  await expect.poll(() => issuesCalls).toBe(1);
-  expect(comparisonCalls).toBe(0);
-  expect(occurrenceCalls).toBe(0);
-
-  await page.getByRole("button", { name: /Deployments/u }).click();
-  await expect.poll(() => comparisonCalls).toBe(1);
-  expect(occurrenceCalls).toBe(0);
-
-  await page.getByRole("button", { name: /Errors/u }).click();
-  await expect.poll(() => occurrenceCalls).toBe(1);
-});
 
 test("fleet metric sorting loads every matching host before ordering across pages @mobile", async ({ page }) => {
   await page.clock.install({ time: NOW });
@@ -1158,101 +939,8 @@ test("fleet metric sorting reports an off-page history failure @mobile", async (
   await expect(page.getByText("Could not sort all matching hosts", { exact: false })).toHaveCount(0);
 });
 
-test("changing the project range aborts the previous ledger windows", async ({ page }) => {
-  await installBaseRoutes(page);
-  let gate = createGate();
-  const waiting: string[] = [];
-  const aborted: string[] = [];
-  page.on("requestfailed", request => {
-    if (request.url().includes("/projects/alpha/history")) aborted.push(request.url());
-  });
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route("**/api/v1/projects", route => route.fulfill({ json: [{ id: "alpha", name: "alpha", worker: "alpha", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false } }] }));
-  await page.route("**/api/v1/projects/alpha/deployments", route => route.fulfill({ json: { projectId: "alpha", worker: "alpha", enabled: true, sync: null, deployments: [], versions: [] } }));
-  await page.route("**/api/v1/projects/alpha/history*", async route => {
-    const url = new URL(route.request().url());
-    const from = url.searchParams.get("from");
-    const to = url.searchParams.get("to");
-    if (from !== null && to !== null && Number(to) - Number(from) === 3_600_000) {
-      waiting.push(route.request().url());
-      await gate.wait;
-      if (route.request().failure() !== null) return;
-    }
-    const bundle = projectBundle("alpha", 1_000);
-    if (url.searchParams.get("range") === "6h") {
-      bundle.histories.worker.fromMs -= 7_200_000;
-      bundle.histories.worker.toMs -= 7_200_000;
-    }
-    await fulfillHistory(route, bundle);
-  });
-  await page.goto("/#/project/alpha?range=1h");
-  try {
-    await expect.poll(() => waiting.length).toBeGreaterThanOrEqual(2);
-    await page.getByRole("button", { name: "6h", exact: true }).click();
-    await expect.poll(() => aborted.filter(url => waiting.includes(url)).length).toBeGreaterThanOrEqual(2);
-    await expect(page.getByRole("region", { name: "Cost ledger" })).toHaveCount(0);
-    await expect(page.locator(".skeleton-ledger")).toBeVisible();
-    gate.release();
-    await expect(page.getByRole("region", { name: "Cost ledger" })).toBeVisible();
-    gate = createGate();
-    await page.getByRole("button", { name: "1h", exact: true }).click();
-    await expect.poll(() => waiting.length).toBeGreaterThanOrEqual(4);
-    await expect(page.getByRole("region", { name: "Cost ledger" })).toHaveCount(0);
-    await expect(page.locator(".skeleton-ledger")).toBeVisible();
-  } finally {
-    gate.release();
-  }
-  await expect(page.getByRole("region", { name: "Cost ledger" })).toBeVisible();
-});
 
-test("filtering out an expanded project aborts its fallback trend request", async ({ page }) => {
-  await installBaseRoutes(page);
-  const gate = createGate();
-  let requests = 0;
-  let cancelled = false;
-  page.on("requestfailed", request => {
-    if (request.url().includes("/projects/broken/history?range=")) cancelled = true;
-  });
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route("**/api/v1/projects", route => route.fulfill({ json: [{ id: "broken", name: "broken", worker: "broken", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false } }] }));
-  await page.route("**/api/v1/projects/broken/deployments", route => route.fulfill({ json: { projectId: "broken", worker: "broken", enabled: true, sync: null, deployments: [], versions: [] } }));
-  await page.route("**/api/v1/projects/broken/history*", async route => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.has("from")) return route.fulfill({ status: 500, body: "unavailable" });
-    requests += 1;
-    await gate.wait;
-    if (route.request().failure() !== null) return;
-    return fulfillHistory(route, projectBundle("broken", 500));
-  });
-  await page.goto("/#/projects");
-  await expect(page.getByRole("table", { name: "Projects" })).toContainText("unavailable");
-  try {
-    await page.getByRole("button", { name: "Show broken trends" }).click();
-    await expect.poll(() => requests).toBe(1);
-    await page.getByRole("searchbox", { name: "Search projects" }).fill("other");
-    await expect.poll(() => cancelled).toBe(true);
-    expect(requests).toBe(1);
-    gate.release();
-    await page.getByRole("searchbox", { name: "Search projects" }).fill("");
-    await expect.poll(() => requests).toBe(2);
-    await expect(page.locator(".projects-trends")).toBeVisible();
-  } finally {
-    gate.release();
-  }
-});
 
-test("projects overview renders the latest summary from the list response and issues no deployment history request", async ({ page }) => {
-  await installBaseRoutes(page);
-  let deploymentRequests = 0;
-  page.on("request", request => { if (request.url().includes("/deployments")) deploymentRequests += 1; });
-  const latestDeployment = { status: "available", deployment: { id: "00000000-0000-4000-8000-0000000000aa", atMs: NOW - 60_000, source: "api", message: null, deferred: false, versions: [{ id: "7f3a8e2b-9c1d-4e5f-6a7b-8c9d0e1f2a3b", percentage: 100 }] }, versions: [{ id: "7f3a8e2b-9c1d-4e5f-6a7b-8c9d0e1f2a3b", tag: "release", message: null }] };
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route("**/api/v1/projects", route => route.fulfill({ json: [{ id: "alpha", name: "alpha", worker: "alpha", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false }, latestDeployment }] }));
-  await page.route("**/api/v1/projects/alpha/history*", route => fulfillHistory(route, projectBundle("alpha", 500)));
-  await page.goto("/#/projects");
-  await expect(page.getByRole("table", { name: "Projects" })).toContainText("release");
-  expect(deploymentRequests).toBe(0);
-});
 
 test("fleet metric sorting fetches system details only for visible hosts", async ({ page }) => {
   await page.clock.install({ time: NOW });
@@ -1307,87 +995,7 @@ test("fleet metric sorting fetches system details only for visible hosts", async
   await expect(table.locator("tbody tr").first()).toContainText("node-23");
 });
 
-test("a new settled window does not reuse an older monthly bill @mobile", async ({ page }) => {
-  await installBaseRoutes(page);
-  const gate = createGate();
-  let waiting = false;
-  let fail = true;
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route("**/api/v1/projects", route => route.fulfill({ json: [{ id: "alpha", name: "alpha", worker: "alpha", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false } }] }));
-  await page.route("**/api/v1/projects/alpha/deployments", route => route.fulfill({ json: { projectId: "alpha", worker: "alpha", enabled: true, sync: null, deployments: [], versions: [] } }));
-  await page.route("**/api/v1/projects/alpha/history*", async route => {
-    const url = new URL(route.request().url());
-    const from = url.searchParams.get("from");
-    const to = url.searchParams.get("to");
-    if (from !== null && to !== null && Number(from) === Date.UTC(2026, 10, 1) && Number(to) < NOW - 3_600_000) {
-      waiting = true;
-      await gate.wait;
-      if (route.request().failure() !== null) return;
-      if (fail) return route.fulfill({ status: 503, body: "unavailable" });
-    }
-    const bundle = projectBundle("alpha", 1_000);
-    if (url.searchParams.get("range") === "6h") {
-      bundle.histories.worker.fromMs -= 7_200_000;
-      bundle.histories.worker.toMs -= 7_200_000;
-    }
-    await fulfillHistory(route, bundle);
-  });
-  await page.goto("/#/project/alpha?range=1h");
-  await expect(page.locator(".ledger-month")).toBeVisible();
-  try {
-    await page.getByRole("button", { name: "6h", exact: true }).click();
-    await expect.poll(() => waiting).toBe(true);
-    await expect(page.getByRole("region", { name: "Cost ledger" })).toBeVisible();
-    await expect(page.locator(".ledger-month")).toHaveCount(0);
-    await expect(page.getByRole("status").filter({ hasText: "Loading monthly bill" })).toBeVisible();
-  } finally {
-    gate.release();
-  }
-  await expect(page.getByRole("alert").filter({ hasText: "This month's spend could not be read" })).toBeVisible();
-  await expect(page.locator(".ledger-month")).toHaveCount(0);
-  fail = false;
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "This month's spend could not be read" })).toHaveCount(0);
-  await expect(page.locator(".ledger-month")).toBeVisible();
-});
 
-test("a project change does not reuse another project's monthly bill", async ({ page }) => {
-  await installBaseRoutes(page);
-  const gate = createGate();
-  let waiting = false;
-  const collector = { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false };
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route("**/api/v1/projects", route => route.fulfill({ json: ["alpha", "bravo"].map(id => ({ id, name: id, worker: id, workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector })) }));
-  await page.route("**/api/v1/projects/*/deployments", route => {
-    const id = /\/projects\/([^/]+)\/deployments/u.exec(route.request().url())?.[1];
-    if (id === undefined) throw new Error("missing project ID");
-    return route.fulfill({ json: { projectId: id, worker: id, enabled: true, sync: null, deployments: [], versions: [] } });
-  });
-  await page.route("**/api/v1/projects/*/history*", async route => {
-    const url = new URL(route.request().url());
-    const id = /\/projects\/([^/]+)\/history/u.exec(url.pathname)?.[1];
-    if (id === undefined) throw new Error("missing project ID");
-    if (id === "bravo" && Number(url.searchParams.get("from")) === Date.UTC(2026, 10, 1)) {
-      waiting = true;
-      await gate.wait;
-      if (route.request().failure() !== null) return;
-    }
-    await fulfillHistory(route, projectBundle(id, id === "alpha" ? 1_000 : 5_000));
-  });
-  await page.goto("/#/project/alpha?range=1h");
-  await expect(page.locator(".ledger-month")).toBeVisible();
-  try {
-    await page.evaluate(() => { window.location.hash = "#/project/bravo?range=1h"; });
-    await expect(page.getByRole("heading", { name: "bravo", level: 1 })).toBeVisible();
-    await expect.poll(() => waiting).toBe(true);
-    await expect(page.getByRole("region", { name: "Cost ledger" })).toBeVisible();
-    await expect(page.locator(".ledger-month")).toHaveCount(0);
-    await expect(page.getByRole("status").filter({ hasText: "Loading monthly bill" })).toBeVisible();
-  } finally {
-    gate.release();
-  }
-  await expect(page.locator(".ledger-month")).toBeVisible();
-});
 
 for (const view of ["fleet", "host"] as const) {
   test(`@mobile list refresh retains ${view} content while history finishes later`, async ({ page }) => {
@@ -1425,38 +1033,6 @@ for (const view of ["fleet", "host"] as const) {
   });
 }
 
-test('@mobile project list keeps expanded trends through manual and automatic refresh and failed revalidation', async ({ page }) => {
-  await page.clock.install({ time: NOW });
-  await installBaseRoutes(page);
-  let failed = false;
-  let requests = 0;
-  await page.route('**/api/v1/capabilities', route => route.fulfill({ json: { projectSource: 'cloudflare', analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route('**/api/v1/projects', route => {
-    requests += 1;
-    return route.fulfill(failed ? { status: 503, body: 'unavailable' } : { json: [{ id: 'alpha', name: 'alpha', worker: 'alpha', workerBilling: 'requests-and-cpu', buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW + requests, lastSuccessAtMs: NOW, lastError: null, stale: false } }] });
-  });
-  await page.route('**/api/v1/projects/alpha/history*', route => fulfillHistory(route, projectBundle('alpha', 500)));
-  await page.goto('/#/projects');
-  await page.getByRole('button', { name: 'Show alpha trends' }).click();
-  const expanded = page.getByRole('button', { name: 'Hide alpha trends' });
-  await expect(expanded).toBeVisible();
-  const original = await expanded.elementHandle();
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect.poll(() => requests).toBe(2);
-  await expect(expanded).toBeVisible();
-  expect(await original!.evaluate(node => node.isConnected)).toBe(true);
-  await page.clock.runFor(300_000);
-  await expect.poll(() => requests).toBeGreaterThan(2);
-  await expect(expanded).toBeVisible();
-  failed = true;
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(page.locator('.notice-warn')).toHaveCount(1);
-  await expect(expanded).toBeVisible();
-  failed = false;
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(page.locator('.notice-warn')).toHaveCount(0);
-  expect(await original!.evaluate(node => node.isConnected)).toBe(true);
-});
 
 test('@mobile Linux CPU package and battery power have separate series', async ({ page }) => {
   await installBaseRoutes(page);

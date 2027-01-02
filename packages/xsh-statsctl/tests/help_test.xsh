@@ -1,16 +1,14 @@
 test command_help_matches_node_with_loopback_qualification {
-  for name in ["projects", "hosts", "deployments", "services"] {
+  for name in ["hosts", "services"] {
     for arguments in [["help", name], [name, "--help", "--origin", "http://127.0.0.1:1"], [name, "--json", "--help"]] {
       let actual = run.capture --text xsh statsctl.xsh -- @arguments
       let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
       assert actual.status.exit_code()? == reference.status.exit_code()?
       assert actual.status.ok and actual.stderr == reference.stderr
       let section = reference.stdout.split("\nglobal options:\n")[0]
-      let expected = section.replace("targets: orange origin and Node origin; exits 2 with unsupported_on_target on another target", with: "targets: authenticated loopback proxy")
-        .replace("targets: orange origin; exits 2 with unsupported_on_target on another target", with: "targets: authenticated loopback proxy")
-        .replace(" Use the ids with `compare` and `verify`.", with: "")
+      let expected = section
       assert actual.stdout.split("\nglobal options:\n")[0] == expected
-      if name in ["hosts", "deployments"] {
+      if name == "hosts" {
         let limits = reference.stdout.split("\nlimitations:\n")[1].split("\n\ncredentials:\n")[0]
         assert actual.stdout.split("\nlimitations:\n")[1].trim_end() == limits
       }
@@ -25,7 +23,7 @@ test check_hosts_help_and_options_use_the_shared_dispatcher {
   for arguments in [["help", "check", "hosts"], ["check", "hosts", "--help"]] {
     let actual = run.capture --text xsh statsctl.xsh -- @arguments
     let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
-    let expected = reference.stdout.split("\nglobal options:\n")[0].replace("targets: orange origin and Node origin; exits 2 with unsupported_on_target on another target", with: "targets: authenticated loopback proxy")
+    let expected = reference.stdout.split("\nglobal options:\n")[0]
     assert actual.status.ok and actual.stderr == ""
     assert actual.stdout.split("\nglobal options:\n")[0] == expected
     assert "Ctrl-C or SIGTERM cancels pending requests and retries" in actual.stdout
@@ -40,7 +38,7 @@ test check_hosts_help_and_options_use_the_shared_dispatcher {
 test help_does_not_contact_the_proxy {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
-  for name in ["projects", "hosts", "deployments", "services"] {
+  for name in ["hosts", "services"] {
     let result = run.capture --text xsh statsctl.xsh -- $name --help --origin $origin
     assert result.status.ok and result.stderr == ""
     assert listener.accept(timeout: 20ms) is Err(.Timeout)
@@ -48,7 +46,7 @@ test help_does_not_contact_the_proxy {
 }
 
 test unknown_help_topics_and_options_match_node {
-  for arguments in [["help", "unknown"], ["help", "projects", "extra"], ["services", "--help", "--bad"], ["services", "--help", "--bad=value"], ["hosts", "--help", "--retired=x"], ["hosts", "--help", "--name"], ["hosts", "--window", "--retired", "--help"], ["services", "--help", "x"]] {
+  for arguments in [["help", "unknown"], ["help", "hosts", "extra"], ["services", "--help", "--bad"], ["services", "--help", "--bad=value"], ["hosts", "--help", "--retired=x"], ["hosts", "--help", "--name"], ["hosts", "--window", "--retired", "--help"], ["services", "--help", "x"]] {
     let actual = run.capture --text xsh statsctl.xsh -- @arguments
     let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
     assert actual.status.exit_code()? == 2
@@ -62,7 +60,7 @@ test global_help_lists_only_supported_commands {
   for arguments in [["help"], ["--help"]] {
     let output = run.capture --text xsh statsctl.xsh -- @arguments
     assert output.status.ok and output.stderr == ""
-    for name in ["projects", "hosts", "deployments", "services"] { assert name in output.stdout }
+    for name in ["hosts", "services"] { assert name in output.stdout }
     assert "authenticated loopback proxy" in output.stdout
     assert "backup export" not in output.stdout
     assert "deploy mark" not in output.stdout
@@ -70,7 +68,7 @@ test global_help_lists_only_supported_commands {
 }
 
 test help_json_errors_keep_node_error_fields {
-  for arguments in [["help", "projects", "--json"], ["services", "--help", "--bad", "--json"]] {
+  for arguments in [["help", "hosts", "--json"], ["services", "--help", "--bad", "--json"]] {
     let actual = run.capture --text xsh statsctl.xsh -- @arguments
     let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
     assert actual.status.exit_code()? == 2 and reference.status.exit_code()? == 2
@@ -87,16 +85,16 @@ test global_help_documents_each_command_options_examples_and_legacy {
   for arguments in [[], ["-h"], ["--help"], ["--help", "--json"], ["--json", "-h"]] {
     let output = run.capture --text xsh statsctl.xsh -- @arguments
     assert output.status.ok and output.stderr == ""
-    for text in ["usage: statsctl projects", "usage: statsctl hosts", "usage: statsctl deployments --project ID", "usage: statsctl services", "--name NAME", "--window SPAN", "--retired", "--limit N", "--before CURSOR", "--project ID", "statsctl projects --origin", "statsctl hosts --origin", "statsctl deployments --project stats --origin", "statsctl services --origin", "PORT HOST_ID"] { assert text in output.stdout }
+    for text in ["usage: statsctl hosts", "usage: statsctl services", "--name NAME", "--window SPAN", "--retired", "--limit N", "--before CURSOR", "statsctl hosts --origin", "statsctl services --origin", "PORT HOST_ID"] { assert text in output.stdout }
     assert output.stdout.split("global options:").len() == 2
-    assert output.stdout.split("global options:")[0].split("usage: statsctl projects").len() == 1
+    assert output.stdout.split("global options:")[0].split("usage: statsctl hosts").len() == 1
     assert "Maintained by Joshua Li: https://github.com/joshuarli/stats" in output.stdout
     assert "https://github.com/joshuarli/stats/issues" in output.stdout
   }
 }
 
 test option_names_are_unique_in_each_command {
-  for name in ["projects", "hosts", "deployments", "services"] {
+  for name in ["hosts", "services"] {
     let output = run.text xsh statsctl.xsh -- $name --help
     let blocks = output.split("\n\n")
     var seen = []
@@ -117,7 +115,7 @@ test option_names_are_unique_in_each_command {
 test duplicate_options_reject_before_connect_even_with_help {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
-  for arguments in [["projects", "--origin", origin, "--origin", origin], ["services", "--origin", origin, "--origin=http://127.0.0.1:1"], ["deployments", "--project", "stats", "--project=stats", "--origin", origin], ["services", "--json", "--json", "--origin", origin], ["hosts", "--help", "-h", "--origin", origin], ["hosts", "--help", "--origin", origin, "--origin", origin], ["hosts", "--name", "a", "--name=b", "--origin", origin], ["--help", "--json", "--json"], ["-h", "--origin", origin, "--origin", origin]] {
+  for arguments in [["services", "--origin", origin, "--origin", origin], ["services", "--origin", origin, "--origin=http://127.0.0.1:1"], ["services", "--json", "--json", "--origin", origin], ["hosts", "--help", "-h", "--origin", origin], ["hosts", "--help", "--origin", origin, "--origin", origin], ["hosts", "--name", "a", "--name=b", "--origin", origin], ["--help", "--json", "--json"], ["-h", "--origin", origin, "--origin", origin]] {
     let output = run.capture --text xsh statsctl.xsh -- @arguments
     assert output.status.exit_code()? == 2
     assert "repeat" in output.stderr
@@ -132,7 +130,7 @@ test duplicate_options_reject_before_connect_even_with_help {
 test command_help_aliases_work_without_network {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
-  for name in ["projects", "hosts", "deployments", "services"] {
+  for name in ["hosts", "services"] {
     let short = run.capture --text xsh statsctl.xsh -- $name -h --origin $origin
     let long = run.capture --text xsh statsctl.xsh -- $name --help --origin $origin
     assert short.status.ok and short.stdout == long.stdout
@@ -155,9 +153,7 @@ test invalid_origin_keeps_a_machine_usage_envelope {
 test documented_examples_parse_and_reach_their_endpoint {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
-  for item in [{name: "projects", path: "/api/v1/projects", body: "[]"},
-               {name: "hosts", path: "/api/v1/hosts", body: """{"hosts":[],"retiredHosts":0}"""},
-               {name: "deployments", path: "/api/v1/projects/stats/deployments", body: """{"projectId":"stats","worker":"w","enabled":true,"sync":null,"versions":[],"deployments":[]}"""},
+  for item in [{name: "hosts", path: "/api/v1/hosts", body: """{"hosts":[],"retiredHosts":0}"""},
                {name: "services", path: "/api/v1/services", body: """{"services":[]}"""}] {
     let name = item.name
     let help_text = run.text xsh statsctl.xsh -- $name --help
@@ -187,10 +183,8 @@ test equals_option_forms_match_node {
   let origin = f"http://127.0.0.1:{listener.port}"
   let flag = f"--origin={origin}"
   for item in [
-    {arguments: ["projects", flag, "--json"], path: "/api/v1/projects", body: "[]"},
     {arguments: ["hosts", flag, "--name=a=b", "--json"], path: "/api/v1/hosts", body: """{"hosts":[],"retiredHosts":0}"""},
     {arguments: ["hosts", flag, "--retired", "--limit=1", "--before=a=b", "--json"], path: "/api/v1/hosts/retired?limit=1&before=a%3Db", body: """{"hosts":[],"next":null}"""},
-    {arguments: ["deployments", "--project=stats", flag, "--json"], path: "/api/v1/projects/stats/deployments", body: """{"projectId":"stats","worker":"w","enabled":true,"sync":null,"versions":[],"deployments":[]}"""},
     {arguments: ["services", flag, "--json"], path: "/api/v1/services", body: """{"services":[]}"""},
     {arguments: ["services", flag, "--json", "--"], path: "/api/v1/services", body: """{"services":[]}"""},
   ] {
@@ -269,28 +263,5 @@ test unknown_commands_match_node_and_invalid_legacy_is_usage {
   for arguments in [["999999999999999999999999", "h_0123456789abcdef0123456789abcdef"], ["1", "bad-host"]] {
     let actual = run.capture --text xsh statsctl.xsh -- @arguments
     assert actual.status.exit_code()? == 2 and "expected PORT and HOST_ID" in actual.stderr
-  }
-}
-
-
-test observe_help_lists_supported_subcommand {
-  for flag in ["--help", "-h"] {
-    let actual = run.capture --text xsh statsctl.xsh -- observe $flag
-    assert actual.status.ok and actual.stderr == ""
-    assert "observe rollouts" in actual.stdout
-  }
-  let detail = run.capture --text xsh statsctl.xsh -- observe rollouts --help
-  assert detail.status.ok
-  assert "minimum rollout age (default: 3h)" in detail.stdout
-  assert "maximum rollout age (default: 24h)" in detail.stdout
-}
-
-
-test observe_group_usage_matches_node {
-  for arguments in [["observe"], ["observe", "bogus"], ["help", "observe"], ["observe", "--help"]] {
-    let actual = run.capture --text xsh statsctl.xsh -- @arguments
-    let expected = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
-    assert actual.status.exit_code()? == expected.status.exit_code()?
-    assert actual.stdout == expected.stdout and actual.stderr == expected.stderr
   }
 }

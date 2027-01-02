@@ -1,4 +1,3 @@
-import type { SnapshotPolicy } from "../../core/export/snapshot.ts";
 import type { SqlStatements } from "../../core/sql.ts";
 import type { ApplicationTotals } from "./telemetry.ts";
 
@@ -6,7 +5,6 @@ export const APPLICATION_ROLLUP_TABLE = "observe_application_rollups";
 export const APPLICATION_SUMMARY_TABLE = "observe_application_projection";
 export const FRAME_DIGEST_TABLE = "observe_frame_digests";
 const FRAME_DIGEST_TRIGGERS = ["observe_frame_digest_insert", "observe_frame_digest_delete"] as const;
-export const APPLICATION_SNAPSHOT_POLICY: SnapshotPolicy = { derivedTables: new Set([APPLICATION_SUMMARY_TABLE, FRAME_DIGEST_TABLE]) };
 export const MINUTE_MS = 60_000;
 export const SECOND_MS = 1_000;
 const FIELDS = [

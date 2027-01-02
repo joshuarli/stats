@@ -12,10 +12,6 @@ export const SERIES_COLORS = ["blue", "aqua", "violet", "magenta"] as const sati
 
 type DeviceKind = Exclude<HostKind, "summary">;
 
-export function seriesColor(index: number): VizColor {
-  return SERIES_COLORS[index % SERIES_COLORS.length] ?? "neutral";
-}
-
 export function rebootEvents(table: SummaryTable): ChartEvent[] {
   return rebootTimes(table.times, table.cells("uptimeMs")).map(atMs => ({ atMs, label: "↻ reboot", plural: "reboots" }));
 }

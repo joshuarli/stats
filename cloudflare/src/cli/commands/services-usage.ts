@@ -58,7 +58,6 @@ export const servicesUsageCommand = defineCommand<ServicesUsagePayload>({
     "A service without cgroup data carries a cgroup state saying why: not listed by the host agent, listed but unreadable, an invalid registered unit, or not applicable because the host has no cgroup hierarchy."
   ],
   access: "read",
-  targets: ["orange", "node"],
   options: { window: { type: "string", placeholder: "RANGE", default: "1h", description: `window ending now: ${RANGES.join(", ")}` } },
   examples: ["statsctl services usage", "statsctl services usage --window 24h --json"],
   limitations: ["Levels come from host agents' cgroup samples; a service with no cgroup on a host shows no data there, never zero.", "The reason comes from each host's newest sample, so it describes the host as of that sample, not throughout the window; a sample older than the online window gives no reason."],

@@ -17,9 +17,9 @@ export const test = base.extend<{ serverOrigin: string; assetsDirectory: string 
     const origins = new Map<string, Promise<OwnedServer>>();
     let server: Server | undefined;
     const start: Servers = async kind => {
-      const artifacts = await ensureBuilds(kind === "node" ? ["stats", "node"] : ["stats"], { signal: owner.signal });
+      const artifacts = await ensureBuilds(kind === "node" ? ["assets", "node"] : ["assets"], { signal: owner.signal });
       if (kind === "static") {
-        const assets = await openAssets(join(artifacts[0]!.output, "v0/workers/default/assets"));
+        const assets = await openAssets(artifacts[0]!.output);
         server = createServer((incoming, outgoing) => {
           void assets(new Request(`http://127.0.0.1${incoming.url ?? "/"}`, { method: incoming.method ?? "GET" })).then(async response => {
             outgoing.writeHead(response.status, Object.fromEntries(response.headers));
@@ -29,7 +29,7 @@ export const test = base.extend<{ serverOrigin: string; assetsDirectory: string 
         await new Promise<void>((done, reject) => { server!.once("error", reject); server!.listen(0, "127.0.0.1", done); });
         const address = server.address();
         if (address === null || typeof address === "string") throw new Error("static browser server has no port");
-        return { origin: `http://127.0.0.1:${address.port}`, assetsDirectory: join(artifacts[0]!.output, "v0/workers/default/assets") };
+        return { origin: `http://127.0.0.1:${address.port}`, assetsDirectory: artifacts[0]!.output };
       }
       const entry = stageNode(artifacts, owner.directory);
       const data = join(owner.directory, "data");
@@ -46,7 +46,7 @@ export const test = base.extend<{ serverOrigin: string; assetsDirectory: string 
           }); }),
           child.done.then((): never => { throw new Error("Node browser server exited before readiness"); })
         ]);
-        return { origin, assetsDirectory: join(owner.directory, "cloudflare/.cloudflare/output/v0/workers/default/assets") };
+        return { origin, assetsDirectory: join(owner.directory, "cloudflare/.build/assets") };
       } finally { clearTimeout(timeout); }
     };
     try { await use(kind => {
@@ -62,7 +62,7 @@ export const test = base.extend<{ serverOrigin: string; assetsDirectory: string 
   }, { scope: "worker" }],
   serverOrigin: async ({ servers }, use, info) => {
     const file = basename(info.file);
-    await use(file === "local-stack.spec.ts" ? "http://local-stack.invalid" : (await servers(file === "node.spec.ts" ? "node" : "static")).origin);
+    await use((await servers(file === "node.spec.ts" ? "node" : "static")).origin);
   },
   assetsDirectory: async ({ servers }, use, info) => { await use((await servers(basename(info.file) === "node.spec.ts" ? "node" : "static")).assetsDirectory); },
   baseURL: async ({ serverOrigin }, use) => { await use(serverOrigin); }

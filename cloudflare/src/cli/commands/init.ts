@@ -1,6 +1,6 @@
 import { usageError } from "../exit.ts";
 import { defineCommand } from "../registry.ts";
-import { PROJECT_ID } from "./deployments.ts";
+import { PROJECT_ID } from "./markers.ts";
 
 export const PRODUCER_VERSION = "0.4.0";
 export const XSH_PRODUCER_VERSION = "0.1.0";
@@ -219,7 +219,6 @@ export const initCommand = defineCommand<InitPayload>({
     "It makes no request and writes no file; every command it prints is for you to review and run. The producer version, frames and sampling advice follow the workload."
   ],
   access: "read",
-  targets: ["orange", "node"],
   options: {
     service: { type: "string", placeholder: "NAME", required: true, description: "service name: 1-32 lowercase letters, digits, or hyphens, starting with a letter" },
     language: { type: "string", placeholder: "typescript|rust|xsh", required: true, description: "the service's language" },

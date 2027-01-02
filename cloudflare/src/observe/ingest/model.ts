@@ -206,15 +206,6 @@ export interface ExternalRead {
   readonly frames?: readonly IntervalFrameRecord[];
 }
 
-/** Checks the shape of an /external response body, whose records the store already validated at ingestion. */
-export function externalRead(body: unknown): ExternalRead {
-  const { events, removedThroughMs, frames } = (body ?? {}) as { readonly events?: unknown; readonly removedThroughMs?: unknown; readonly frames?: unknown };
-  if (!Array.isArray(events)) throw new Error("observe external read returned no events array");
-  if (removedThroughMs !== null && !Number.isSafeInteger(removedThroughMs)) throw new Error("observe external read returned no removal floor");
-  if (frames !== undefined && !Array.isArray(frames)) throw new Error("observe external read returned invalid frames");
-  return { events: events as readonly ExternalEventRecord[], removedThroughMs: removedThroughMs as number | null, ...(frames === undefined ? {} : { frames: frames as readonly IntervalFrameRecord[] }) };
-}
-
 export interface ExternalFilter {
   readonly fromMs?: number;
   readonly toMs?: number;

@@ -9,7 +9,6 @@ use host_list
 use maintenance
 use meter
 use operation
-use project_list
 use service_detail
 use service_list
 use storage
@@ -150,7 +149,7 @@ pure history_query(request: transport.Request, now_ms: Int) -> HistoryQuery? {
   (.Host(host, .Read(window, .Single(value))))
 }
 
-proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int, projects: Str?) -> Result[Handled, Error] {
+proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int) -> Result[Handled, Error] {
   guard gateway.authorized(request, secret) else {
     return Handled(response: problem(401, .Unauthorized, "gateway identity is required")?, work: null)
   }
@@ -172,9 +171,6 @@ proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int,
     let host = HOST_PATH.captures(path)
     if !host.is_empty() {
       return Handled(host_details.response(database, host[1], host[2] == "system")?, null)
-    }
-    if path == "/api/v1/projects" {
-      return Handled(project_list.response(database, projects, now_ms)?, null)
     }
     if path == "/api/v1/services" {
       return Handled(service_list.response(database, request.target, now_ms)?, null)
@@ -206,13 +202,13 @@ proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int,
 }
 
 ## Handles one synthetic request. The test owns the socket and disposable database.
-export proc serve(connection: TcpConnection, database: Path, gateway_secret: Str, now_ms: Int, projects: Str? = null) -> Result[Unit, Error] {
-  let observed = serve_observed(connection, database, gateway_secret, now_ms, projects)?
+export proc serve(connection: TcpConnection, database: Path, gateway_secret: Str, now_ms: Int) -> Result[Unit, Error] {
+  let observed = serve_observed(connection, database, gateway_secret, now_ms)?
   observed.delivery?
 }
 
 ## Handles a request and returns its host.ingest work when classification succeeds.
-export proc serve_observed(connection: TcpConnection, database: Path, gateway_secret: Str, now_ms: Int, projects: Str? = null) -> Result[Observed, Error] {
+export proc serve_observed(connection: TcpConnection, database: Path, gateway_secret: Str, now_ms: Int) -> Result[Observed, Error] {
   let started = time.monotonic()
   let request = transport.read_request(connection)
   if request is Ok(_) and request?.target == INGEST {
@@ -240,7 +236,7 @@ export proc serve_observed(connection: TcpConnection, database: Path, gateway_se
   } else if request is Err(_) {
     Handled(response: problem(400, .InvalidRequest, "invalid request framing")?, work: null)
   } else {
-    let result = query(request?, database, gateway_secret, now_ms, projects)
+    let result = query(request?, database, gateway_secret, now_ms)
     if result is Err(maintenance.Denied.Importing {..}) {
       Handled(problem(503, .Maintenance, "an import is in progress", retry_after_seconds: 60)?, null)
     } else if result is Err(maintenance.Denied.Fenced {..}) {

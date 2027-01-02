@@ -13,7 +13,7 @@ import { InstallationCore } from './cloudflare/src/core/installation/installatio
 import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
 const db = new DatabaseSync(process.argv[1]);
 try {
-  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false });
   const send = body => core.fetch(new Request(`http://127.0.0.1:${process.argv[2]}/ingest`, { method: 'POST', headers: { authorization: `Bearer nft_${'a'.repeat(43)}`, 'content-type': 'application/vnd.stats.ingest.v2' }, body }));
   const statuses = [];
   for (const size of [65535, 65536, 65537]) statuses.push((await send(Buffer.alloc(size, 122))).status);

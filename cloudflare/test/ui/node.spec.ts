@@ -45,12 +45,12 @@ test("the Node target renders a host the real server stored, with projects absen
   await page.goto("/");
   await expect(page.getByRole("link", { name })).toHaveCount(0);
 
-  await page.goto("/#/projects");
+  await page.goto("/#/services");
   await expect(page).toHaveURL(/#\/services/u);
   await expect(page.getByText("No services are configured.")).toBeVisible();
   await expect(page.getByRole("table", { name: "Projects" })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Projects" })).toHaveCount(0);
-  await page.goto("/#/project/stuff");
+  await page.goto("/#/service/stuff");
   await expect(page).toHaveURL(/#\/service\/stuff/u);
   await expect(page.getByText("Service not found")).toBeVisible();
 });

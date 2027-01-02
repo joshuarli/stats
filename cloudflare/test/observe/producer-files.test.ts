@@ -4,15 +4,15 @@ import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 
 const ROOT = new URL("../../src/observe/", import.meta.url);
-const FILES = ["producer/channel.ts", "producer/report.ts", "cloudflare/mark.ts"] as const;
-const EXTERNAL: ReadonlySet<string> = new Set(["node:diagnostics_channel", "cloudflare:workers"]);
+const FILES = ["producer/channel.ts", "producer/report.ts"] as const;
+const EXTERNAL: ReadonlySet<string> = new Set(["node:diagnostics_channel"]);
 const SPECIFIER = /(?:^|[\s;])(?:import|export)\b[^'"`;]*?\bfrom\s*["']([^"']+)["']|(?:^|[\s;])import\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']|\brequire\s*\(\s*["']([^"']+)["']/gmu;
 
 function specifiers(source: string): string[] {
   return [...source.matchAll(SPECIFIER)].map(match => match[1] ?? match[2] ?? match[3] ?? match[4]!);
 }
 
-await test("the producer files import only each other, diagnostics_channel, and cloudflare:workers", () => {
+await test("the producer files import only each other, and diagnostics_channel", () => {
   for (const file of FILES) {
     const found = specifiers(readFileSync(new URL(file, ROOT), "utf8"));
     for (const specifier of found) {

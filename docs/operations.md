@@ -2,8 +2,7 @@
 
 Production runs on Node in the Threadripper guest behind Threadripper ingress.
 See [production in the Threadripper guest](#production-in-the-threadripper-guest)
-for deployment and recovery. Cloudflare collection, tail and cost sections
-describe the provider adapter and historical data.
+for deployment and recovery.
 
 ## Release build
 
@@ -36,7 +35,6 @@ as `stats` with a `REVISION` file holding HEAD, and runs `iac package` and
 is the new release. It preserves `/etc/stats/agent.json` and the token.
 
 ```sh
-make worker-check          # build + deploy validation, no upload
 make deploy                # preflight, tests, Node release, then host agents
 make stats-deploy-check     # guest release configuration, service status, and health
 make deploy-host-<key>     # one host from deploy/hosts.json through iac (stats:agent-<key>)
@@ -45,18 +43,7 @@ make rollback-host-<key>   # iac rollback stats:agent-<key> --yes
 make observer-deploy       # the observer release through iac (stats:observer)
 make recovery-deploy       # the recovery VM watchdog release through iac (stats:recovery)
 make smoke-deployed        # read-only live check
-make smoke-local           # the same check against the built Workers in local workerd
-make agent-e2e             # the real agent binary against the built Worker in local workerd
-make integration-local     # the offline local stack: collection, statsctl, and the dashboard
-make dev                   # a persistent local stack; make reset-local clears it
 ```
-
-`cloudflare/scripts/api.mjs <path>` reads the live API as JSON. From a tailnet
-device it sends a GET to `/api/v1<path>` with no credential, and
-decodes history frames back into the JSON-shaped history, so
-`node cloudflare/scripts/api.mjs '/hosts/<id>/history?range=1h&kinds=summary' | jaq .`
-works like the old JSON API. Errors print the status and body and exit 1.
-`STATS_URL` overrides the origin.
 
 `make add-host NAME=<label> SSH=<user@host>` provisions a host end to end. On
 macOS it builds the native binary and installs a launchd user agent under the
@@ -79,13 +66,11 @@ older release ignores it. A Linux host also needs an entry in
 With BusyBox `setpriv`, OpenRC starts the agent as `stats` with no new
 privileges. Block-latency collection requires util-linux `setpriv` and tracefs.
 
-`make stats-deploy` builds a Node release (`pnpm --dir cloudflare build:native`: the dashboard assets and the Node bundle, with no Cloudflare plugin or `workerd`, so it runs on the musl Threadripper host) and invokes
+`make stats-deploy` builds a Node release (`pnpm --dir cloudflare build`: the dashboard assets and the Node bundle) and invokes
 `iac stats-deploy` to install it in the Threadripper guest.
 Observation storage ships with the Node
 receiver. The activator checks the current release before changing the
 selection and verifies that health reports the expected release after restart.
-`make observe-sourcemap VERSION=...` uploads a source map from a tailnet device
-with no credential.
 
 A host deploy keeps three releases under `/opt/stats-agent/releases/`; the
 previous one is the rollback target. `iac status stats:agent-<key>` shows the live
@@ -177,64 +162,16 @@ pnpm --dir cloudflare -s statsctl service deployments --service stats --json
 pnpm --dir cloudflare -s statsctl verify --service stats --deployment DEPLOYMENT_ID --window 1h --policy bench/policies/service-example.json --json
 ```
 
-Native deployments use registered services and application events. See
-[project telemetry](openorange.md#service-telemetry) for request and signal reads.
-The retained Cloudflare adapter uses project histories instead:
-
-```sh
-pnpm --dir cloudflare -s statsctl health --project stats --json
-pnpm --dir cloudflare -s statsctl deployments --project stats --json
-pnpm --dir cloudflare -s statsctl verify --project stats --deployment DEPLOYMENT_ID --window 1h --policy bench/policies/example.json --safety-check-file .work/check-hosts.json --wait --timeout 2h --json
-```
-
 `statsctl help workflow` holds the full recipes and `statsctl help verify`
 the policy fields; this page does not copy them. The same binary also runs as
-`node --experimental-strip-types cloudflare/src/cli/statsctl.ts`. For Cloudflare
-projects, run `health` first and resolve unhealthy sources before trusting a verdict.
-That command judges provider collection and tail data, which are unavailable on
-production Node deployment. Exit codes: 0 read
+`node --experimental-strip-types cloudflare/src/cli/statsctl.ts`. Exit codes: 0 read
 succeeded or improved, 2 usage, 3 authentication, 4 transport or contract
 failure, 5 pending or insufficient data, 6 unchanged or confounded, 7
-regressed, 8 `observe rollouts` found settled rollouts to look at. `--json` prints one `statsctl/1` document. Resumable verdict state
-and snapshots live under `.work/statsctl/`. `https://stats.17166969.xyz` and loopback origins are the orange target, tailnet
-names are Node origins, and any other origin needs `STATSCTL_TARGET`.
-
-### Checking Cloudflare tail rollouts
-
-```sh
-pnpm --dir cloudflare -s statsctl observe rollouts --settle 3h --within 24h --json
-pnpm --dir cloudflare -s statsctl observe rollouts --project nanoshop-storied
-```
-
-`observe rollouts` is read-only and stateless. For each rollout of an observed
-service (or of `--project`) that started between `--within` ago (default 24h)
-and `--settle` ago (default 3h), it reads the same impact report as
-`observe deployment` and lists the rollout only when it has a new issue group, a
-regression, a failure-rate change, or a route CPU change larger than twice its
-combined standard error; the failure-rate spread is the same rule applied to the
-difference of two proportions. Changes are reported in either direction. Each
-finding carries the rollout id, service, introduced versions, the numbers, and
-the commands to drill in. The `statsctl/1` payload is `{settle, within,
-startedFromMs, startedToMs, checked, findings}`. Exit 0 means nothing to
-report, 8 means findings, and 2, 3, and 4 are the usual usage, authentication,
-and transport or contract failures. The command keeps no record of what it has
-reported, so a rollout with findings is listed again on every run until it ages
-past `--within`; choose `--within` to bound that repetition. Scheduling it (a
-host timer or an agent routine) and the alert destination are not set up and
-need a tailnet device.
-
-Run `statsctl check hosts --hosts threadripper --max-age 2m --json` after deployment begins. Save the output as `.work/check-hosts.json` for the verification safety check. Every expected host must report a receipt after deployment begins.
-
-Deploy order matters for measurement. `stats` publishes one `operation` message
-per instrumented invocation, and `stats-observe` must already accept it,
-so it deploys first. Never roll `stats-observe` back below the
-version that accepts `operation` while `stats` still emits it. The older tail
-rejects those invocations as `rejected-invalid`, and the operation tables stop
-filling.
+regressed. `--json` prints one `statsctl/1` document.
 
 ### The statsctl contract
 
-Command definitions in `cloudflare/src/cli/commands/` own supported targets,
+Command definitions in `cloudflare/src/cli/commands/` own
 mutation access, flags and examples. Run `statsctl help workflow` and the
 command's help before use. `--json` returns one `statsctl/1` envelope; diagnostics
 go to stderr. Decoders reject incompatible schemas rather than guessing.
@@ -244,123 +181,6 @@ read protected credential files. Never put tokens in argv, snapshots or reports.
 `cloudflare/src/cli/http.ts` owns request limits and read retries: a dropped
 connection or a 502, 503 or 504 is retried twice, and a read that times out is
 attempted once because the server may still be running it.
-`cloudflare/src/cli/snapshot-store.ts` owns snapshot integrity and retention.
-
-### Cost reports
-
-`cloudflare/src/cost/` owns the versioned tariff table (`pricing.ts`), ledger
-construction, plan bill and projection, coverage semantics, and
-`buildCostReport`. The dashboard and `statsctl cost` both call it, and each adds
-its own presentation. Modules in the CLI's import graph use explicit `.ts`
-imports and erasable syntax only, and none imports Solid, uPlot, or
-`src/client/pages/**` (`test/cost/boundary.test.ts`).
-
-- **Tariffs.** Every price carries a source URL and a `verifiedOn` date, and the
-  table carries `PRICING_REVISION`. A meter without a source is a type error.
-  Prices are never fetched at runtime, and a baseline and a candidate are priced
-  with the same revision.
-- **Missing data is not free.** A line with no covered bucket is
-  `uncollected/no-data`, and a meter with no source (Durable Object SQLite rows
-  where no summary exists, R2 Class A and B) is `uncollected/no-source`. Neither
-  is priced as zero.
-- **Partial Worker costs.** Missing Worker request or CPU data is `null` in
-  request usage and listed as `no-data` in excluded meters. Known Worker meters
-  remain priced, and the total is qualified as partial. A route missing one of
-  those fields is also partial. Monthly plan usage leaves a missing Worker meter
-  `null`; `missingBilledMeters` and `missingProjectionMeters` identify the
-  omitted inputs. Amounts with missing inputs are lower bounds only when they
-  do not include the Durable Object duration proxy.
-- **Partial D1 costs.** Missing rows-read or rows-written data is `null` in
-  D1 and statement usage and excluded from priced meters. Known rows remain
-  priced as a partial subtotal. Monthly D1 usage is also nullable, with omitted
-  meters named in `missingBilledMeters` and `missingProjectionMeters`.
-- **Partial Durable Object costs.** Missing aggregate request, wall-time, or
-  CPU data is `null` in object usage. Missing request or wall-time meters are
-  excluded from priced meters and from monthly usage; known costs remain
-  partial, including method cost shares derived from the aggregate. Monthly
-  omissions are named in `missingBilledMeters` and `missingProjectionMeters`.
-- **Duration proxy.** `durationProxy.billed` and `durationProxy.projected`
-  identify plan amounts that include summed Durable Object request wall time.
-  This is an upper-bound proxy for billed duration, so those amounts are
-  estimates and may overstate duration charges. A report with both missing
-  meters and this proxy is partial, rather than a guaranteed minimum.
-- **Scope is stated.** The plan bill is `isolated`: it subtracts the full account
-  allowance for one project, and an account total exists only when every project
-  in the account is covered. Months are UTC calendar months, labelled
-  `utc-month`, never the billing cycle. Durable Object duration from summed wall
-  time is an upper bound. Every total lists its priced meters, excluded meters,
-  and residuals.
-- **Sampled object methods.** When observation samples object invocations, method
-  counts and latency describe retained invocations, and allocated method costs are
-  estimates rather than upper bounds. The cost report includes an
-  `object-method-sampled` warning for each sampled window; its counts cover the
-  overlapping observation-count buckets. A method absent from a sampled comparison
-  has an unknown baseline, not zero.
-- **Compare like with like.** The ledger total and the comparator's cost per
-  1,000 invocations share arithmetic but have different scopes, and each names its
-  meter set.
-
-### Verifying a candidate
-
-Pre-register each experiment before its deploy: a hypothesis and a policy file in
-`bench/policies/`. `statsctl help verify` documents the policy fields, the
-guardrails, and the verdict precedence, and `docs/deployments.md` explains why
-the operation-scoped comparison decides acceptance. The result is the saved
-`verify --json` output and a commit body with the code SHA, deployment and
-version ids, exact windows, counts, coverage state, absolute and relative
-deltas, denominators, exclusions, cost basis, guardrails, and the keep, revert,
-or pending decision. A change that did not move its metric is reverted or
-re-diagnosed, not kept.
-
-- **Scheduling.** The deploy-verify-keep or roll-back loop stays run by hand.
-  Automation is only worth deciding after a candidate is measured on a
-  representative workload, and that evidence does not exist yet. If the loop is
-  ever scheduled, it uses a committed verification policy, restores the
-  previously validated version on exit 7, and stops at an explicit spend
-  ceiling.
-
-- **Cost.** `verify` separates application cost (`stats`), observation cost (the
-  `stats-observe` project: tail CPU, its Durable Object requests, duration, rows,
-  and storage), and experiment overhead, which is the requests `statsctl` itself
-  made, counted in the verify state. `stats-observe` never tails itself.
-- **Polling.** `verify --wait` sleeps until the comparison window's ready time,
-  then polls at most every 15 minutes with `If-None-Match`. A poll makes at most 7
-  requests and a full verify at most 60.
-- **Deploying.** `make stats-deploy` deploys the Node release; the Cloudflare
-  path that redeployed `stats-observe` first is retired. Confirm a deployment id
-  from `cf workers deployments list --worker NAME` or `statsctl deployments --project stats`,
-  never from a log line alone, and inspect the active deployment before you retry
-  or roll back a command that failed after the upload.
-- **Windows.** A production verdict needs about 2.5 hours free of other
-  deployments: an hour of stable baseline, an hour after, 5 to 10 minutes of
-  warm-up, and 45 minutes of settlement. A verdict whose window another
-  deployment overlaps is `confounded`. Reads of history (about tens an hour)
-  fall under the 100-operation minimum at 1 hour, so verify those over 6 hours.
-- **Instrumentation budget.** Operation summaries add no more than 1.0 observe
-  row written per `stats` invocation over a baseline of 3.0, and keep the `stats`
-  Worker's gzip bundle within 5 KiB of the previous release.
-
-### Reducing cost
-
-Stats is the instrument: a change ships only when the project page can show
-whether it helped.
-
-1. Open the project page for the range since the last deploy. Take the top row of
-   the Estimated cost widget, then the top D1 statement or CPU route under it.
-2. State the hypothesis in one line and name the metric that would move.
-3. Reproduce with a failing test or a measured count (rows written, CPU per
-   call), fix the cause, and run the narrowest checks.
-4. Deploy, wait an hour of new data, and read the same metric over the hour after
-   the deploy only. Earlier data predates the change and is not a baseline.
-5. Put the before and after figures in the commit body.
-
-Estimated cost is list price before included allowances. It ranks components and
-is not the bill. Durable Object CPU is not a billed dimension (requests,
-duration, and rows are), so work on it buys latency and headroom, not money. Stop
-working a lane when its top item is under 10% of the project's list cost, or when
-the last two fixes each moved their metric by less than one sample of noise. Do
-not reduce retention, resolution, collection cadence, sample persistence, or
-access-control coverage as an optimization.
 
 ## Local resource awareness
 
@@ -388,28 +208,8 @@ that state only loses local warning history, not host telemetry.
 
 ## Observability
 
-`cloudflare.config.ts` enables Workers Logs and Workers traces, each at 10%
-head sampling. Traces carry the platform's automatic spans, including one per
-Durable Object SQLite statement with its query and row counts; the Worker adds
-no custom spans. The Worker
-writes a fixed JSON line for ingest rejections other than duplicates, alarm
-failures, and the 500 catch-all, with `event`, `hostId` when known, and `code`.
-The free plan includes 200,000 log events per day with three-day retention.
-From 2026-12-01, logs and traces from every Worker on the account share one
-ingestion allowance (0.5 GB per day on Free, where ingestion stops at the limit
-until 00:00 UTC), and traces keep seven days.
-Set a spend alarm before raising either `headSamplingRate` or the fleet size, and
-lower the rate or move to Workers Paid when the allowance is close.
-
-Capture a CPU profile of the `Installation` object with
-`cf workers versions profile latest-deployed --worker-id stats --profile-type cpu
---namespace-id <namespace> --actor-id <object>`, listing both IDs with
-`cf durable-objects namespaces list` and
-`cf durable-objects namespaces objects list --id <namespace>`. The capture
-fails with "no loaded isolate" when the object is idle, and the agents'
-30-second ingests alone leave the profile empty, so drive requests at the
-object before and throughout the capture. Read the output with
-`go tool pprof -top`.
+The receiver writes fixed JSON lines to stdout for startup, listening, checkpoint
+failures and unexpected errors. `GET /api/v1/runtime` holds the live counters.
 
 ### Watch from outside Threadripper
 
@@ -437,66 +237,14 @@ a lost host or tunnel, but not Stats failing alone, an incident or silent produc
 records, or a stopped observer. GitHub may start scheduled runs late or skip them, and disables the schedule after
 60 days without a commit.
 
-## Project collection
-
-The cron (`*/5 * * * *`) and the `ANALYTICS_SQL` and `PROJECTS` bindings are
-declared in `cloudflare.config.ts`. The binding reads the whole account's
-analytics, which is a wider permission than the host ingest path needs; only the
-fixed queries in `cloudflare/src/projects/queries.ts` ever run. Change the
-project list by editing `PROJECTS` there and redeploying.
-
-Check a deployment from your machine:
-
-- `node cloudflare/scripts/check-parity.mjs` compares every settled stored Worker bucket of the last 24 hours with `cf sql query` and fails above 5% total error; it needs a tailnet device and a `cf` session for the account query.
-- `node cloudflare/scripts/check-analytics-sql.mjs` runs the five queries
-  read-only against the live account through `cf sql query` and fails on a
-  non-200 response or a row the parser rejects.
-- After the first cron run, `GET /api/v1/projects` shows `collector.lastSuccessAtMs`
-  and `stale: false`. If there is no run, apply schedules with
-  `cf workers triggers deploy`.
-
-Budgets, measured on the test object with fixture-shaped data (the live account
-has not run the collector yet):
-
-| Measure | Result | Target |
-| --- | --- | --- |
-| Binding queries per project per run | 5 at most (Worker, routes, Durable Objects, R2 operations, R2 storage) | at most 6 |
-| Rows written per run, steady state | 49 average, 74 at most | 60 |
-| Rows written, first run or recovery after an outage | 258 to 414, once | no target |
-| Rows written, identical second run | 0 | 0 |
-| Projected daily writes at the average | about 14,000 | under 15,000 |
-| Rows read per query, live | Worker 4.0 M, R2 operations 2.5 M, R2 storage 1.6 M | recorded |
-
-The two expiry indexes double the cost of each new bucket; dropping them would
-cut a first run to about 130 rows but would make retention scan whole tables.
-The free-plan allowance is 100,000 rows written a day, shared with host ingest.
-Live runs took 0.5 to 2.1 s of wall time.
-
-## Cloudflare adapter deployment reference
-
-The default deployment targets install Node. The retained Cloudflare
-build uses `cloudflare/cloudflare.config.ts` and the generated Build Output.
-`make worker-check` validates that output without uploading it.
-
-A provider deployment needs its Analytics SQL and service bindings plus a private
-gateway that supplies the secret and asserted tailnet identity required by
-`cloudflare/src/cloudflare/gateway.ts`. The former Access JWT setup is not the
-current authorization contract. Keep data recovery and host protocol compatibility
-separate from provider activation; see [architecture](architecture.md#worker).
-
 ## Run on Node
 
-The Node server serves the same API, ingest route, and dashboard as the
-Worker for supported routes. It includes service markers and application
-events/issues, but no Cloudflare project collector, tail consumer or deployment
-poll. Observation stores and their cleanup schedules belong to individual
-services; see [Node architecture](architecture.md#node-server). It needs the
-pinned Node, installed dependencies and the built dashboard, and runs from the
-repository:
+The server needs the pinned Node, installed dependencies and the built dashboard,
+and runs from the repository. See [architecture](architecture.md#node-server).
 
 ```sh
 pnpm install --frozen-lockfile
-make worker-bundle
+pnpm --dir cloudflare build
 mkdir -p "$HOME/.local/share/stats-node"
 cd cloudflare && \
   STATS_DATA_DIR="$HOME/.local/share/stats-node" \
@@ -520,21 +268,13 @@ stops accepting connections, drains requests, stops sampling, cancels and joins 
 All file-backed Node databases use WAL with exclusive locking, `synchronous=FULL`, a 1-second busy timeout, and a truncating checkpoint every 60 seconds. Checkpoint results appear in the runtime snapshot.
 
 Back up the whole `STATS_DATA_DIR` while the server is stopped. Include
-`stats.sqlite`, the `stats.sqlite.observe` directory, and the `stats.sqlite.metrics` directory. The observation directory contains one database per observation service. Preserve the original observation tables
+`stats.sqlite` and the `stats.sqlite.observe` directory. The observation directory contains one database per observation service. Preserve the original observation tables
 in `stats.sqlite` when inspecting ambiguous legacy data. Migration copies only
 rows whose service ownership is known, preserves issue resolution, and records
 completion in each destination transaction. Restart resumes an interrupted copy.
 
-Deployment starts an isolated candidate and checks health before stopping the
-current container. It retains the previous container until the replacement
-passes health, and restores it if
-the replacement fails. Preflight uses an empty database and cannot prove a
-production data migration. Take the stopped backup before an upgrade.
-
-On Node, `statsctl backup objects` lists only the `installation` object; `statsctl backup export --out DIR` exports it.
-Observation stores (`stats.sqlite.observe/`) and the metrics store
-(`stats.sqlite.metrics/`) are not part of the logical backup, and their object
-routes answer 404. A complete Node backup is a copy of the whole data
+`statsctl backup objects` lists only the `installation` object; `statsctl backup export --out DIR` exports it.
+Observation stores (`stats.sqlite.observe/`) are not part of the logical backup. A complete backup is a copy of the whole data
 directory taken with `stats-node.main` stopped.
 
 In the default `tailscale` mode, every path other than `/health` and ingest needs a
@@ -560,7 +300,7 @@ user's device, a page on another site could otherwise drive writes. Every
 `cross-site`. Clients that send neither header, such as `curl` and
 `statsctl`, are unaffected. `POST /api/v1/admin/hosts` also requires
 `Content-Type: application/json` and answers `415 unsupported_media_type`
-otherwise. The Worker applies the same rule behind the gateway.
+otherwise.
 
 ### Production in the Threadripper guest
 
@@ -671,93 +411,6 @@ A target that predates frame digests (commit 722d6e1, first deployed in `stats-n
 
 If the drop fails, `iac rollback` never ran, so the script starts `stats-node.main` again at once. If `iac rollback` exits non-zero after the receiver was stopped, the script prints `checking iac status (up to ~5 min)` and reads `iac status` again, which waits on the readiness probe, so do not interrupt it. It starts the receiver (a no-op when it is running) unless iac reports an interrupted run, then exits with iac's status. With an interrupted run or an unreadable status it prints the recovery instead (`iac settle stats:production`, then rerun or start the receiver with `sh deploy/native/guest-ssh.sh 'rc-service stats-node.main start'`). The [rollback caveats](roadmap.md#stuff-production-qualification-2026-12-20) about the retention cap still apply.
 
-#### Draining observation stores offline
-
-`main.mjs drain` opens every observation store under `STATS_DATA_DIR`, runs
-cleanup until no store reports more work, and exits with one
-`observe_drained` line per run. It holds the stores' exclusive locks, so it
-refuses to run while the server is up (`STATS_DATA_DIR ... is in use`). It
-commits every 50 passes with `synchronous = NORMAL` and checkpoints after each
-commit. An interrupted drain keeps what it committed and the next run continues.
-The server keeps `synchronous = FULL`.
-
-Use it when a release would otherwise start with a large cleanup backlog on the
-event loop, such as SIG-1A's first eviction of `stuff`: 2.1 million events, a
-backlog that took 8,342 passes. Run it in the deploy window with the new release's bundle:
-
-```sh
-du -sk /var/lib/stats-node/main; df -k /var/lib/stats-node   # preflight: free must exceed twice the data directory
-rc-service stats-node.main stop
-cp -a /var/lib/stats-node/main /var/lib/stats-node/pre-drain   # fresh backup, about 15 s for 3.8 GB
-doas -u stats-node env STATS_DATA_DIR=/var/lib/stats-node/main node /var/tmp/stats-drain/main.mjs drain
-```
-
-The free space covers the backup, which is as large as the data directory,
-plus the drain's WAL (300 MB at its peak on the production copy) and SQLite's
-temporary files during the first open's migration. The drain does not shrink
-the file: it ends about 3.2 GB, 98% free pages that later writes reuse.
-
-**Interrupted drain.** Killing the drain (SIGKILL at a commit on the production
-copy) leaves a store that passes `pragma quick_check`; a rerun continues from the
-last commit. If the window closes before the drain finishes, either rerun it or
-start the new release on the partly drained store, whose bounded cleanup finishes
-the rest at the cost of the event-loop stalls the drain exists to avoid.
-
-**Restore instead.** To abandon the deploy, replace the data directory with the
-backup and start the previous release:
-
-```sh
-rc-service stats-node.main stop
-mv /var/lib/stats-node/main /var/lib/stats-node/failed-drain
-cp -a /var/lib/stats-node/pre-drain /var/lib/stats-node/main
-rc-service stats-node.main start
-```
-
-If `make stats-deploy` already activated the new release, run
-`iac rollback stats:production --yes` after the copy instead of starting the service.
-
-The backup is the pre-migration store, which only the previous release opens.
-On the production copy (2026-12-20), the previous release opened a backup restored this way in 4 s, with health checks ok, read routes answering, unchanged schemas and `pragma quick_check` passing on every store.
-A restore loses whatever was ingested after the stop: nothing, if the service
-stayed stopped.
-
-Then deploy as usual with `make stats-deploy`, which starts the service. Ingest
-is down from the stop until the new release listens. Producers queue at most
-256 events and drop the oldest past that, reporting the drop in their delivery
-counters. At `stuff`'s average of about 3.6 events a second, each minute of
-downtime loses about 220 of its events once its queue is full.
-
-`make stats-deploy-check` is the read-only form: `iac status stats:production` prints the
-live release, its health, the rollback target and recent activations. A restart takes about
-one second to readiness (ten cycles measured 0.66–1.03 s). The Cloudflare
-compatibility lane is `make worker-check`.
-
-The cutover started a fresh installation: the OpenOrange installation answered
-503 on its admin and host routes, so no logical export was possible. Host IDs,
-names and token verifiers and service registrations were rebuilt from each
-producer's own configuration with
-[`restore-registrations.mjs`](../deploy/node/restore-registrations.mjs). Its
-input holds only SHA-256 verifiers (`tokenSha256`, `deployTokenSha256`,
-`ingestTokenSha256`) computed on each producer, so no plaintext token is
-copied to the guest. It does
-not restore collection profiles or service lifecycles; set those again afterwards. It
-writes `RESET.json` with the restored names and any service left without a
-usable token (`agentctl-node`, `oo-platform`, `oo-tunnel`, the ingest token
-of `stats` and the deploy token of `tansu`). Telemetry before 2026-11-26
-04:57 UTC is not in this installation.
-
-The rebuild missed `m1-max`, whose agent was not among the configurations
-read; it was registered at 09:30 UTC from its own `hostId` and token
-verifier, so the agent kept its credential. At 09:35 UTC each token named in
-`RESET.json` was rotated with `statsctl service token rotate --service NAME --credential-file FILE` into
-`~/.config/stats/services/NAME.json` on sentry. Each new ingest token was
-confirmed with a non-JSON batch (415 rather than 401) and each deploy token
-with an empty marker (400 rather than 401), so nothing was written. No
-producer reads the `agentctl-node`, `oo-tunnel` or `stats` tokens.
-Lisa's old platform producer retired with OpenOrange. The November 29
-retirement checks confirmed agentctl events reached the scoped Stats receiver. Tansu reads its deploy token through
-`STATS_DEPLOY_TOKEN_FILE`; point it at `~/.config/stats/services/tansu.json`.
-
 ### The Node origin
 
 The Vite SSR build bundles its runtime dependencies. The packaging regression
@@ -767,7 +420,7 @@ stages only that bundle and its assets, then denies workspace reads.
 `deploy/deployed-smoke.sh` reports its no-credentials check as a failure against
 the tailnet origin; the rejection paths are covered by `make node-e2e`.
 
-Provision a host through the tailnet origin as on the Worker, with
+Provision a host with
 `POST /api/v1/admin/hosts` and `{"name": "<label>"}`; the token is shown once. Set or
 change a profile with `PATCH /api/v1/admin/hosts/<id>` and
 `{"collection": {"profile": "economical"}}`, and change the agent's config to match. Register a virtual machine under the machine it runs on with
@@ -796,13 +449,8 @@ the newer release runs again, which refuses it.
 `make node-e2e` runs `deploy/deployed-smoke.sh` and the real agent against a
 local instance.
 
-`statsctl` picks its target from the origin. A host ending in `.ts.net`, or a
-bare name with no dot, is a Node origin: statsctl sends no credential, because
-`tailscale serve` adds the identity. Service administration, inspection, checks,
-markers and deployments work there, as do `observe application`, `check hosts`
-and `verify --service`. Project/Cloudflare-only commands exit 2 with
-`unsupported_on_target` before a request. Command help lists the supported
-targets.
+`statsctl` sends no credential to either origin: the gateway and `tailscale serve`
+both add the identity.
 
 Verify the expected online roster with an authenticated read from the
 service that accepts production ingest.
@@ -821,26 +469,6 @@ host. A `statsctl` older than the profiles always uses its own age; give it
 `--max-age 8m` for such a host. Repeat across two
 reporting intervals during recovery and verify history for the affected
 range separately.
-
-### What the compute hosts did
-
-These commands answer questions about a service of finite work, here `boxes`. Each answer states its window, units,
-warnings, what each value is (`payload.values`) and what cannot be known (`payload.cannotKnow`).
-Counts are of received events: undelivered work is not included, and on a Boxes host
-`boxes receipts ls` shows what is pending, rejected or expired.
-
-| Question | Command after `statsctl` | What it cannot say |
-| --- | --- | --- |
-| Which hosts are available? | `hosts --json` | Whether a host accepts more work |
-| Which are permanent, economical or ephemeral? | `hosts --json` (`profile`; `default` means none was registered) | |
-| How many workloads ran on each host? | `observe application --service boxes --by host --backend any` | Work that was not delivered; the host ID is a claim |
-| Which succeeded, failed, timed out, were cancelled or lost? | the same with `--by outcome` | Boxes has no `timed_out`: a timeout inside a job is `failed` |
-| How long did they take? | the same with `--by operation` or `--by backend` | The duration of lost work |
-| Where are the bottlenecks? | `hosts --window 24h` (`use.constraints` by `constraintRule`) | Whether the network was one, or what a workload used |
-| Which backend is more efficient? | the same with `--by backend`, then `hosts --window 24h` | Work per CPU-second: no job is accounted for on its own |
-| How does the release compare with the previous one? | the same with `--by release` | Whether both ran the same work |
-| Which instances are missing telemetry? | `hosts --json`, then `--by host` (`hostsWithoutEvents`) | Machines that were never registered |
-| What useful work do I get? | `--by host`, then `hosts --window 24h` | Whether the work was useful |
 
 ## Services and deploy markers
 
@@ -865,22 +493,10 @@ curl -sS https://stats.17166969.xyz/api/v1/admin/services \
   > .work/credentials/web-deploy.json
 ```
 
-On Node, `tailscale serve` adds the identity, so the request carries no
-credential:
-
-```sh
-umask 077
-mkdir -p .work/credentials
-curl -sS http://threadripper.tailcf741.ts.net:18790/api/v1/admin/services \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"stats-node","hostIds":["h_..."],"healthUrl":"https://stats-node.example.com/health"}' \
-  > .work/credentials/stats-node-deploy.json
-```
-
 Record a deploy after it succeeds. The token file is the creation response
 saved above. `statsctl` checks its mode is 0600 and its `name` equals `--service`,
 sends the token only in the `Authorization` header, and sends no other
-credential on either target. `--host` defaults to the service's `hostIds` from
+credential. `--host` defaults to the service's `hostIds` from
 the file, and `--marker-id` defaults to `v-<version>`, so repeating a deploy is
 idempotent:
 
@@ -910,7 +526,7 @@ mark with the token; the readback stays on `/api/v1` and needs identity.
 ### Comparing a service's deployments
 
 Once a service has two markers more than the window apart and its hosts have
-reported across both, the dashboard's Services page and `statsctl verify` compare
+reported across both, the dashboard's Services page and `verify` compare
 them. The Services page is `#/services`. It lists each service once, worst first; use on each
 host is under the service's Resources. A service page is `#/service/NAME`, with
 the deployments timeline and the before and after table. A source the service
@@ -950,81 +566,3 @@ host metric is still judged and carries a reason naming the better measure.
 The Node server probes each service's `healthUrl` every 60 seconds. Configure a
 reachable endpoint for every service. A container without access to an
 endpoint records the probe as down.
-
-## Verified environments
-
-Historical validation, superseded as production status by the 2026-11-14
-[OpenOrange cutover](openorange.md#cutover-record-2026-11-14).
-
-Recorded 2026-10-31:
-
-- **Cloud:** live ingest, exact-replay dedupe, latest and 1 h history, the
-  dashboard with CSP and frame protections, rotation, and revocation at
-  `https://stats.17166969.xyz`, on the account's free plan.
-- **x86_64 hosts:** Ubuntu 24.04.4 LTS under systemd and Alpine edge under
-  OpenRC uploaded live samples; the sequence continued across restarts, a
-  stopped host became offline after 45 s, and Alpine reported PSI as
-  unavailable.
-- **aarch64, container-scoped:** the static binary ran `--version`, `--once`,
-  `--bench`, and a full agent run against a local HTTPS ingest in
-  `debian:13-slim` (under `contrib/supervise.sh`) and `alpine:edge` (under
-  OpenRC, started with `rc-service -D` because container networking cannot
-  satisfy `need net`) on OrbStack. This does not cover kernel behavior,
-  systemd boot, reboot persistence, or block telemetry.
-- **Performance and BPF:** see [`bench/README.md`](../bench/README.md) and
-  [README](../README.md) (agent config, opt-in `block-latency` feature).
-
-Not yet verified:
-
-- Project collection on the live account, checked on 2026-11-01 after an
-  Access login. The Worker (version `8390a8f6`) was deployed; the cron reached
-  the Durable Object about eight minutes later and then every five minutes, and
-  every recorded run was `ok`. Runs took 0.5 to 2.1 s and read about 8 M rows
-  each. The binding accepts `logs.workersLogs` despite its docs, and all four
-  probes reported up from the edge (`site` was down in one of the first five
-  runs, 200 on every check afterwards).
-- Parity with `cf sql query` did not meet the 5% gate at first. Across 14
-  five-minute buckets, 11 matched and three differed: 16:05 UTC stored 12,064
-  against 13,424 (-10%), 17:05 stored 8,864 against 7,344 (+21%), and 17:15
-  stored 4,032 against 4,016. A temporary route that returned the raw binding
-  rows for the collector's exact query (since removed) matched the CLI row for
-  row at 17:48, and the store was shown to overwrite a higher value with a lower
-  one. The 17:05 and 17:15 buckets then converged to the CLI values on the 17:50
-  run, so the binding's view of a bucket can trail the CLI's by 10 minutes or
-  more, and a bucket keeps whatever the last run inside its 90 minute window
-  saw. The 16:05 bucket left that window still stale and stays 10% low. The
-  cause of the lag is unknown (a deploy at about 17:46 also fell between the
-  stale and the corrected runs, so a binding-side result cache is possible).
-  The open choices are a longer collection window, which reads more rows per
-  run, or accepting an error of about 10% on the largest buckets.
-- Parity re-run on 2026-11-06 at about 04:50 UTC, with the Worker `stuff`: 279
-  settled buckets compared, 275 exact. Four differed, all on 2026-11-05: 11:10 stored 44 against 8,
-  15:25 stored 12 against 16, 16:25 stored 284 against 296, and 16:40 stored 200
-  against 204. Total stored 14,624 against 14,608, an error of +0.1% against the
-  5% gate. The 11:10 bucket stores more than the CLI returns, which the lag
-  explanation above does not cover; it is a single bucket and unexplained.
-- Cron delivery seen from 2026-11-04 01:00 to 2026-11-06 05:00 UTC: 620
-  five-minute slots, 618 scheduled invocations reached the tail. Three slots had
-  no on-time run, all in one event on 2026-11-05: 09:35 and 09:40 never started
-  and 09:30 started at 10:31:36, 61 minutes late. That is 0.5% of slots; eight
-  more invocations (1.3%) ended in an exception.
-- Source retention seen on 2026-11-01: `logs.workersLogs` served from 04:58
-  UTC that day, `events.r2CombinedOperations` served the full 7 days queried,
-  and `states.r2CombinedStorage` could not be probed (state datasets allow only
-  `MAX`).
-- Ingestion lag seen on 2026-11-01: the newest Worker event was 6.7 minutes old
-  during steady traffic and 22 minutes old in a quiet period, so the 45 minute
-  settle time has margin; keep it until several days of samples exist.
-- aarch64 on a bare host: kernel, init, and reboot persistence.
-- Workers Paid limits, spend alarms, and overage behavior at fleet scale.
-- The Niceforge runner deep link on a live runner host.
-
-## Historical ingest cutover
-
-2026-11-04: deployed `stats` version
-`2f38a11c-a42e-4cb4-8101-2cfe16c4d865` and `stats-observe` version
-`eff00be4-1139-4790-9dc5-54487d41285e`, replacing `stats` version
-`3a4ea033-34f4-492c-99a7-7899874fd227`. Updated `threadripper` (x86_64,
-`deploy/hosts.json`), `sentry` (macOS arm64, local), and `m1-max` (macOS
-arm64, `make add-host`). All three reported fresh receipts, and 24-hour,
-7-day, and 30-day history still returned points from before the cutover.

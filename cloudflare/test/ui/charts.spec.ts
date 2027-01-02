@@ -126,53 +126,6 @@ function buildFleetBundle(hostId: string, range: string, cpuBase: number) {
   };
 }
 
-function buildProjectBundle(projectId: string) {
-  const stepMs = 300_000;
-  const points = 12;
-  const fromMs = NOW - points * stepMs;
-  const toMs = NOW;
-  return {
-    projectId,
-    histories: {
-      worker: {
-        projectId,
-        kind: "worker",
-        range: "1h",
-        fromMs,
-        toMs,
-        stepMs,
-        series: [
-          { metric: "worker.invocations", values: Array.from({ length: points }, (_, idx) => 100 + idx * 10) },
-          { metric: "worker.cpuMsSum", values: Array.from({ length: points }, () => 300) },
-          { metric: "worker.cpuMsMax", values: Array.from({ length: points }, () => 12) },
-          { metric: "worker.status.2xx", values: Array.from({ length: points }, (_, idx) => 100 + idx * 10) },
-          { metric: "worker.status.3xx", values: Array.from({ length: points }, () => 0) },
-          { metric: "worker.status.4xx", values: Array.from({ length: points }, () => 0) },
-          { metric: "worker.status.5xx", values: Array.from({ length: points }, () => 0) },
-          { metric: "worker.status.other", values: Array.from({ length: points }, () => 0) }
-        ]
-      },
-      routes: { projectId, kind: "routes", range: "1h", fromMs, toMs, stepMs, series: [] },
-      r2: { projectId, kind: "r2", range: "1h", fromMs, toMs, stepMs, series: [] },
-      collector: {
-        projectId,
-        kind: "collector",
-        range: "1h",
-        fromMs,
-        toMs,
-        stepMs,
-        runs: Array.from({ length: points }, (_, index) => ({
-          atMs: fromMs + index * stepMs,
-          ok: true,
-          detail: "ok",
-          rowsRead: 1000,
-          durationMs: 200
-        }))
-      }
-    }
-  };
-}
-
 async function installChartRoutes(page: Page) {
   await page.clock.install({ time: NOW });
   await page.route("**/api/v1/hosts", route => route.fulfill({
@@ -317,30 +270,6 @@ test("charts support resize, cross-chart cursor sync, tooltips, keyboard navigat
   await expect(page.getByRole("button", { name: /^Reset/u })).toHaveCount(0);
 });
 
-test("project charts shade unsettled provisional buckets and mark them in the tooltip", async ({ page }) => {
-  await installChartRoutes(page);
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } }));
-  await page.route("**/api/v1/projects", route => route.fulfill({
-    json: [
-      { id: "stats", name: "stats", worker: "stats", workerBilling: "requests-and-cpu", buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector: { lastRunAtMs: NOW - 60_000, lastSuccessAtMs: NOW - 60_000, lastError: null, stale: false } }
-    ]
-  }));
-  await page.route("**/api/v1/projects/stats/deployments", route => route.fulfill({
-    json: { projectId: "stats", worker: "stats", enabled: false, sync: null, deployments: [], versions: [] }
-  }));
-  await page.route("**/api/v1/projects/stats/history*", route => fulfillHistory(route, buildProjectBundle("stats")));
-  await page.route("**/api/observe/**", route => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } }));
-
-  await page.goto("/#/project/stats?open=signals");
-  await expect(page.locator("#requests .chart-plot .uplot")).toBeVisible();
-
-  const over = page.locator("#requests .chart-plot .u-over");
-  await over.scrollIntoViewIfNeeded();
-  const box = await over.boundingBox();
-  if (box === null) throw new Error("missing project chart bounding box");
-  await page.mouse.move(box.x + box.width - 6, box.y + box.height * 0.5);
-  await expect(page.locator("#requests .chart-tip")).toContainText("still arriving");
-});
 
 test("a host page draws each chart once on mount and redraws only when the plot size changes", async ({ page }) => {
   await page.addInitScript(() => {

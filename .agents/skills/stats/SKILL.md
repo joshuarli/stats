@@ -145,7 +145,6 @@ statsctl check hosts --hosts HOSTNAME --json   # judged by the host's registered
 statsctl service deployments --service NAME --json
 ```
 
-   The Cloudflare-project reads (`observe issues`, `traces`, `routes`, `rollouts`) exit 2 on a Node origin.
    Raw events are capped at 50,000 per service and occurrences at 20,000 per service, so for a busy service they
    cover only the last hours. An issue's `occurrences`, `firstAtMs` and `lastAtMs` cover every occurrence received
    since it began, and `retainedOccurrences` says how many are still stored; `countExact: false` (shown as `>=`) marks

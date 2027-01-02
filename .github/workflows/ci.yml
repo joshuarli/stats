@@ -37,29 +37,6 @@ jobs:
           tools: jaq rg kache
           lock: .github/tools.lock.json
 
-      - name: Check out legacy baseline
-        uses: actions/checkout@v7.0.1
-        with:
-          ref: e58e9885c90082a006713b14a9d8fe348ecd2dbe
-          path: .work/wt/baseline
-          persist-credentials: false
-
-      - name: Install legacy build tools
-        uses: pnpm/setup@v3.2.0
-        with:
-          version: 12.15.0
-          runtime: node@26.12.1
-          working-directory: .work/wt/baseline
-          dest: ${{ github.workspace }}/.work/tmp/legacy-pnpm
-          install: false
-
-      - name: Build legacy Workers
-        working-directory: .work/wt/baseline
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir cloudflare build
-          pnpm --dir cloudflare run build:observe
-
       - uses: pnpm/setup@v3.2.0
         with:
           version: 12.21.0
@@ -74,17 +51,12 @@ jobs:
       - name: Install Playwright chromium
         run: pnpm --filter @stats/telemetry exec playwright install --with-deps chromium
 
-      - name: Install the OpenOrange runtime
-        run: cd deploy/orange && pnpm install --frozen-lockfile
-
       - id: repomod-kache
         uses: laputa-systems/buildlib/kache-restore@v0.17.0
         with:
           target: native
 
       - name: Tests
-        env:
-          BASELINE_WORKTREE: ${{ github.workspace }}/.work/wt/baseline
         run: make test-ci
 
       - uses: laputa-systems/buildlib/kache-save@v0.17.0
@@ -118,7 +90,7 @@ jobs:
         run: pnpm --filter @stats/telemetry exec playwright install --with-deps chromium
 
       - name: Build dashboard
-        run: pnpm --filter @stats/telemetry build:all
+        run: pnpm --filter @stats/telemetry build
 
       - name: Dashboard tests
         run: pnpm --filter @stats/telemetry test:ui --ignore-snapshots

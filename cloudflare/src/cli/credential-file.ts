@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { authError } from "./exit.ts";
-import { resolveInvocationPath } from "./verify/files.ts";
+import { resolveInvocationPath } from "./paths.ts";
 
 const MAX_CREDENTIAL_FILE_BYTES = 4096;
 const TOKEN_FORMAT = /^[!-~]+$/u;

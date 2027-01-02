@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { installSqlCounter } from "../../bench/sql-count.ts";
+import { installSqlCounter } from "../support/sql-count.ts";
 import { fixtureBytes, ingestRequest, openHarness, withHost, type Harness } from "./support.ts";
 
 const counter = installSqlCounter();

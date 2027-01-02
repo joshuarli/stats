@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readFileSync, readdirSync, constants, type Dirent } from "node:fs";
 import { join } from "node:path";
 import { usageError } from "../exit.ts";
-import { resolveInvocationPath } from "./files.ts";
+import { resolveInvocationPath } from "../paths.ts";
 
 type Shape = string | readonly [Shape] | { readonly [key: string]: Shape };
 const id = "id", num = "number", count = "count", bool = "boolean", hash = "hash";

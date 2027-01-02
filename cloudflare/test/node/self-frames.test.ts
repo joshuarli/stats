@@ -22,7 +22,7 @@ await test("the receiver samples one rate across the operations of a request and
 
 await test("the default policy keeps exact counts in frames, a small share of successes, and the details of failures and operator requests", async () => {
   const directory = scratchDirectory("node-self-frames");
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123" });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), release: "release-123" });
   const application = installation.application!;
   const service = installation.observe.forService("stats");
   let open = true;

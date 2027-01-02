@@ -15,7 +15,7 @@ import { scratchDirectory } from "./support.ts";
 const T = Date.UTC(2026, 10, 10);
 const event = (service: string): ExternalEvent => ({ schemaVersion: 1, eventId: "same", atMs: T, operation: "save", outcome: "error", durationMs: 1, work: {}, release: "r1", service, error: { code: "db.timeout" } });
 
-await test("service stores isolate derived state and artifacts, preserve resolutions on migration, and expire while idle after restart", async t => {
+await test("service stores isolate derived state, preserve resolutions on migration, and expire while idle after restart", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const directory = scratchDirectory("observe-isolation");
   const path = join(directory, "stats.sqlite");
@@ -24,7 +24,7 @@ await test("service stores isolate derived state and artifacts, preserve resolut
   initializeStore(sql);
   let now = T;
   const clock = { now: () => now };
-  const old = createObserveService(sql, { now: clock.now, databaseBytes: () => 0 });
+  const old = createObserveService(sql, { now: clock.now });
   await old.ingestExternal("alpha", [event("alpha")]);
   const fingerprint = (await old.issues({})).items[0]!.fingerprint;
   await old.setIssueState(fingerprint, "resolved");
@@ -36,10 +36,6 @@ await test("service stores isolate derived state and artifacts, preserve resolut
     assert.equal(await beta.setIssueState(fingerprint, "resolved"), false);
     await beta.ingestExternal("beta", [event("beta")]);
     assert.notEqual((await beta.issues({})).items[0]!.fingerprint, fingerprint);
-    const artifact = { version: "v1", file: "index.js", map: JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }) };
-    assert.deepEqual(await alpha.artifact(artifact), { result: "accepted" });
-    assert.deepEqual(await beta.artifact({ ...artifact, map: artifact.map.replace('"names":[]', '"names":["other"]') }), { result: "accepted" });
-    assert.deepEqual(await alpha.artifact(artifact), { result: "duplicate" });
     assert.equal((await alpha.external("alpha", {})).events.length, 1);
     assert.equal((await beta.external("beta", {})).events.length, 1);
     assert.throws(() => registry.forService("../alpha"), RangeError);
@@ -96,7 +92,7 @@ await test("an interrupted legacy import rolls back and resumes without duplicat
   const legacy = new DatabaseSync(path);
   const sql = nodeSqlScopes(legacy).open();
   initializeStore(sql);
-  const old = createObserveService(sql, { now: () => T, databaseBytes: () => 0 });
+  const old = createObserveService(sql, { now: () => T });
   await old.ingestExternal("alpha", [event("alpha")]);
   mkdirSync(`${path}.observe`);
   const targetPath = join(`${path}.observe`, "alpha.sqlite");

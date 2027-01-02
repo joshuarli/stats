@@ -46,7 +46,7 @@ async function serve(peer: string | null = null, socket = false, auth?: { readon
   writeFileSync(join(assets, "assets", "app-123.js"), "export {};");
   writeFileSync(join(assets, "..", `${assets.split("/").at(-1)}-secret`), "secret");
   symlinkSync(join(assets, "..", `${assets.split("/").at(-1)}-secret`), join(assets, "escape.txt"));
-  const listener = statsRequestListener({ installation: request => harness.core.fetch(request), assets: await openAssets(assets), transport: socket ? "unix" : "tcp", auth, release: "test-release" });
+  const listener = statsRequestListener({ installation: request => harness.core.fetch(request), metrics: async () => Response.json({}), assets: await openAssets(assets), transport: socket ? "unix" : "tcp", auth, release: "test-release" });
   const socketPath = join(scratchDirectory("sock"), "s.sock");
   const server = createServer((incoming: IncomingMessage, outgoing: ServerResponse) => {
     if (peer !== null) Object.defineProperty(incoming.socket, "remoteAddress", { value: peer, configurable: true });
@@ -295,14 +295,9 @@ await test("ingest ignores Tailscale identity: an allowed login without a bearer
   }
 });
 
-await test("observe answers unavailable on Node after auth, and a history frame is actually compressed when the response names an encoding", async () => {
+await test("a history frame is actually compressed when the response names an encoding", async () => {
   const served = await serve();
   try {
-    assert.equal((await served.fetch("/api/observe/stats/issues")).status, 401);
-    const observe = await served.fetch("/api/observe/stats/issues", { headers: login(ALLOWED) });
-    assert.equal(observe.status, 503);
-    assert.equal(errorCode(observe), "unavailable");
-
     const created = await served.harness.core.createHost("compressed");
     assert.ok(created.ok);
     const frame = withHost(fixtureBytes("frames/minimal.stb2"), created.value.hostId);
@@ -393,23 +388,12 @@ await test("a deploy marker needs only its service token, from any peer and with
   }
 });
 
-await test("capabilities require trusted identity and disclose only runtime support", async () => {
-  const served = await serve();
-  const forged = await serve("203.0.113.7");
-  try {
-    assert.equal((await served.fetch("/api/v1/capabilities")).status, 401);
-    assert.equal((await forged.fetch("/api/v1/capabilities", { headers: login(ALLOWED) })).status, 401);
-    const reply = await served.fetch("/api/v1/capabilities", { headers: login(ALLOWED) });
-    assert.equal(reply.status, 200);
-    assert.deepEqual(JSON.parse(reply.text), { projectSource: "services", analyticsCollection: false, cloudflareDeployments: false, tailEvents: false, applicationEvents: true, infraMetrics: false });
-  } finally { await served.close(); await forged.close(); }
-});
-
 void test("a failed response names its request and error without the query string", async () => {
   const assets = scratchDirectory("node-failed-assets");
   writeFileSync(join(assets, "index.html"), INDEX);
   const listener = statsRequestListener({
     installation: async () => new Response(new ReadableStream({ pull(controller) { controller.error(new Error("store went away")); } }), { headers: { "Content-Type": "application/json" } }),
+    metrics: async () => Response.json({}),
     assets: await openAssets(assets),
     transport: "tcp",
     release: "test-release"

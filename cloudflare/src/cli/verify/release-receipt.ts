@@ -4,7 +4,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { usageError } from "../exit.ts";
 import type { ReleaseEvidence } from "./release-evidence.ts";
-import { resolveInvocationPath } from "./files.ts";
+import { resolveInvocationPath } from "../paths.ts";
 import type { decideRelease } from "./release-decide.ts";
 
 const expected = new Set(["policy.json", "baseline.manifest.json", "candidate.manifest.json", "workload.json", "ledger.json", "observations.json", "recovery.json", "decision.json"]);

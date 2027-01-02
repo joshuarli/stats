@@ -7,7 +7,7 @@ proc native_pair(body: Str, machine: Bool, span = "1h", expected = 0, response_c
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
   let options = ["native", "series", "--family", "rss_bytes", "--window", span, "--origin", origin, @if machine { ["--json"] } else { [] }]
-  let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], env: {STATSCTL_TARGET: "node"}), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options], env: {STATSCTL_TARGET: "node"})]
+  let commands = [process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), process.command_argv("node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options])]
   let results: List[NativeResult] = collect {
     for command in commands {
       let before = time.now()
@@ -88,27 +88,13 @@ test native_series_catalog_matches_node {
   assert native_series.parse_family("unknown") == null
 }
 
-test native_series_orange_target_fails_without_a_request {
-  let listener = net.listen("127.0.0.1", 0)?
-  let origin = f"http://127.0.0.1:{listener.port}"
-  let options = ["native", "series", "--family", "rss_bytes", "--origin", origin, "--json"]
-  for target in ["", "orange", "invalid"] {
-    let actual = run.capture --text STATSCTL_TARGET=$target xsh statsctl.xsh -- @options
-    let reference = run.capture --text STATSCTL_TARGET=$target node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @options
-    assert actual.status.exit_code()? == 2 and reference.status.exit_code()? == 2
-    assert actual.stderr == reference.stderr
-    assert json.encode(json.decode(actual.stdout)?.require(Map[Any])?.set("generatedAtMs", 0))? == json.encode(json.decode(reference.stdout)?.require(Map[Any])?.set("generatedAtMs", 0))?
-    assert listener.accept(timeout: 20ms) is Err(.Timeout)
-  }
-}
-
 test native_series_usage_and_help_match_node {
   for options in [["native", "series", "--help"], ["native", "series", "--origin", "http://127.0.0.1:1", "--json"], ["native", "series", "--family", "unknown", "--origin", "http://127.0.0.1:1", "--json"], ["native", "series", "--family", "rss_bytes", "--window", "2h", "--origin", "http://127.0.0.1:1", "--json"]] {
-    let actual = run.capture --text STATSCTL_TARGET=node xsh statsctl.xsh -- @options
-    let reference = run.capture --text STATSCTL_TARGET=node node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @options
+    let actual = run.capture --text xsh statsctl.xsh -- @options
+    let reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @options
     assert actual.status.exit_code()? == reference.status.exit_code()?
     if "--help" in options {
-      let expected = reference.stdout.split("\nglobal options:\n")[0].replace("targets: Node origin; exits 2 with unsupported_on_target on another target", with: "targets: authenticated loopback proxy (STATSCTL_TARGET=node)")
+      let expected = reference.stdout.split("\nglobal options:\n")[0]
       assert actual.stdout.split("\nglobal options:\n")[0] == expected
     } else {
       assert actual.stderr == reference.stderr

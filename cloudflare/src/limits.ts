@@ -8,8 +8,6 @@ export const RAW_HISTORY_SPAN_MS = 12 * HOUR_MS;
 export const MINUTE_RETENTION_MS = 7 * DAY_MS;
 export const HOUR_RETENTION_MS = 30 * DAY_MS;
 
-export const PROJECT_SETTLE_MS = 45 * MINUTE_MS;
-
 /** A host that uploaded within this window counts as online; a sample older than it no longer describes the host. */
 export const ONLINE_WINDOW_MS = 45_000;
 

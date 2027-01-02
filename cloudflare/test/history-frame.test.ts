@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { SCHEMAS, type HostKind } from "../src/binary/history";
-import { encodeHostBundle, encodeHostHistory, encodeProjectBundle, encodeProjectHistory, hostHistoryColumns, roundValue, type HostHistory } from "../src/history-frame";
-import type { ProjectHistory } from "../src/projects/history";
+import { encodeHostBundle, encodeHostHistory, hostHistoryColumns, roundValue, type HostHistory } from "../src/history-frame";
 import { compact, encodeHistory, readHistory } from "./support/history";
 
 const captured = import.meta.glob("./ui/captures/**/*.json", { eager: true, import: "default" });
 
 function histories(): { name: string; value: Record<string, unknown> }[] {
-  return Object.entries(captured).flatMap(([name, value]) => (typeof value === "object" && value !== null && "kind" in value && ("hostId" in value || "projectId" in value) ? [{ name, value: value as Record<string, unknown> }] : []));
+  return Object.entries(captured).flatMap(([name, value]) => (typeof value === "object" && value !== null && "kind" in value && "hostId" in value ? [{ name, value: value as Record<string, unknown> }] : []));
 }
 
 function hostColumns(value: Record<string, unknown>) {
@@ -19,7 +18,7 @@ describe("history frames", () => {
     const found = histories();
     expect(found.length).toBeGreaterThan(20);
     for (const { name, value } of found) {
-      const frame = "hostId" in value ? encodeHostHistory(hostColumns(value)) : encodeProjectHistory(value as unknown as ProjectHistory);
+      const frame = encodeHostHistory(hostColumns(value));
       expect(readHistory(frame), name).toEqual(value);
       expect(readHistory(frame), name).toEqual(readHistory(encodeHistory(value)));
     }
@@ -32,13 +31,6 @@ describe("history frames", () => {
     const frame = encodeHostBundle(hostId, ["summary", "disks", "nets", "filesystems", "block"].map(kind => hostColumns(byKind[kind]!)));
     expect(readHistory(frame)).toEqual({ hostId, histories: byKind });
     expect(readHistory(frame)).toEqual(readHistory(encodeHistory({ hostId, histories: byKind })));
-  });
-
-  it("reproduce a captured project bundle, collector text included", () => {
-    const project = Object.fromEntries(histories().filter(({ name, value }) => name.includes("/stuff/") && "projectId" in value).map(({ value }) => [value.kind as string, value]));
-    expect(Object.keys(project)).toContain("collector");
-    const frame = encodeProjectBundle("stuff", Object.values(project) as unknown as ProjectHistory[]);
-    expect(readHistory(frame)).toEqual({ projectId: "stuff", histories: project });
   });
 
   it("carry every schema field, leaving cells a point lacks absent rather than zero", () => {
@@ -69,10 +61,5 @@ describe("history frames", () => {
     expect(roundValue(99.9996)).toBe(100);
     expect(roundValue(1_793_513_270_426)).toBe(1_793_513_270_426);
     expect(roundValue(0.0004)).toBe(0);
-  });
-
-  it("keep a project series that is entirely missing as a column of gaps", () => {
-    const history: ProjectHistory = { projectId: "stuff", range: "1h", kind: "worker", fromMs: 0, toMs: 600_000, stepMs: 300_000, series: [{ metric: "worker.invocations", values: [1, null, 0] }, { metric: "worker.cpuMsSum", values: [null, null, null] }] };
-    expect(readHistory(encodeProjectHistory(history))).toEqual(history);
   });
 });

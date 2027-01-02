@@ -23,7 +23,7 @@ await test("a database written by release 4ec18abadc83 reads byte for byte the s
   try {
     db.exec(readFileSync(join(FIXTURE, "installation.sql"), "utf8"));
     assert.equal(db.prepare("SELECT version FROM schema_version").get()!["version"], 13);
-    const core = new InstallationCore({ sql: nodeSqlScopes(db), clock, scheduler, operations: { invocation: () => {}, operation: () => {} }, probesServices: true }, { projects: () => "[]", deploymentsEnabled: () => false });
+    const core = new InstallationCore({ sql: nodeSqlScopes(db), clock, scheduler, operations: { invocation: () => {}, operation: () => {} }, probesServices: true });
     core.initialize();
     assert.equal(db.prepare("SELECT version FROM schema_version").get()!["version"], 16);
 

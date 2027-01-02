@@ -8,7 +8,6 @@ import type { SqlDatabase, SqlValue } from "../../src/core/sql.ts";
 import { initializeStore } from "../../src/observe/core/store.ts";
 import { nodeSqlScopes } from "../../src/node/sql.ts";
 import { handleMaintenance } from "../../src/core/export/http.ts";
-import { APPLICATION_SNAPSHOT_POLICY } from "../../src/observe/application/schema.ts";
 
 function installation(): SqlDatabase {
   const sql = nodeSqlScopes(new DatabaseSync(":memory:")).open();
@@ -118,21 +117,6 @@ await test("import rejects non-empty targets, different schemas, gaps, and corru
   }
   assert.throws(() => finishImport(target), (error: unknown) => error instanceof SnapshotError && error.code === "integrity");
   assert.equal(maintenanceState(target), "importing");
-});
-
-await test("an observation store exports and imports through the same contract", () => {
-  const source = nodeSqlScopes(new DatabaseSync(":memory:")).open();
-  initializeStore(source);
-  initializeMaintenance(source);
-  for (let index = 0; index < 120; index += 1) source.run("INSERT INTO observe_version_labels (version, label, message, updated_at) VALUES (?, ?, ?, ?)", `v${index}`, `label ${index}`, null, 1_700_000_000_000 + index);
-  setFence(source, true);
-  const manifest = exportManifest(source, "observe:stats", 1, null, APPLICATION_SNAPSHOT_POLICY);
-  const target = nodeSqlScopes(new DatabaseSync(":memory:")).open();
-  initializeStore(target);
-  initializeMaintenance(target);
-  copy(source, target, manifest, 50, Infinity, APPLICATION_SNAPSHOT_POLICY);
-  finishImport(target, APPLICATION_SNAPSHOT_POLICY);
-  assert.deepEqual(target.rows("SELECT * FROM observe_version_labels ORDER BY version"), source.rows("SELECT * FROM observe_version_labels ORDER BY version"));
 });
 
 await test("derived state leaves logical snapshots unchanged and rebuilds on resumable import", async () => {

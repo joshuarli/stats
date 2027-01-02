@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { CLEANUP_BATCH, CLEANUP_INTERVAL_MS, EXTERNAL_EVENT_CAP, RETENTION_MS } from "../../src/observe/core/limits.ts";
-import { cleanup, health, ingestExternal, initializeStore, nextCleanupAt, readExternalEvents } from "../../src/observe/core/store.ts";
+import { cleanup, ingestExternal, initializeStore, nextCleanupAt, readExternalEvents } from "../../src/observe/core/store.ts";
 import { createObserveService } from "../../src/observe/core/service.ts";
 import { readApplicationTelemetry, summarizeExternalOperations } from "../../src/observe/application/telemetry.ts";
-import { encodeBatch } from "../../src/observe/ingest/codec.ts";
+import { encodeBatch } from "../support/observe-ingest.ts";
 import { receiveEvents } from "../../src/observe/ingest/failures.ts";
 import type { ExternalEvent } from "../../src/observe/ingest/model.ts";
 import { handleApi } from "../../src/observe/http/api.ts";
@@ -27,10 +27,6 @@ await test("external expiry uses either timestamp including the cutoff", () => {
   insert(db, "retained", cutoff + 1, cutoff + 1);
   assert.deepEqual(cleanup(db, now), { deleted: 3, evicted: 0, more: false });
   assert.deepEqual(db.rows<{ event_id: string }>("SELECT event_id FROM observe_external_events").map(row => row.event_id), ["retained"]);
-  const report = health(db, now);
-  assert.equal(report.evicted, 0);
-  assert.equal(report.writes.cleanupRows, 3);
-  assert.equal(report.writes.accepted, 0);
 });
 
 await test("external cleanup is bounded and immediately schedules a backlog", () => {
@@ -40,10 +36,9 @@ await test("external cleanup is bounded and immediately schedules a backlog", ()
   assert.deepEqual(first, { deleted: CLEANUP_BATCH + 1, evicted: 0, more: true });
   assert.equal(nextCleanupAt(db, now, first), now);
   assert.equal(db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM observe_external_events")[0]!.n, 1);
-  assert.equal(health(db, now).writes.cleanupRows, CLEANUP_BATCH + 1);
   const second = cleanup(db, now);
   assert.deepEqual(second, { deleted: 1, evicted: 0, more: false });
-  assert.equal(nextCleanupAt(db, now, second), now + CLEANUP_INTERVAL_MS, "the minute rollup still has to expire");  assert.equal(health(db, now).writes.cleanupRows, CLEANUP_BATCH + 2);
+  assert.equal(nextCleanupAt(db, now, second), now + CLEANUP_INTERVAL_MS, "the minute rollup still has to expire");
   const last = cleanup(db, now + CLEANUP_INTERVAL_MS);
   assert.deepEqual(db.rows("SELECT * FROM observe_application_rollups"), []);
   assert.equal(nextCleanupAt(db, now + CLEANUP_INTERVAL_MS, last), null);
@@ -88,7 +83,6 @@ await test("the row cap evicts failures beyond half the cap, then successes, and
   assert.deepEqual(drain(db, T0), { evicted: 3_000, passes: 12 });
   assert.deepEqual([remaining(db, "success").length, remaining(db, "success")[0], remaining(db, "failure")[0], remaining(db, "later").length], [2_500, 0, 4_100, 3_000]);
   assert.deepEqual(summarizeExternalOperations(db, "stats", T0, window).operations.map(row => [row.operation, row.events]), [["failure", 48_600], ["later", 3_000], ["success", 2_500]]);
-  assert.deepEqual(health(db, T0).reasons.map(({ counter, reason, count }) => [counter, reason, count]), [["evicted", "external_events", 4_100]]);
 });
 
 await test("a failure surge beyond the cap keeps the newest failures and successes and leaves the floor old", () => {
@@ -128,7 +122,7 @@ await test("a replay at or below the removal floor is refused whole and counted 
   assert.ok(ingestExternal(db, "stats", await receiveEvents("stats", [first, second, retained]), START).ok);
   db.run("DELETE FROM observe_external_events WHERE event_id IN ('first', 'second')");
   const counted = () => summarizeExternalOperations(db, "stats", T0).operations[0]!.events;
-  const service = createObserveService(db, { now: () => T0, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => T0 });
   const post = (events: readonly ExternalEvent[]) => handleApi(new Request("https://observe.test/ingest/observe/v1/batches", { method: "POST", headers: { "content-type": "application/json" }, body: encodeBatch({ events }) }), "/ingest/observe/v1/batches", service, "stats", T0);
   for (const batch of [[first], [second], [event("unknown", START + 1)], [event("newer", START + 2), first]]) {
     const response = await post(batch);

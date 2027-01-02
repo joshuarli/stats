@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it as test } from "node:test";
 import { EXIT } from "../../src/cli/exit.ts";
 import { useColour } from "../../src/cli/text.ts";
-import { authorized, deploymentHistory, fakeOrigin, observeHealth, projectEntry, runCli, sendJson, TOKEN, type FakeOrigin, type Handler } from "./support.ts";
+import { authorized, fakeOrigin, runCli, sendJson, TOKEN, type FakeOrigin, type Handler } from "./support.ts";
+
+const service = (name: string) => ({ name, hostIds: [], healthUrl: null, unit: `${name}.service`, createdAtMs: 1_700_000_000_000 });
 
 async function withOrigin(handler: Handler, body: (origin: FakeOrigin) => Promise<void>): Promise<void> {
   const origin = await fakeOrigin(handler);
@@ -30,9 +32,8 @@ await describe("contract", { concurrency: true }, () => {
 
   void test("unknown options, missing selectors, and conflicting selectors exit 2", async () => {
     const cases: string[][] = [
-      ["projects", "--bogus"], ["projects", "extra"], ["health"], ["health", "--project", "Bad Id"], ["nosuch"], ["observe"], ["--json"],
-      ["cost", "--project", "stats", "--all"], ["cost", "--from", "1"], ["cost", "--window", "1h", "--month-to-date"], ["snapshot", "--project", "stats"],
-      ["compare", "--project", "stats"], ["check", "hosts"], ["projects", "--origin", "http://example.com"], ["projects", "--origin", "not a url"]
+      ["services", "--bogus"], ["services", "extra"], ["nosuch"], ["observe"], ["--json"], ["service", "inspect"], ["service", "inspect", "--service", "Bad Name"],
+      ["verify", "--service", "web"], ["check", "hosts"], ["services", "--origin", "http://example.com"], ["services", "--origin", "not a url"]
     ];
     await Promise.all(cases.map(async args => {
       const run = await runCli(args, {});
@@ -42,44 +43,44 @@ await describe("contract", { concurrency: true }, () => {
   });
 
   void test("a usage error in --json mode is one failure document", async () => {
-  const run = await runCli(["cost", "--project", "stats", "--all", "--json"]);
+  const run = await runCli(["services", "--bogus", "--json"]);
   assert.equal(run.code, EXIT.usage);
   const parsed = document(run.stdout);
   assert.equal(parsed["schema"], "statsctl/1");
-  assert.equal(parsed["command"], "cost");
+  assert.equal(parsed["command"], "services");
   assert.equal((parsed["error"] as { code: string }).code, "usage");
   assert.ok(!("payload" in parsed));
-  assert.match((parsed["error"] as { message: string }).message, /--project and --all/);
+  assert.match((parsed["error"] as { message: string }).message, /bogus/);
 });
 
-  void test("projects returns a sorted payload inside one statsctl/1 document", async () => {
+  void test("services returns its payload inside one statsctl/1 document", async () => {
   await withOrigin((request, response) => {
     if (!authorized(request)) return sendJson(response, {}, 401);
-    sendJson(response, [projectEntry("stats"), projectEntry("alpha", { collector: { lastRunAtMs: null, lastSuccessAtMs: null, lastError: "boom", stale: true } })]);
+    sendJson(response, { services: [service("alpha"), service("stats")] });
   }, async origin => {
-    const run = await jsonRun(origin, ["projects"]);
+    const run = await jsonRun(origin, ["services"]);
     assert.equal(run.code, EXIT.ok, run.stderr);
     const parsed = document(run.stdout);
     assert.equal(parsed["schema"], "statsctl/1");
-    assert.equal(parsed["command"], "projects");
+    assert.equal(parsed["command"], "services");
     assert.equal(parsed["origin"], origin.origin);
     assert.equal(typeof parsed["generatedAtMs"], "number");
     assert.deepEqual(parsed["windows"], []);
     assert.deepEqual(parsed["warnings"], []);
-    const projects = (parsed["payload"] as { projects: { id: string }[] }).projects;
-    assert.deepEqual(projects.map(project => project.id), ["alpha", "stats"]);
-    assert.equal(origin.seen[0]?.url, "/api/v1/projects");
+    const names = (parsed["payload"] as { services: { name: string }[] }).services.map(item => item.name);
+    assert.deepEqual(names, ["alpha", "stats"]);
+    assert.equal(origin.seen[0]?.url, "/api/v1/services");
     assert.ok(!run.stdout.includes(TOKEN) && !run.stderr.includes(TOKEN));
   });
 });
 
 void test("text mode prints a table, no escape codes, and nothing on stdout from diagnostics", async () => {
-  await withOrigin((_, response) => { sendJson(response, [projectEntry("stats")]); }, async origin => {
+  await withOrigin((_, response) => { sendJson(response, { services: [service("stats")] }); }, async origin => {
     for (const extra of [{}, { NO_COLOR: "1" }, { NO_COLOR: "" }]) {
-      const run = await runCli(["projects", "--origin", origin.origin], extra);
+      const run = await runCli(["services", "--origin", origin.origin], extra);
       assert.equal(run.code, EXIT.ok);
-      assert.match(run.stdout, /^project\s+worker\s+collector/u);
-      assert.match(run.stdout, /stats\s+stats-worker\s+fresh/u);
+      assert.match(run.stdout, /^service\s+hosts\s+unit/u);
+      assert.match(run.stdout, /stats\s+0\s+stats\.service/u);
       assert.ok(!run.stdout.includes("\u001b"));
     }
   });
@@ -103,7 +104,7 @@ void test("an HTML login page, 401, 403, and a redirect are authentication failu
   ];
   for (const [code, handler] of replies) {
     await withOrigin(handler, async origin => {
-      const run = await jsonRun(origin, ["projects"]);
+      const run = await jsonRun(origin, ["services"]);
       assert.equal(run.code, EXIT.auth, run.stdout);
       assert.equal(errorOf(run.stdout).code, code);
       assert.equal(origin.seen.length, 1, "auth failures are not retried");
@@ -113,8 +114,8 @@ void test("an HTML login page, 401, 403, and a redirect are authentication failu
 
 void test("a redirect to another origin never carries the credential", async () => {
   await withOrigin((_, response) => { sendJson(response, []); }, async other => {
-    await withOrigin((_, response) => { response.writeHead(307, { location: `${other.origin}/api/v1/projects` }).end(); }, async origin => {
-      const run = await jsonRun(origin, ["projects"]);
+    await withOrigin((_, response) => { response.writeHead(307, { location: `${other.origin}/api/v1/services` }).end(); }, async origin => {
+      const run = await jsonRun(origin, ["services"]);
       assert.equal(run.code, EXIT.auth);
       assert.equal(other.seen.length, 0);
       assert.equal(other.connections(), 0);
@@ -126,24 +127,24 @@ void test("a redirect to another origin never carries the credential", async () 
 void test("malformed JSON, a wrong shape, and an oversized body are contract failures with exit 4", async () => {
   const replies: [string, Handler][] = [
     ["malformed_json", (_, response) => { response.writeHead(200, { "content-type": "application/json" }); response.end("{not json"); }],
-    ["contract", (_, response) => { sendJson(response, [{ id: "stats" }]); }],
-    ["contract", (_, response) => { sendJson(response, { projects: [] }); }],
+    ["contract", (_, response) => { sendJson(response, { services: [{ name: "stats" }] }); }],
+    ["contract", (_, response) => { sendJson(response, []); }],
     ["body_too_large", (_, response) => { response.writeHead(200, { "content-type": "application/json" }); response.end(`[${" ".repeat(1024 * 1024 + 10)}]`); }],
     ["not_found", (_, response) => { response.writeHead(404).end(); }]
   ];
   for (const [code, handler] of replies) {
     await withOrigin(handler, async origin => {
-      const run = await jsonRun(origin, ["projects"]);
+      const run = await jsonRun(origin, ["services"]);
       assert.equal(run.code, EXIT.transport, run.stdout);
       assert.equal(errorOf(run.stdout).code, code);
-      assert.equal(document(run.stdout)["command"], "projects");
+      assert.equal(document(run.stdout)["command"], "services");
     });
   }
 });
 
 void test("failure output is exactly one document on stdout and a diagnostic on stderr", async () => {
   await withOrigin((_, response) => { response.writeHead(401).end(); }, async origin => {
-    const run = await jsonRun(origin, ["health", "--project", "stats"]);
+    const run = await jsonRun(origin, ["services"]);
     assert.equal(run.code, EXIT.auth);
     assert.equal(run.stdout.trimEnd().split("\n").filter(line => line.startsWith('{')).length, 1);
     assert.equal(document(run.stdout)["schema"], "statsctl/1");
@@ -156,14 +157,14 @@ void test("only GET network-class failures are retried, at most twice", async ()
   await withOrigin((_, response) => {
     calls += 1;
     if (calls <= 2) return void response.writeHead(503).end();
-    sendJson(response, [projectEntry("stats")]);
+    sendJson(response, { services: [service("stats")] });
   }, async origin => {
-    const run = await jsonRun(origin, ["projects"]);
+    const run = await jsonRun(origin, ["services"]);
     assert.equal(run.code, EXIT.ok, run.stdout);
     assert.equal(origin.seen.length, 3);
   });
   await withOrigin((_, response) => { response.writeHead(502).end(); }, async origin => {
-    const run = await jsonRun(origin, ["projects"]);
+    const run = await jsonRun(origin, ["services"]);
     assert.equal(run.code, EXIT.transport);
     assert.equal(errorOf(run.stdout).code, "http_502");
     assert.equal(origin.seen.length, 3);
@@ -172,124 +173,10 @@ void test("only GET network-class failures are retried, at most twice", async ()
 
 void test("a 401 from the origin exits 3 and statsctl sends no credential or credential command", async () => {
   await withOrigin((_, response) => { response.writeHead(401).end(); }, async origin => {
-    const run = await jsonRun(origin, ["projects"], { STATSCTL_AUTH_COMMAND: "exit 1", STATSCTL_AUTH_HEADER: "x-access" });
+    const run = await jsonRun(origin, ["services"], { STATSCTL_AUTH_COMMAND: "exit 1", STATSCTL_AUTH_HEADER: "x-access" });
     assert.equal(run.code, EXIT.auth, run.stdout);
     assert.equal(origin.seen[0]?.headers["x-access"], undefined);
     assert.equal(origin.seen[0]?.headers["cf-access-token"], undefined);
-  });
-});
-
-function healthOrigin(overrides: { deployments?: Handler; health?: Handler; projects?: unknown; capabilities?: unknown } = {}): Handler {
-  const now = Date.now();
-  return (request, response, seen) => {
-    if (!authorized(request)) return void response.writeHead(401).end();
-    const url = request.url ?? "";
-    if (url === "/api/v1/capabilities") return sendJson(response, overrides.capabilities ?? { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true });
-    if (url === "/api/v1/projects") return sendJson(response, overrides.projects ?? [projectEntry("stats"), projectEntry("other")]);
-    if (url.endsWith("/deployments")) {
-      if (overrides.deployments !== undefined) return overrides.deployments(request, response, seen);
-      return sendJson(response, deploymentHistory(url.split("/")[4] ?? ""));
-    }
-    if (url === "/api/observe/stats/health") {
-      if (overrides.health !== undefined) return overrides.health(request, response, seen);
-      return sendJson(response, observeHealth(now - 60_000));
-    }
-    response.writeHead(404).end();
-  };
-}
-
-void test("health reports collector, deployment sync, and observe independently as healthy", async () => {
-  await withOrigin(healthOrigin(), async origin => {
-    const run = await jsonRun(origin, ["health", "--project", "stats"]);
-    assert.equal(run.code, EXIT.ok, run.stdout + run.stderr);
-    const parsed = document(run.stdout);
-    assert.equal(parsed["project"], "stats");
-    const payload = parsed["payload"] as Record<string, { state: string; reasons: unknown[] }>;
-    assert.equal(payload["collector"]?.state, "healthy");
-    assert.equal(payload["deployments"]?.state, "healthy");
-    assert.equal(payload["observe"]?.state, "healthy");
-    assert.deepEqual(payload["readiness"], { policy: null, signals: [] });
-    assert.deepEqual(origin.seen.map(seen => seen.url).sort(), ["/api/observe/stats/health", "/api/v1/capabilities", "/api/v1/projects", "/api/v1/projects/stats/deployments"]);
-  });
-});
-
-void test("a 200 alone is not healthy, and one failing section does not hide the others", async () => {
-  const stale = { collector: { lastRunAtMs: 1, lastSuccessAtMs: null, lastError: "quota", stale: true } };
-  await withOrigin(healthOrigin({
-    projects: [projectEntry("stats", stale)],
-    deployments: (_, response) => { response.writeHead(503).end(); },
-    health: (_, response) => { sendJson(response, observeHealth(Date.now() - 3 * 3_600_000)); }
-  }), async origin => {
-    const run = await jsonRun(origin, ["health", "--project", "stats"]);
-    assert.equal(run.code, EXIT.ok, run.stdout + run.stderr);
-    const parsed = document(run.stdout);
-    const payload = parsed["payload"] as Record<string, { state: string; reasons: { code: string }[] }>;
-    assert.equal(payload["collector"]?.state, "unhealthy");
-    assert.deepEqual(payload["collector"]?.reasons.map(reason => reason.code), ["collector_never_succeeded", "collector_stale", "collector_error"]);
-    assert.equal(payload["deployments"]?.state, "unavailable");
-    assert.deepEqual(payload["deployments"]?.reasons.map(reason => reason.code), ["http_503"]);
-    assert.equal(payload["observe"]?.state, "unhealthy");
-    assert.deepEqual(payload["observe"]?.reasons.map(reason => reason.code), ["events_stale"]);
-    assert.deepEqual((parsed["warnings"] as { code: string }[]).map(warning => warning.code), ["http_503"]);
-  });
-});
-
-void test("deployment sync problems and truncation are reasons, not a pass", async () => {
-  await withOrigin(healthOrigin({
-    deployments: (_, response) => { sendJson(response, deploymentHistory("stats", { sync: { lastAttemptAtMs: 5, lastSuccessAtMs: 4, error: "api", truncated: true } })); }
-  }), async origin => {
-    const run = await jsonRun(origin, ["health", "--project", "stats"]);
-    const payload = document(run.stdout)["payload"] as Record<string, { state: string; reasons: { code: string }[] }>;
-    assert.equal(payload["deployments"]?.state, "unhealthy");
-    assert.deepEqual(payload["deployments"]?.reasons.map(reason => reason.code), ["sync_error", "history_truncated"]);
-  });
-});
-
-void test("only stats is observed; other projects report unavailable:not_observed without an observe request", async () => {
-  await withOrigin(healthOrigin(), async origin => {
-    const run = await jsonRun(origin, ["health", "--project", "other"]);
-    assert.equal(run.code, EXIT.ok, run.stdout);
-    const payload = document(run.stdout)["payload"] as Record<string, { state: string; reasons: { code: string }[] }>;
-    assert.equal(payload["observe"]?.state, "unavailable");
-    assert.deepEqual(payload["observe"]?.reasons.map(reason => reason.code), ["not_observed"]);
-    assert.ok(origin.seen.every(seen => !seen.url.startsWith("/api/observe")));
-    const text = await runCli(["health", "--project", "other", "--origin", origin.origin], {});
-    assert.match(text.stdout, /observe: unavailable\n  not_observed:/u);
-  });
-});
-
-void test("health on an unknown project is a usage error and a total outage reports the first failure", async () => {
-  await withOrigin(healthOrigin(), async origin => {
-    const run = await jsonRun(origin, ["health", "--project", "ghost"]);
-    assert.equal(run.code, EXIT.usage);
-    assert.match(errorOf(run.stdout).message, /known: other, stats/u);
-  });
-  await withOrigin((_, response) => { response.writeHead(500).end(); }, async origin => {
-    const run = await jsonRun(origin, ["health", "--project", "stats"]);
-    assert.equal(run.code, EXIT.transport);
-    assert.equal(errorOf(run.stdout).code, "http_500");
-  });
-});
-
-  void test("an observe payload that fails the strict decoder is a contract reason", async () => {
-    await withOrigin(healthOrigin({ health: (_, response) => { sendJson(response, { newestAtMs: "now" }); } }), async origin => {
-      const run = await jsonRun(origin, ["health", "--project", "stats"]);
-      assert.equal(run.code, EXIT.ok);
-      const payload = document(run.stdout)["payload"] as Record<string, { state: string; reasons: { code: string }[] }>;
-      assert.equal(payload["observe"]?.state, "unavailable");
-      assert.deepEqual(payload["observe"]?.reasons.map(reason => reason.code), ["contract"]);
-    });
-  });
-
-void test("health reports unsupported collectors without querying deployments", async () => {
-  await withOrigin(healthOrigin({ capabilities: { projectSource: "services", analyticsCollection: false, cloudflareDeployments: false, tailEvents: false, applicationEvents: true } }), async origin => {
-    const run = await jsonRun(origin, ["health", "--project", "stats"]);
-    assert.equal(run.code, EXIT.ok, run.stdout + run.stderr);
-    const payload = document(run.stdout)["payload"] as Record<string, { state: string; reasons: { code: string }[] }>;
-    assert.equal(payload["collector"]?.state, "unavailable");
-    assert.equal(payload["collector"]?.reasons[0]?.code, "provider_unavailable");
-    assert.equal(payload["deployments"]?.state, "unavailable");
-    assert.ok(origin.seen.every(seen => !seen.url.endsWith("/deployments")));
   });
 });
 

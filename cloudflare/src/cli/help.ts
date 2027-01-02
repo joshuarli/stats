@@ -18,16 +18,9 @@ const AUTH_LINES = [
   "credentials:",
   `  Origin is --origin, else STATS_URL, else ${DEFAULT_ORIGIN}.`,
   "  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway",
-  "  (or tailscale serve on a Node origin) asserts the caller's tailnet identity. Redirects",
+  "  (or tailscale serve) asserts the caller's tailnet identity. Redirects",
   "  are never followed.",
-  "",
-  "targets:",
-  `  ${DEFAULT_ORIGIN} is the Node target (production). Loopback origins are the orange target.`,
-  "  An origin whose host ends in .ts.net, or is a bare name with no dot, is a Node origin.",
-  "  Any other origin needs STATSCTL_TARGET=orange or STATSCTL_TARGET=node.",
-  "  Commands whose help says they support a Node origin work there. Every other command",
-  "  exits 2 with unsupported_on_target before any request.",
-  "  `deploy mark` sends only its service deploy token, on both targets."
+  "  `deploy mark` sends only its service deploy token."
 ];
 
 function optionLine(name: string, spec: OptionSpec): readonly [string, string] {
@@ -83,7 +76,6 @@ export function commandHelp(command: Command): string {
     ...command.description,
     "",
     `access: ${command.access === "mutation" ? "MUTATION, it changes remote state" : "read-only"}`,
-    `targets: ${command.targets.map(target => target === "orange" ? "orange origin" : "Node origin").join(" and ")}; exits 2 with unsupported_on_target on another target`,
     "",
     ...optionBlock("options:", command.options),
     ...(rules.length === 0 ? [] : ["option rules (violations exit 2):", ...rules, ""]),

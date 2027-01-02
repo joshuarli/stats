@@ -49,7 +49,7 @@ const db = new DatabaseSync(path);
 try {
   const scope = nodeSqlScopes(db);
   const sql = scope.open();
-  const core = new InstallationCore({ sql: scope, clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+  const core = new InstallationCore({ sql: scope, clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false });
   const row = db.prepare('SELECT collection FROM hosts WHERE host_id = ?').get(host);
   if (!row) throw new Error('unknown host');
   core.historyBuilder(sql, host, Number(from), Number(to), {}, resolution, 1793510460000);

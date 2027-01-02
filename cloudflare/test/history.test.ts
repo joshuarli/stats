@@ -1,37 +1,29 @@
-import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
-import type { Installation } from "../src/cloudflare/installation";
+import { beforeEach, describe, expect, it } from "vitest";
 import { retentionDelayMs } from "../src/core/installation/schema";
 import { historyQuery } from "../src/aggregate";
 import { HISTORY_CONTENT_TYPE } from "../src/binary/history";
 import { DAY_MS, HOUR_MS } from "../src/limits";
-import { gatewayHeaders } from "./gateway-headers";
 import { readFrame as frame } from "./support/history";
-import { fixtureText, frame as encode, frameFor, post, source } from "./ingest-worker";
-import type { SourceBatch } from "../src/ingest/encode.ts";
+import { encodeFrame as encode, type SourceBatch } from "../src/ingest/encode.ts";
+import { fixtureText, frameFor, openReceiver, source, type Receiver } from "./support/receiver.ts";
 
 const now = 1_793_510_415_000;
 
-function stub() {
-  return env.INSTALLATION.get(env.INSTALLATION.idFromName("installation"));
-}
-
-async function createHost(): Promise<{ hostId: string; token: string }> {
-  const result = await runInDurableObject(stub(), async (instance: Installation) => instance.createHost("history"));
-  if (!result.ok) throw new Error(result.message);
-  return result.value;
-}
+let receiver: Receiver;
+beforeEach(() => { receiver = openReceiver(); });
+const createHost = () => receiver.createHost("history");
+const post: Receiver["post"] = (...request) => receiver.post(...request);
 
 async function ingest(token: string, name: string, hostId: string): Promise<Response> {
   return post(token, frameFor(name, hostId));
 }
 
 async function history(hostId: string, range: string, kind: string): Promise<Response> {
-  return SELF.fetch(`https://example.com/api/v1/hosts/${hostId}/history?range=${range}&kind=${kind}`, { headers: { ...gatewayHeaders() } });
+  return receiver.admin(`/hosts/${hostId}/history?range=${range}&kind=${kind}`);
 }
 
 async function historySearch(hostId: string, search: string, headers: Record<string, string> = {}): Promise<Response> {
-  return SELF.fetch(`https://example.com/api/v1/hosts/${hostId}/history?${search}`, { headers: { ...gatewayHeaders(), ...headers } });
+  return receiver.admin(`/hosts/${hostId}/history?${search}`, { headers });
 }
 
 describe("history query", () => {
@@ -243,19 +235,10 @@ describe("history", () => {
     const etag = first.headers.get("etag")!;
     expect(first.status).toBe(200);
 
-    const later = await runInDurableObject(stub(), async (instance: Installation) => {
-      const original = (instance as unknown as { env: Env }).env;
-      Object.defineProperty(instance, "env", { value: { ...original, TEST_NOW_MS: String(now + 3 * 3_600_000) }, configurable: true });
-      try {
-        const url = `https://installation/hosts/${host.hostId}/history?range=1h&kind=summary`;
-        const conditional = await instance.fetch(new Request(url, { headers: { "If-None-Match": etag } }));
-        return { status: conditional.status, etag: conditional.headers.get("etag") };
-      } finally {
-        Object.defineProperty(instance, "env", { value: original, configurable: true });
-      }
-    });
+    receiver.setNow(now + 3 * 3_600_000);
+    const later = await historySearch(host.hostId, "range=1h&kind=summary", { "If-None-Match": etag });
     expect(later.status).toBe(200);
-    expect(later.etag).not.toBe(etag);
+    expect(later.headers.get("etag")).not.toBe(etag);
   });
 
   it("sends history as a frame, compressed to what the client accepts, with every security header", async () => {
@@ -315,15 +298,15 @@ describe("history", () => {
 
   it("keeps the tier step when the first samples are far apart", async () => {
     const host = await createHost();
-    await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) => {
+    {
       const payload = (seq: string, atMs: number) => JSON.stringify({ seq, atMs: String(atMs), monoMs: String(atMs) });
       for (const [seq, atMs] of [["1", now - 600_000], ["2", now - 300_000], ["3", now - 285_000]] as const) {
-        state.storage.sql.exec("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES (?, '3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f', ?, ?, ?, 1, 0, '{}', ?)", host.hostId, seq, atMs, atMs, payload(seq, atMs));
+        receiver.exec("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES (?, '3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f', ?, ?, ?, 1, 0, '{}', ?)", host.hostId, seq, atMs, atMs, payload(seq, atMs));
       }
       for (const bucketMs of [now - 2 * 86_400_000, now - 2 * 86_400_000 + 600_000]) {
-        state.storage.sql.exec("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, 15_000, 1, ?)", host.hostId, bucketMs, JSON.stringify({ v: 1, bucketMs, samples: 1, coverageMs: 15_000, partial: true, gauges: {}, psi: {}, disks: {}, nets: {}, filesystems: {} }));
+        receiver.exec("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, 15_000, 1, ?)", host.hostId, bucketMs, JSON.stringify({ v: 1, bucketMs, samples: 1, coverageMs: 15_000, partial: true, gauges: {}, psi: {}, disks: {}, nets: {}, filesystems: {} }));
       }
-    });
+    }
     const raw = await frame(await history(host.hostId, "1h", "summary")) as { stepMs: number };
     expect(raw.stepMs).toBe(15_000);
     const rolled = await frame(await history(host.hostId, "7d", "summary")) as { stepMs: number };
@@ -331,15 +314,13 @@ describe("history", () => {
   });
 
   it("schedules another pass after a full retention batch", async () => {
-    const retention = env.INSTALLATION.get(env.INSTALLATION.idFromName("retention"));
-    await runInDurableObject(retention, async (_instance: Installation, state: DurableObjectState) => {
+    {
       for (let index = 0; index < 1001; index += 1) {
-        state.storage.sql.exec("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES ('h_0123456789abcdef0123456789abcdef', '3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f', ?, ?, ?, 1, 0, '{}', '{}')", `old-${index}`, now - 49 * 60 * 60 * 1000, now - 49 * 60 * 60 * 1000);
+        receiver.exec("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES ('h_0123456789abcdef0123456789abcdef', '3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f', ?, ?, ?, 1, 0, '{}', '{}')", `old-${index}`, now - 49 * 60 * 60 * 1000, now - 49 * 60 * 60 * 1000);
       }
-      await state.storage.setAlarm(Date.now() + 3_600_000);
-    });
-    expect(await runDurableObjectAlarm(retention)).toBe(true);
-    const remaining = await runInDurableObject(retention, async (_instance: Installation, state: DurableObjectState) => state.storage.sql.exec<{ count: number }>("SELECT count(*) AS count FROM samples WHERE seq LIKE 'old-%'").one().count);
+    }
+    await receiver.core.alarm();
+    const remaining = receiver.exec<{ count: number }>("SELECT count(*) AS count FROM samples WHERE seq LIKE 'old-%'")[0]!.count;
     expect(remaining).toBe(1);
   });
 
@@ -348,19 +329,6 @@ describe("history", () => {
     expect(retentionDelayMs({ raw: 0, minute: 1000, hour: 0 })).toBe(60_000);
     expect(retentionDelayMs({ raw: 0, minute: 0, hour: 1000 })).toBe(60_000);
     expect(retentionDelayMs({ raw: 999, minute: 999, hour: 0 })).toBe(600_000);
-  });
-
-  it("arms retention ten minutes after the platform's now, not the installation clock's", async () => {
-    const fresh = env.INSTALLATION.get(env.INSTALLATION.idFromName("retention-arming"));
-    const before = Date.now();
-    const alarm = await runInDurableObject(fresh, async (instance: Installation, state: DurableObjectState) => {
-      await instance.recordCollectorRun({ ok: false, atMs: now, detail: "query_failed", rowsRead: 0, durationMs: 1, upstreamQueries: 0 });
-      return state.storage.getAlarm();
-    });
-    const after = Date.now();
-    expect(alarm).not.toBeNull();
-    expect(alarm!).toBeGreaterThanOrEqual(before + 10 * 60 * 1000);
-    expect(alarm!).toBeLessThanOrEqual(after + 10 * 60 * 1000);
   });
 
   it("shows the hour a batch just landed in on the month view, repaired by a late sample", async () => {
@@ -378,21 +346,21 @@ describe("history", () => {
   it("writes the hour rollup of a host that stopped sending on the alarm", async () => {
     const host = await createHost();
     expect((await ingest(host.token, "linux-normal", host.hostId)).status).toBe(200);
-    await runDurableObjectAlarm(stub());
-    const counts = await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) => state.storage.sql.exec<{ pending: number; hours: number }>("SELECT (SELECT count(*) FROM rollup_pending_hours WHERE host_id = ?) AS pending, (SELECT count(*) FROM rollups WHERE host_id = ? AND resolution = '1h') AS hours", host.hostId, host.hostId).one());
+    await receiver.core.alarm();
+    const counts = receiver.exec<{ pending: number; hours: number }>("SELECT (SELECT count(*) FROM rollup_pending_hours WHERE host_id = ?) AS pending, (SELECT count(*) FROM rollups WHERE host_id = ? AND resolution = '1h') AS hours", host.hostId, host.hostId)[0]!;
     expect(counts).toEqual({ pending: 0, hours: 1 });
   });
 
   it("expires raw and rolled rows on the alarm", async () => {
     const host = await createHost();
     expect((await ingest(host.token, "linux-normal", host.hostId)).status).toBe(200);
-    await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) => {
-      state.storage.sql.exec("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES (?, ?, 'old', ?, ?, 1, 0, '{}', '{}')", host.hostId, "3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f", now - 49 * 60 * 60 * 1000, now - 49 * 60 * 60 * 1000);
-      state.storage.sql.exec("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, 0, 1, '{}')", host.hostId, now - 8 * 24 * 60 * 60 * 1000);
-      state.storage.sql.exec("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1h', ?, 0, 1, '{}')", host.hostId, now - 91 * 24 * 60 * 60 * 1000);
-    });
-    await runDurableObjectAlarm(stub());
-    const counts = await runInDurableObject(stub(), async (_instance: Installation, state: DurableObjectState) => state.storage.sql.exec<{ samples: number; minute: number; hour: number }>("SELECT (SELECT count(*) FROM samples WHERE host_id = ? AND seq = 'old') AS samples, (SELECT count(*) FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms < ?) AS minute, (SELECT count(*) FROM rollups WHERE host_id = ? AND resolution = '1h' AND bucket_ms < ?) AS hour", host.hostId, host.hostId, now - 7 * 24 * 60 * 60 * 1000, host.hostId, now - 90 * 24 * 60 * 60 * 1000).one());
+    {
+      receiver.exec("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES (?, ?, 'old', ?, ?, 1, 0, '{}', '{}')", host.hostId, "3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f", now - 49 * 60 * 60 * 1000, now - 49 * 60 * 60 * 1000);
+      receiver.exec("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1m', ?, 0, 1, '{}')", host.hostId, now - 8 * 24 * 60 * 60 * 1000);
+      receiver.exec("INSERT INTO rollups (host_id, resolution, bucket_ms, coverage_ms, partial, payload) VALUES (?, '1h', ?, 0, 1, '{}')", host.hostId, now - 91 * 24 * 60 * 60 * 1000);
+    }
+    await receiver.core.alarm();
+    const counts = receiver.exec<{ samples: number; minute: number; hour: number }>("SELECT (SELECT count(*) FROM samples WHERE host_id = ? AND seq = 'old') AS samples, (SELECT count(*) FROM rollups WHERE host_id = ? AND resolution = '1m' AND bucket_ms < ?) AS minute, (SELECT count(*) FROM rollups WHERE host_id = ? AND resolution = '1h' AND bucket_ms < ?) AS hour", host.hostId, host.hostId, now - 7 * 24 * 60 * 60 * 1000, host.hostId, now - 90 * 24 * 60 * 60 * 1000)[0]!;
     expect(counts).toEqual({ samples: 0, minute: 0, hour: 0 });
   });
 });
@@ -448,7 +416,7 @@ describe("history reads", () => {
 
 describe("system details", () => {
   async function system(hostId: string): Promise<Response> {
-    return SELF.fetch(`https://example.com/api/v1/hosts/${hostId}/system`, { headers: { ...gatewayHeaders() } });
+    return receiver.admin(`/hosts/${hostId}/system`);
   }
 
   it("keeps what the agent last reported, serves it behind Access, and drops it with the host", async () => {
@@ -464,8 +432,8 @@ describe("system details", () => {
     expect((await ingest(host.token, "minimal", host.hostId)).status).toBe(200);
     expect((await system(host.hostId)).status).toBe(200);
 
-    expect((await SELF.fetch(`https://example.com/api/v1/hosts/${host.hostId}/system`)).status).toBe(401);
-    expect(await runInDurableObject(stub(), async (instance: Installation) => instance.purgeHost(host.hostId))).toEqual({ ok: true, value: null });
+    expect((await receiver.fetch(`https://example.com/api/v1/hosts/${host.hostId}/system`)).status).toBe(401);
+    expect(await receiver.core.purgeHost(host.hostId)).toEqual({ ok: true, value: null });
     expect((await system(host.hostId)).status).toBe(404);
   });
 

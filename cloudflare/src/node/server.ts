@@ -1,5 +1,3 @@
-import { INFRA_SERVICE } from "../../../packages/infra-collector/src/contract.ts";
-import { constantTimeEqual, tokenHash } from "../auth.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -22,8 +20,7 @@ export interface NodeStatsOptions {
   readonly runtime?: NodeRuntime | undefined;
   readonly application?: NodeApplicationEvents | undefined;
   readonly auth?: NodeAuth | undefined;
-  readonly metricsVerifier?: string | undefined;
-  readonly metrics?: (request: Request) => Promise<Response>;
+  readonly metrics: (request: Request) => Promise<Response>;
   readonly installation: (request: Request) => Promise<Response>;
   readonly observe?: ObserveService;
   readonly assets: AssetReader;
@@ -103,7 +100,7 @@ function failed(incoming: IncomingMessage, outgoing: ServerResponse, error: unkn
 
 export function statsRequestListener(options: NodeStatsOptions): (incoming: IncomingMessage, outgoing: ServerResponse) => void {
   const shared = { installation: options.installation, assets: options.assets, observe: options.observe ?? UNAVAILABLE };
-  const health = createStatsHealth({ installation: options.installation, ...(options.metrics === undefined ? {} : { metrics: options.metrics }), metricsAvailable: /^[a-f0-9]{64}$/u.test(options.metricsVerifier ?? ""), release: options.release });
+  const health = createStatsHealth({ installation: options.installation, metrics: options.metrics, release: options.release });
   return (incoming, outgoing) => {
     options.runtime?.requestStarted();
     outgoing.once("close", () => options.runtime?.requestFinished());
@@ -113,13 +110,9 @@ export function statsRequestListener(options: NodeStatsOptions): (incoming: Inco
       health,
       ...(options.runtime === undefined ? {} : { runtime: () => options.runtime!.snapshot() }),
       ...(options.application === undefined ? {} : { recordBrowserJourney: (journey) => options.application!.recordBrowserJourney(journey) }),
-      metricsAvailable: /^[a-f0-9]{64}$/u.test(options.metricsVerifier ?? ""),
-      ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
-      capabilities: { projectSource: "services", analyticsCollection: false, cloudflareDeployments: false, tailEvents: false, applicationEvents: true, infraMetrics: /^[a-f0-9]{64}$/u.test(options.metricsVerifier ?? "") },
+      metrics: options.metrics,
       authorize: request => Promise.resolve(options.auth?.kind === "gateway" ? gatewayDecision(request.headers, options.auth.secret) : tailscaleDecision(peer, request.headers)),
-      observeExports: false,
       authorizeIngest: async (service, token) => {
-        if (service === INFRA_SERVICE) return options.metricsVerifier !== undefined && /^[a-f0-9]{64}$/u.test(options.metricsVerifier) && constantTimeEqual(await tokenHash(token), options.metricsVerifier);
         const response = await options.installation(new Request("https://installation/ingest/observe-auth", {
           method: "POST", headers: { "x-observe-service": service, authorization: `Bearer ${token}` }
         }));

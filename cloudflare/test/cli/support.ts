@@ -70,23 +70,6 @@ export function sendJson(response: ServerResponse, body: unknown, status = 200):
   response.end(JSON.stringify(body));
 }
 
-export const collector = { lastRunAtMs: 1_700_000_000_000, lastSuccessAtMs: 1_700_000_000_000, lastError: null, stale: false };
-
-export const projectEntry = (id: string, overrides: Record<string, unknown> = {}) => ({
-  id, name: id.toUpperCase(), worker: `${id}-worker`, workerBilling: "requests-and-cpu" as const, buckets: [], durableObjectNamespaces: [], d1Databases: [], probes: [], collector, ...overrides
-});
-
-export const deploymentHistory = (projectId: string, overrides: Record<string, unknown> = {}) => ({
-  projectId, worker: `${projectId}-worker`, enabled: true, deployments: [], versions: [],
-  sync: { lastAttemptAtMs: 1_700_000_000_000, lastSuccessAtMs: 1_700_000_000_000, error: null, truncated: false }, ...overrides
-});
-
-export const observeHealth = (newestAtMs: number, overrides: Record<string, unknown> = {}) => ({
-  newestAtMs, oldestAtMs: newestAtMs - 86_400_000, liveInvocations: 100, cleanupBacklog: 0, cleanupLagMs: 0, openIssues: 0,
-  duplicate: 0, conflict: 0, expired: 0, future: 0, rejected: 0, issueCapacity: 500, evicted: 0, reasons: [],
-  writes: { ingestBatches: 10, accepted: 100, ingestRows: 300, cleanupRows: 10 }, databaseBytes: 4096, ...overrides
-});
-
 export function authorized(request: IncomingMessage): boolean {
   return request.headers["authorization"] === undefined && request.headers["cf-access-token"] === undefined;
 }

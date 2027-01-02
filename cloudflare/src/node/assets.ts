@@ -3,7 +3,7 @@ import { extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acceptedCoding } from "../core/http.ts";
 
-export const BUILT_ASSETS = fileURLToPath(new URL("../../.cloudflare/output/v0/workers/default/assets", import.meta.url));
+export const BUILT_ASSETS = fileURLToPath(new URL("../../.build/assets", import.meta.url));
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",

@@ -19,7 +19,6 @@ async function openOverview(page: Page, options: { readonly events?: readonly Fi
   await page.clock.install({ time: now });
   await page.route("**/api/v1/hosts", route => route.fulfill({ json: { hosts: [] } }));
   await page.route("**/api/v1/services", route => route.fulfill({ json: { services: [{ name: "stats", hostIds: [], healthUrl: null, unit: null, createdAtMs: now }] } }));
-  await page.route("**/api/v1/capabilities", route => route.fulfill({ json: { projectSource: "services", analyticsCollection: false, cloudflareDeployments: false, tailEvents: false, applicationEvents: true } }));
   await page.route(/\/api\/observe\/stats\/issues/u, route => route.fulfill({ json: { items: [], next: null } }));
   await page.route(/\/api\/observe\/stats\/external(?:\/telemetry\/summary)?\?/u, route => {
     const url = new URL(route.request().url()), fromMs = Number(url.searchParams.get("from")), toMs = Number(url.searchParams.get("to"));

@@ -5,5 +5,5 @@ import { servedDocs } from "./scripts/served-docs.mjs";
 
 export default defineConfig({
   plugins: [solid(), servedDocs()],
-  build: { outDir: ".cloudflare/native-assets", emptyOutDir: true, rolldownOptions: dashboardRolldownOptions }
+  build: { outDir: ".build/assets", emptyOutDir: true, rolldownOptions: dashboardRolldownOptions }
 });

@@ -26,7 +26,7 @@ if (token !== `nft_${'a'.repeat(43)}` || !['yes', 'no'].includes(seed)) throw ne
 const db = new DatabaseSync(path);
 try {
   const now = 1793510460000;
-  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => now }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => now }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false });
   core.initialize();
   db.prepare('INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)').run('h_0123456789abcdef0123456789abcdef', 'synthetic', await tokenHash(token), now);
   if (seed === 'yes') {

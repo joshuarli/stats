@@ -46,7 +46,7 @@ void test("Stats health shares computations, caches for one second and degrades 
   let reads = 0;
   let release: (() => void) | undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const health = createStatsHealth({ now: () => now, release: "rev-1", metricsAvailable: true,
+  const health = createStatsHealth({ now: () => now, release: "rev-1",
     installation: async () => { reads++; await gate; return Response.json({ lastRoundAtMs: 999_999 }); },
     metrics: async () => Response.json({})
   });
@@ -100,7 +100,7 @@ void test("a service connection times out after two seconds", async () => {
 });
 
 void test("service probes persist latest status and aggregate every result in a bucket", async () => {
-  const harness = openHarness("[]", { probesServices: true });
+  const harness = openHarness({ probesServices: true });
   try {
     const host = await harness.core.createHost("host");
     assert.ok(host.ok);
@@ -127,7 +127,7 @@ void test("service probes persist latest status and aggregate every result in a 
 });
 
 void test("probe state changes are kept with their HTTP status and reason, bounded, and purged but for the newest", async () => {
-  const harness = openHarness("[]", { probesServices: true });
+  const harness = openHarness({ probesServices: true });
   try {
     const host = await harness.core.createHost("host");
     assert.ok(host.ok);
@@ -193,7 +193,7 @@ void test("probe state changes are kept with their HTTP status and reason, bound
 });
 
 void test("overlapping probe rounds skip the second tick", async () => {
-  const harness = openHarness("[]", { probesServices: true });
+  const harness = openHarness({ probesServices: true });
   try {
     const host = await harness.core.createHost("host");
     assert.ok(host.ok);
@@ -210,7 +210,7 @@ void test("overlapping probe rounds skip the second tick", async () => {
 });
 
 void test("Stats health bounds an unavailable dependency and reports down without its error", async () => {
-  const health = createStatsHealth({ metricsAvailable: true, installation: async () => Response.json({ lastRoundAtMs: Date.now() }), metrics: () => new Promise(() => {}) });
+  const health = createStatsHealth({ installation: async () => Response.json({ lastRoundAtMs: Date.now() }), metrics: () => new Promise(() => {}) });
   const response = await health();
   assert.equal(response.status, 503);
   assert.deepEqual((await response.json() as { checks: { metrics: { status: string; detail: string } } }).checks.metrics, { status: "down", detail: "timeout" });
@@ -219,7 +219,7 @@ void test("Stats health bounds an unavailable dependency and reports down withou
 void test("Stats health reports a closed configured metrics store as down", async () => {
   const store = new MetricStore();
   store.close();
-  const health = createStatsHealth({ metricsAvailable: true, installation: async () => Response.json({ lastRoundAtMs: Date.now() }), metrics: request => handleMetricRequest(request, store) });
+  const health = createStatsHealth({ installation: async () => Response.json({ lastRoundAtMs: Date.now() }), metrics: async request => handleMetricRequest(request, store) });
   const response = await health();
   assert.equal(response.status, 503);
   assert.equal((await response.json() as { checks: { metrics: { status: string } } }).checks.metrics.status, "down");

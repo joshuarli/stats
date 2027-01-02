@@ -1,3 +1,4 @@
+import { TEXT_ROWS } from "../text.ts";
 import { HOST_ID, MARKER_ID, MARKER_VERSION, MAX_EXPECTED_PRODUCERS, type Service, type ServiceDeploymentHistory, type ServiceLifecycle, type ServiceMarker } from "../../core/installation/services.ts";
 import { decodeService, decodeServiceDeploymentHistory, decodeServiceMarker, decodeServices } from "../../deployments/service-decode.ts";
 import type { Deployment } from "../../deployments/model.ts";
@@ -14,7 +15,7 @@ import { decodeExternalProducers, decodeIncident } from "../../observe/client/de
 import type { ProducerPackageRecord } from "../../observe/ingest/model.ts";
 import { defineCommand, type CommandContext } from "../registry.ts";
 import { producerCoverageText, table, timeText } from "../text.ts";
-import { newestFirst, PROJECT_ID, TEXT_ROWS } from "./deployments.ts";
+import { newestFirst, PROJECT_ID } from "./markers.ts";
 
 const MARKER_MEDIA_TYPE = "application/json";
 const MARKER_ID_PREFIX = "v-";
@@ -348,7 +349,6 @@ export const deployMarkCommand = defineCommand<DeployMarkPayload>({
     "Exit 3 when the token file or the token is refused, or when a redirect or login page intercepts the request (access_challenge). Exit 4 on transport failure."
   ],
   access: "mutation",
-  targets: ["orange", "node"],
   options: {
     service: { type: "string", placeholder: "NAME", required: true, description: "service name, as created through POST /api/v1/admin/services" },
     version: { type: "string", placeholder: "V", required: true, description: "what was deployed: a commit, tag, or semver (1-128 of A-Za-z0-9._:+-, starting with a letter or digit)" },
@@ -395,7 +395,6 @@ export const servicesCommand = defineCommand<ServicesPayload>({
   summary: "list the services that report deployment markers",
   description: ["Lists every service with its hosts, health URL, and unit. Deploy tokens are never listed."],
   access: "read",
-  targets: ["orange", "node"],
   options: {},
   examples: ["statsctl services", "statsctl services --json --origin http://threadripper.tailcf741.ts.net:18790"],
   limitations: ["Services are created through POST /api/v1/admin/services; see docs/operations.md."],
@@ -415,7 +414,6 @@ export const serviceDeploymentsCommand = defineCommand<ServiceDeploymentsPayload
   summary: "list a service's deployment markers",
   description: ["Lists the service's markers newest first with version, message, and hosts. Markers are kept for 30 days."],
   access: "read",
-  targets: ["orange", "node"],
   options: { service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" } },
   examples: ["statsctl service deployments --service stats-node", "statsctl service deployments --service stats-node --json"],
   limitations: [`Text output shows the newest ${TEXT_ROWS} markers; --json carries all of them.`],
@@ -454,7 +452,6 @@ export const serviceCreateCommand = defineCommand<ServiceCreatePayload>({
     "Management routes use the tailnet identity the target's gateway or tailscale serve asserts; statsctl sends no credential."
   ],
   access: "mutation",
-  targets: ["orange", "node"],
   options: {
     name: { type: "string", placeholder: "NAME", required: true, description: "service name: 1-32 lowercase letters, digits, or hyphens, starting with a letter" },
     host: { type: "string", placeholder: "ID[,ID...]", required: true, description: "host ids the service runs on, comma-separated" },
@@ -520,7 +517,6 @@ export const serviceUpdateCommand = defineCommand<Service>({
     "Credentials and deployment markers are unchanged. The Node server and the OpenOrange target probe the health URL."
   ],
   access: "mutation",
-  targets: ["orange", "node"],
   options: {
     service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" },
     host: { type: "string", placeholder: "ID[,ID...]", description: "replace the host ids the service runs on, comma-separated" },
@@ -574,7 +570,6 @@ export const serviceInspectCommand = defineCommand<ServiceInspectPayload>({
     "Also says, for each host, whether the service reported cgroup usage in the last 7 days and, when it did not, why: not listed by the host agent, listed but unreadable, an invalid registered unit, no host assigned, a host sample that is stale or unreadable, or not applicable because the host has no cgroup hierarchy."
   ],
   access: "read",
-  targets: ["orange", "node"],
   options: { service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" } },
   examples: ["statsctl service inspect --service stats-node", "statsctl service inspect --service stats-node --json"],
   limitations: ["Marker history is kept for 30 days; a service whose last deploy is older shows no latest marker.", "The cgroup reason comes from each host's newest sample as of its arrival time; a sample older than the online window, or one that cannot be read, gives no reason and says so."],
@@ -619,7 +614,6 @@ export const serviceTokenRotateCommand = defineCommand<ServiceRotatePayload>({
     "Use --kind deploy for the marker token read by `statsctl deploy mark`, or --kind ingest for the application telemetry token."
   ],
   access: "mutation",
-  targets: ["orange", "node"],
   options: {
     service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" },
     kind: { type: "string", placeholder: "deploy|ingest", description: "which credential to rotate (default: deploy)" },
@@ -673,7 +667,6 @@ export const serviceTokenRevokeCommand = defineCommand<ServiceRevokePayload>({
     "Use `service token rotate` to invalidate one token without deleting the service."
   ],
   access: "mutation",
-  targets: ["orange", "node"],
   options: {
     service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" },
     "credential-file": { type: "string", placeholder: "FILE", description: "optional credential file to verify the service name before revoking" }
@@ -763,7 +756,6 @@ export const serviceCheckCommand = defineCommand<ServiceCheckPayload>({
     "Exit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending, a producer is silent, producer coverage is insufficient, or the incident state is unknown because an operation is failing at 50% or more with no baseline (unproven), and 0 otherwise. A finite service is one registered as ending by design: it never reads as silent, a missing health URL or marker is not pending, and completeness says that Stats alone cannot judge whether its runs finished. Exit 0 does not mean the incident state is known: read incident.state and the printed coverage note."
   ],
   access: "read",
-  targets: ["orange", "node"],
   options: { service: { type: "string", placeholder: "NAME", required: true, description: "service name from `statsctl services`" } },
   examples: ["statsctl service check --service stats-node", "statsctl service check --service stats-node --json"],
   limitations: ["The health result is the latest probe recorded by the server.", "A failure before the producer, such as at the edge, never reaches Stats and is not detected.", "The failure share divides non-cancelled failures by completed events (events minus cancelled); the cancelled share divides cancelled by all events. Rollups carry an exact cancelled count, so they separate cancellations the same way; rollup rows without one count every non-ok event as a failure.", "Only a producer that sends interval frames can read as silent, after 7 minutes without one; a killed instance that cannot be told from a replacement reads as silent unless the service's expected producer instances are configured and at least that many report.", "Probe history starts when the server first records a probe after it gained this table, keeps at most 200 changes per service for 7 days, and keeps each service's newest row however old; a changed health URL clears it."],

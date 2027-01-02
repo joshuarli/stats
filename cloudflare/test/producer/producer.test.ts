@@ -6,7 +6,8 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { createProducer, MAX_BATCH_BYTES, PRODUCER_PACKAGE, type ProducerConfig } from "../../../packages/producer/src/index.ts";
 import { encodeBatch as encodeProducerBatch } from "../../../packages/producer/src/protocol.ts";
-import { decodeBatch, encodeBatch } from "../../src/observe/ingest/codec.ts";
+import { decodeBatch } from "../../src/observe/ingest/codec.ts";
+import { encodeBatch } from "../support/observe-ingest.ts";
 
 const FIXTURES = resolve(import.meta.dirname, "../../../fixtures/observe-ingest");
 const SERVICE = "tansu";

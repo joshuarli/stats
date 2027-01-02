@@ -23,8 +23,9 @@ async function serve(now: number, listener?: (incoming: IncomingMessage, outgoin
   const assets = join(directory, "assets");
   mkdirSync(join(assets, "assets"), { recursive: true });
   writeFileSync(join(assets, "index.html"), "<!doctype html>");
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", clock: { now: () => now } });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), clock: { now: () => now } });
   const server = createServer(listener ?? statsRequestListener({
+    metrics: async () => Response.json({}),
     installation: request => installation.core.fetch(request),
     observe: observeHandler(installation),
     assets: await openAssets(assets),
@@ -149,8 +150,9 @@ await test("the ingest path ignores the peer's Tailscale identity and authentica
   const assets = join(directory, "assets");
   mkdirSync(join(assets, "assets"), { recursive: true });
   writeFileSync(join(assets, "index.html"), "<!doctype html>");
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", clock: { now: () => now } });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), clock: { now: () => now } });
   const listener = statsRequestListener({
+    metrics: async () => Response.json({}),
     installation: request => installation.core.fetch(request),
     observe: observeHandler(installation),
     assets: await openAssets(assets),

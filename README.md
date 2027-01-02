@@ -310,7 +310,7 @@ next login; the agent keeps running and warning. Remove it with
 ## Dashboard
 
 Open `https://stats.17166969.xyz` from a tailnet device (no login), or use the Node
-installation's tailnet origin. Hosts are at `/`, projects at `#/projects`, and
+installation's tailnet origin. Hosts are at `/` and
 services at `#/services`. The Hosts page draws every host on one scale, in cores
 and bytes, so a small machine's line stays small beside a large one's. Host pages show resource status, charts and device
 tables. Uptime is measured at the latest sample. The Network and Disk headers give the bytes moved in the selected
@@ -318,8 +318,7 @@ window; their tooltips give the total since boot, from the cumulative counters o
 total covers the disks and interfaces still reporting; devices and interfaces
 can reset their own counters. The Services page lists every service, worst first. A service page plots its
 newest events by time and duration, filtered by clicking a result, an operation or a stretch of time, and adds
-resources, deployment comparisons, errors and signals. Applications send events directly to Stats. Cloudflare project histories and
-cost views use the retained provider adapter.
+resources, deployment comparisons, errors and signals. Applications send events directly to Stats.
 
 Host controls:
 

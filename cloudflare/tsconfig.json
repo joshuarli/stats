@@ -1,8 +1,13 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "strict": true,
     "noEmit": true,
     "noUncheckedIndexedAccess": true,
@@ -14,8 +19,7 @@
     "jsx": "preserve",
     "jsxImportSource": "@solidjs/web",
     "types": [
-      "@cloudflare/workers-types",
-      "@cloudflare/vitest-plugin/types",
+      "node",
       "vite/client"
     ],
     "skipLibCheck": true
@@ -26,15 +30,9 @@
     "test/**/*.ts",
     "bench/**/*.ts",
     "scripts/**/*.ts",
-    "worker-configuration.d.ts",
-    "cloudflare.config.ts",
-    "observe-worker/cloudflare.config.ts",
-    "observe-worker/vite.config.ts",
-    "vite.config.ts",
     "vite.assets.config.ts",
-    ".cloudflare/types"
-  ],
-  "exclude": [
-    "test/observe-e2e/**"
+    "vite.node.config.ts",
+    "vite.statsctl.config.ts",
+    "playwright.config.ts"
   ]
 }

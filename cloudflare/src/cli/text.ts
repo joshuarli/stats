@@ -1,6 +1,9 @@
 import type { Unknowable } from "./envelope.ts";
 import type { ProducerCoverage } from "../observe/application/producer-coverage.ts";
 
+/** Rows of a listing that text output shows; --json carries all of them. */
+export const TEXT_ROWS = 50;
+
 export function timeText(atMs: number | null): string {
   return atMs === null ? "never" : new Date(atMs).toISOString();
 }

@@ -84,7 +84,7 @@ const host = 'h_0123456789abcdef0123456789abcdef';
 const db = new DatabaseSync(path);
 try {
   const operations = [];
-  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => now }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: value => operations.push(value) }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => now }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: value => operations.push(value) }, probesServices: false });
   if (operation === 'setup') {
     core.initialize();
     db.prepare('INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)').run(host, 'synthetic', await tokenHash(token), now);

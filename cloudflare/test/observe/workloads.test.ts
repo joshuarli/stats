@@ -30,7 +30,7 @@ function store(db: TestDatabase, receipts: readonly Receipt[]): void {
 }
 
 async function read(db: TestDatabase, search: string): Promise<{ status: number; body: WorkloadRead }> {
-  const service = createObserveService(db, { now: () => T0, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => T0 });
   const response = await handleApi(new Request(`https://observe/external/workloads?${search}`), "/external/workloads", service, "boxes", T0);
   return { status: response.status, body: await response.json() as WorkloadRead };
 }

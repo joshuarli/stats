@@ -7,9 +7,10 @@ import { createObserveService } from "../../src/observe/core/service.ts";
 import { CLEANUP_BATCH } from "../../src/observe/core/limits.ts";
 import { cleanup, ingestExternal as storeExternal, readExternalEvents } from "../../src/observe/core/store.ts";
 import { receiveEvents } from "../../src/observe/ingest/failures.ts";
-import { decodeBatch, encodeBatch, encodeIntervalFrame } from "../../src/observe/ingest/codec.ts";
+import { decodeBatch, encodeIntervalFrame } from "../../src/observe/ingest/codec.ts";
+import { encodeBatch } from "../support/observe-ingest.ts";
 import { histogramBucket, histogramPercentile, histogramUpperBound, mergeHistogram } from "../../src/observe/ingest/frames.ts";
-import { MAX_BATCH_BYTES, MAX_BATCHES_PER_WINDOW, MAX_EVENTS, PROVENANCE, externalRead, type ExternalEvent, type ExternalIngest, type IntervalFrame } from "../../src/observe/ingest/model.ts";
+import { MAX_BATCH_BYTES, MAX_BATCHES_PER_WINDOW, MAX_EVENTS, PROVENANCE, type ExternalRead, type ExternalEvent, type ExternalIngest, type IntervalFrame } from "../../src/observe/ingest/model.ts";
 import { handleApi } from "../../src/observe/http/api.ts";
 import { decodeIssues, decodeOccurrences } from "../../src/observe/client/decode.ts";
 import { database } from "./support.ts";
@@ -154,19 +155,17 @@ await test("cleanup expires external events and allows their ids to be stored ag
   assert.equal(count(db), 1);
 });
 
-await test("the external read carries the removal floor over HTTP, and a body without it is refused", async () => {
+await test("the external read carries the removal floor over HTTP", async () => {
   const db = database();
   assert.ok((await ingestExternal(db, manifest.service, [events[0]!], manifest.nowMs)).ok);
   const later = manifest.nowMs + RETENTION_MS + 1_000;
   cleanup(db, later);
   assert.ok((await ingestExternal(db, manifest.service, [{ ...events[1]!, atMs: later }], later)).ok);
-  const service = createObserveService(db, { now: () => later, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => later });
   const response = await handleApi(new Request("https://observe.test/external"), "/external", service, manifest.service, later);
-  const read = externalRead(await response.json());
+  const read = await response.json() as ExternalRead;
   assert.deepEqual(read.events.map(record => record.event.eventId), [events[1]!.eventId]);
   assert.equal(read.removedThroughMs, events[0]!.atMs);
-  assert.throws(() => externalRead({ events: [] }), /no removal floor/u);
-  assert.throws(() => externalRead({ removedThroughMs: null }), /no events array/u);
 });
 
 await test("cleanup keeps a shared event id in a service whose row is not expired", async () => {
@@ -185,7 +184,7 @@ await test("cleanup keeps a shared event id in a service whose row is not expire
 
 await test("the ingest route caps the body before parse, deduplicates, and authenticates nothing itself", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => manifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => manifest.nowMs });
   const first = await handleApi(request(golden), BATCH_PATH, service, manifest.service, manifest.nowMs);
   assert.equal(first.status, 202, await first.clone().text());
   assert.deepEqual(await first.json(), { accepted: 2, duplicate: 0 });
@@ -215,7 +214,7 @@ await test("the ingest route caps the body before parse, deduplicates, and authe
 
 await test("the ingest route rate-limits each service independently", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => manifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => manifest.nowMs });
   const event = { ...manifest.base, atMs: manifest.nowMs - 1_000, eventId: "rate-event-000000000001" };
   const body = JSON.stringify({ events: [event] });
   for (let index = 0; index < MAX_BATCHES_PER_WINDOW; index += 1) {
@@ -233,7 +232,7 @@ await test("the ingest route rate-limits each service independently", async () =
 
 await test("application operations total in the store by operation over a half-open window, with no event cap", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => manifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => manifest.nowMs });
   const at = manifest.nowMs - 60_000;
   const event = (index: number, operation: string, outcome: string, durationMs: number, atMs = at + index) => ({ ...manifest.base, eventId: `agg-${String(index).padStart(20, "0")}`, atMs, operation, outcome, durationMs });
   const saves = Array.from({ length: 5100 }, (_, index) => event(index, "note.save", index % 100 === 0 ? "error" : "ok", index % 2 === 0 ? 10 : 30));
@@ -297,7 +296,7 @@ await test("a failing event's error code is a bounded closed-set label that enco
 
 await test("equal operation and error code group into one issue whose occurrences are the failing events", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => manifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => manifest.nowMs });
   const untraced = failing("fail-3", "note.save", "db.timeout");
   delete untraced["trace"];
   const batch = [
@@ -341,7 +340,7 @@ await test("equal operation and error code group into one issue whose occurrence
 await test("a resolved application issue reopens on a later failure with its code", async () => {
   let now = manifest.nowMs;
   const db = database();
-  const service = createObserveService(db, { now: () => now, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => now });
   const [received] = await receiveEvents(manifest.service, [coded("first", FAILED_AT, "db.timeout")]);
   assert.ok(storeExternal(db, manifest.service, [received!], now).ok);
   const fingerprint = received!.failure!.fingerprint;
@@ -388,7 +387,7 @@ await test("an event id stored again after its event expired adds an occurrence 
 await test("external-only stores keep their next retention alarm after an early cleanup", async () => {
   const db = database();
   const now = manifest.nowMs;
-  const service = createObserveService(db, { now: () => now, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => now });
   await service.ingestExternal(manifest.service, [events[0]!]);
   const maintained = service.cleanup();
   assert.ok(maintained.nextAtMs !== null);
@@ -403,7 +402,7 @@ await test("producer delivery evidence round-trips, survives storage, and never 
   assert.equal(encodeBatch(decoded.batch), text);
   const db = database();
   try {
-    const service = createObserveService(db, { now: () => manifest.nowMs, databaseBytes: () => 0 });
+    const service = createObserveService(db, { now: () => manifest.nowMs });
     assert.deepEqual(await service.ingestExternal(manifest.service, decoded.batch.events), { ok: true, accepted: 2, duplicate: 0 });
     assert.deepEqual((await service.external(manifest.service, {})).events.map(record => record.event.delivery?.sequence), [1, 2]);
     assert.deepEqual(await service.ingestExternal(manifest.service, events), { ok: true, accepted: 0, duplicate: 2 });
@@ -512,7 +511,7 @@ await test("log4/1 frames merge histograms by adding buckets and report percenti
 
 await test("interval frame batches ingest idempotently, preserve canonical bytes, and reject conflicting frames without partial writes", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs });
   try {
     const contiguousText = intervalBatchText("intervals/contiguous-lifetime.json");
     const first = await handleApi(request(contiguousText), BATCH_PATH, service, intervalsManifest.service, intervalsManifest.nowMs);
@@ -551,7 +550,7 @@ await test("interval frame batches ingest idempotently, preserve canonical bytes
 
 await test("events and frames of one batch commit in one transaction and a frame conflict stores no event", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs });
   try {
     const frame = intervalBatch("intervals/duplicate-frame.json")[0]!;
     const event = { ...manifest.base, eventId: "txn-event-00000000001", atMs: manifest.nowMs - 60_000 };
@@ -683,7 +682,7 @@ await test("observe application operations derive frame counts and report covera
   }
   const readScenario = async (file: string, fromMs: number, toMs: number) => {
     const db = database();
-    const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+    const service = createObserveService(db, { now: () => intervalsManifest.nowMs });
     try {
       assert.ok((await service.ingestExternal(intervalsManifest.service, [], intervalBatch(file))).ok);
       const response = await handleApi(new Request(`https://observe.test/external/operations?from=${fromMs}&to=${toMs}`), "/external/operations", service, intervalsManifest.service, intervalsManifest.nowMs);
@@ -721,7 +720,7 @@ await test("observe application operations derive frame counts and report covera
 
 await test("sampledOut events without frames are insufficient data rather than an empty legacy window", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => manifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => manifest.nowMs });
   try {
     const delivery = { id: "producer-sampled", sequence: 1, accepted: 1, dropped: 0, queued: 0, startedAtMs: manifest.nowMs - 300_000, atMs: manifest.nowMs - 60_000, sampledOut: 3 };
     const event = { ...manifest.base, eventId: "sampled-only-00000001", atMs: manifest.nowMs - 60_000, delivery };
@@ -740,7 +739,7 @@ await test("sampledOut events without frames are insufficient data rather than a
 
 await test("frame lifetime totals that disagree with interval counts make coverage incomplete instead of trusting either", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs });
   try {
     const T = intervalsManifest.nowMs, fromMs = T - 60_000, toMs = T;
     assert.ok((await service.ingestExternal(intervalsManifest.service, [], [testFrame("producer-totals", fromMs, 1, fromMs, toMs, { final: true, recorded: 5, count: 1 })])).ok);
@@ -755,7 +754,7 @@ await test("frame lifetime totals that disagree with interval counts make covera
 
 await test("long missing sequence runs are reported as one bounded range per producer lifetime", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs });
   try {
     const T = intervalsManifest.nowMs, fromMs = T - 120_000, midMs = T - 60_000;
     const frames = [
@@ -774,7 +773,7 @@ await test("long missing sequence runs are reported as one bounded range per pro
 
 await test("a complete concurrent producer does not mask another lifetime missing coverage in the same window", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs });
   try {
     const T = intervalsManifest.nowMs, fromMs = T - 120_000, midMs = T - 60_000;
     const frames = [
@@ -792,7 +791,7 @@ await test("a complete concurrent producer does not mask another lifetime missin
 
 await test("frame-based windows align inward to clock minutes and partial edge minutes never read as complete", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs });
   try {
     const T = intervalsManifest.nowMs;
     const frames = [
@@ -828,14 +827,12 @@ await test("a flood of tiny frames is bounded by the per-service frame row cap a
     assert.equal(db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM observe_interval_frames")[0]?.n, capRows);
     const bytes = db.rows<{ bytes: number }>("SELECT COALESCE(SUM(LENGTH(CAST(payload AS BLOB))), 0) AS bytes FROM observe_interval_frames")[0]?.bytes ?? 0;
     assert.ok(bytes <= 96 * 1024 * 1024, `retained ${bytes} bytes`);
-    const evicted = db.rows<{ count: number | null }>("SELECT SUM(count) AS count FROM observe_health_events WHERE counter = 'evicted' AND reason = 'interval_frames'")[0]?.count ?? 0;
-    assert.equal(evicted, extra);
   } finally { db.db.close(); }
 });
 
 await test("a lifetime without a final frame is incomplete after its last frame and never reads as zero", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs });
   try {
     const T = intervalsManifest.nowMs, fromMs = T - 120_000, midMs = T - 60_000;
     assert.ok((await service.ingestExternal(intervalsManifest.service, [], [testFrame("producer-open", fromMs, 1, fromMs, midMs, { recorded: 0 })])).ok);
@@ -851,7 +848,7 @@ await test("a lifetime without a final frame is incomplete after its last frame 
 
 await test("a producer clock regression names the backwards interval and stays incomplete", async () => {
   const db = database();
-  const service = createObserveService(db, { now: () => intervalsManifest.nowMs, databaseBytes: () => 0 });
+  const service = createObserveService(db, { now: () => intervalsManifest.nowMs });
   try {
     const T = intervalsManifest.nowMs, fromMs = T - 120_000, midMs = T - 60_000;
     const frames = [

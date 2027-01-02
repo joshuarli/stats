@@ -6,7 +6,18 @@ import type { Unknowable, ValueKind, Warning } from "../envelope.ts";
 import { CommandError, transportError, usageError, EXIT } from "../exit.ts";
 import { defineCommand, type CommandContext } from "../registry.ts";
 import { cannotKnowText, table, timeText } from "../text.ts";
-import { parseDuration } from "../verify/files.ts";
+
+const DURATION = /^([1-9][0-9]{0,5})(s|m|h|d)$/u;
+const UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+const MAX_AGE_LIMIT_MS = 7 * 86_400_000;
+
+function parseDuration(value: string): number {
+  const match = DURATION.exec(value);
+  if (match === null) throw usageError("--max-age must be a number of seconds, minutes, hours, or days such as 90s, 30m, 2h, or 1d");
+  const ms = Number(match[1]) * UNIT_MS[match[2] as keyof typeof UNIT_MS];
+  if (ms > MAX_AGE_LIMIT_MS) throw usageError("--max-age must be at most 7d");
+  return ms;
+}
 
 export interface ListedHost {
   readonly hostId: string;
@@ -203,7 +214,6 @@ export const hostsCommand = defineCommand<HostsPayload>({
     "With --retired it lists retired hosts instead, newest retirement first, with the time and reason. A retired host's history stays readable by its id until it expires."
   ],
   access: "read",
-  targets: ["orange", "node"],
   options: {
     name: { type: "string", placeholder: "NAME", description: "only hosts with exactly this name" },
     window: { type: "string", placeholder: "SPAN", description: `add each machine's use over a trailing window, one of ${RANGES.join(", ")}` },
@@ -282,7 +292,6 @@ export const hostRetireCommand = defineCommand<ListedHost>({
     "Its history stays readable by id and expires by the ordinary retention. Repeating the command is safe and answers the first time and reason."
   ],
   access: "mutation",
-  targets: ["orange", "node"],
   options: {
     host: { type: "string", placeholder: "ID", required: true, description: "host id from `statsctl hosts`; a name is refused because names repeat" },
     reason: { type: "string", placeholder: "TEXT", required: true, description: "why it is gone, 1-200 printable characters" }
@@ -404,7 +413,6 @@ export const checkHostsCommand = defineCommand<CheckHostsPayload>({
     "Exit 7 if an expected host is missing, ambiguous, revoked, retired, stale, offline, awaiting its first observation, or unknown. A name shared by a retired and a live host means the live one. A snapshot can return 200 and still fail the freshness check."
   ],
   access: "read",
-  targets: ["orange", "node"],
   options: {
     hosts: { type: "string", placeholder: "NAMES", required: true, description: "comma-separated names of expected online hosts" },
     "max-age": { type: "string", placeholder: "SPAN", description: "maximum age of the latest host receipt, for every host (default: 2m, or the registered interval of a host with a collection profile)" }

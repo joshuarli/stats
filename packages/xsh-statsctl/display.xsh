@@ -10,7 +10,11 @@ export pure width(text: Str) -> Int {
 
 ## Render a receipt or collector time with millisecond precision.
 export proc timestamp(ms: Int?) -> Result[Str, Error] {
-  if let value = ms { return time.format_ms(value, "%Y-%m-%dT%H:%M:%S.%3NZ", utc: true) }
+  if let value = ms {
+    let text = time.format_ms(value, "%Y-%m-%dT%H:%M:%S.%3NZ", utc: true)?
+    let sign = if value >= 3093527980800000 { "+" } else if value >= 253402300800000 { "+0" } else { "" }
+    return Ok(sign + text)
+  }
   Ok("never")
 }
 

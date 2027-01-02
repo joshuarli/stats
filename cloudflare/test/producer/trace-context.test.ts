@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { createBindingProducer, formatTraceparent, parseTraceparent, sampledTraceFlags, traceFlagsSampled } from "../../../packages/producer/src/index.ts";
-import { decodeBatch, encodeBatch } from "../../src/observe/ingest/codec.ts";
+import { decodeBatch } from "../../src/observe/ingest/codec.ts";
+import { encodeBatch } from "../support/observe-ingest.ts";
 
 const FIXTURES = resolve(import.meta.dirname, "../../../fixtures/observe-ingest");
 const SERVICE = "tansu";

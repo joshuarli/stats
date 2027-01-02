@@ -3,11 +3,7 @@
 Toolchain pins live in `rust-toolchain.toml`, `.node-version`, `package.json`,
 `agent/scripts/build-static.sh` and `agent/build/Dockerfile`. `make node-ready`
 checks Node and pnpm. Exact frontend dependencies live in `cloudflare/package.json`.
-Builds use the typed Cloudflare output, Vite and `cf`; production deploys that
-output through OpenOrange.
-OpenOrange descriptors derive from that typed build output. Deployment uses
-`deploy/orange/build-image.sh` and the shared host stack. The project declares
-no Wrangler dependency and never runs the Wrangler CLI.
+Vite builds the dashboard assets and the Node and CLI bundles.
 
 ## Agent crates
 
@@ -66,17 +62,9 @@ effects.
 
 ## Build tools
 
-The Worker/dashboard build uses Vite. `deploy/orange/generate.mts` maps its
-Build Output into OpenOrange descriptors and rejects unsupported fields.
-The CLI and Node server also use Vite SSR builds, configured by
-`cloudflare/vite.statsctl.config.ts` and `cloudflare/vite.node.config.ts`.
-esbuild is no longer a direct dependency; the test plugin and its Wrangler
-dependency still bring it in. Stats does not invoke the Wrangler CLI or ship
-esbuild as a runtime dependency.
-
-Keep the test plugin. Removing its esbuild closure would also require replacing
-its Wrangler configuration/Miniflare integration, with ongoing ownership of
-upstream runtime changes.
+The dashboard, CLI and Node server use Vite, configured by
+`cloudflare/vite.assets.config.ts`, `cloudflare/vite.statsctl.config.ts` and
+`cloudflare/vite.node.config.ts`.
 
 Package scripts select `/bin/sh` explicitly. In the observed host configuration,
 pnpm's default user shell resets `PATH` and runs Node 26.13.0 despite the caller
@@ -97,78 +85,9 @@ Lockfiles keep every optional platform package. Neither
 they install, not what they resolve. Hand-pruning the lockfile is regenerated
 by the next install and breaks frozen installs elsewhere. Leave it.
 
-## Miniflare as a direct dev dependency
-
-`cloudflare/test/observe-e2e/` runs the built `stats` and `stats-observe`
-bundles together in workerd with a tail consumer attached, which the vitest
-pool cannot do. On November 12, the compatible group is `cf` 1.0.0-beta.31,
-Vite plugin 2.0.0-beta.v.16, Vitest plugin 1.8.1, and Miniflare
-5.20261110.2-beta. Every consumer resolves that Miniflare and workerd
-1.20261110.1. No override forces the independent workerd release ahead of the
-SDK group. Workers types, Vite, Vitest, Node, pnpm, compatibility dates and
-flags stay pinned. The packages retain their existing MIT or MIT/Apache licenses.
-No new dependency is introduced.
-
-`node cloudflare/scripts/dev-doctor.ts --check` reports actual paths, runtime
-versions, configured dates and the supported date reported by the Vite plugin's
-workerd helper. It rejects a split graph or unsupported configured date.
-The candidate check selects the Vite plugin `latest` tag, which is the v2 line since its stable release. The v1 line is the `latest-1` tag.
-The package-manager release-age floor and build-script policy remain in force.
-pnpm records exact-version release-age exceptions for the four approved beta
-packages and their coupled `runtime-types` 0.1.27 and Wrangler 4.161.0 releases.
-No global release-age exclusion is added.
-
-Miniflare separates ordinary `tailConsumers` from streaming consumers in this
-release. Producer exports use ordinary `{ worker }` entries. Real tail delivery
-and persistent producer state are checked by the launcher tests. Vite's removed
-Worker `.vite/manifest.json` is not the Build Output `worker.config.json`
-manifest used by the topology. The latter remains required and validated.
-
-## Source-map resolver in `stats-observe`
-
-`@jridgewell/trace-mapping` 0.3.31 resolves caught-error frames to original
-files and lines in `cloudflare/src/observe/core/symbolicate.ts`. It is MIT,
-pure JavaScript with two small dependencies (`@jridgewell/sourcemap-codec`
-and `@jridgewell/resolve-uri`), already in the tree through Vite, and the
-resolver that Node and most JavaScript tooling use; a hand-written VLQ
-decoder would be more code to own for no gain. Of the Cloudflare bundles, only
-`stats-observe` includes it: measured on 2026-11-04 it grew that Worker from
-14.8 to 20.5 KB gzipped. The Node observation service imports it directly at
-runtime; the `stats` Worker and dashboard do not include it.
-`@jridgewell/sourcemap-codec` is a direct dev dependency at the same
-version so tests can build small maps.
-
 ## Runtime dependencies
 
-Node and pnpm pins live in `.node-version` and `package.json`. The local
-development backend uses Miniflare. Archived OpenOrange compatibility tools
-use a separate closure in `deploy/orange/`. The
-[OpenOrange deployment record](openorange.md) documents the retired stack.
-
-## Alchemy for deployment (declined 2026-11-07)
-
-Alchemy was declined for the former Cloudflare deployment. The typed
-`cloudflare.config.ts` remains the build configuration; the deployment moved first to OpenOrange and then to Node. At the time of that
-evaluation, `cf` declared the SQLite `Installation` object, bindings, crons,
-and tail consumer. Deployment uploaded `stats-observe` before `stats` and
-used the new version ID for source-map upload.
-
-Alchemy would cost more than it saves here:
-
-- It has no Analytics SQL query binding, only Analytics Engine writes, and the
-  dashboard depends on `ANALYTICS_SQL: bindings.analytics()`.
-- Adopting the existing Workers means trusting a beta tool's plan against the
-  `Installation` namespace, which holds all host history. Its docs do not cover
-  adopting Durable Object namespaces or deploying Vite's prebuilt Build Output.
-- Its state store is one more thing to back up across beta migrations, and the
-  bindings would be declared twice, since Vite and the Miniflare test stack read
-  `cloudflare.config.ts`.
-- Plans and drift detection pay off with many resources or deployers; Stats has
-  two Workers, one operator and one deploy path, and `cf deploy --dry-run`
-  already shows a plan.
-
-Revisit if Alchemy ships an Analytics SQL binding and documented prebuilt
-Build Output deploys, or if Stats needs resources `cf` cannot declare.
+Node and pnpm pins live in `.node-version` and `package.json`.
 
 ## Advisory and release audit (2026-11-13)
 

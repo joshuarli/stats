@@ -14,8 +14,8 @@ await test("Node records request operations with linked trace context without ob
   const assets = join(directory, "assets");
   mkdirSync(assets);
   writeFileSync(join(assets, "index.html"), "stats");
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", telemetry: FULL_DETAIL });
-  const server = createStatsServer({ installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets: await openAssets(assets), transport: "tcp", application: installation.application });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), release: "release-123", telemetry: FULL_DETAIL });
+  const server = createStatsServer({ metrics: async () => Response.json({}), installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets: await openAssets(assets), transport: "tcp", application: installation.application });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const headers = { "tailscale-user-login": "owner@example.com", traceparent: `00-${"a".repeat(32)}-${"b".repeat(16)}-01` };
@@ -38,11 +38,11 @@ await test("Node records request operations with linked trace context without ob
     assert.equal(operation.release, "release-123");
     assert.equal(operation.work["sql_rows_read"], undefined);
     await installation.application!.capture(new Request("https://stats/api/v1/hosts"), async () => {
-      installation.application!.operations.operation({ operation: "deployments.poll", rows: { read: 0, written: 0, statements: 0 }, synthetic: { arbitrary: 1 }, extra: { arbitrary: 1 } } as import("../../src/observe/producer/channel.ts").OperationSummary);
+      installation.application!.operations.operation({ operation: "cleanup.retention", rows: { read: 0, written: 0, statements: 0 }, synthetic: { arbitrary: 1 }, extra: { arbitrary: 1 } } as unknown as import("../../src/observe/producer/channel.ts").OperationSummary);
       return new Response("ok");
     });
     await installation.application!.flush();
-    const extraOperation = (await installation.observe.forService("stats").external("stats", {})).events.map(row => row.event).find(event => event.operation === "deployments.poll");
+    const extraOperation = (await installation.observe.forService("stats").external("stats", {})).events.map(row => row.event).find(event => event.operation === "cleanup.retention");
     assert.ok(extraOperation);
     assert.deepEqual(extraOperation.work, { sql_rows_written: 0, sql_statements: 0 });
     const invalidTrace = await fetch(`${origin}/api/v1/hosts/${created.value.hostId}/history?range=24h&kind=summary`, { headers: { ...headers, traceparent: `00-${"0".repeat(32)}-${"b".repeat(16)}-01` } });
@@ -78,7 +78,7 @@ await test("Node records request operations with linked trace context without ob
 
 await test("Node stores one event for a successful polled read and still records failures, cancellations and other operations", async () => {
   const directory = scratchDirectory("node-self-observation-polls");
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", telemetry: FULL_DETAIL });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), release: "release-123", telemetry: FULL_DETAIL });
   const application = installation.application!;
   const seen = new Set<string>();
   const fresh = async (): Promise<string[]> => {
@@ -111,14 +111,14 @@ await test("Node stores one event for a successful polled read and still records
     assert.deepEqual(await fresh(), ["http.get.hosts:error", "http.response.body:ok", "installation.request:error"]);
 
     const operation = await poll(async () => {
-      application.operations.operation({ operation: "deployments.poll", rows: { read: 0, written: 0, statements: 0 } } as import("../../src/observe/producer/channel.ts").OperationSummary);
+      application.operations.operation({ operation: "cleanup.retention", rows: { read: 0, written: 0, statements: 0 } } as unknown as import("../../src/observe/producer/channel.ts").OperationSummary);
       return new Response("[]");
     });
     application.bodyCompletion(operation)!(false);
-    assert.deepEqual(await fresh(), ["deployments.poll:ok", "http.get.hosts:ok", "http.response.body:ok", "installation.request:ok"]);
+    assert.deepEqual(await fresh(), ["cleanup.retention:ok", "http.get.hosts:ok", "http.response.body:ok", "installation.request:ok"]);
 
-    application.operations.operation({ operation: "deployments.poll", rows: { read: 0, written: 0, statements: 0 } } as import("../../src/observe/producer/channel.ts").OperationSummary);
-    assert.deepEqual(await fresh(), ["deployments.poll:ok", "installation.request:ok"]);
+    application.operations.operation({ operation: "cleanup.retention", rows: { read: 0, written: 0, statements: 0 } } as unknown as import("../../src/observe/producer/channel.ts").OperationSummary);
+    assert.deepEqual(await fresh(), ["cleanup.retention:ok", "installation.request:ok"]);
   } finally {
     await installation.shutdown();
     rmSync(directory, { recursive: true, force: true });
@@ -127,7 +127,7 @@ await test("Node stores one event for a successful polled read and still records
 
 await test("Node captures response completion separately and accepts bounded same-origin browser journeys", async () => {
   const directory = scratchDirectory("node-http-observation");
-  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), projects: "[]", release: "release-123", telemetry: FULL_DETAIL });
+  const installation = openNodeInstallation({ path: join(directory, "stats.sqlite"), release: "release-123", telemetry: FULL_DETAIL });
   let finishBody: (() => void) | undefined;
   let reportCancel: (() => void) | undefined;
   const cancelled = new Promise<void>(resolve => { reportCancel = resolve; });
@@ -138,7 +138,7 @@ await test("Node captures response completion separately and accepts bounded sam
     },
     cancel() { finishBody = undefined; reportCancel?.(); }
   })));
-  const server = createStatsServer({ installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets, transport: "tcp", application: installation.application });
+  const server = createStatsServer({ metrics: async () => Response.json({}), installation: request => installation.core.fetch(request), observe: observeHandler(installation), assets, transport: "tcp", application: installation.application });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const headers = { "tailscale-user-login": "owner@example.com" };

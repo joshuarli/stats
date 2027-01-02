@@ -10,12 +10,12 @@ type Reply = {head: Bytes, body: Bytes}
 type ListedHost = {hostId: Str, online: Bool}
 type Roster = {hosts: List[ListedHost]}
 
-proc exchange(database: Path, request: Bytes, projects: Str? = null) -> Result[Reply, Error] {
+proc exchange(database: Path, request: Bytes) -> Result[Reply, Error] {
   let listener = net.listen("127.0.0.1", 0)?
   let client = net.connect("127.0.0.1", listener.port, timeout: 2s)?
   let server = listener.accept(timeout: 2s)?
   client.send(request, timeout: 2s)
-  receiver.serve(server, database, GATEWAY, fixture.NOW, projects)
+  receiver.serve(server, database, GATEWAY, fixture.NOW)
   server.close()
   var output = b""
   while true {
@@ -210,7 +210,7 @@ pure get(path: Str, authenticated = true) -> Bytes {
   bytes.from_text(f"GET {path} HTTP/1.1\r\nHost: localhost\r\n{headers}\r\n")
 }
 
-test gateway_reads_the_ingested_host_and_configured_projects_and_services {
+test gateway_reads_the_ingested_host_and_services {
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = fixture.setup(root)?
     let frame = fixture.oracle(.LinuxFrame, database, .Original)?
@@ -221,11 +221,10 @@ test gateway_reads_the_ingested_host_and_configured_projects_and_services {
     }
     let before = fixture.snapshot(database)?
     let host = f"/api/v1/hosts/{fixture.HOST}"
-    let projects = r"""[{"id":"alpha","name":"Alpha","worker":"alpha","workerBilling":"cpu-only","buckets":[],"durableObjectNamespaces":[],"d1Databases":[],"probes":[]}]"""
-    for path in [f"{host}/latest", f"{host}/system", "/api/v1/projects", "/api/v1/services/web", "/api/v1/services/web/deployments", "/api/v1/services/web/health/transitions"] {
-      assert exchange(database, get(path, false), projects)?.head.starts_with(b"HTTP/1.1 401 ")
-      assert exchange(database, get(path + "/"), projects)?.head.starts_with(b"HTTP/1.1 404 ")
-      let reply = exchange(database, get(path), projects)?
+    for path in [f"{host}/latest", f"{host}/system", "/api/v1/services/web", "/api/v1/services/web/deployments", "/api/v1/services/web/health/transitions"] {
+      assert exchange(database, get(path, false))?.head.starts_with(b"HTTP/1.1 401 ")
+      assert exchange(database, get(path + "/"))?.head.starts_with(b"HTTP/1.1 404 ")
+      let reply = exchange(database, get(path))?
       assert reply.head.starts_with(b"HTTP/1.1 200 "), path
       let body = reply.body as Str
       if path.starts_with(host) {
@@ -239,12 +238,10 @@ test gateway_reads_the_ingested_host_and_configured_projects_and_services {
         assert (if path.ends_with("/deployments") { "\"deployments\":[]" } else { "\"transitions\":[]" }) in body
       }
     }
-    let health = exchange(database, get(f"/api/v1/services/web/health?fromMs={fixture.NOW - 3600000}&toMs={fixture.NOW}"), projects)?
+    let health = exchange(database, get(f"/api/v1/services/web/health?fromMs={fixture.NOW - 3600000}&toMs={fixture.NOW}"))?
     assert health.head.starts_with(b"HTTP/1.1 200 ")
     assert "\"bars\":" in health.body as Str
-    assert exchange(database, get("/api/v1/services/web/health?fromMs=2&toMs=1"), projects)?.head.starts_with(b"HTTP/1.1 400 ")
-    assert exchange(database, get("/api/v1/projects"))?.head.starts_with(b"HTTP/1.1 503 ")
-    assert exchange(database, get("/api/v1/projects"), "[]")?.body == b"[]"
+    assert exchange(database, get("/api/v1/services/web/health?fromMs=2&toMs=1"))?.head.starts_with(b"HTTP/1.1 400 ")
     assert exchange(database, get("/api/v1/services/web/deployments?bad"))?.head.starts_with(b"HTTP/1.1 400 ")
     assert exchange(database, get("/api/v1/services/missing/health/transitions"))?.head.starts_with(b"HTTP/1.1 404 ")
     assert fixture.snapshot(database)? == before
@@ -284,7 +281,7 @@ import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
 const [file, path, method] = process.argv.slice(1);
 const db = new DatabaseSync(file);
 try {
- const core = new InstallationCore({sql:nodeSqlScopes(db),clock:{now:()=>1793510460000},scheduler:{pending:async()=>null,at:async()=>{}},operations:{invocation:()=>{},operation:()=>{}},probesServices:false},{projects:()=> '[]',deploymentsEnabled:()=>false});
+ const core = new InstallationCore({sql:nodeSqlScopes(db),clock:{now:()=>1793510460000},scheduler:{pending:async()=>null,at:async()=>{}},operations:{invocation:()=>{},operation:()=>{}},probesServices:false});
  const response = await core.fetch(new Request('http://127.0.0.1' + path, {method}));
  console.log(JSON.stringify({status:response.status,body:await response.json(),retry:response.headers.get('retry-after'),cache:response.headers.get('cache-control')}));
 } finally {db.close()}

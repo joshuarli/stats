@@ -96,7 +96,7 @@ test service_usage_help_and_invalid_windows_match_node {
     let help_actual = run.capture --text xsh statsctl.xsh -- @args
     let help_reference = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @args
     assert help_actual.status.ok and help_reference.status.ok and help_actual.stderr == help_reference.stderr
-    let expected_help = help_reference.stdout.split("\nglobal options:\n")[0].replace("targets: orange origin and Node origin; exits 2 with unsupported_on_target on another target", with: "targets: authenticated loopback proxy")
+    let expected_help = help_reference.stdout.split("\nglobal options:\n")[0]
     assert help_actual.stdout.split("\nglobal options:\n")[0] == expected_help
   }
   let duplicate = run.capture --text xsh statsctl.xsh -- services usage --window 1h --window 6h --origin http://127.0.0.1:1

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { nodeSqlScopes } from "../../src/node/sql.ts";
-import { PROJECT_HOUR_RETENTION_MS, PROJECT_SAMPLE_RETENTION_MS, PROJECT_STATEMENTS, purgeExpired } from "../../src/projects/store.ts";
+import { PROJECT_STATEMENTS, purgeExpired } from "../../src/projects/store.ts";
 import type { SqlDatabase, SqlValue } from "../../src/core/sql.ts";
 import { fixtureBytes, NOW_MS, openHarness, withHost } from "./support.ts";
 
@@ -24,8 +24,8 @@ function seed(db: DatabaseSync, count: number): void {
   db.exec("DELETE FROM project_samples");
   db.exec("DELETE FROM project_hours");
   db.exec("DELETE FROM audit_deleted");
-  const expiredSample = NOW_MS - PROJECT_SAMPLE_RETENTION_MS - 1;
-  const expiredHour = NOW_MS - PROJECT_HOUR_RETENTION_MS - 1;
+  const expiredSample = NOW_MS - 30 * 86_400_000 - 1;
+  const expiredHour = NOW_MS - 365 * 86_400_000 - 1;
   for (let index = 0; index < count; index += 1) {
     db.prepare("INSERT INTO project_samples (project, metric, bucket_ms, value) VALUES ('p', 'worker.invocations', ?, 1)").run(expiredSample - index);
     db.prepare("INSERT INTO project_hours (project, metric, hour_ms, value) VALUES ('p', 'worker.invocations', ?, 1)").run(expiredHour - index * 3_600_000);

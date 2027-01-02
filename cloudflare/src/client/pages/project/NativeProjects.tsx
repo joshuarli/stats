@@ -18,11 +18,10 @@ import { RETENTION_MS } from "../../../observe/core/limits";
 import { getApplicationSummary, type Service } from "../../api";
 import type { ApplicationSummary } from "../../../observe/application/telemetry";
 import { applicationTrack } from "./native-series";
-import { ServiceDeploySummary } from "../ServicePage";
+import { ServiceDeploySummary } from "./ServiceDeploySummary";
 import "./project.css";
 import { startProjectJourney } from "../../project-journey";
 
-const Platform = lazy(() => import("./Platform"));
 const IssuesWidget = lazy(() => import("./ObserveSection").then(module => ({ default: module.IssuesWidget })));
 const ObserveModal = lazy(() => import("./ObserveSection").then(module => ({ default: module.ObserveModal })));
 const ServiceOverview = lazy(() => import("./ServiceOverview").then(module => ({ default: module.ServiceOverview })));
@@ -63,14 +62,14 @@ export function NativeServicePage(): JSX.Element {
   createUpdateEffect(() => `${Math.floor(tick() / PROJECT_REFRESH_TICKS)}:${manualTick()}`, () => { void refresh(services); });
   return <Errored fallback={(error, reset) => <ErrorState error={error()} retry={reset} />}><Loading fallback={<Skeleton rows={2} />}>
       <Show when={listError() !== null}><Notice tone="warn">{errorMessage(listError())}</Notice></Show>
-    <Show when={services().find(service => service.name === (params.serviceName ?? params.projectId))?.name} keyed fallback={<EmptyState title="Service not found" detail="This service is not registered." action={<a href={routeWithRange("#/services", range())}>Back to services</a>} />}>
+    <Show when={services().find(service => service.name === (params.serviceName))?.name} keyed fallback={<EmptyState title="Service not found" detail="This service is not registered." action={<a href={routeWithRange("#/services", range())}>Back to services</a>} />}>
       {name => <NativeProject service={services().find(service => service.name === name)!} />}
     </Show>
   </Loading></Errored>;
 }
 
-type Section = "overview" | "resources" | "deploys" | "errors" | "signals" | "platform";
-const SECTION_LABELS: readonly (readonly [Section, string])[] = [["overview", "Overview"], ["resources", "Resources"], ["deploys", "Deployments"], ["errors", "Errors"], ["signals", "Signals"], ["platform", "Platform"]];
+type Section = "overview" | "resources" | "deploys" | "errors" | "signals";
+const SECTION_LABELS: readonly (readonly [Section, string])[] = [["overview", "Overview"], ["resources", "Resources"], ["deploys", "Deployments"], ["errors", "Errors"], ["signals", "Signals"]];
 function initialSection(): Section {
   return SECTION_LABELS.find(([item]) => item === readParam("section"))?.[0] ?? (readParam("deployment") !== null ? "deploys" : readParam("issue") !== null ? "errors" : "overview");
 }
@@ -79,7 +78,7 @@ function NativeProject(props: { readonly service: Service }): JSX.Element {
   const serviceName = props.service.name;
   const { range, view, now, tick, manualTick } = useTelemetry();
   const refreshKey = createMemo(() => `${Math.floor(tick() / PROJECT_REFRESH_TICKS)}:${manualTick()}`);
-  const [section, setSection] = createSignal<Section>(serviceName === "stats" || initialSection() !== "platform" ? initialSection() : "overview");
+  const [section, setSection] = createSignal<Section>(initialSection());
   const deployments = createServiceDeployments(() => serviceName, range, refreshKey, { active: () => section() === "deploys" });
   const [data, setData] = createSignal<ApplicationSummary | null>(null);
   const [error, setError] = createSignal<string | null>(null);
@@ -94,9 +93,9 @@ function NativeProject(props: { readonly service: Service }): JSX.Element {
     const end = Math.min(view()?.toMs ?? now(), now());
     return { fromMs: Math.max(view()?.fromMs ?? end - rangeMs[range()], now() - RETENTION_MS), toMs: end };
   };
-  const observe = createObservability(serviceName, refreshKey, () => `${range()}:${view()?.fromMs ?? ""}:${view()?.toMs ?? ""}`, windowAt, () => false, () => section() === "errors", { enabled: () => section() === "errors" });
+  const observe = createObservability(serviceName, refreshKey, () => section() === "errors");
   createEffect(() => true, () => {
-    const sync = () => setSection(serviceName === "stats" || initialSection() !== "platform" ? initialSection() : "overview");
+    const sync = () => setSection(initialSection());
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   });
@@ -143,15 +142,14 @@ function NativeProject(props: { readonly service: Service }): JSX.Element {
   return <DeploymentEvents value={events}>
     <PageHeader title={props.service.name} titleExtra={<Badge tone={healthTone(props.service.health) === "ok" ? "ok" : healthTone(props.service.health) === "bad" ? "bad" : "neutral"} dot>{healthLabel(props.service)}</Badge>}>
       <div class="project-pills" aria-label="Project health">
-        <Show when={latest()}>{value => <button class="project-pill tone-neutral" onClick={() => showSection("deploys")}>{deploymentTitle(value(), value().deployment, "service")} · {age(value().deployment.atMs, now())}</button>}</Show>
+        <Show when={latest()}>{value => <button class="project-pill tone-neutral" onClick={() => showSection("deploys")}>{deploymentTitle(value(), value().deployment)} · {age(value().deployment.atMs, now())}</button>}</Show>
       </div>
     </PageHeader>
-    <nav class="section-tabs" aria-label="Service sections"><For each={SECTION_LABELS.filter(([item]) => item !== "platform" || serviceName === "stats")}>{([item, label]) => <button type="button" aria-current={section() === item ? "page" : undefined} onClick={() => showSection(item)}>{label}</button>}</For></nav>
+    <nav class="section-tabs" aria-label="Service sections"><For each={SECTION_LABELS}>{([item, label]) => <button type="button" aria-current={section() === item ? "page" : undefined} onClick={() => showSection(item)}>{label}</button>}</For></nav>
       <div class="project-content">
         <Show when={section() === "deploys"}><ServiceDeploySummary service={props.service} deployments={deployments} /></Show>
         <Show when={section() === "errors"}><Loading fallback={<Skeleton rows={4} />}><IssuesWidget observe={observe} /></Loading></Show>
         <Show when={section() === "resources"}><ServiceResourcesSection service={props.service} /></Show>
-        <Show when={section() === "platform" && serviceName === "stats"}><Loading fallback={<Skeleton rows={3} />}><Platform windowAt={windowAt} refreshKey={refreshKey} selection={() => `${range()}:${view()?.fromMs ?? ""}:${view()?.toMs ?? ""}`} now={now} /></Loading></Show>
         <Show when={section() === "overview" || section() === "signals"}>
           <Show when={error()}>{message => <Notice tone="warn">{message()}</Notice>}</Show><Show when={data()} fallback={error() === null ? <Skeleton rows={3} /> : <EmptyState title="Telemetry could not be read" detail="Use Refresh to retry." />}>{telemetry => <>
             <Show when={section() === "overview"}><Loading fallback={<Skeleton rows={3} chart />}><ServiceOverview service={serviceName} probed={props.service.healthUrl !== null} data={telemetry()} refreshing={refreshing()} onErrors={() => showSection("errors")} onReady={value => journey?.chartsReady(value)} /></Loading></Show>
@@ -159,7 +157,7 @@ function NativeProject(props: { readonly service: Service }): JSX.Element {
           </>}</Show>
         </Show>
       </div>
-    <Show when={observe.modals().length > 0}><Loading fallback={null}><ObserveModal observe={observe} refreshKey={refreshKey()} /></Loading></Show>
+    <Show when={observe.modal() !== null}><Loading fallback={null}><ObserveModal observe={observe} /></Loading></Show>
   </DeploymentEvents>;
 }
 

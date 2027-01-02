@@ -17,7 +17,7 @@ async function call<T>(harness: Harness, path: string, body?: unknown): Promise<
 }
 
 async function measured(): Promise<Harness> {
-  const harness = openHarness("[]", { probesServices: true });
+  const harness = openHarness({ probesServices: true });
   await harness.adoptHost(HOST, TOKEN, "web");
   harness.db.prepare("INSERT INTO services (name, host_ids, token_hash, created_at_ms, health_url) VALUES ('web', ?, 'verifier', ?, 'https://web.example/health')").run(JSON.stringify([HOST]), NOW_MS);
   const uploaded = await harness.core.fetch(ingestRequest(TOKEN, frame(HOST, BOOT, sampleTimes(NOW_MS, 15_000, 8))));
@@ -65,7 +65,7 @@ await test("a batch still arriving when writes are paused is refused for a retry
 
 await test("a backup restores into a server that has already probed, and probes wait for the restore to end", async () => {
   const source = await measured();
-  const target = openHarness("[]", { probesServices: true });
+  const target = openHarness({ probesServices: true });
   try {
     await target.core.collectServiceProbes(healthy);
     await call(source, "maintenance", { fenced: true });

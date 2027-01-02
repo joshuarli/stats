@@ -1,5 +1,5 @@
+import { DEPLOYMENT_BUCKET_MS } from "../../deployments/compare.ts";
 import { SERVICE_PROBE_NAME } from "../../deployments/service-metrics.ts";
-import { BUCKET_MS } from "../../projects/queries.ts";
 import { HOUR_MS, HOUR_RETENTION_MS } from "../../limits.ts";
 import type { SqlDatabase } from "../sql.ts";
 import { serviceProbeOwner } from "./services.ts";
@@ -18,7 +18,7 @@ export function healthWindow(params: URLSearchParams, now: number): { readonly f
   const fromMs = Math.max(from, now - HOUR_RETENTION_MS);
   if (fromMs >= toMs) return null;
   const hourly = fromMs < now - SAMPLE_RETENTION_MS;
-  const unit = hourly ? HOUR_MS : BUCKET_MS;
+  const unit = hourly ? HOUR_MS : DEPLOYMENT_BUCKET_MS;
   let stepMs = Math.max(1, Math.ceil((toMs - fromMs) / HEALTH_BARS / unit)) * unit;
   while (Math.ceil((toMs - Math.floor(fromMs / stepMs) * stepMs) / stepMs) > HEALTH_BARS) stepMs += unit;
   return { fromMs: Math.floor(fromMs / stepMs) * stepMs, toMs, stepMs, hourly };

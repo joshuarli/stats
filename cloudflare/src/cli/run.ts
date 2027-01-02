@@ -1,8 +1,8 @@
 import { parseArgs } from "node:util";
-import { deploymentOf, resolveOrigin, DEFAULT_ORIGIN } from "./auth.ts";
+import { resolveOrigin, DEFAULT_ORIGIN } from "./auth.ts";
 import { REGISTRY } from "./commands/index.ts";
 import { envelopeBase, failureEnvelope, successEnvelope, type Envelope } from "./envelope.ts";
-import { CommandError, EXIT, unsupportedOnTarget, usageError, type ExitCode } from "./exit.ts";
+import { CommandError, EXIT, usageError, type ExitCode } from "./exit.ts";
 import { commandHelp, groupHelp, topHelp, workflowHelp } from "./help.ts";
 import { createHttpClient } from "./http.ts";
 import { GLOBAL_OPTIONS, type Command, type CommandContext, type OptionSpecs } from "./registry.ts";
@@ -129,17 +129,9 @@ export async function main(argv: readonly string[], deps: Deps): Promise<ExitCod
     } catch (error) {
       throw usageError(error instanceof Error ? error.message : "invalid origin");
     }
-    let target;
-    try {
-      target = deploymentOf(origin, deps.env).target;
-    } catch (error) {
-      throw usageError(error instanceof Error ? error.message : "unknown deployment");
-    }
-    if (!command.targets.includes(target)) throw unsupportedOnTarget(command.name, target, origin);
     const signal = deps.signal ?? new AbortController().signal;
     const context: CommandContext = {
       origin,
-      target,
       signal,
       now,
       http: createHttpClient({ origin, signal, ...(command.requestTimeoutMs === undefined ? {} : { timeoutMs: command.requestTimeoutMs }) }),

@@ -41,30 +41,6 @@ function capturedKind(name: string, range: string, kind: string): unknown {
   return readCapture(name, `${kind}-${range}.json`);
 }
 
-interface CapturedHistory {
-  readonly range?: string;
-  readonly fromMs: number;
-  readonly stepMs?: number;
-  readonly series?: readonly { readonly metric: string; readonly values: readonly (number | null)[] }[];
-  readonly runs?: readonly { readonly atMs: number }[];
-}
-
-function windowedKind(name: string, kind: string, fromMs: number, toMs: number): unknown {
-  for (const range of ["1h", "6h", "24h", "7d", "30d"]) {
-    if (!existsSync(captureFile(name, `${kind}-${range}.json`))) continue;
-    const captured = readCapture(name, `${kind}-${range}.json`) as CapturedHistory;
-    if (captured.fromMs > fromMs) continue;
-    const body = Object.fromEntries(Object.entries(captured).filter(([key]) => key !== "range"));
-    if (captured.runs !== undefined) return { ...body, fromMs, toMs, runs: captured.runs.filter(run => run.atMs >= fromMs && run.atMs <= toMs) };
-    const stepMs = captured.stepMs!;
-    const length = captured.series?.[0]?.values.length ?? 0;
-    const first = Math.max(0, Math.ceil((fromMs - captured.fromMs) / stepMs));
-    const last = Math.min(length - 1, Math.floor((toMs - captured.fromMs) / stepMs));
-    return { ...body, fromMs: captured.fromMs + first * stepMs, toMs, series: (captured.series ?? []).map(entry => ({ ...entry, values: entry.values.slice(first, last + 1) })) };
-  }
-  return capturedKind(name, "1h", kind);
-}
-
 function fulfillCapture(route: Route, name: string, file: string, history: boolean) {
   return history ? fulfillHistory(route, JSON.parse(readFileSync(captureFile(name, file), "utf8"))) : route.fulfill({ path: captureFile(name, file), contentType: "application/json" });
 }
@@ -99,7 +75,6 @@ async function replay(page: Page, capture: HostCapture, latency: Latency = NO_LA
   await page.route("**/api/v1/**", async route => {
     await pause(latencyFor(route.request().url(), latency));
     const url = new URL(route.request().url());
-    if (url.pathname === "/api/v1/capabilities") return route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } });
     if (url.pathname === "/api/v1/projects") return route.fulfill({ json: [] });
     const kind = url.searchParams.get("kind") ?? "summary";
     const kindsParam = url.searchParams.get("kinds");
@@ -126,34 +101,6 @@ async function replay(page: Page, capture: HostCapture, latency: Latency = NO_LA
     if (url.pathname.endsWith("/system") && !capture.system) return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "no system details for host" } } });
     const file = url.pathname === "/api/v1/hosts" ? "hosts.json" : url.pathname.endsWith("/system") ? "system.json" : `${kind}-${range ?? "1h"}.json`;
     return fulfillCapture(route, capture.name, file, url.pathname.endsWith("/history"));
-  });
-}
-
-async function replayProject(page: Page, name: string, capturedAtMs: number, latency: Latency = NO_LATENCY): Promise<void> {
-  await freeze(page, capturedAtMs);
-  await page.route("**/api/v1/**", async route => {
-    await pause(latencyFor(route.request().url(), latency));
-    const url = new URL(route.request().url());
-    if (url.pathname === "/api/v1/hosts") return route.fulfill({ json: { hosts: [] } });
-    if (url.pathname === "/api/v1/capabilities") return route.fulfill({ json: { projectSource: "cloudflare", analyticsCollection: true, cloudflareDeployments: true, tailEvents: true, applicationEvents: true } });
-    if (url.pathname === "/api/v1/projects") return route.fulfill({ path: captureFile(name, "projects.json"), contentType: "application/json" });
-    const otherProject = /^\/api\/v1\/projects\/([^/]+)\//u.exec(url.pathname);
-    if (otherProject !== null && otherProject[1] !== name) return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "project is not captured" } } });
-    if (url.pathname === `/api/v1/projects/${name}/deployments`) return route.fulfill({ path: captureFile(name, "deployments.json"), contentType: "application/json" });
-    const deploymentsPrefix = `/api/v1/projects/${name}/deployments/`;
-    if (url.pathname.startsWith(deploymentsPrefix) && url.pathname.endsWith("/comparison")) {
-      const deploymentId = url.pathname.slice(deploymentsPrefix.length, url.pathname.length - "/comparison".length);
-      const comparison = readCapture(name, `comparison-${url.searchParams.get("window") ?? "1h"}.json`) as object;
-      return route.fulfill({ json: { ...comparison, deploymentId } });
-    }
-    const kinds = url.searchParams.get("kinds");
-    if (kinds !== null) {
-      const from = url.searchParams.get("from");
-      const to = url.searchParams.get("to");
-      const body = (kind: string) => from === null || to === null ? capturedKind(name, url.searchParams.get("range") ?? "1h", kind) : windowedKind(name, kind, Number(from), Number(to));
-      return fulfillHistory(route, { projectId: name, histories: Object.fromEntries(kinds.split(",").map(kind => [kind, body(kind)])) });
-    }
-    return fulfillCapture(route, name, `${url.searchParams.get("kind")}-${url.searchParams.get("range")}.json`, true);
   });
 }
 
@@ -184,46 +131,6 @@ for (const capture of hostCaptures()) {
       }
     });
   }
-}
-
-for (const range of ["1h", "6h"]) {
-  test(`stuff project page, ${range}`, { tag: "@mobile" }, async ({ page }) => {
-    await replayProject(page, "stuff", Number(captureMeta("stuff").capturedAtMs));
-    await page.goto("/#/project/stuff");
-    await expect(page.getByRole("heading", { name: "stuff", level: 1 })).toBeVisible();
-    if (range !== "1h") await page.getByRole("button", { name: range, exact: true }).click();
-    await expect(page.getByRole("button", { name: range, exact: true })).toHaveAttribute("aria-pressed", "true");
-    const ledger = page.getByRole("region", { name: "Cost ledger" });
-    await expect(ledger.locator('[id="ledger-worker"]')).toBeVisible();
-    await expect(ledger.locator('[id="ledger-r2"]')).toBeVisible();
-    await expect(ledger.locator(".ledger-detail")).toBeVisible();
-    await page.waitForLoadState("networkidle");
-    await page.mouse.move(0, 0);
-    if (range === "1h") await expect(ledger).toHaveScreenshot(`stuff-${range}-ledger.webp`);
-    await page.locator(".project-nav-item[data-section='signals']").click();
-    await expect(page.getByRole("heading", { name: "Collector" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Endpoints" })).toBeVisible();
-    await page.waitForLoadState("networkidle");
-    await page.mouse.move(0, 0);
-    await expect(page.getByRole("region", { name: "Charts" })).toHaveScreenshot(`stuff-${range}-charts.webp`);
-  });
-}
-
-for (const range of ["1h", "6h"]) {
-  test(`stuff deployments card, ${range}`, { tag: "@mobile" }, async ({ page }) => {
-    await replayProject(page, "stuff", Number(captureMeta("stuff").capturedAtMs));
-    await page.goto("/#/project/stuff?open=deploys");
-    await expect(page.getByRole("heading", { name: "Deployments" })).toBeVisible();
-    if (range !== "1h") await page.getByRole("button", { name: range, exact: true }).click();
-    const card = page.locator("#deployments");
-    await expect(card).toContainText(`${range} each side`);
-    await expect(card.getByRole("row", { name: /Worker CPU/u })).toContainText("improved");
-    await page.waitForLoadState("networkidle");
-    await page.mouse.move(0, 0);
-    if (!(process.env["CI"] === "true" && range === "6h")) {
-      await expect(card).toHaveScreenshot(`stuff-deployments-${range}.webp`, { maxDiffPixelRatio: 0.06 });
-    }
-  });
 }
 
 const LAYOUT_SHIFT_BUDGET = 0.01;
@@ -308,32 +215,8 @@ test("a host page keeps its layout while its data arrives", { tag: "@mobile" }, 
   await expectStableLayout(page, testInfo, "host");
 });
 
-test("the projects page keeps its layout while its data arrives", { tag: "@mobile" }, async ({ page }, testInfo) => {
-  await trackLayoutShift(page);
-  await replayProject(page, "stuff", Number(captureMeta("stuff").capturedAtMs), LAYOUT_LATENCY);
-  await page.goto("/#/projects");
-  await expect(page.getByRole("table", { name: "Projects" })).toBeVisible();
-  await expectStableLayout(page, testInfo, "projects");
-});
 
-test("the stuff project page keeps its layout while its data arrives", { tag: "@mobile" }, async ({ page }, testInfo) => {
-  await trackLayoutShift(page);
-  await replayProject(page, "stuff", Number(captureMeta("stuff").capturedAtMs), LAYOUT_LATENCY);
-  await page.goto("/#/project/stuff");
-  await expect(page.getByRole("heading", { name: "stuff", level: 1 })).toBeVisible();
-  await expect(page.locator(".ledger-month")).toBeVisible();
-  await expectStableLayout(page, testInfo, "stuff project");
-});
 
-test("the stuff project page keeps its layout at tablet width", async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 768, height: 1024 });
-  await trackLayoutShift(page);
-  await replayProject(page, "stuff", Number(captureMeta("stuff").capturedAtMs), LAYOUT_LATENCY);
-  await page.goto("/#/project/stuff");
-  await expect(page.getByRole("heading", { name: "stuff", level: 1 })).toBeVisible();
-  await expect(page.locator(".ledger-month")).toBeVisible();
-  await expectStableLayout(page, testInfo, "stuff project tablet");
-});
 
 for (const capture of hostCaptures().filter(entry => ['lisa', 'm1-max', 'sentry', 'threadripper'].includes(entry.name))) {
   test(`${capture.name} host tables keep tokens readable and scroll within cards @mobile`, async ({ page }) => {

@@ -617,8 +617,8 @@ export function compareServiceDeployment(input: ServiceComparisonInput): Service
   ];
   return {
     deploymentId: input.deployment.id, window: input.window, before: gate.before, after: gate.after, readyAtMs: gate.readyAtMs,
-    beforeInvocations: null, afterInvocations: null, spec: gate.spec, reasons: gate.reasons, reasonCodes: gate.reasonCodes, deferredObjects: false,
-    analyticsInvocations: { before: [], after: [] }, warnings, metrics, hostIds: input.hostIds, sources: sourceStatuses(input, raw, gate.after, suppression, metrics, work, suppression === null ? coverage : null, frameSides), work,
+    spec: gate.spec, reasons: gate.reasons, reasonCodes: gate.reasonCodes,
+    warnings, metrics, hostIds: input.hostIds, sources: sourceStatuses(input, raw, gate.after, suppression, metrics, work, suppression === null ? coverage : null, frameSides), work,
     applicationSuppression: suppression, applicationCoverage: suppression === null ? coverage : null,
     producerCoverage: producers === null ? null : { ...producers, observed }
   };

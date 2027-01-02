@@ -7,7 +7,6 @@ const scratch = resolve(import.meta.dirname, "../.work/tmp");
 mkdirSync(scratch, { recursive: true });
 const run = process.env["STATS_BROWSER_RUN"] ?? mkdtempSync(join(scratch, "playwright-"));
 process.env["STATS_BROWSER_RUN"] = run;
-process.env["CLOUDFLARE_DEV_REGISTRY_PATH"] = join(run, "registry");
 
 export default defineConfig({
   testDir: "./test/ui",

@@ -43,7 +43,6 @@ export interface NodeInstallationOptions {
   readonly release?: string | undefined;
   readonly telemetry?: SelfTelemetryPolicy;
   readonly path: string;
-  readonly projects: string;
   readonly clock?: Clock;
   readonly monotonic?: () => number;
   readonly probeFetch?: ProbeFetch;
@@ -75,13 +74,10 @@ export function openNodeInstallation(options: NodeInstallationOptions): NodeInst
     observe = new NodeObservations(db, options.path, clock, options.runtime);
     const application = options.release === undefined ? undefined : new NodeApplicationEvents(observe, options.release, options.telemetry);
     options.runtime?.attachApplication(application);
-    core = new InstallationCore(
-      {
-        sql, clock, monotonic: options.monotonic ?? (() => performance.now()), scheduler, operations: application?.operations ?? { invocation: () => {}, operation: () => {} }, probesServices: true,
-        readApplicationEvents: async (service, fromMs, toMs) => observe!.forService(service).external(service, { fromMs, toMs, limit: APPLICATION_EVENT_READ_LIMIT })
-      },
-      { projects: () => options.projects, deploymentsEnabled: () => false }
-    );
+    core = new InstallationCore({
+      sql, clock, monotonic: options.monotonic ?? (() => performance.now()), scheduler, operations: application?.operations ?? { invocation: () => {}, operation: () => {} }, probesServices: true,
+      readApplicationEvents: async (service, fromMs, toMs) => observe!.forService(service).external(service, { fromMs, toMs, limit: APPLICATION_EVENT_READ_LIMIT })
+    });
     core.initialize();
     void core.armRetention();
     const probes = scheduleServiceProbes({

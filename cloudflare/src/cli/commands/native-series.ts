@@ -1,5 +1,4 @@
-import { INFRA_SERVICE } from "../../../../packages/infra-collector/src/contract.ts";
-import { nativeCatalog } from "../../metrics/catalog.ts";
+import { nativeCatalog, RUNTIME_METRICS_SERVICE } from "../../metrics/catalog.ts";
 import { RANGE_MS, RANGES, type RangeKey } from "../../limits.ts";
 import { transportError, usageError } from "../exit.ts";
 import { HISTORY_BODY_LIMIT } from "../http.ts";
@@ -56,7 +55,6 @@ export const nativeSeriesCommand = defineCommand<NativeSeriesPayload>({
     "Each point carries the release, source commit, Node version and process start time recorded with the sample, so two releases can be compared without guessing which process produced a value."
   ],
   access: "read",
-  targets: ["node"],
   options: {
     family: { type: "string", placeholder: "FAMILY", description: `one of ${Object.keys(nativeCatalog).join(", ")}` },
     window: { type: "string", placeholder: "RANGE", default: "1h", description: `trailing window ending now: ${RANGES.join(", ")}` }
@@ -70,7 +68,7 @@ export const nativeSeriesCommand = defineCommand<NativeSeriesPayload>({
     const selected = window(context.option("window"));
     const toMs = context.now();
     const fromMs = toMs - RANGE_MS[selected];
-    const path = `/api/observe/${INFRA_SERVICE}/metrics/native?family=${encodeURIComponent(family)}&from=${fromMs}&to=${toMs}`;
+    const path = `/api/observe/${RUNTIME_METRICS_SERVICE}/metrics/native?family=${encodeURIComponent(family)}&from=${fromMs}&to=${toMs}`;
     const fetched = await context.http.getJson(path, decode, { bodyLimit: HISTORY_BODY_LIMIT });
     if (fetched.kind !== "ok") throw transportError("contract", "the native series route answered not-modified to an unconditional request");
     return { payload: fetched.value };

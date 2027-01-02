@@ -1,10 +1,8 @@
-import { INFRA_SERVICE } from "../../../packages/infra-collector/src/contract.ts";
 import type { Server, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import { mkdirSync } from "node:fs";
 import { INGEST_SCHEMA_VERSION } from "../observe/ingest/model.ts";
-import { INFRA_METRICS_SCHEMA } from "../metrics/codec.ts";
-import { CATALOG_VERSION } from "../metrics/catalog.ts";
+import { RUNTIME_METRICS_SERVICE } from "../metrics/catalog.ts";
 import { MetricStore } from "../metrics/store.ts";
 import { handleMetricRequest } from "../metrics/http.ts";
 import { BUILT_ASSETS, openAssets } from "./assets.ts";
@@ -30,7 +28,7 @@ async function main(): Promise<void> {
   const assets = await openAssets(BUILT_ASSETS);
   const directory = `${config.databasePath}.metrics`;
   let metrics: MetricStore | undefined;
-  const metricPath = join(directory, `${INFRA_SERVICE}.sqlite`);
+  const metricPath = join(directory, `${RUNTIME_METRICS_SERVICE}.sqlite`);
   let runtime: NodeRuntime;
   const metricStore = () => {
     if (metrics === undefined) {
@@ -42,14 +40,14 @@ async function main(): Promise<void> {
   runtime = new NodeRuntime(metricStore);
   let installation: NodeInstallation;
   try {
-    installation = openNodeInstallation({ path: config.databasePath, projects: "[]", release: process.env["APPLICATION_EVENTS_RELEASE"], runtime });
+    installation = openNodeInstallation({ path: config.databasePath, release: process.env["APPLICATION_EVENTS_RELEASE"], runtime });
   } catch (error) {
     runtime.stop();
     if (error instanceof DatabaseInUseError) throw new NodeConfigError(`STATS_DATA_DIR ${dirname(config.databasePath)} is in use by another server`);
     throw error;
   }
   const identity = { release: process.env["APPLICATION_EVENTS_RELEASE"] ?? null, sourceCommit: config.sourceCommit, node: process.version,
-    schemas: { installation: installation.schemaVersion(), applicationEvents: INGEST_SCHEMA_VERSION, metrics: INFRA_METRICS_SCHEMA, metricsCatalog: CATALOG_VERSION, observations: null } };
+    schemas: { installation: installation.schemaVersion(), applicationEvents: INGEST_SCHEMA_VERSION, observations: null } };
   runtime.setIdentity(identity);
   console.log(JSON.stringify({ event: "startup_identity", ...identity }));
   const requests = new Set<Promise<void>>();
@@ -62,8 +60,7 @@ async function main(): Promise<void> {
     auth: config.auth,
     runtime,
     application: installation.application,
-    metricsVerifier: process.env["INFRA_METRICS_TOKEN_SHA256"],
-    metrics: request => handleMetricRequest(request, metricStore()),
+    metrics: request => Promise.resolve(handleMetricRequest(request, metricStore())),
     installation: request => installation.core.fetch(request),
     observe: observeHandler(installation),
     assets,

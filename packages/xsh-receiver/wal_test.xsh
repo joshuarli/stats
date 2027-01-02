@@ -16,7 +16,7 @@ if (operation !== 'crash' && operation !== 'retry') throw new Error('unexpected 
 if (operation === 'retry' && existsSync(path + '-shm')) throw new Error('unexpected shared memory before Node open');
 const db = new DatabaseSync(path);
 try {
-  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false });
   const response = await core.fetch(new Request('https://installation/ingest', {method: 'POST', headers: {authorization: 'Bearer nft_' + 'a'.repeat(43), 'content-type': 'application/vnd.stats.ingest.v2'}, body: readFileSync('fixtures/v2/frames/minimal.stb2')}));
   if (response.status !== 200) throw new Error('ingest failed');
   const ack = Buffer.from(await response.arrayBuffer()).toString('hex');

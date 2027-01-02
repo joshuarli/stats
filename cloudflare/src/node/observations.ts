@@ -65,7 +65,7 @@ export class NodeObservations {
       const sql = nodeSqlScopes(db, this.runtime?.database(`observe:${name}`, path)).open();
       initializeStore(sql);
       this.migrate(db, name);
-      const maintained = createObserveService(sql, { now: () => this.clock.now(), databaseBytes: () => sql.databaseBytes() });
+      const maintained = createObserveService(sql, { now: () => this.clock.now() });
       const requireOwner = (service: string): void => { if (service !== name) throw new RangeError("observation service does not own this store"); };
       const service: MaintainedService = {
         ...maintained,

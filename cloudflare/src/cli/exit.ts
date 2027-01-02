@@ -37,5 +37,3 @@ export class CommandError extends Error {
 export const usageError = (message: string) => new CommandError(EXIT.usage, "usage", message);
 export const authError = (code: string, message: string) => new CommandError(EXIT.auth, code, message);
 export const transportError = (code: string, message: string) => new CommandError(EXIT.transport, code, message);
-export const unsupportedOnTarget = (command: string, target: string, origin: string) =>
-  new CommandError(EXIT.usage, "unsupported_on_target", `${command} is not available on the ${target} target ${origin}`);

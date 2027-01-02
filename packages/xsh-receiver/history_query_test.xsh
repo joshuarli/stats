@@ -35,7 +35,7 @@ import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
 const [path, host, query] = process.argv.slice(1);
 const db = new DatabaseSync(path);
 try {
-  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
+  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false });
   const response = await core.fetch(new Request(`https://installation/hosts/${host}/history${query}`));
   process.stdout.write(JSON.stringify({status: response.status, body: Buffer.from(await response.arrayBuffer()).toString('hex')}));
 } finally { db.close(); }

@@ -8,7 +8,6 @@ import {
   getFleetHistories,
   getHistory,
   getHostHistories,
-  getProjectHistories,
   getSummary,
   openHistoryFrame,
   resetHistoryCaches
@@ -685,18 +684,6 @@ const cases: readonly (readonly [string, () => Promise<void>])[] = [
           const sumWin2 = await getSummary("host-a", { fromMs: 0, toMs: 120_000 }, signal);
           const fleetA = await getFleetHistories("host-a", { range: "1h" }, signal);
           const hostA = await getHostHistories("host-a", { range: "1h" }, signal);
-          const projBase = await getProjectHistories(
-            "proj-a",
-            { range: "1h" },
-            { durableObjects: false, d1: false, probes: false },
-            signal
-          );
-          const projD1 = await getProjectHistories(
-            "proj-a",
-            { range: "1h" },
-            { durableObjects: false, d1: true, probes: false },
-            signal
-          );
 
           equal(sumA1h.table.cells("cpu.user"), [10]);
           equal(sumA6h.table.cells("cpu.user"), [20]);
@@ -705,8 +692,6 @@ const cases: readonly (readonly [string, () => Promise<void>])[] = [
           equal(sumWin2.table.cells("cpu.user"), [15]);
           equal(fleetA.summary.table.cells("cpu.user"), [44, 45]);
           equal(hostA.summary.table.cells("cpu.user"), [55, 56]);
-          equal(projBase.worker.table.cells("requests"), [100]);
-          equal(projD1.worker.table.cells("requests"), [200]);
           check(
             requests.every(req => req.ifNoneMatch === null),
             "expected every distinct key to miss on first request"

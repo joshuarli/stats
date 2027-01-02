@@ -1,12 +1,7 @@
 import { DEFAULT_MESSAGE_POLICY, redactedMessage } from "../core/model.ts";
 import { parseStack } from "../core/stack.ts";
 import { MAX_FUTURE_SKEW_MS, RETENTION_MS } from "../core/limits.ts";
-import {
-  ERROR_CODE, EVENT_ID, FRAME_IDLE_MS, FRAME_MINUTE_MS, HOST, INGEST_SCHEMA_VERSION, INSTANCE, MAX_DURATION_MS, MAX_EVENTS, MAX_FRAME_SERIES, MAX_FRAME_SERIES_BYTES,
-  MAX_HISTOGRAM_BUCKET, MAX_WORK_MEASUREMENTS, MAX_WORK_VALUE, OPERATION, OUTCOME, PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, RELEASE, SERVICE_SLUG, SPAN_ID, SUCCESS_OUTCOME, TRACE_ID, WORK_KEY,
-  type ProducerPackage, type ProducerDelivery, type ExternalBatch, type ExternalDecode, type ExternalDecodeCode, type ExternalError, type ExternalEvent, type ExternalTrace,
-  type FrameOverflow, type FrameProducer, type FrameSeries, type FrameSeriesWork, type FrameTotals, type IntervalFrame
-} from "./model.ts";
+import { ERROR_CODE, EVENT_ID, FRAME_IDLE_MS, FRAME_MINUTE_MS, HOST, INGEST_SCHEMA_VERSION, INSTANCE, MAX_DURATION_MS, MAX_EVENTS, MAX_FRAME_SERIES, MAX_FRAME_SERIES_BYTES, MAX_HISTOGRAM_BUCKET, MAX_WORK_MEASUREMENTS, MAX_WORK_VALUE, OPERATION, OUTCOME, PRODUCER_PACKAGE_NAME, PRODUCER_PACKAGE_VERSION, RELEASE, SERVICE_SLUG, SPAN_ID, SUCCESS_OUTCOME, TRACE_ID, WORK_KEY, type ProducerPackage, type ProducerDelivery, type ExternalDecode, type ExternalDecodeCode, type ExternalError, type ExternalEvent, type ExternalTrace, type FrameOverflow, type FrameProducer, type FrameSeries, type FrameSeriesWork, type FrameTotals, type IntervalFrame } from "./model.ts";
 
 const FRAME_KEYS = ["schemaVersion", "producer", "sequence", "fromMs", "toMs", "final", "totals", "series", "overflow"] as const;
 const PRODUCER_KEYS = ["id", "startedAtMs"] as const;
@@ -396,9 +391,4 @@ function plainFrame(frame: IntervalFrame): Record<string, unknown> {
 
 export function encodeIntervalFrame(frame: IntervalFrame): string {
   return JSON.stringify(plainFrame(frame));
-}
-
-export function encodeBatch(batch: ExternalBatch): string {
-  const intervals = batch.intervals;
-  return JSON.stringify({ events: batch.events.map(plainEvent), ...(batch.producer === undefined ? {} : { producer: { name: batch.producer.name, version: batch.producer.version } }), ...(intervals === undefined || intervals.length === 0 ? {} : { intervals: intervals.map(plainFrame) }) });
 }

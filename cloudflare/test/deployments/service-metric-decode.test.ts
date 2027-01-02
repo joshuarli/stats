@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { compareServiceDeployment } from "../../src/deployments/service-compare.ts";
 import { decodeServiceComparison } from "../../src/deployments/service-decode.ts";
-import { decodeDeploymentComparison } from "../../src/deployments/decode.ts";
 import { comparisonBounds } from "../../src/deployments/compare.ts";
 import type { Deployment } from "../../src/deployments/model.ts";
 import type { ExternalEventRecord } from "../../src/observe/ingest/model.ts";
@@ -21,6 +20,5 @@ await test("native comparisons decode all bounded application metrics beyond the
   assert.ok(comparison.metrics.length > 96);
   const wire: unknown = JSON.parse(JSON.stringify(comparison));
   assert.deepEqual(decodeServiceComparison(wire, deployment.id, "1h"), comparison);
-  assert.throws(() => decodeDeploymentComparison(wire, deployment.id, "1h"), /invalid deployment array/);
   assert.throws(() => decodeServiceComparison({ ...comparison, metrics: Array.from({ length: 10_000 }, () => comparison.metrics[0]) }, deployment.id, "1h"), /invalid deployment array/);
 });

@@ -90,9 +90,9 @@ function productionDeploy(extra: Record<string, string> = {}) {
     writeFileSync(path, `#!/bin/sh\n${LOG_FUNCTION}${body}\n`, { mode: 0o755 });
   };
   try {
-    for (const path of [join(tree, "deploy/native"), join(tree, "cloudflare/.cloudflare/native-assets/assets"), join(tree, ".work/tmp"), bin, join(iacRoot, "bin")]) mkdirSync(path, { recursive: true });
-    writeFileSync(join(tree, "cloudflare/.cloudflare/native-assets/index.html"), "index\n");
-    writeFileSync(join(tree, "cloudflare/.cloudflare/native-assets/assets/app.js"), "app\n");
+    for (const path of [join(tree, "deploy/native"), join(tree, "cloudflare/.build/assets/assets"), join(tree, ".work/tmp"), bin, join(iacRoot, "bin")]) mkdirSync(path, { recursive: true });
+    writeFileSync(join(tree, "cloudflare/.build/assets/index.html"), "index\n");
+    writeFileSync(join(tree, "cloudflare/.build/assets/assets/app.js"), "app\n");
     writeFileSync(join(tree, "deploy/native/deploy.sh"), readFileSync(join(root, "deploy/native/deploy.sh"), "utf8"));
     writeFileSync(log, "");
     stub(join(bin, "git"), [
@@ -107,7 +107,7 @@ function productionDeploy(extra: Record<string, string> = {}) {
     stub(join(bin, "pnpm"), [
       'log pnpm "$@"',
       'case "$*" in',
-      '  *build:native*)',
+      '  *build*)',
       '    mkdir -p "$STUB_ROOT/.work/tmp/node-bundle"',
       '    printf \'bundle\\n\' > "$STUB_ROOT/.work/tmp/node-bundle/main.mjs" ;;',
       '  *"statsctl deploy mark"*)',
@@ -155,13 +155,13 @@ test("production deploy records one deployment marker for the activated release 
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(packaged, [
     "./REVISION",
-    "./cloudflare/.cloudflare/output/v0/workers/default/assets/assets/app.js",
-    "./cloudflare/.cloudflare/output/v0/workers/default/assets/index.html",
+    "./cloudflare/.build/assets/assets/app.js",
+    "./cloudflare/.build/assets/index.html",
     "./cloudflare/src/node/main.mjs",
   ]);
   assert.equal(result.stderr, "");
   assert.deepEqual(leftovers, []);
-  assert.equal(calls[0], "pnpm [--dir] [cloudflare] [build:native]");
+  assert.equal(calls[0], "pnpm [--dir] [cloudflare] [build]");
   assert.match(calls[1]!, /^iac \[package\] \[stats:production\] \[--tree\] .* \[--revision\] \[0123456789abcdef0123456789abcdef01234567\] \[--executable\] \[cloudflare\/src\/node\/main\.mjs\]$/u);
   assert.match(calls[2]!, /^iac \[deploy\] \[stats:production\] \[--artifact\] .* \[--yes\]$/u);
   assert.equal(calls.filter(line => line.includes("statsctl] [deploy] [mark]")).length, 1);

@@ -1,6 +1,6 @@
 # Host ingest protocol v2
 
-The agent and the Worker both implement this contract byte for byte.
+The agent and the receiver both implement this contract byte for byte.
 `fixtures/v2/` is the shared oracle: golden request frames written by the Rust
 encoder, golden acknowledgments written by the TypeScript encoder, the
 semantic values each frame must decode to, and malformed frames with the
@@ -366,7 +366,7 @@ content is a duplicate and not an error; the same key with different content
 is a `conflict`. A sample whose `monoMs` matches a stored sample of the same
 boot with a different `seq` is `invalid_sample`.
 
-The Worker rejects a request before the Durable Object sees it, in order:
+The receiver rejects a request before decoding it, in order:
 a method other than POST (405), a missing or malformed bearer credential (401),
 a media type other than `application/vnd.stats.ingest.v2` (415, ignoring
 parameters and case), a `Content-Encoding` other than `identity` (415), a
@@ -448,7 +448,7 @@ Rejections never include credentials, token hashes, or request bodies.
   percentages are counter deltas divided by the delta of `total`.
 - macOS exposes neither `iowait` nor `steal`, an interface's transmit drops,
   nor disk busy time, so its agent omits `iowait`, `steal`, `txDrops`, and
-  `ioMs`, `readMs`, `writeMs`, `weightedIoMs`, and `inFlight`, and the Worker
+  `ioMs`, `readMs`, `writeMs`, `weightedIoMs`, and `inFlight`, and the receiver
   reports no value for them. Disk sectors are always
   512-byte kernel sectors.
 - Swap activity rates are `swapIn` and `swapOut` deltas divided by the

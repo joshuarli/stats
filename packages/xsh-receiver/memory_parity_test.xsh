@@ -61,7 +61,7 @@ import {nodeSqlScopes} from './cloudflare/src/node/sql.ts';
 import {createStatsServer} from './cloudflare/src/node/server.ts';
 const [file, operation, hex] = process.argv.slice(1);
 const db = new DatabaseSync(file);
-const core = new InstallationCore({sql:nodeSqlScopes(db), clock:{now:()=>1793510460000}, scheduler:{pending:async()=>null, at:async()=>{}}, operations:{invocation:()=>{},operation:()=>{}}, probesServices:false}, {projects:()=>'[]',deploymentsEnabled:()=>false});
+const core = new InstallationCore({sql:nodeSqlScopes(db), clock:{now:()=>1793510460000}, scheduler:{pending:async()=>null, at:async()=>{}}, operations:{invocation:()=>{},operation:()=>{}}, probesServices:false});
 const server = createStatsServer({installation:request=>core.fetch(request), assets:async()=>new Response(null,{status:404}), transport:'tcp', auth:{kind:'gateway',secret:'synthetic-gateway'}});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 try {

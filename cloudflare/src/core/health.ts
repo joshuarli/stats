@@ -3,7 +3,7 @@ import { RELEASE } from "../observe/ingest/model.ts";
 type Check = { readonly status: "ok" | "degraded" | "down"; readonly ms?: number; readonly detail?: string };
 type HealthBody = { readonly status: "ok" | "degraded" | "down"; readonly service: "stats"; readonly release?: string; readonly checks: Record<string, Check> };
 
-export function createStatsHealth(options: { readonly installation: (request: Request) => Promise<Response>; readonly metrics?: (request: Request) => Promise<Response>; readonly metricsAvailable: boolean; readonly release?: string | undefined; readonly now?: () => number }): () => Promise<Response> {
+export function createStatsHealth(options: { readonly installation: (request: Request) => Promise<Response>; readonly metrics: (request: Request) => Promise<Response>; readonly release?: string | undefined; readonly now?: () => number }): () => Promise<Response> {
   if (options.release !== undefined && !RELEASE.test(options.release)) throw new Error("invalid health release");
   const now = options.now ?? Date.now;
   let started = -Infinity;
@@ -29,8 +29,6 @@ export function createStatsHealth(options: { readonly installation: (request: Re
         return { status: "ok" };
       }),
       check(async () => {
-        if (!options.metricsAvailable) return { status: "ok" };
-        if (options.metrics === undefined) return { status: "down", detail: "unavailable" };
         const response = await options.metrics(new Request("https://metrics/health"));
         return response.ok ? { status: "ok" } : { status: "down", detail: "unavailable" };
       })
