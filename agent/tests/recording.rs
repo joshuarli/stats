@@ -76,6 +76,13 @@ fn a_marked_recording_is_private_stops_on_sigterm_and_reports_each_segment() {
     let text = stats(&["--report", path]);
     assert!(text.status.success());
     assert!(String::from_utf8(text.stdout).unwrap().contains("1 unreadable lines were skipped"));
+
+    let recorded = fs::read_to_string(&bundle).unwrap();
+    assert!(recorded.contains("\"format\":1"));
+    fs::write(&bundle, recorded.replacen("\"format\":1", "\"format\":2", 1)).unwrap();
+    let newer = stats(&["--report", path]);
+    assert_eq!(newer.status.code(), Some(1));
+    assert!(String::from_utf8(newer.stderr).unwrap().contains("format 2 is not supported"));
 }
 
 #[test]
@@ -91,5 +98,9 @@ fn a_file_that_is_not_a_recording_is_refused_and_left_alone() {
     }
     assert_eq!(fs::read_to_string(&file).unwrap(), "hello\n");
     assert_eq!(stats(&["--mark", path, ""]).status.code(), Some(2));
-    assert_eq!(stats(&["--record", scratch.0.join("fast.jsonl").to_str().unwrap(), "99"]).status.code(), Some(2));
+    let fast = scratch.0.join("fast.jsonl");
+    let refused = stats(&["--record", fast.to_str().unwrap(), "99"]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(String::from_utf8(refused.stderr).unwrap().contains("interval_ms must be 100-3600000"));
+    assert!(!fast.exists());
 }

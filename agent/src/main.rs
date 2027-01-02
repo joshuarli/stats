@@ -156,7 +156,7 @@ fn bench(iterations: u32, interval_ms: u64) -> i32 {
 
 fn record_until_stopped(path: &Path, interval: &str) -> i32 {
     let Some(interval_ms) = interval.parse().ok().filter(|interval| INTERVAL_MS.contains(interval)) else {
-        eprintln!("usage: stats --record <bundle> <100-3600000 ms>");
+        eprintln!("stats --record: interval_ms must be {}-{}; see stats -h", INTERVAL_MS.start(), INTERVAL_MS.end());
         return 2;
     };
     let stop = match install_signal_handlers() {

@@ -78,7 +78,7 @@ pub struct Mark {
 #[derive(Debug)]
 pub enum BundleError {
     Io(&'static str, std::io::Error),
-    Encode(String),
+    Encode(deser::Error),
     NotABundle,
     Format(u32),
     Label,
@@ -127,7 +127,7 @@ impl Writer {
 }
 
 fn encode(entry: &Entry) -> Result<Vec<u8>, BundleError> {
-    let mut line = deser_json::to_string(entry).map_err(|error| BundleError::Encode(error.to_string()))?.into_bytes();
+    let mut line = deser_json::to_string(entry).map_err(BundleError::Encode)?.into_bytes();
     line.push(b'\n');
     Ok(line)
 }
