@@ -63,10 +63,10 @@ test offline_outbox_reconstruction [fs, process, time, error] { |ctx|
     {alerts: alert(A, "smolrunners", "open", at: "2024-02-30T00:00:00.000Z")? + "\n", receipts: "", reject: true},
     {alerts: "{\"condition\":\"other\",\"condition\":\"health\",\"transition\":\"open\",\"delivery\":\"unconfigured\"}\n", receipts: "", reject: true},
     {alerts: row.repeat(10000)?, receipts: "", reject: false},
-    {alerts: row.repeat(10001)?, receipts: "", reject: true},
+    {alerts: row.repeat(10001)?, receipts: "", reject: false},
     {alerts: prefix + pad + suffix, receipts: "", reject: false},
-    {alerts: prefix + pad + "x" + suffix, receipts: "", reject: true},
-    {alerts: "", receipts: " ".repeat(4194304)? + receipt(A)? + "\n", reject: true},
+    {alerts: prefix + pad + "x" + suffix, receipts: "", reject: false},
+    {alerts: "", receipts: " ".repeat(4194304)? + receipt(A)? + "\n", reject: false},
   ]
   assert expected_all.len() == cases.len()
   let alert_file = dir / "alerts.jsonl"

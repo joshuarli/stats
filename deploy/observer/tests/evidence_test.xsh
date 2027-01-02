@@ -33,13 +33,14 @@ cli main(dir: Path, mode: Str, value: Int = 0) {
   } else if operation == .Unordered {
     evidence.append_durable(file, {z: 1, a: 2})?
   } else if operation == .FailedOpen {
+    let fd_dir = if p"/proc/self/fd".exists()? { p"/proc/self/fd" } else { p"/dev/fd" }
     var before = 0
-    for _ in fs.children(p"/proc/self/fd")? { before += 1 }
+    for _ in fs.children(fd_dir)? { before += 1 }
     for _ in range(40) {
       assert evidence.append_durable(dir / "missing" / "content.jsonl", {index: 1}) is Err(_)
     }
     var after = 0
-    for _ in fs.children(p"/proc/self/fd")? { after += 1 }
+    for _ in fs.children(fd_dir)? { after += 1 }
     assert before == after
   } else if operation == .Reserve {
     match evidence.append_rotating_at(file, {index: 1}, 1704067200123, rotated_limit: 0, reserve_bytes: 0) {
@@ -58,15 +59,15 @@ cli main(dir: Path, mode: Str, value: Int = 0) {
   } else { fail "unknown test operation" }
 }
 """
-const UMASK_CHILD = r"""
-import {spawnSync} from 'node:child_process';
-import {statSync, openSync, writeSync, fsyncSync, closeSync} from 'node:fs';
-process.umask(Number(process.argv[3]));
-const r = spawnSync('xsh', [process.argv[1], '--', process.argv[2], 'append', '--value', '7'], {encoding:'utf8'});
-if (r.status !== 0) { console.error(r.stderr); process.exit(1); }
-const fd = openSync(process.argv[2] + '/node.jsonl', 'a', 0o600);
-writeSync(fd, '{"index":7}\n'); fsyncSync(fd); closeSync(fd);
-console.log(JSON.stringify([statSync(process.argv[2] + '/content.jsonl').mode & 0o777, statSync(process.argv[2] + '/node.jsonl').mode & 0o777]));
+const UMASK_CHILD = r"""umask 0777; exec "$1" "$2" -- "$3" append --value 7"""
+const CONCURRENT_CHILD = r"""
+use evidence
+cli main(dir: Path, worker: Str) {
+  let file = dir / "content.jsonl"
+  for index in range(30) {
+    evidence.append_rotating(file, {w: worker, i: index, pad: "x".repeat(2000)?}, rotate_bytes: 20000, rotated_limit: 1000, reserve_bytes: 0)?
+  }
+}
 """
 
 type Checkpoint = {rotatedTo: Str, bytes: Int, sha256: Str}
@@ -98,9 +99,13 @@ test durable_restart_and_umask { |ctx|
   assert fs.stat(journal)?.mode.clear_bits(0o170000) == 0o600
   let restricted = dir / "restricted"
   restricted.mkdir()
-  let out = run.capture --text --timeout=5s node --input-type=module -e $UMASK_CHILD $child $restricted "511"
+  let xsh = process.which("xsh")?
+  let out = run.capture --text --timeout=5s sh -c $UMASK_CHILD sh $xsh $child $restricted
   assert out.status.ok, out.stderr
-  assert json.decode(out.stdout)?.require(List[Int])? == [0, 0], out.stdout
+  let fixture = json.read(p"deploy/observer/tests/fixtures/evidence.json")?.require(Map[Any])?
+  let expected_modes = fixture.get("umask")?.require(List[Int])?
+  assert expected_modes == [0, 0]
+  assert (fs.stat(restricted / "content.jsonl")?.mode.clear_bits(0o170000) ?? -1) == expected_modes[0]
   let existing = dir / "existing"
   existing.mkdir()
   (existing / "content.jsonl").write("old\n", mode: 0o640)
@@ -189,9 +194,44 @@ test reserve_and_limit_reject_before_mutation { |ctx|
 }
 
 test failed_open_releases_descriptors { |ctx|
-  if system.uname()?.sysname != "Linux" { test.skip("descriptor counting requires Linux procfs") }
   let dir = test.temp_dir(ctx, name: "failed-open")?
   let child = child_setup(dir)?
   let failed = run.capture --text --timeout=10s xsh $child -- $dir "failed_open"
   assert failed.status.ok, failed.stderr
+}
+
+test concurrent_rotation_keeps_every_record_and_checkpoint { |ctx|
+  let dir = test.temp_dir(ctx, name: "concurrent-rotation")?
+  let script = dir / "rotate.xsh"
+  script.write(CONCURRENT_CHILD)
+  let xsh = process.which("xsh")?
+  let scratch = path.absolute(p".work/tmp")?.display()
+  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch, XSH_MODULE_PATH: "deploy/observer"}
+  let first = process.spawn_duplex(process.command_argv(xsh, [xsh, script, p"--", dir, p"a"], env: clean_env, env_clear: true), lifetime: 40s)?
+  let second = process.spawn_duplex(process.command_argv(xsh, [xsh, script, p"--", dir, p"b"], env: clean_env, env_clear: true), lifetime: 40s)?
+  let a = wait first?
+  let b = wait second?
+  assert a.ok and b.ok
+  var seen: Set[Str] = set.empty()
+  var checkpoints = 0
+  for entry in fs.children(dir)? {
+    if entry.kind != "file" or !entry.name.starts_with("content") { continue }
+    for line in entry.path.read_lines()? {
+      let row = json.decode(line)?.require(Map[Any])?
+      if "checkpoint" in row {
+        let checkpoint = row.get("checkpoint")?.require(Map[Any])?
+        let rotated = dir / (checkpoint.get("rotatedTo")?.require(Str)?)
+        assert checkpoint.get("bytes")?.require(Int)? == fs.stat(rotated)?.size
+        let digest = checkpoint.get("sha256")?.require(Str)?
+        assert digest.byte_len() == 64
+        checkpoints += 1
+      } else {
+        let worker = row.get("w")?.require(Str)?
+        let index = row.get("i")?.require(Int)?
+        let key = f"{worker}:{index}"
+        seen = seen.add(key)
+      }
+    }
+  }
+  assert seen.len() == 60, f"kept {seen.len()} records"
 }

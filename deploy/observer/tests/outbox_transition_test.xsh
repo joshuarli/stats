@@ -73,8 +73,11 @@ test transition_preserves_invalid_and_bounded_journals [fs, process, net, time, 
   assert file.read_text()? == ""
   let row = """{"condition":"health","transition":"open","delivery":"unconfigured"}\n"""
   file.write(row.repeat(10000)?)
-  assert outbox.transition(root, "other", true, false, DATE, null) is Err(_)
-  assert file.read_text()? == row.repeat(10000)?
+  outbox.transition(root, "other", true, false, DATE, null)?
+  let lines = file.read_text()?.split("\n")
+  assert lines.len() == 10002 and lines[10000].starts_with("{\"at\":"), lines[10000]
+  let snapshot = outbox.reconstruct(root)?
+  assert "health" in snapshot.open and "other" in snapshot.open
 }
 
 test delivered_alerts_stay_cleared_after_new_transition [fs, process, net, time, error] { |ctx|

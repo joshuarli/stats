@@ -9,5 +9,6 @@
     "content-20240101T000000123Z.jsonl": "{\"at\":\"2024-01-01T00:00:00.123Z\",\"checkpoint\":{\"rotatedTo\":\"ntent-20240101T000000123Z.jsonl\",\"bytes\":304,\"sha256\":\"5d60f973bacccf92caf510609890f47a05b4c5203b5c072e56a37a72f653eb78\"}}\n{\"index\":6,\"pad\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}\n",
     "content.jsonl": "{\"at\":\"2024-01-01T00:00:00.123Z\",\"checkpoint\":{\"rotatedTo\":\"ntent-20240101T000000123Z.jsonl\",\"bytes\":304,\"sha256\":\"75e63dce7d5c620356acb7ee218f9d1389e3248300c4eacf32c49b7bc4ce827e\"}}\n{\"index\":7,\"pad\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}\n"
   },
-  "unordered_node": "{\"z\":1,\"a\":2}\n"
+  "unordered_node": "{\"z\":1,\"a\":2}\n",
+  "umask": [0, 0]
 }

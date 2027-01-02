@@ -19,6 +19,8 @@ proc write_line(file: Path, line: Str) {
 
 ## Append one JSON value, syncing its descriptor and then its containing directory.
 export proc append_durable(file: Path, record: Any) -> Result[Unit, Error] {
+  let lock = fs.lock(file.dirname())?
+  defer fs.unlock(lock)
   let line = json.encode(record)? + "\n"
   write_line(file, line)
   fs.fsync(file.dirname())
@@ -48,6 +50,8 @@ export proc append_rotating_at(file: Path, record: Any, now_ms: Int, rotate_byte
 proc rotate(file: Path, record: Any, now_ms: Int?, rotate_bytes: Int, rotated_limit: Int, reserve_bytes: Int) {
   return Err(EvidenceError.InvalidLimit("rotated limit must be positive")) if rotated_limit < 1 or rotated_limit > 9007199254740991
   let dir = file.dirname()
+  let lock = fs.lock(dir)?
+  defer fs.unlock(lock)
   let stats = fs.statvfs(dir)?
   return Err(EvidenceError.Exhausted("evidence volume below its reserve")) if below_reserve(stats.blocks_available, stats.block_size, reserve_bytes)
   var size = 0
@@ -89,5 +93,6 @@ proc rotate(file: Path, record: Any, now_ms: Int?, rotate_bytes: Int, rotated_li
     write_line(file, checkpoint)
     fs.fsync(dir)
   }
-  append_durable(file, record)
+  write_line(file, json.encode(record)? + "\n")
+  fs.fsync(dir)
 }
