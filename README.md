@@ -3,7 +3,7 @@
 Stats monitors Linux and macOS hosts and displays their telemetry in a
 tailnet-only dashboard. The agent samples every 15 seconds by default and
 uploads binary batches over HTTPS. Threadripper handles HTTPS and tailnet
-identity. Node.js and SQLite run in its `stats-recovery-vm` guest.
+identity. One [XSH](packages/xsh-server/README.md) process with SQLite runs in its `stats-recovery-vm` guest.
 
 See [host provisioning](docs/operations.md#deployment) and the
 [application telemetry guide](docs/integration.md).
@@ -215,9 +215,9 @@ stats --record run.jsonl 1000 &
 recorder=$!
 # wait until run.jsonl exists, then name each part of the work
 stats --mark run.jsonl build
-make build
+cargo build
 stats --mark run.jsonl tests
-make test
+cargo test
 kill "$recorder"
 stats --report run.jsonl
 ```
@@ -309,9 +309,8 @@ next login; the agent keeps running and warning. Remove it with
 
 ## Dashboard
 
-Open `https://stats.17166969.xyz` from a tailnet device (no login), or use the Node
-installation's tailnet origin. Hosts are at `/` and
-services at `#/services`. The Hosts page draws every host on one scale, in cores
+Open `https://stats.17166969.xyz` from a tailnet device (no login). Hosts are at `/` and
+services at `/services`. The Hosts page draws every host on one scale, in cores
 and bytes, so a small machine's line stays small beside a large one's. Host pages show resource status, charts and device
 tables. Uptime is measured at the latest sample. The Network and Disk headers give the bytes moved in the selected
 window; their tooltips give the total since boot, from the cumulative counters on the latest sample. The since-boot

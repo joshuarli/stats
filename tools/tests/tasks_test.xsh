@@ -1,4 +1,4 @@
-##! Basic CLI contract checks for the replacement task runner.
+##! Basic CLI contract checks for the task runner.
 
 test no_argument_lists_targets {
   let result = run.capture --text xsh tasks.xsh

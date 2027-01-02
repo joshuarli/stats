@@ -1,4 +1,4 @@
-##! Repository task entry point, replacing the Makefile.
+##! Repository task entry point.
 
 use execute
 use fixtures
@@ -63,7 +63,7 @@ proc print_targets() {
   print "  add-host             provision one host [--name LABEL] [--ssh HOST|local] [--profile PROFILE]"
   print "  add-host-check       check that --name is present"
   print "  stats-deploy-check   check the guest release configuration and health"
-  print "  stats-deploy         deploy the Node receiver to stats:production"
+  print "  stats-deploy         deploy the receiver to stats:production"
   print "  stats-rollback       roll back the receiver [--release RELEASE]"
   print "  deploy               run checks, deploy the receiver and push hosts"
   print "  deploy-hosts         test, build and push every host in deploy/hosts.json"

@@ -8,13 +8,12 @@ description: Use to instrument a service with Stats telemetry and verify it on t
 Stats is the fleet's production evidence layer. This skill is the agent path for two jobs: onboard a
 service, and investigate from evidence to a verified fix. It links the contracts instead of copying
 them: [integration](../../../docs/integration.md), [operations](../../../docs/operations.md),
-[testing](../../../docs/testing.md), the [TypeScript](../../../packages/producer/README.md),
-[Rust](../../../packages/stats-producer/README.md) and [XSH](../../../packages/xsh-producer/README.md) producers. For a performance or cost win chosen from
+[testing](../../../docs/testing.md), the [Rust](../../../packages/stats-producer/README.md)
+and [XSH](../../../packages/xsh-producer/README.md) producers. For a performance or cost win chosen from
 metrics, use the usr `stats-improve` skill; this skill owns onboarding and incident evidence.
 
 Run from the stats repository root; read its `AGENTS.md` first. Below, `statsctl` is
-`node --experimental-strip-types cloudflare/src/cli/statsctl.ts` (or `pnpm --dir cloudflare -s statsctl`,
-whose relative paths start in `cloudflare/`). `statsctl help workflow` and each command's `--help` are authoritative.
+`packages/xsh-statsctl/statsctl.xsh`, which needs `xsh` on `PATH`. `statsctl help workflow` and each command's `--help` are authoritative.
 
 ## Guardrails
 
@@ -53,23 +52,19 @@ statsctl init --service NAME --language typescript --workload long-lived
    Serve the [health contract](../../../docs/integration.md#4-health-semantics).
 3. Add producer v0.3.0 and the configuration `init` printed. Check
    [producer versions](../../../docs/integration.md#producer-versions) for what the registries serve.
-4. **Verify locally.** The Node backend plus a loopback identity proxy is the offline stack that runs
-   without workerd. It seeds one host and a health endpoint, and prints one JSON line.
+4. **Verify locally.** The local stack is the receiver behind a loopback identity proxy. It seeds one
+   host and a health endpoint, and prints one JSON line.
 
 ```sh
-node --experimental-strip-types cloudflare/test/support/local-node.ts --state .work/tmp/local-stats   # keep running; SIGTERM stops it
-export STATS_URL=STATS_URL_FROM_READY_LINE STATSCTL_TARGET=node
+xsh tasks.xsh -- local-stack --state .work/tmp/local-stats   # keep running; SIGTERM stops it
+export STATS_URL=STATS_URL_FROM_READY_LINE
 statsctl service create --name NAME --host HOST_ID --health-url "HEALTH_URL?service=NAME" --credential-file .work/tmp/NAME.json
 ```
 
-   Run the service, or the reference producer, against `ingestOrigin` with the ingest token from the
-   credential file. The reference sends sampled events and frames, then shuts down:
+   Run the service against `ingestOrigin` with the ingest token from the credential file, then stop it cleanly so
+   that its final frame is sent.
 
-```sh
-node --experimental-strip-types cloudflare/test/support/example-producer.ts --service NAME --credential-file .work/tmp/NAME.json --endpoint INGEST_ORIGIN --release local1
-```
-
-   Wait for the next whole minute, then read. Good looks like this (from the recorded run):
+   Wait for the next whole minute, then read. Good looks like this:
 
 ```sh
 statsctl observe application --service NAME --window 1h --json
@@ -80,8 +75,8 @@ statsctl services usage --window 1h --json
 ```
 
    - `payload.source` is `application` and `provenance` is `application`: the service's own report, not CPU or billing.
-   - `operations` holds sampled detail (50 `cart.view` events kept as 5); `payload.frames.operations` holds the
-     exact counts (50) and `frames.totals` the lifetime totals. `frames.complete` is false with `gaps` naming
+   - `operations` holds sampled detail; `payload.frames.operations` holds the
+     exact counts and `frames.totals` the lifetime totals. `frames.complete` is false with `gaps` naming
      what no frame covers, such as the minutes before the producer started.
    - `moreOperations: false` and `next: null` state that nothing was cut. A coded failure became one open issue
      with its occurrence count and release.
