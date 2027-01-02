@@ -361,11 +361,12 @@ button:disabled { opacity: .4; cursor: default; }
 .gauge-mark.health-elevated { stroke: var(--serious); }
 .gauge-mark.health-critical { stroke: var(--critical); }
 
-.info { display: inline-block; position: relative; }
+.page-header, .deployment-title { position: relative; }
+.info { display: inline-block; }
 .info-button { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--muted); vertical-align: middle; cursor: pointer; list-style: none; }
 .info-button::-webkit-details-marker { display: none; }
 .info-button:hover { background: var(--hover); color: var(--text); }
-.info-panel { position: absolute; right: 0; top: 24px; z-index: 10; width: min(340px, 88vw); padding: var(--space-md); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-pop); }
+.info-panel { position: absolute; left: 0; top: 100%; z-index: 10; width: min(340px, 88vw); padding: var(--space-md); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-pop); }
 .info-panel h3 { margin: 0 0 var(--space-sm); font-size: var(--fs-title); }
 .info-body { color: var(--text-2); font-size: var(--fs-body); line-height: 1.5; }
 .info-body p { margin: 0; }

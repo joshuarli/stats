@@ -11,6 +11,7 @@
 
   let live = read(STORE_LIVE) !== "off";
   let lastRefresh = Date.now();
+  let loadedAt = lastRefresh;
   let refreshing = false;
 
   const applyTheme = (theme) => {
@@ -46,27 +47,51 @@
       let index = 1;
       let sibling = node;
       while ((sibling = sibling.previousElementSibling) !== null) index += 1;
-      parts.unshift(`${node.tagName.toLowerCase()}:nth-of-type(${index})`);
+      parts.unshift(`:nth-child(${index})`);
       node = node.parentElement;
     }
     return parts.length ? parts.join(" > ") : null;
   };
 
-  const refresh = async (manual = false) => {
+  const refreshFailed = () => {
+    const main = document.querySelector("main.content");
+    if (main === null || main.querySelector("[data-refresh-failed]") !== null) return;
+    const notice = document.createElement("p");
+    notice.className = "notice notice-warn";
+    notice.dataset.refreshFailed = "";
+    notice.setAttribute("role", "status");
+    notice.textContent = `Refresh failed. This data is from ${localText(loadedAt)}.`;
+    main.prepend(notice);
+  };
+
+  // Reader state the server does not know: opened sections and sideways scroll.
+  const readerState = (main) => [
+    ...Array.from(main.querySelectorAll("details"), (element) => [selectorFor(element), "open", element.open]),
+    ...Array.from(main.querySelectorAll(".table-scroll"), (element) => [selectorFor(element), "scrollLeft", element.scrollLeft]),
+  ];
+
+  const refresh = async () => {
     if (refreshing) return;
     refreshing = true;
     const active = document.activeElement, focusSelector = active instanceof HTMLElement ? selectorFor(active) : null;
     const x = window.scrollX, y = window.scrollY;
     try {
       const response = await fetch(location.href, { headers: { Accept: "text/html" }, cache: "no-store", credentials: "same-origin" });
-      if (!response.ok) return;
+      if (!response.ok) throw new Error(`refresh answered ${response.status}`);
       const text = await response.text();
       const parsed = new DOMParser().parseFromString(text, "text/html");
       const nextMain = parsed.querySelector("main.content");
       const main = document.querySelector("main.content");
-      if (nextMain === null || main === null) return;
+      if (nextMain === null || main === null) throw new Error("refresh answered another page");
+      main.querySelector("[data-refresh-failed]")?.remove();
+      const state = readerState(main);
       document.title = parsed.title;
       main.replaceChildren(...Array.from(nextMain.childNodes));
+      for (const [selector, property, value] of state) {
+        const element = document.querySelector(selector);
+        if (element !== null && property in element) element[property] = value;
+      }
+      loadedAt = Date.now();
       window.scrollTo(x, y);
       if (focusSelector !== null) {
         const restored = document.querySelector(focusSelector);
@@ -74,7 +99,7 @@
       }
       initCharts();
     } catch {
-      if (manual) syncLiveButtons();
+      refreshFailed();
     } finally {
       lastRefresh = Date.now();
       refreshing = false;
@@ -235,9 +260,9 @@
     const themeButton = target.closest('[data-action="theme"]');
     if (themeButton !== null) { applyTheme(document.documentElement.classList.contains("theme-dark") ? "light" : "dark"); return; }
     const liveButton = target.closest('[data-action="live"]');
-    if (liveButton !== null) { live = !live; write(STORE_LIVE, live ? "on" : "off"); syncLiveButtons(); if (live && !hasZoom()) void refresh(true); return; }
+    if (liveButton !== null) { live = !live; write(STORE_LIVE, live ? "on" : "off"); syncLiveButtons(); if (live && !hasZoom()) void refresh(); return; }
     const refreshButton = target.closest('[data-action="refresh"]');
-    if (refreshButton !== null) { void refresh(true); return; }
+    if (refreshButton !== null) { void refresh(); return; }
     const issueButton = target.closest("[data-issue-action]");
     if (issueButton === null) return;
     event.preventDefault();
@@ -267,7 +292,7 @@
         feedback.dataset.state = "succeeded";
         feedback.textContent = done;
       }
-      await refresh(true);
+      await refresh();
       const nextFeedback = document.querySelector("[data-issue-feedback]");
       if (nextFeedback instanceof HTMLElement) {
         nextFeedback.hidden = false;

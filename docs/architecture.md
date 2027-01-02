@@ -709,9 +709,10 @@ filters; unknown paths render a 404 page.
   attributes rather than style declarations.
 - A failed read shows its error next to sections that still rendered.
 - Times are rendered in UTC for deterministic server output.
-- `packages/xsh-dashboard/assets/app.js` is plain JavaScript with no build step and at most 300 lines.
+- `packages/xsh-dashboard/assets/app.js` is plain JavaScript with no build step and at most 350 lines.
   It refreshes page content every 15 seconds while the tab is visible, live
-  and unzoomed without losing scroll or focus; moves a chart crosshair from
+  and unzoomed without losing scroll, focus or opened sections, and says when
+  a refresh failed and how old the data is; moves a chart crosshair from
   the chart's data table; navigates to a zoom query when a plot is dragged
   (respecting the server-provided minimum span); remembers the light/dark
   theme; and posts issue resolve/reopen writes, showing failures in the
