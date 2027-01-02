@@ -70,7 +70,7 @@ proc seed(database: Path, values: List[Seed], cadence: Int?) {
   }
 }
 
-test dense_dashboard_history_matches_node_after_hour_finalization {
+proc dense_range(range: history_window.Range) {
   with left = fs.tempdir_in(p".work/tmp")? {
     with right = fs.tempdir_in(p".work/tmp")? {
       let native = fixture.setup(left)?
@@ -78,43 +78,69 @@ test dense_dashboard_history_matches_node_after_hour_finalization {
       let values = seeds()?
       seed(native, values, null)
       seed(control, values, null)
-      let ranges: List[history_window.Range] = [.Day, .Month]
-      for range in ranges {
-        let expected = node_control.fleet_response(control, range, fixture.NOW)?
-        assert expected.status == 200
-        let actual = fixture.read_history(native, fixture.HOST, fixture.NOW, range:, with_devices: true)?
-        if actual != expected.body { test.fail(f"dashboard frame differs for {range}") }
+      let expected = node_control.fleet_response(control, range, fixture.NOW)?
+      assert expected.status == 200
+      let actual = fixture.read_history(native, fixture.HOST, fixture.NOW, range:, with_devices: true)?
+      assert actual == expected.body, f"dashboard frame differs for {range}"
+    }
+  }
+}
+
+test dense_day_dashboard_history_matches_node_after_hour_finalization {
+  let range: history_window.Range = .Day
+  dense_range(range)
+}
+test dense_month_dashboard_history_matches_node_after_hour_finalization {
+  let range: history_window.Range = .Month
+  dense_range(range)
+}
+
+proc rolled_case(range: history_window.Range, cadence: Bool) {
+  let values = seeds()?
+  with left = fs.tempdir_in(p".work/tmp")? {
+    with right = fs.tempdir_in(p".work/tmp")? {
+      let native = fixture.setup(left)?
+      let reference = fixture.setup(right)?
+      let interval = if cadence { 120000 } else { null }
+      seed(native, values, interval)
+      seed(reference, values, interval)
+      for clock in [fixture.NOW, fixture.NOW + 1234] {
+        let label = if range == .Day { "24h" } else if range == .Week { "7d" } else { "30d" }
+        let expected = node_control.history_response(reference, range, clock)?
+        let target = f"/api/v1/hosts/{fixture.HOST}/history?range={label}&kind=summary"
+        let actual = exchange(native, target, clock)?
+        assert expected.status == 200 and expected.media == "application/vnd.stats.history.v1"
+        assert actual.head.starts_with(b"HTTP/1.1 200 ")
+        assert actual.head.find(b"\r\nContent-Type: application/vnd.stats.history.v1\r\n") != null
+        assert actual.body == expected.body, f"frame differs: range={label}, clock={clock}, cadence={cadence}"
       }
     }
   }
 }
 
-test rolled_history_matches_real_node_through_receiver {
-  let values = seeds()?
-  for cadence in [false, true] {
-    with left = fs.tempdir_in(p".work/tmp")? {
-      with right = fs.tempdir_in(p".work/tmp")? {
-        let native = fixture.setup(left)?
-        let reference = fixture.setup(right)?
-        let interval = if cadence { 120000 } else { null }
-        seed(native, values, interval)
-        seed(reference, values, interval)
-        for clock in [fixture.NOW, fixture.NOW + 1234] {
-          let ranges: List[history_window.Range] = [.Day, .Week, .Month]
-          for range in ranges {
-            let label = if range == .Day { "24h" } else if range == .Week { "7d" } else { "30d" }
-            let expected = node_control.history_response(reference, range, clock)?
-            let target = f"/api/v1/hosts/{fixture.HOST}/history?range={label}&kind=summary"
-            let actual = exchange(native, target, clock)?
-            assert expected.status == 200 and expected.media == "application/vnd.stats.history.v1"
-            assert actual.head.starts_with(b"HTTP/1.1 200 ")
-            assert actual.head.find(b"\r\nContent-Type: application/vnd.stats.history.v1\r\n") != null
-            if actual.body != expected.body { test.fail(f"frame differs: range={label}, clock={clock}, cadence={cadence}") }
-          }
-        }
-      }
-    }
-  }
+test rolled_day_matches_real_node_through_receiver {
+  let range: history_window.Range = .Day
+  rolled_case(range, false)
+}
+test rolled_week_matches_real_node_through_receiver {
+  let range: history_window.Range = .Week
+  rolled_case(range, false)
+}
+test rolled_month_matches_real_node_through_receiver {
+  let range: history_window.Range = .Month
+  rolled_case(range, false)
+}
+test rolled_day_cadence_matches_real_node_through_receiver {
+  let range: history_window.Range = .Day
+  rolled_case(range, true)
+}
+test rolled_week_cadence_matches_real_node_through_receiver {
+  let range: history_window.Range = .Week
+  rolled_case(range, true)
+}
+test rolled_month_cadence_matches_real_node_through_receiver {
+  let range: history_window.Range = .Month
+  rolled_case(range, true)
 }
 
 test empty_unknown_malformed_and_hour_failure {
