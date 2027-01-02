@@ -265,14 +265,19 @@ proc scheduler_worker(worker_env: Env) [fs, env, net, process, time, io, error] 
   Ok(runtime.SCHEDULER_SLOT)
 }
 
+proc stop_workers(state_path: Path) -> Result[Unit, Error] {
+  with state_file = fs.open_file(state_path)? {
+    with state_map = fs.map_shared(state_file, runtime.STATE_BYTES)? { runtime.request_shutdown(state_map)? }
+  }
+  Ok(())
+}
+
 proc serve_all(worker_env: Env) [fs, net, process, time, io, error] -> Result[Unit, Error] {
   let slots = [slot for slot in range(runtime.WORKER_SLOTS)]
   let results = slots |> par-map(jobs: runtime.WORKER_SLOTS) { |slot|
-    if slot == runtime.SCHEDULER_SLOT {
-      scheduler_worker(worker_env)?
-    } else {
-      request_worker(slot, worker_env)?
-    }
+    let outcome = if slot == runtime.SCHEDULER_SLOT { scheduler_worker(worker_env) } else { request_worker(slot, worker_env) }
+    if outcome is Err(_) { stop_workers(worker_env.state_path)? }
+    outcome?
   } |> collect()
   let _ = results
   Ok(())
