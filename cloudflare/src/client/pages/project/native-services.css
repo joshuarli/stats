@@ -1,6 +1,0 @@
-.services-trends .data-table { min-width: 860px; }
-.services-trends th:first-child, .services-trends th:nth-child(3) { width: 20%; }
-.services-trends th:last-child { width: 9%; }
-.service-cell { display: flex; gap: var(--space-md); }
-.service-cell > .status-dot { margin-top: 6px; }
-.service-deployed { color: var(--text-2); }

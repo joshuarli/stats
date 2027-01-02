@@ -1,6 +1,0 @@
-.notice { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--accent) 6%, transparent); color: var(--text-2); }
-.notice-warn { background: color-mix(in srgb, var(--warn) 10%, transparent); }
-
-.summary-pending { display: inline-block; width: 6em; height: 1em; vertical-align: middle; border-radius: var(--radius-sm); background: var(--hover); animation: pulse 2.4s ease-in-out infinite; }
-.boot-pending { display: block; width: 180px; height: 16px; margin: 0; border-radius: var(--radius-sm); background: var(--hover); animation: pulse 2.4s ease-in-out infinite; }
-.page-skeleton { max-width: 360px; }
