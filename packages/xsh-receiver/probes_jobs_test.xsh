@@ -1,6 +1,7 @@
 ##! Probe decisions, probe storage, and retention jobs.
 use jobs
 use probes
+use rollups
 use schema
 
 const NOW = 1793510460000
@@ -158,5 +159,25 @@ test finalize_hours_and_retention_alarm {
     assert jobs.next_probe_at_ms(NOW) == (NOW / 60000 + 1) * 60000
     assert jobs.retention_delay_ms({raw: 0, minute: 0, hour: 0, project: 0, pendingHours: 0}) == 600000
     assert jobs.retention_delay_ms({raw: 1000, minute: 0, hour: 0, project: 0, pendingHours: 0}) == 60000
+  }
+}
+
+test retention_and_hour_writes_stop_once_the_fence_is_set {
+  with db = sqlite.memory()? {
+    schema.initialize(db)?
+    let host = "h_0123456789abcdef0123456789abcdef"
+    let _ = db.execute("INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, 'host', 'hash', 1)", [host])?
+    let _ = db.execute("INSERT INTO rollup_pending_hours (host_id, hour_ms) VALUES (?, 3600000)", [host])?
+    let _ = db.execute("INSERT INTO service_deployments (service, marker_id, id, at_ms, host_ids, payload) VALUES ('web', 'old', 'old', 1, '[]', '{}')")?
+    let _ = db.execute("INSERT INTO service_probe_transitions (service, at_ms, status, http_status, reason) VALUES ('web', 1, 'ok', 200, NULL), ('web', 2, 'down', 503, 'http 503')")?
+    let _ = db.execute("INSERT INTO stats_maintenance (id, state) VALUES (1, 'fenced')")?
+    assert jobs.purge_service_deployments(db, NOW) is Err(_)
+    assert probes.purge_probe_transitions(db, NOW) is Err(_)
+    assert rollups.finalize_hours_isolated(db, null) is Err(_)
+    for table in ["rollup_pending_hours", "service_deployments"] {
+      assert sqlite.rows(db, f"SELECT count(*) AS n FROM {table}")?[0].get("n")?.require(Int)? == 1, table
+    }
+    assert sqlite.rows(db, "SELECT count(*) AS n FROM service_probe_transitions")?[0].get("n")?.require(Int)? == 2
+    assert !db.in_transaction()?
   }
 }

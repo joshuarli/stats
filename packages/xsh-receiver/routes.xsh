@@ -182,6 +182,8 @@ proc handle_snapshot(request: transport.Request, db: SqliteDb, path: Str, now_ms
       }
       db.begin(mode: .Immediate)
       defer { if db.in_transaction() { let _ = db.rollback() } }
+      # Hours queued since the drain above must not be left behind for a fenced export.
+      if fenced and snapshot.state(db)? == "open" { while rollups.finalize_hours(db, null)? >= 1000 {} }
       let state = snapshot.set_fence(db, fenced)?
       db.commit()
       return Ok(response(200, f"{{\"object\":\"installation\",\"state\":{json.encode(state)?}}}"))

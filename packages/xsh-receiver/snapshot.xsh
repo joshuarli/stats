@@ -584,6 +584,8 @@ export proc import_rows_body(db: SqliteDb, body: Any) -> Result[Str, Error] {
 
 ## Verify imported digests and finish, or fail with integrity details.
 export proc finish_import(db: SqliteDb, object_name: Str) -> Result[Str, Error] {
+  db.begin(mode: .Immediate)
+  defer { if db.in_transaction() { let _ = db.rollback() } }
   if state(db)? != "importing" {
     return Err(SnapshotError.Maintenance("no import is in progress"))
   }
@@ -607,8 +609,6 @@ export proc finish_import(db: SqliteDb, object_name: Str) -> Result[Str, Error] 
       return Err(SnapshotError.Integrity(f"{table.name} holds {actual.rows} rows with digest {got}, expected {table.rows} with {want}"))
     }
   }
-  db.begin(mode: .Immediate)
-  defer { if db.in_transaction() { let _ = db.rollback() } }
   let _ = db.execute("DELETE FROM stats_import")?
   let _ = db.execute("DELETE FROM stats_maintenance")?
   db.commit()

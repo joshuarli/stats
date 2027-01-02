@@ -6,6 +6,7 @@ use energy_metrics
 use energy_rollup
 use hour
 use linux_rollup
+use maintenance
 use sample_record
 use service_rollup
 
@@ -218,8 +219,10 @@ export proc finalize_hours_isolated(db: SqliteDb, host_id: Str?) -> Result[Final
   let pending = pending_hours(db, host_id)?
   var processed = 0
   var failure: Str? = null
+  defer { if db.in_transaction() { let _ = db.rollback() } }
   for item in pending {
     db.begin(mode: .Immediate)
+    maintenance.check(db, true)?
     match finalize_one(db, item) {
       Ok(_) => {
         db.commit()

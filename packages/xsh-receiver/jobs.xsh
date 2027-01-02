@@ -63,6 +63,7 @@ export proc purge_service_deployments(db: SqliteDb, now_ms: Int) -> Result[Int, 
   let cutoff = now_ms - DEPLOYMENT_RETENTION_MS
   db.begin(mode: .Immediate)
   defer { if db.in_transaction() { let _ = db.rollback() } }
+  maintenance.check(db, true)?
   let changed = db.execute("DELETE FROM service_deployments WHERE rowid IN (SELECT rowid FROM service_deployments WHERE at_ms < ? LIMIT 1000)", [cutoff])?
   db.commit()
   Ok(changed)
@@ -88,6 +89,7 @@ export proc alarm(db: SqliteDb, now_ms: Int) -> Result[RetentionReport, Error] {
 
   db.begin(mode: .Immediate)
   defer { if db.in_transaction() { let _ = db.rollback() } }
+  maintenance.check(db, true)?
   let raw_cutoff = now_ms - RAW_RETENTION_MS
   let minute_cutoff = now_ms - MINUTE_RETENTION_MS
   let hour_cutoff = now_ms - HOUR_RETENTION_MS

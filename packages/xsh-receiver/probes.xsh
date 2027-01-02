@@ -274,9 +274,13 @@ export proc collect(db: SqliteDb, now_ms: Int) -> Result[Int, Error] {
 ## Drop old transitions while keeping the newest row at or before the cutoff.
 export proc purge_probe_transitions(db: SqliteDb, now_ms: Int) -> Result[Int, Error] {
   let cutoff = now_ms - PROBE_TRANSITION_RETENTION_MS
+  db.begin(mode: .Immediate)
+  defer { if db.in_transaction() { let _ = db.rollback() } }
+  maintenance.check(db, true)?
   let changed = db.execute(
     "DELETE FROM service_probe_transitions WHERE rowid IN (SELECT t.rowid FROM service_probe_transitions t WHERE t.at_ms < ? AND t.at_ms < (SELECT MAX(u.at_ms) FROM service_probe_transitions u WHERE u.service = t.service AND u.at_ms <= ?) LIMIT ?)",
     [cutoff, cutoff, 1000],
   )?
+  db.commit()
   Ok(changed)
 }
