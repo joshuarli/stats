@@ -205,7 +205,7 @@ pure summarize_work_side(events: List[observe_store.ExternalEventRecord], from_m
           count = existing
         }
         count.present += 1
-        count.total += work_value
+        count.total = observe_model.add_exact(count.total, work_value)?
         acc.work = acc.work.set(work_key, count)
       }
     } else {
@@ -271,8 +271,8 @@ pure frame_operations(frames: List[observe_store.IntervalFrameRecord], from_ms: 
             guard let existing = acc.work.get(work_key)?.require(WorkCount) else { fail "invalid work count" }
             count = existing
           }
-          count.present += pair[0]
-          count.total += pair[1]
+          count.present = observe_model.add_exact(count.present, pair[0])?
+          count.total = observe_model.add_exact(count.total, pair[1])?
           acc.work = acc.work.set(work_key, count)
         }
       } else {
@@ -827,8 +827,8 @@ export proc compare_application(input: ApplicationInput) -> Result[ApplicationRe
   let after_evidence = side_evidence(input.events, after_from, after_to)
   var digest_frames: List[observe_model.FrameDigestRecord] = []
   for record in input.frames { digest_frames += [digest_of(record)] }
-  let before_eval = observe_frames.evaluate_frame_side(digest_frames, before_evidence, before_from, before_to, input.readFromMs, input.nowMs)
-  let after_eval = observe_frames.evaluate_frame_side(digest_frames, after_evidence, after_from, after_to, input.readFromMs, input.nowMs)
+  let before_eval = observe_frames.evaluate_frame_side(digest_frames, before_evidence, before_from, before_to, input.readFromMs, input.nowMs)?
+  let after_eval = observe_frames.evaluate_frame_side(digest_frames, after_evidence, after_from, after_to, input.readFromMs, input.nowMs)?
   let legacy_before = window_coverage(input.events, before_from, before_to, input.serviceUp)?
   let legacy_after = window_coverage(input.events, after_from, after_to, input.serviceUp)?
   var truncation: Str? = null

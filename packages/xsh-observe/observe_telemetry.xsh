@@ -320,13 +320,13 @@ export proc read_external_operations(db: SqliteDb, service: Str, now_ms: Int, fr
 }
 
 ## Evaluates frame coverage over an operation read.
-export pure evaluate_external_operations(read: ExternalOperationsRead) -> observe_store.ExternalOperationsWindow {
-  let evaluation = observe_frames.evaluate_frame_side(read.frames, read.evidence, read.fromMs, read.toMs, read.fromMs, read.nowMs)
+export pure evaluate_external_operations(read: ExternalOperationsRead) -> Result[observe_store.ExternalOperationsWindow, Error] {
+  let evaluation = observe_frames.evaluate_frame_side(read.frames, read.evidence, read.fromMs, read.toMs, read.fromMs, read.nowMs)?
   let frames = if evaluation.status == "legacy" { null } else { observe_frames.frame_coverage_summary(evaluation) }
-  observe_store.ExternalOperationsWindow(fromMs: read.fromMs, toMs: read.toMs, operations: read.operations, frames:)
+  Ok(observe_store.ExternalOperationsWindow(fromMs: read.fromMs, toMs: read.toMs, operations: read.operations, frames:))
 }
 
 ## Reads operation totals and coverage for a service window.
 export proc summarize_external_operations(db: SqliteDb, service: Str, now_ms: Int, from_ms: Int?, to_ms: Int?) -> Result[observe_store.ExternalOperationsWindow, Error] {
-  Ok(evaluate_external_operations(read_external_operations(db, service, now_ms, from_ms, to_ms)?))
+  evaluate_external_operations(read_external_operations(db, service, now_ms, from_ms, to_ms)?)
 }

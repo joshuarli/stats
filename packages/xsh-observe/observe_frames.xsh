@@ -178,8 +178,22 @@ pure inserted_frame(groups: List[ProducerGroup], producer: Str, record: observe_
   groups + [ProducerGroup(producer:, ordered: [record], relevant: false)]
 }
 
+# Every total derived from these frames is a partial sum of this one, so none of them can overflow.
+pure frames_are_summable(frames: List[observe_model.FrameDigestRecord]) -> Result[Unit, Error] {
+  var total = 0
+  for record in frames {
+    let overflow = record.frame.overflow
+    for value in [overflow.series, overflow.count, overflow.failed] { total = observe_model.add_exact(total, value)? }
+    for series in record.frame.series {
+      for value in [series.count, series.durationMsSum] { total = observe_model.add_exact(total, value)? }
+    }
+  }
+  Ok(())
+}
+
 ## Evaluates frame coverage and operation totals for one read window.
-export pure evaluate_frame_side(frames: List[observe_model.FrameDigestRecord], events: List[observe_model.FrameEventEvidenceItem], bounds_from: Int, bounds_to: Int, read_from: Int, now_ms: Int) -> FrameSideEvaluation {
+export pure evaluate_frame_side(frames: List[observe_model.FrameDigestRecord], events: List[observe_model.FrameEventEvidenceItem], bounds_from: Int, bounds_to: Int, read_from: Int, now_ms: Int) -> Result[FrameSideEvaluation, Error] {
+  frames_are_summable(frames)?
   let overlapping: List[observe_model.FrameDigestRecord] = [record for record in frames if overlap(record.frame, bounds_from, bounds_to)]
   var groups: List[ProducerGroup] = []
   var producer_ids: List[Str] = []
@@ -214,9 +228,9 @@ export pure evaluate_frame_side(frames: List[observe_model.FrameDigestRecord], e
   let empty_totals = {operations: 0, successes: 0, failures: 0, durationMsSum: 0, durationMsMax: 0}
   if !frame_side {
     if has_sampled_out {
-      return FrameSideEvaluation(status: "sampled-unframed", frameSide: false, complete: false, gaps: ["sampledOut events have no interval frames in this window; a sampled population cannot pass for a full one"], overlappingFrames: 0, containedFrames: 0, lifetimes: 0, overflow: false, overflowTotals: null, operations: [], totals: empty_totals, firstAtMs: null, lastToMs: null)
+      return Ok(FrameSideEvaluation(status: "sampled-unframed", frameSide: false, complete: false, gaps: ["sampledOut events have no interval frames in this window; a sampled population cannot pass for a full one"], overlappingFrames: 0, containedFrames: 0, lifetimes: 0, overflow: false, overflowTotals: null, operations: [], totals: empty_totals, firstAtMs: null, lastToMs: null))
     }
-    return FrameSideEvaluation(status: "legacy", frameSide: false, complete: false, gaps: [], overlappingFrames: 0, containedFrames: 0, lifetimes: 0, overflow: false, overflowTotals: null, operations: [], totals: empty_totals, firstAtMs: null, lastToMs: null)
+    return Ok(FrameSideEvaluation(status: "legacy", frameSide: false, complete: false, gaps: [], overlappingFrames: 0, containedFrames: 0, lifetimes: 0, overflow: false, overflowTotals: null, operations: [], totals: empty_totals, firstAtMs: null, lastToMs: null))
   }
   var gaps: List[Str] = []
   if observe_model.floor_div(bounds_from, observe_model.FRAME_MINUTE_MS) * observe_model.FRAME_MINUTE_MS != bounds_from or observe_model.floor_div(bounds_to, observe_model.FRAME_MINUTE_MS) * observe_model.FRAME_MINUTE_MS != bounds_to {
@@ -231,7 +245,7 @@ export pure evaluate_frame_side(frames: List[observe_model.FrameDigestRecord], e
     if !covered { gaps += [f"producer {producer} sent events in this window but no frame covers it"] }
   }
   if has_sampled_out and overlapping.is_empty() {
-    return FrameSideEvaluation(status: "sampled-unframed", frameSide: true, complete: false, gaps: gaps + ["sampledOut events have no interval frames covering this window"], overlappingFrames: 0, containedFrames: 0, lifetimes: 0, overflow: false, overflowTotals: null, operations: [], totals: empty_totals, firstAtMs: null, lastToMs: null)
+    return Ok(FrameSideEvaluation(status: "sampled-unframed", frameSide: true, complete: false, gaps: gaps + ["sampledOut events have no interval frames covering this window"], overlappingFrames: 0, containedFrames: 0, lifetimes: 0, overflow: false, overflowTotals: null, operations: [], totals: empty_totals, firstAtMs: null, lastToMs: null))
   }
   var overflow = false
   var overflow_series = 0
@@ -360,7 +374,7 @@ export pure evaluate_frame_side(frames: List[observe_model.FrameDigestRecord], e
   let status = if legacy_events { "mixed" } else if overflow { "overflow" } else if complete { "complete" } else { "incomplete" }
   let op_list: List[OpEntry] = [operations[key] for key in operations.keys()]
   let overflow_totals = if overflow { observe_model.FrameOverflow(series: overflow_series, count: overflow_count, failed: overflow_failed) } else { null }
-  FrameSideEvaluation(status:, frameSide: true, complete:, gaps:, overlappingFrames: overlapping.len(), containedFrames: contained_frames, lifetimes: relevant_groups.len(), overflow:, overflowTotals: overflow_totals, operations: op_list, totals: {operations: total_operations, successes: total_successes, failures: total_failures, durationMsSum: duration_sum, durationMsMax: duration_max}, firstAtMs: first_at, lastToMs: last_to)
+  Ok(FrameSideEvaluation(status:, frameSide: true, complete:, gaps:, overlappingFrames: overlapping.len(), containedFrames: contained_frames, lifetimes: relevant_groups.len(), overflow:, overflowTotals: overflow_totals, operations: op_list, totals: {operations: total_operations, successes: total_successes, failures: total_failures, durationMsSum: duration_sum, durationMsMax: duration_max}, firstAtMs: first_at, lastToMs: last_to))
 }
 
 ## Reduces a frame evaluation to the public coverage summary.

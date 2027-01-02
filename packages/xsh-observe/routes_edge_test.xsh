@@ -314,3 +314,39 @@ test external_operations_keep_large_frame_duration_sum {
     assert (operation.get("durationMsSum")?.require(Int)? ?? 0) == 18014398509481982
   }
 }
+
+proc ingest_largest_frames(db: SqliteDb, from_ms: Int, series: List[observe_model.FrameSeries], overflow: observe_model.FrameOverflow) -> Result[Unit, Error] {
+  for batch in range(11) {
+    let frames: List[observe_model.IntervalFrame] = collect {
+      for index in range(100) {
+        let max = observe_model.MAX_SAFE_INTEGER
+        yield {...test_support.make_frame(f"p{batch}-{index}", from_ms, 1, from_ms, from_ms + 60000, false, recorded: max, failed: max, series:), overflow: overflow}
+      }
+    }
+    let outcome = test_support.ingest_events(db, "tansu", [], T0, frames)?
+    assert outcome.ok, outcome.code ?? ""
+  }
+}
+
+test frame_counts_past_the_exact_range_are_refused_not_fatal {
+  let max = observe_model.MAX_SAFE_INTEGER
+  let from_ms = T0 - 1200000
+  let target = f"/external/operations?from={from_ms}&to={T0}"
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    ingest_largest_frames(db, from_ms, [], observe_model.FrameOverflow(series: 1, count: max, failed: max))?
+    let operations = call(db, target)?
+    assert operations.status == 400 and error_of(operations)?.message == "application telemetry exceeds exact numeric bounds"
+  }
+  with db = sqlite.memory()? {
+    observe_schema.initialize_store(db)?
+    let series = test_support.make_series(release: "r1", operation: "note.save", outcome: "failed", count: max, kept: 0, duration_sum: max, duration_max: 5, buckets: [[5, max]])
+    ingest_largest_frames(db, from_ms, [series], observe_model.FrameOverflow(series: 0, count: 0, failed: 0))?
+    for path in [target, "/external/incident"] {
+      match call(db, path) {
+        Ok(response) => { assert response.status == 400 and error_of(response)?.message == "application telemetry exceeds exact numeric bounds", path }
+        Err(problem) => { assert "integer overflow" in problem.message, problem.message }
+      }
+    }
+  }
+}

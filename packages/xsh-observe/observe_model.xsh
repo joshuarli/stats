@@ -124,6 +124,7 @@ export const UI_JOURNEY_PATH = "/api/v1/ui-journeys"
 export const UI_JOURNEY_HEADER = "Stats-Ui-Observations"
 ## JavaScript safe integer bound.
 export const MAX_SAFE_INTEGER = 9007199254740991
+const MAX_INTEGER = 9223372036854775807
 ## Default application event service.
 export const APPLICATION_EVENTS_SERVICE = "stats"
 
@@ -225,6 +226,12 @@ export error DecodeError = Refused(code: Str, message: Str)
 export error IngestError = Refused(code: Str)
 ## A store invariant or validation error.
 export error StoreError = Invalid(message: Str)
+
+## Adds a stored count to a running total; integer overflow would otherwise end the process.
+export pure add_exact(total: Int, value: Int) -> Result[Int, Error] {
+  if value < 0 or value > MAX_INTEGER - total { return Err(StoreError.Invalid("application telemetry exceeds exact numeric bounds")) }
+  Ok(total + value)
+}
 
 ## Returns a string when the JSON value is one.
 export pure text_of(value: Any) -> Str? {

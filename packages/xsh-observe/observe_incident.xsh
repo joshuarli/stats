@@ -324,6 +324,7 @@ pure find_group(groups: List[OperationMinutes], operation: Str) -> Int? {
 
 proc read_minutes(db: SqliteDb, service: Str, from_ms: Int, to_ms: Int, operations: List[Str], sampled_since: Int?) -> Result[List[OperationMinutes], Error] {
   var grouped: List[OperationMinutes] = []
+  var total = 0
   for operation in operations {
     grouped += [OperationMinutes(operation:, frames: [], rollups: [], source: "rollups", minutes: [])]
   }
@@ -338,6 +339,7 @@ proc read_minutes(db: SqliteDb, service: Str, from_ms: Int, to_ms: Int, operatio
       let operation = observe_model.text_of(fields[0]) ?? ""
       let success = (observe_model.safe_int(fields[1]) ?? 0) == 1
       let count = observe_model.safe_int(fields[2]) ?? 0
+      total = observe_model.add_exact(total, count)?
       let raw_cancelled = if fields.len() > 5 { observe_model.safe_int(fields[5]) ?? 0 } else { 0 }
       let cancelled = if success { 0 } else { min_int(count, max_int(raw_cancelled, 0)) }
       let at_ms = observe_model.floor_div(row.fromMs, 60000) * 60000
@@ -356,6 +358,8 @@ proc read_minutes(db: SqliteDb, service: Str, from_ms: Int, to_ms: Int, operatio
   let rollup_rows = sqlite.rows(db, sql.ROLLUP_MINUTES, [service, from_ms, to_ms, json.encode(operations) ?? "[]"])?.require(List[RollupMinuteRow])?
   for row in rollup_rows {
     if let index = find_group(grouped, row.operation) {
+      total = observe_model.add_exact(total, row.events)?
+      total = observe_model.add_exact(total, row.failed ?? 0)?
       let cancelled = min_int(row.events, max_int(row.cancelled ?? 0, 0))
       let failed = max_int((row.failed ?? 0) - cancelled, 0)
       let minute = MinuteCount(atMs: row.atMs, events: row.events, failed:, cancelled:)
