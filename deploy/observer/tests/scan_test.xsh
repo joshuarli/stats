@@ -133,13 +133,17 @@ test failure_reopen_and_space_condition [fs, net, process, time, error] { |ctx|
 test outbox_failure_keeps_evidence_and_stops_scan [fs, net, process, time, error] { |ctx|
   let dir = test.temp_dir(ctx, name: "scan-partial")?
   let entry = "{\"condition\":\"unused\",\"transition\":\"open\",\"delivery\":\"unconfigured\"}\n"
-  (dir / "alerts.jsonl").write(entry.repeat(10000)?)
+  let alerts = dir / "alerts.jsonl"
+  alerts.write(entry, mode: 0o400)
+  (dir / "evidence.jsonl").write("")
   let state = scan.begin(dir, cycle.State(false), false, null, null, null, false, 1, AT, reserve_bytes: 0)?
   assert step(dir, state, false, AT + 1) is Err(_)
   assert row_conditions(dir, "evidence.jsonl")? == ["hosts"]
+  assert alerts.read_text()? == entry
   assert "hosts" not in outbox.reconstruct(dir)?.open
-  # Simulate an operator repairing this synthetic full journal, then restart.
-  (dir / "alerts.jsonl").write(entry.repeat(9999)?)
+  alerts.chmod(0o644)?
+  # Simulate an operator repairing this synthetic journal, then restart.
+  alerts.write(entry.repeat(9999)?)
   var restarted = scan.begin(dir, cycle.State(false), false, null, null, null, false, 1, AT + 2, reserve_bytes: 0)?
   restarted = step(dir, restarted, false, AT + 3)?
   assert scan.next(restarted)?.kind == .Health

@@ -1,0 +1,26 @@
+{
+  "failures": [
+    {
+      "state": null
+    },
+    {
+      "state": null
+    },
+    {
+      "state": null
+    },
+    {
+      "state": null
+    }
+  ],
+  "attempted": [
+    {
+      "condition": "incident:stuff",
+      "failed": false
+    },
+    {
+      "condition": "silent:stuff",
+      "failed": false
+    }
+  ]
+}

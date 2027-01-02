@@ -1,0 +1,19 @@
+{
+  "ok": false,
+  "open": [
+    "smolrunners",
+    "smolrunners-worker"
+  ],
+  "pending": [
+    {
+      "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "at": "2024-01-01T00:00:00.123Z",
+      "condition": "smolrunners-worker",
+      "transition": "open"
+    }
+  ],
+  "receipt": {
+    "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "at": "2024-01-01T00:00:00.123Z"
+  }
+}

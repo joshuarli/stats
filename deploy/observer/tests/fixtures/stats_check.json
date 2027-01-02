@@ -1,0 +1,776 @@
+{
+  "services": {
+    "ok": {
+      "code": 0,
+      "envelope": {
+        "schema": "statsctl/1",
+        "command": "service check",
+        "generatedAtMs": 0,
+        "origin": "fixture",
+        "project": null,
+        "windows": [],
+        "pricingRevision": null,
+        "measurementRevision": null,
+        "coverage": null,
+        "units": null,
+        "priced": [],
+        "excluded": [],
+        "warnings": [],
+        "identities": {
+          "deploymentIds": [],
+          "versionIds": []
+        },
+        "payload": {
+          "name": "worker",
+          "healthUrl": "https://example.invalid/health",
+          "unit": "worker.service",
+          "hostIds": [
+            "h_0123456789abcdef0123456789abcdef"
+          ],
+          "latest": {
+            "markerId": "m-v1",
+            "deploymentId": "00000000-0000-4000-8000-000000000001",
+            "version": "v1",
+            "atMs": 1000,
+            "message": "release",
+            "hostIds": []
+          },
+          "probe": {
+            "state": "up",
+            "status": 200,
+            "ms": 5,
+            "detail": "ok"
+          },
+          "health": {
+            "status": "ok",
+            "atMs": 1000,
+            "ms": 5,
+            "httpStatus": 200,
+            "reason": null,
+            "checks": []
+          },
+          "transitions": {
+            "service": "worker",
+            "retentionMs": 604800000,
+            "limit": 200,
+            "transitions": [
+              {
+                "atMs": 1000,
+                "status": "ok",
+                "httpStatus": 200,
+                "reason": null
+              },
+              {
+                "atMs": 1,
+                "status": "down",
+                "httpStatus": 503,
+                "reason": "offline"
+              }
+            ]
+          },
+          "incident": {
+            "state": "ok",
+            "reason": "test",
+            "atMs": 1000,
+            "fromMs": 0,
+            "toMs": 1000,
+            "rule": {
+              "lookbackMinutes": 1440,
+              "maxHistoryFrames": 15000,
+              "currentMinutes": 5,
+              "maxCurrentMinutes": 30,
+              "minEvents": 20,
+              "minFailed": 10,
+              "minBadMinutes": 3,
+              "minBaselineEvents": 100,
+              "minRise": 0.1,
+              "unprovenShare": 0.5,
+              "recoveryMinutes": 15,
+              "silentAfterMs": 420000
+            },
+            "operations": [],
+            "moreOperations": false,
+            "producers": {
+              "state": "reporting",
+              "reporting": 1,
+              "stopped": 0,
+              "silentCount": 0,
+              "expected": 1,
+              "silent": []
+            },
+            "coverage": null,
+            "gaps": [
+              "some gap"
+            ],
+            "notDetected": "edge failures"
+          }
+        }
+      }
+    },
+    "incident": {
+      "code": 7,
+      "envelope": {
+        "schema": "statsctl/1",
+        "command": "service check",
+        "generatedAtMs": 0,
+        "origin": "fixture",
+        "project": null,
+        "windows": [],
+        "pricingRevision": null,
+        "measurementRevision": null,
+        "coverage": null,
+        "units": null,
+        "priced": [],
+        "excluded": [],
+        "warnings": [],
+        "identities": {
+          "deploymentIds": [],
+          "versionIds": []
+        },
+        "payload": {
+          "name": "worker",
+          "healthUrl": "https://example.invalid/health",
+          "unit": "worker.service",
+          "hostIds": [
+            "h_0123456789abcdef0123456789abcdef"
+          ],
+          "latest": {
+            "markerId": "m-v1",
+            "deploymentId": "00000000-0000-4000-8000-000000000001",
+            "version": "v1",
+            "atMs": 1000,
+            "message": "release",
+            "hostIds": []
+          },
+          "probe": {
+            "state": "up",
+            "status": 200,
+            "ms": 5,
+            "detail": "ok"
+          },
+          "health": {
+            "status": "ok",
+            "atMs": 1000,
+            "ms": 5,
+            "httpStatus": 200,
+            "reason": null,
+            "checks": []
+          },
+          "transitions": {
+            "service": "worker",
+            "retentionMs": 604800000,
+            "limit": 200,
+            "transitions": [
+              {
+                "atMs": 1000,
+                "status": "ok",
+                "httpStatus": 200,
+                "reason": null
+              },
+              {
+                "atMs": 1,
+                "status": "down",
+                "httpStatus": 503,
+                "reason": "offline"
+              }
+            ]
+          },
+          "incident": {
+            "state": "incident",
+            "reason": "test",
+            "atMs": 1000,
+            "fromMs": 0,
+            "toMs": 1000,
+            "rule": {
+              "lookbackMinutes": 1440,
+              "maxHistoryFrames": 15000,
+              "currentMinutes": 5,
+              "maxCurrentMinutes": 30,
+              "minEvents": 20,
+              "minFailed": 10,
+              "minBadMinutes": 3,
+              "minBaselineEvents": 100,
+              "minRise": 0.1,
+              "unprovenShare": 0.5,
+              "recoveryMinutes": 15,
+              "silentAfterMs": 420000
+            },
+            "operations": [
+              {
+                "operation": "write",
+                "state": "failing",
+                "reason": "bad",
+                "source": "frames",
+                "current": {
+                  "fromMs": 0,
+                  "toMs": 300000,
+                  "events": 10,
+                  "failed": 6,
+                  "cancelled": 1,
+                  "share": 0.666,
+                  "cancelledShare": 0.1
+                },
+                "baseline": null,
+                "threshold": null,
+                "sinceOnset": {
+                  "events": 30,
+                  "failed": 15,
+                  "cancelled": 2,
+                  "share": 0.5,
+                  "cancelledShare": 0.0666,
+                  "onsetMs": 1000,
+                  "durationMs": 180000,
+                  "badMinutes": 3
+                },
+                "cancellationRise": false,
+                "cancellationBaseline": null,
+                "cancellationThreshold": null
+              }
+            ],
+            "moreOperations": false,
+            "producers": {
+              "state": "reporting",
+              "reporting": 1,
+              "stopped": 0,
+              "silentCount": 0,
+              "expected": 1,
+              "silent": []
+            },
+            "coverage": null,
+            "gaps": [
+              "some gap"
+            ],
+            "notDetected": "edge failures"
+          }
+        }
+      }
+    },
+    "cancelling": {
+      "code": 0,
+      "envelope": {
+        "schema": "statsctl/1",
+        "command": "service check",
+        "generatedAtMs": 0,
+        "origin": "fixture",
+        "project": null,
+        "windows": [],
+        "pricingRevision": null,
+        "measurementRevision": null,
+        "coverage": null,
+        "units": null,
+        "priced": [],
+        "excluded": [],
+        "warnings": [],
+        "identities": {
+          "deploymentIds": [],
+          "versionIds": []
+        },
+        "payload": {
+          "name": "worker",
+          "healthUrl": "https://example.invalid/health",
+          "unit": "worker.service",
+          "hostIds": [
+            "h_0123456789abcdef0123456789abcdef"
+          ],
+          "latest": {
+            "markerId": "m-v1",
+            "deploymentId": "00000000-0000-4000-8000-000000000001",
+            "version": "v1",
+            "atMs": 1000,
+            "message": "release",
+            "hostIds": []
+          },
+          "probe": {
+            "state": "up",
+            "status": 200,
+            "ms": 5,
+            "detail": "ok"
+          },
+          "health": {
+            "status": "ok",
+            "atMs": 1000,
+            "ms": 5,
+            "httpStatus": 200,
+            "reason": null,
+            "checks": []
+          },
+          "transitions": {
+            "service": "worker",
+            "retentionMs": 604800000,
+            "limit": 200,
+            "transitions": [
+              {
+                "atMs": 1000,
+                "status": "ok",
+                "httpStatus": 200,
+                "reason": null
+              },
+              {
+                "atMs": 1,
+                "status": "down",
+                "httpStatus": 503,
+                "reason": "offline"
+              }
+            ]
+          },
+          "incident": {
+            "state": "cancelling",
+            "reason": "test",
+            "atMs": 1000,
+            "fromMs": 0,
+            "toMs": 1000,
+            "rule": {
+              "lookbackMinutes": 1440,
+              "maxHistoryFrames": 15000,
+              "currentMinutes": 5,
+              "maxCurrentMinutes": 30,
+              "minEvents": 20,
+              "minFailed": 10,
+              "minBadMinutes": 3,
+              "minBaselineEvents": 100,
+              "minRise": 0.1,
+              "unprovenShare": 0.5,
+              "recoveryMinutes": 15,
+              "silentAfterMs": 420000
+            },
+            "operations": [
+              {
+                "operation": "write",
+                "state": "cancelling",
+                "reason": "bad",
+                "source": "frames",
+                "current": {
+                  "fromMs": 0,
+                  "toMs": 300000,
+                  "events": 10,
+                  "failed": 6,
+                  "cancelled": 1,
+                  "share": 0.666,
+                  "cancelledShare": 0.1
+                },
+                "baseline": null,
+                "threshold": null,
+                "sinceOnset": {
+                  "events": 30,
+                  "failed": 15,
+                  "cancelled": 2,
+                  "share": 0.5,
+                  "cancelledShare": 0.0666,
+                  "onsetMs": 1000,
+                  "durationMs": 180000,
+                  "badMinutes": 3
+                },
+                "cancellationRise": false,
+                "cancellationBaseline": {
+                  "fromMs": 0,
+                  "toMs": 1000,
+                  "events": 30,
+                  "failed": 1,
+                  "cancelled": 2,
+                  "share": 0.04,
+                  "cancelledShare": 0.05,
+                  "hours": 2
+                },
+                "cancellationThreshold": 0.2
+              }
+            ],
+            "moreOperations": false,
+            "producers": {
+              "state": "reporting",
+              "reporting": 1,
+              "stopped": 0,
+              "silentCount": 0,
+              "expected": 1,
+              "silent": []
+            },
+            "coverage": null,
+            "gaps": [
+              "some gap"
+            ],
+            "notDetected": "edge failures"
+          }
+        }
+      }
+    },
+    "silent": {
+      "code": 5,
+      "envelope": {
+        "schema": "statsctl/1",
+        "command": "service check",
+        "generatedAtMs": 0,
+        "origin": "fixture",
+        "project": null,
+        "windows": [],
+        "pricingRevision": null,
+        "measurementRevision": null,
+        "coverage": null,
+        "units": null,
+        "priced": [],
+        "excluded": [],
+        "warnings": [],
+        "identities": {
+          "deploymentIds": [],
+          "versionIds": []
+        },
+        "payload": {
+          "name": "worker",
+          "healthUrl": "https://example.invalid/health",
+          "unit": "worker.service",
+          "hostIds": [
+            "h_0123456789abcdef0123456789abcdef"
+          ],
+          "latest": {
+            "markerId": "m-v1",
+            "deploymentId": "00000000-0000-4000-8000-000000000001",
+            "version": "v1",
+            "atMs": 1000,
+            "message": "release",
+            "hostIds": []
+          },
+          "probe": {
+            "state": "up",
+            "status": 200,
+            "ms": 5,
+            "detail": "ok"
+          },
+          "health": {
+            "status": "ok",
+            "atMs": 1000,
+            "ms": 5,
+            "httpStatus": 200,
+            "reason": null,
+            "checks": []
+          },
+          "transitions": {
+            "service": "worker",
+            "retentionMs": 604800000,
+            "limit": 200,
+            "transitions": [
+              {
+                "atMs": 1000,
+                "status": "ok",
+                "httpStatus": 200,
+                "reason": null
+              },
+              {
+                "atMs": 1,
+                "status": "down",
+                "httpStatus": 503,
+                "reason": "offline"
+              }
+            ]
+          },
+          "incident": {
+            "state": "silent",
+            "reason": "test",
+            "atMs": 1000,
+            "fromMs": 0,
+            "toMs": 1000,
+            "rule": {
+              "lookbackMinutes": 1440,
+              "maxHistoryFrames": 15000,
+              "currentMinutes": 5,
+              "maxCurrentMinutes": 30,
+              "minEvents": 20,
+              "minFailed": 10,
+              "minBadMinutes": 3,
+              "minBaselineEvents": 100,
+              "minRise": 0.1,
+              "unprovenShare": 0.5,
+              "recoveryMinutes": 15,
+              "silentAfterMs": 420000
+            },
+            "operations": [],
+            "moreOperations": false,
+            "producers": {
+              "state": "reporting",
+              "reporting": 1,
+              "stopped": 0,
+              "silentCount": 0,
+              "expected": 1,
+              "silent": []
+            },
+            "coverage": null,
+            "gaps": [
+              "some gap"
+            ],
+            "notDetected": "edge failures"
+          }
+        }
+      }
+    },
+    "unknown": {
+      "code": 0,
+      "envelope": {
+        "schema": "statsctl/1",
+        "command": "service check",
+        "generatedAtMs": 0,
+        "origin": "fixture",
+        "project": null,
+        "windows": [],
+        "pricingRevision": null,
+        "measurementRevision": null,
+        "coverage": null,
+        "units": null,
+        "priced": [],
+        "excluded": [],
+        "warnings": [],
+        "identities": {
+          "deploymentIds": [],
+          "versionIds": []
+        },
+        "payload": {
+          "name": "worker",
+          "healthUrl": "https://example.invalid/health",
+          "unit": "worker.service",
+          "hostIds": [
+            "h_0123456789abcdef0123456789abcdef"
+          ],
+          "latest": {
+            "markerId": "m-v1",
+            "deploymentId": "00000000-0000-4000-8000-000000000001",
+            "version": "v1",
+            "atMs": 1000,
+            "message": "release",
+            "hostIds": []
+          },
+          "probe": {
+            "state": "up",
+            "status": 200,
+            "ms": 5,
+            "detail": "ok"
+          },
+          "health": {
+            "status": "ok",
+            "atMs": 1000,
+            "ms": 5,
+            "httpStatus": 200,
+            "reason": null,
+            "checks": []
+          },
+          "transitions": {
+            "service": "worker",
+            "retentionMs": 604800000,
+            "limit": 200,
+            "transitions": [
+              {
+                "atMs": 1000,
+                "status": "ok",
+                "httpStatus": 200,
+                "reason": null
+              },
+              {
+                "atMs": 1,
+                "status": "down",
+                "httpStatus": 503,
+                "reason": "offline"
+              }
+            ]
+          },
+          "incident": {
+            "state": "unknown",
+            "reason": "test",
+            "atMs": 1000,
+            "fromMs": 0,
+            "toMs": 1000,
+            "rule": {
+              "lookbackMinutes": 1440,
+              "maxHistoryFrames": 15000,
+              "currentMinutes": 5,
+              "maxCurrentMinutes": 30,
+              "minEvents": 20,
+              "minFailed": 10,
+              "minBadMinutes": 3,
+              "minBaselineEvents": 100,
+              "minRise": 0.1,
+              "unprovenShare": 0.5,
+              "recoveryMinutes": 15,
+              "silentAfterMs": 420000
+            },
+            "operations": [],
+            "moreOperations": false,
+            "producers": {
+              "state": "reporting",
+              "reporting": 1,
+              "stopped": 0,
+              "silentCount": 0,
+              "expected": 1,
+              "silent": []
+            },
+            "coverage": null,
+            "gaps": [
+              "some gap"
+            ],
+            "notDetected": "edge failures"
+          }
+        }
+      }
+    },
+    "coverage": {
+      "code": 5,
+      "envelope": {
+        "schema": "statsctl/1",
+        "command": "service check",
+        "generatedAtMs": 0,
+        "origin": "fixture",
+        "project": null,
+        "windows": [],
+        "pricingRevision": null,
+        "measurementRevision": null,
+        "coverage": null,
+        "units": null,
+        "priced": [],
+        "excluded": [],
+        "warnings": [],
+        "identities": {
+          "deploymentIds": [],
+          "versionIds": []
+        },
+        "payload": {
+          "name": "worker",
+          "healthUrl": "https://example.invalid/health",
+          "unit": "worker.service",
+          "hostIds": [
+            "h_0123456789abcdef0123456789abcdef"
+          ],
+          "latest": {
+            "markerId": "m-v1",
+            "deploymentId": "00000000-0000-4000-8000-000000000001",
+            "version": "v1",
+            "atMs": 1000,
+            "message": "release",
+            "hostIds": []
+          },
+          "probe": {
+            "state": "up",
+            "status": 200,
+            "ms": 5,
+            "detail": "ok"
+          },
+          "health": {
+            "status": "ok",
+            "atMs": 1000,
+            "ms": 5,
+            "httpStatus": 200,
+            "reason": null,
+            "checks": []
+          },
+          "transitions": {
+            "service": "worker",
+            "retentionMs": 604800000,
+            "limit": 200,
+            "transitions": [
+              {
+                "atMs": 1000,
+                "status": "ok",
+                "httpStatus": 200,
+                "reason": null
+              },
+              {
+                "atMs": 1,
+                "status": "down",
+                "httpStatus": 503,
+                "reason": "offline"
+              }
+            ]
+          },
+          "incident": {
+            "state": "insufficient-coverage",
+            "reason": "test",
+            "atMs": 1000,
+            "fromMs": 0,
+            "toMs": 1000,
+            "rule": {
+              "lookbackMinutes": 1440,
+              "maxHistoryFrames": 15000,
+              "currentMinutes": 5,
+              "maxCurrentMinutes": 30,
+              "minEvents": 20,
+              "minFailed": 10,
+              "minBadMinutes": 3,
+              "minBaselineEvents": 100,
+              "minRise": 0.1,
+              "unprovenShare": 0.5,
+              "recoveryMinutes": 15,
+              "silentAfterMs": 420000
+            },
+            "operations": [],
+            "moreOperations": false,
+            "producers": {
+              "state": "reporting",
+              "reporting": 1,
+              "stopped": 0,
+              "silentCount": 0,
+              "expected": 1,
+              "silent": []
+            },
+            "coverage": {
+              "state": "insufficient",
+              "reason": "missing",
+              "fromMs": 0,
+              "toMs": 1000,
+              "expected": 2,
+              "basis": "declared",
+              "reported": 1,
+              "unframed": 0,
+              "missing": {
+                "count": 1,
+                "unidentified": 1,
+                "producers": []
+              }
+            },
+            "gaps": [
+              "some gap"
+            ],
+            "notDetected": "edge failures"
+          }
+        }
+      }
+    }
+  },
+  "hosts": {
+    "warn-retired": {
+      "code": 7,
+      "envelope": {
+        "schema": "statsctl/1",
+        "command": "check hosts",
+        "generatedAtMs": 0,
+        "origin": "fixture",
+        "project": null,
+        "windows": [],
+        "pricingRevision": null,
+        "measurementRevision": null,
+        "coverage": null,
+        "units": null,
+        "priced": [],
+        "excluded": [],
+        "warnings": [
+          {
+            "code": "cadence_mismatch",
+            "message": "alpha is registered to sample every 1s but samples about every 2s; make its agent configuration and its registration agree"
+          }
+        ],
+        "identities": {
+          "deploymentIds": [],
+          "versionIds": []
+        },
+        "payload": {
+          "maxAgeMs": 120000,
+          "hosts": [
+            {
+              "name": "alpha",
+              "state": "reporting",
+              "lastReceivedAtMs": 1,
+              "maxAgeMs": 120000
+            },
+            {
+              "name": "gone",
+              "state": "retired",
+              "lastReceivedAtMs": 2
+            }
+          ]
+        }
+      }
+    }
+  }
+}

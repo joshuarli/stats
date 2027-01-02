@@ -15,45 +15,8 @@ const FIXTURE = r"""[
 # Uses the actual exported append, outbox and incident routines. The private
 # main-loop closure is reproduced only as the reference driver, not as an oracle
 # substitute for those routines. No observer loop or network client is started.
-const NODE = r"""
-import {readFileSync, writeFileSync, existsSync} from 'node:fs';
-import {resolve} from 'node:path';
-const dir = process.argv[1], input = process.argv[2];
-const {appendRotating, appendDurable, EvidenceExhausted, Outbox, recordIncident, incidentCheck} = await import('./deploy/observer/observer.mjs');
-writeFileSync(resolve(dir, 'statsctl.mjs'), `import {readFileSync} from 'node:fs';
-export async function main(args, {io}) { io.stdout(readFileSync(new URL('./current.json', import.meta.url), 'utf8')); return 0; }`);
-const phases = JSON.parse(readFileSync(input, 'utf8'));
-const box = new Outbox(dir, undefined);
-let exhausted = false;
-function record(value, reserveBytes) {
-  try { appendRotating(resolve(dir, 'evidence.jsonl'), {at:new Date().toISOString(), ...value}, {reserveBytes}); exhausted = false; }
-  catch (e) {
-    if (!(e instanceof EvidenceExhausted)) throw e;
-    if (!exhausted) appendDurable(resolve(dir, 'exhaustion.jsonl'), {at:new Date().toISOString(), condition:'evidence', ok:false, exhausted:e.message});
-    exhausted = true;
-  }
-}
-function rows(name) {
-  const p = resolve(dir, name);
-  return existsSync(p) ? readFileSync(p, 'utf8').trim().split('\n').filter(Boolean).map(line => { const {at, ...rest} = JSON.parse(line); return rest; }) : [];
-}
-const snapshots = [];
-for (const phase of phases) {
-  box.transition('evidence-space', phase.low);
-  for (const c of phase.checks) {
-    record({condition:c.condition, ok:c.ok, ...(c.has_result ? {result:c.result} : {}), ...(c.runner ?? {})}, phase.reserve);
-    box.transition(c.condition, !c.ok);
-  }
-  for (const i of phase.incidents) {
-    writeFileSync(resolve(dir, 'current.json'), JSON.stringify(i.envelope));
-    const result = await incidentCheck(resolve(dir, 'statsctl'), i.service);
-    record({condition:`incident:${i.service}`, ...result}, phase.reserve);
-    recordIncident(box, i.service, result.state);
-  }
-  snapshots.push({exhausted, evidence:rows('evidence.jsonl'), exhaustion:rows('exhaustion.jsonl'), alerts:rows('alerts.jsonl')});
-}
-console.log(JSON.stringify(snapshots));
-"""
+# Expected snapshots were recorded once from observer.mjs and cycle semantics under
+# Node 26.13.1 at revision c7a90118. No Node runs here.
 
 type RunnerInput = {verified: Bool?, disconnected: List[Str]?, pending: Int?, active: Int?, capacity: Int?, reason: cycle.RunnerReason?}
 type CheckInput = {condition: Str, ok: Bool, has_result: Bool, result: Any?, runner: RunnerInput?}
@@ -77,20 +40,13 @@ proc check(condition: Str, ok: Bool) -> cycle.CapturedCheck {
   cycle.CapturedCheck(condition:, result: cycle.CheckResult(ok:, wire: {ok}))
 }
 
-test ordinary_rounds_match_node [fs, process, env, time, net, error] { |ctx|
+test ordinary_rounds_match_recorded_reference [fs, process, env, time, net, error] { |ctx|
   let _ = module.load(p"deploy/observer/evidence.xsh")?
   let _ = module.load(p"deploy/observer/incident.xsh")?
   let root = test.temp_dir(ctx, name: "cycle-parity")?
-  let node_dir = root / "node"
   let actual_dir = root / "actual"
-  node_dir.mkdir()
   actual_dir.mkdir()
-  let input = root / "fixture.json"
-  input.write(FIXTURE)
-  let node = process.which("node")?
-  let reference = process.capture(process.command_argv(node, [node, p"--input-type=module", p"-e", fp"{NODE}", node_dir, input], env: {PATH: e"PATH"}, env_clear: true, timeout: 15s))?
-  assert reference.status.ok
-  let expected = json.decode(reference.stdout as Str)?.require(List[Any])?
+  let expected = json.read(p"deploy/observer/tests/fixtures/cycle.json")?.require(List[Any])?
   let phases = json.decode(FIXTURE)?.require(List[Phase])?
   var state = cycle.State(false)
   var snapshots: List[Any] = []
@@ -157,31 +113,31 @@ test failure_ordering_and_propagation [fs, process, time, net, error] { |ctx|
   assert !(exhaustion_failure / "alerts.jsonl").exists()?
   assert !(exhaustion_failure / "evidence.jsonl").exists()?
 
-  # A full valid outbox allows the initial no-op space transition but rejects
+  # A read-only outbox allows the initial no-op space transition but rejects
   # the check transition. Its evidence must already be durable at that point.
   let outbox_failure = root / "outbox-failure"
   outbox_failure.mkdir()
   let alert = "{\"condition\":\"unused\",\"transition\":\"open\",\"delivery\":\"unconfigured\"}\n"
-  (outbox_failure / "alerts.jsonl").write(alert.repeat(10000)?)
+  (outbox_failure / "alerts.jsonl").write(alert, mode: 0o400)
   assert cycle.run_round(outbox_failure, cycle.State(false), false, [check("health", false)], [], AT, reserve_bytes: 0) is Err(_)
   assert rows(outbox_failure, "evidence.jsonl")?.len() == 1
-  assert (outbox_failure / "alerts.jsonl").read_text()? == alert.repeat(10000)?
+  assert (outbox_failure / "alerts.jsonl").read_text()? == alert
   assert "health" not in outbox.reconstruct(outbox_failure)?.open
 
-  # At the next outbox limit the first incident resolution succeeds, then the
-  # second fails; later resolutions must not run.
-  let incident_failure = root / "incident-failure"
-  incident_failure.mkdir()
+  # Incident transitions remain ordered over a large journal now that the
+  # incumbent's record cap is gone.
+  let incident_large = root / "incident-large"
+  incident_large.mkdir()
   let start = """{"condition":"incident:stuff","transition":"open","delivery":"unconfigured"}\n{"condition":"silent:stuff","transition":"open","delivery":"unconfigured"}\n"""
-  (incident_failure / "alerts.jsonl").write(start + alert.repeat(9997)?)
+  (incident_large / "alerts.jsonl").write(start + alert.repeat(9998)?)
   let observed = incident.interpret(json.decode(r"""{"payload":{"incident":{"state":"cancelling"}}}""")?.require()?)?
-  assert cycle.run_round(incident_failure, cycle.State(false), false, [], [cycle.Incident("stuff", observed)], AT, reserve_bytes: 0) is Err(_)
-  assert rows(incident_failure, "evidence.jsonl")?.len() == 1
-  let snapshot = outbox.reconstruct(incident_failure)?
+  let _ = cycle.run_round(incident_large, cycle.State(false), false, [], [cycle.Incident("stuff", observed)], AT, reserve_bytes: 0)?
+  assert rows(incident_large, "evidence.jsonl")?.len() == 1
+  let snapshot = outbox.reconstruct(incident_large)?
   assert "incident:stuff" not in snapshot.open
-  assert "silent:stuff" in snapshot.open
-  assert "cancelling:stuff" not in snapshot.open
-  assert (incident_failure / "alerts.jsonl").read_lines()?.len() == 10000
+  assert "silent:stuff" not in snapshot.open
+  assert "cancelling:stuff" in snapshot.open
+  assert (incident_large / "alerts.jsonl").read_lines()?.len() == 10003
 }
 
 test result_bounds_precede_writes [fs, process, time, net, error] { |ctx|

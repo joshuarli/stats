@@ -3,47 +3,8 @@ use incident
 use outbox_state as outbox
 use scan
 
-const AT = 1704067200000
-# This driver copies the incumbent's private loop ordering and uses its actual
-# exported durable writer, Outbox and incident reader. It never starts main.
-const NODE = r"""
-import {readFileSync, writeFileSync, existsSync} from 'node:fs';
-import {resolve} from 'node:path';
-const dir = process.argv[1];
-const {Outbox, appendRotating, incidentCheck, recordIncident} = await import('./deploy/observer/observer.mjs');
-writeFileSync(resolve(dir, 'statsctl.mjs'), `import {readFileSync} from 'node:fs';
-export async function main(args, {io}) { io.stdout(readFileSync(new URL('./current.json', import.meta.url), 'utf8')); return 0; }`);
-function rows(name) {
-  const p = resolve(dir, name);
-  return existsSync(p) ? readFileSync(p, 'utf8').trim().split('\n').filter(Boolean).map(line => {const {at,...rest} = JSON.parse(line); return rest;}) : [];
-}
-function snapshot(box, name) { return {name, open:[...box.open], evidence:rows('evidence.jsonl'), alerts:rows('alerts.jsonl')}; }
-const snapshots = [];
-for (const phase of [0,1]) {
-  const box = new Outbox(dir);
-  box.transition('evidence-space', phase === 0);
-  const checks = [
-    ['hosts', {ok: phase === 0, result:{payload:{hosts:[]}}}],
-    ['health', {ok: phase !== 0}],
-    ['smolrunners', phase === 0 ? {ok:false,reason:'controller'} : {ok:true,verified:true,disconnected:[],pending:0,active:1,capacity:2}],
-    ['web', {ok:phase !== 0}], ['db', {ok:true}],
-  ];
-  for (const [condition,result] of checks) {
-    appendRotating(resolve(dir,'evidence.jsonl'), {at:new Date().toISOString(),condition,...result}, {reserveBytes:0});
-    box.transition(condition,!result.ok);
-    snapshots.push(snapshot(box,condition));
-  }
-  for (const [service,state] of [['stuff',phase === 0 ? 'incident' : 'ok'],['other',phase === 0 ? 'unknown' : 'silent']]) {
-    writeFileSync(resolve(dir,'current.json'), JSON.stringify({payload:{incident:{state,secret:'synthetic-secret'}}}));
-    const result = await incidentCheck(resolve(dir,'statsctl'),service);
-    appendRotating(resolve(dir,'evidence.jsonl'), {at:new Date().toISOString(),condition:`incident:${service}`,...result}, {reserveBytes:0});
-    recordIncident(box,service,result.state);
-    snapshots.push(snapshot(box,`incident:${service}`));
-  }
-}
-console.log(JSON.stringify(snapshots));
-"""
-
+# Expected snapshots were recorded once from observer.mjs under Node 26.13.1 at
+# revision c7a90118. No Node runs here.
 type Snapshot = {name: Str, open: List[Str], evidence: List[Map[Any]], alerts: List[Map[Any]]}
 
 proc rows(dir: Path, name: Str) -> Result[List[Map[Any]], Error] {
@@ -61,16 +22,13 @@ proc snapshot(dir: Path, name: Str) -> Result[Snapshot, Error] {
 
 proc result(ok: Bool) -> cycle.CheckResult { cycle.CheckResult(ok:, wire: {ok}) }
 
+const AT = 1704067200000
+
 test serial_replay_matches_incumbent_journals [fs, process, env, net, time, error] { |ctx|
   let root = test.temp_dir(ctx, name: "scan-oracle")?
-  let node_dir = root / "node"
   let actual_dir = root / "actual"
-  node_dir.mkdir()
   actual_dir.mkdir()
-  let node = process.which("node")?
-  let reference = process.capture(process.command_argv(node, [node, p"--input-type=module", p"-e", fp"{NODE}", node_dir], env: {}, env_clear: true, timeout: 15s))?
-  assert reference.status.ok, reference.stderr as Str
-  let expected = json.decode(reference.stdout as Str)?.require(List[Snapshot])?
+  let expected = json.read(p"deploy/observer/tests/fixtures/scan_oracle.json")?.require(List[Snapshot])?
   var prior = cycle.State(false)
   let snapshots: List[Snapshot] = collect {
    for phase in range(2) {

@@ -1,0 +1,122 @@
+{
+  "evidence": [
+    {
+      "condition": "hosts",
+      "ok": false,
+      "result": {
+        "payload": {
+          "hosts": []
+        }
+      }
+    },
+    {
+      "condition": "health",
+      "ok": true
+    },
+    {
+      "condition": "smolrunners",
+      "ok": false,
+      "reason": "controller"
+    },
+    {
+      "condition": "web",
+      "ok": true
+    },
+    {
+      "condition": "db",
+      "ok": true
+    },
+    {
+      "condition": "incident:stuff",
+      "state": "incident"
+    },
+    {
+      "condition": "incident:other",
+      "state": "unknown"
+    },
+    {
+      "condition": "hosts",
+      "ok": true,
+      "result": {
+        "payload": {
+          "hosts": []
+        }
+      }
+    },
+    {
+      "condition": "health",
+      "ok": true
+    },
+    {
+      "condition": "smolrunners",
+      "ok": true,
+      "verified": true,
+      "disconnected": [],
+      "pending": 0,
+      "active": 1,
+      "capacity": 2
+    },
+    {
+      "condition": "web",
+      "ok": false
+    },
+    {
+      "condition": "db",
+      "ok": true
+    },
+    {
+      "condition": "incident:stuff",
+      "state": "ok"
+    },
+    {
+      "condition": "incident:other",
+      "state": "silent"
+    }
+  ],
+  "alerts": [
+    {
+      "condition": "hosts",
+      "transition": "open",
+      "delivery": "unconfigured"
+    },
+    {
+      "condition": "smolrunners",
+      "transition": "open",
+      "delivery": "unconfigured"
+    },
+    {
+      "condition": "incident:stuff",
+      "transition": "open",
+      "delivery": "unconfigured"
+    },
+    {
+      "condition": "hosts",
+      "transition": "resolve",
+      "delivery": "unconfigured"
+    },
+    {
+      "condition": "smolrunners",
+      "transition": "resolve",
+      "delivery": "unconfigured"
+    },
+    {
+      "condition": "web",
+      "transition": "open",
+      "delivery": "unconfigured"
+    },
+    {
+      "condition": "incident:stuff",
+      "transition": "resolve",
+      "delivery": "unconfigured"
+    },
+    {
+      "condition": "silent:other",
+      "transition": "open",
+      "delivery": "unconfigured"
+    }
+  ],
+  "open": [
+    "web",
+    "silent:other"
+  ]
+}

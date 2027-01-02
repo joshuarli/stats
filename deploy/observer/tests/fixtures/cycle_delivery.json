@@ -1,0 +1,180 @@
+{
+  "first": false,
+  "second": true,
+  "third": true,
+  "snapshots": [
+    {
+      "open": [
+        "smolrunners",
+        "smolrunners-worker",
+        "health",
+        "incident:stuff"
+      ],
+      "pending": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "condition": "smolrunners",
+          "transition": "open"
+        },
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          "condition": "smolrunners-worker",
+          "transition": "open"
+        }
+      ],
+      "evidence": [
+        {
+          "condition": "health",
+          "ok": false
+        },
+        {
+          "condition": "incident:stuff",
+          "state": "incident"
+        }
+      ],
+      "receipts": []
+    },
+    {
+      "open": [
+        "smolrunners",
+        "smolrunners-worker",
+        "health",
+        "incident:stuff"
+      ],
+      "pending": [
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          "condition": "smolrunners-worker",
+          "transition": "open"
+        }
+      ],
+      "evidence": [
+        {
+          "condition": "health",
+          "ok": false
+        },
+        {
+          "condition": "incident:stuff",
+          "state": "incident"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners",
+        "smolrunners-worker"
+      ],
+      "pending": [
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          "condition": "smolrunners-worker",
+          "transition": "open"
+        }
+      ],
+      "evidence": [
+        {
+          "condition": "health",
+          "ok": false
+        },
+        {
+          "condition": "incident:stuff",
+          "state": "incident"
+        },
+        {
+          "condition": "health",
+          "ok": true
+        },
+        {
+          "condition": "incident:stuff",
+          "state": "ok"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners",
+        "smolrunners-worker"
+      ],
+      "pending": [],
+      "evidence": [
+        {
+          "condition": "health",
+          "ok": false
+        },
+        {
+          "condition": "incident:stuff",
+          "state": "incident"
+        },
+        {
+          "condition": "health",
+          "ok": true
+        },
+        {
+          "condition": "incident:stuff",
+          "state": "ok"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        },
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners",
+        "smolrunners-worker"
+      ],
+      "pending": [],
+      "evidence": [
+        {
+          "condition": "health",
+          "ok": false
+        },
+        {
+          "condition": "incident:stuff",
+          "state": "incident"
+        },
+        {
+          "condition": "health",
+          "ok": true
+        },
+        {
+          "condition": "incident:stuff",
+          "state": "ok"
+        }
+      ],
+      "receipts": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        },
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        }
+      ]
+    }
+  ],
+  "attempts": [
+    "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+  ],
+  "writes": [
+    "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+  ],
+  "writeCount": 2
+}

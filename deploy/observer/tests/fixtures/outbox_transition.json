@@ -1,0 +1,622 @@
+{
+  "local": [
+    {
+      "open": [
+        "health"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "health"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "health",
+        "smolrunners"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "health",
+        "smolrunners"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "health",
+        "smolrunners",
+        "smolrunners-worker"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners",
+        "smolrunners-worker"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners-worker"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners-worker"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners-worker",
+        "health"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        }
+      ]
+    }
+  ],
+  "enabled": [
+    {
+      "open": [
+        "health"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "health"
+      ],
+      "pending": [],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "health",
+        "smolrunners"
+      ],
+      "pending": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open"
+        }
+      ],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "open": [
+        "health",
+        "smolrunners"
+      ],
+      "pending": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open"
+        }
+      ],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "open": [
+        "health",
+        "smolrunners",
+        "smolrunners-worker"
+      ],
+      "pending": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open"
+        },
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open"
+        }
+      ],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners",
+        "smolrunners-worker"
+      ],
+      "pending": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open"
+        },
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open"
+        }
+      ],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners-worker"
+      ],
+      "pending": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open"
+        },
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open"
+        },
+        {
+          "id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "resolve"
+        }
+      ],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "resolve",
+          "delivery": "pending",
+          "id": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners-worker"
+      ],
+      "pending": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open"
+        },
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open"
+        },
+        {
+          "id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "resolve"
+        }
+      ],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "resolve",
+          "delivery": "pending",
+          "id": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+        }
+      ]
+    },
+    {
+      "open": [
+        "smolrunners-worker",
+        "health"
+      ],
+      "pending": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open"
+        },
+        {
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open"
+        },
+        {
+          "id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "resolve"
+        }
+      ],
+      "rows": [
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners-worker",
+          "transition": "open",
+          "delivery": "pending",
+          "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "resolve",
+          "delivery": "unconfigured"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "smolrunners",
+          "transition": "resolve",
+          "delivery": "pending",
+          "id": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+        },
+        {
+          "at": "2024-01-01T00:00:00.123Z",
+          "condition": "health",
+          "transition": "open",
+          "delivery": "unconfigured"
+        }
+      ]
+    }
+  ]
+}

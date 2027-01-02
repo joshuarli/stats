@@ -1,0 +1,190 @@
+[
+  {
+    "ok": true,
+    "result": {
+      "schema": "statsctl/1",
+      "command": "check hosts",
+      "generatedAtMs": 0,
+      "origin": "fixture",
+      "project": null,
+      "windows": [],
+      "pricingRevision": null,
+      "measurementRevision": null,
+      "coverage": null,
+      "units": null,
+      "priced": [],
+      "excluded": [],
+      "warnings": [],
+      "identities": {
+        "deploymentIds": [],
+        "versionIds": []
+      },
+      "payload": {
+        "maxAgeMs": 120000,
+        "hosts": [
+          {
+            "name": "alpha",
+            "state": "reporting",
+            "lastReceivedAtMs": 1,
+            "maxAgeMs": 120000
+          }
+        ]
+      }
+    }
+  },
+  {
+    "ok": false,
+    "result": {
+      "schema": "statsctl/1",
+      "command": "check hosts",
+      "generatedAtMs": 0,
+      "origin": "fixture",
+      "project": null,
+      "windows": [],
+      "pricingRevision": null,
+      "measurementRevision": null,
+      "coverage": null,
+      "units": null,
+      "priced": [],
+      "excluded": [],
+      "warnings": [],
+      "identities": {
+        "deploymentIds": [],
+        "versionIds": []
+      },
+      "payload": {
+        "maxAgeMs": 120000,
+        "hosts": [
+          {
+            "name": "alpha",
+            "state": "stale",
+            "lastReceivedAtMs": 1,
+            "maxAgeMs": 120000
+          }
+        ]
+      }
+    }
+  },
+  {
+    "ok": false,
+    "result": {
+      "schema": "statsctl/1",
+      "command": "check hosts",
+      "generatedAtMs": 0,
+      "origin": "fixture",
+      "project": null,
+      "windows": [],
+      "pricingRevision": null,
+      "measurementRevision": null,
+      "coverage": null,
+      "units": null,
+      "priced": [],
+      "excluded": [],
+      "warnings": [],
+      "identities": {
+        "deploymentIds": [],
+        "versionIds": []
+      },
+      "payload": {
+        "maxAgeMs": 120000,
+        "hosts": [
+          {
+            "name": "missing",
+            "state": "missing",
+            "lastReceivedAtMs": null
+          }
+        ]
+      }
+    }
+  },
+  {
+    "ok": false,
+    "result": {
+      "schema": "statsctl/1",
+      "command": "check hosts",
+      "generatedAtMs": 0,
+      "origin": "fixture",
+      "project": null,
+      "windows": [],
+      "pricingRevision": null,
+      "measurementRevision": null,
+      "coverage": null,
+      "units": null,
+      "priced": [],
+      "excluded": [],
+      "warnings": [],
+      "identities": {
+        "deploymentIds": [],
+        "versionIds": []
+      },
+      "payload": {
+        "maxAgeMs": 120000,
+        "hosts": [
+          {
+            "name": "alpha",
+            "state": "reporting",
+            "lastReceivedAtMs": 1,
+            "maxAgeMs": 120000
+          },
+          {
+            "name": "missing",
+            "state": "missing",
+            "lastReceivedAtMs": null
+          }
+        ]
+      }
+    }
+  },
+  {
+    "ok": false,
+    "result": {
+      "schema": "statsctl/1",
+      "command": "check hosts",
+      "generatedAtMs": 0,
+      "origin": "fixture",
+      "project": null,
+      "windows": [],
+      "pricingRevision": null,
+      "measurementRevision": null,
+      "coverage": null,
+      "units": null,
+      "priced": [],
+      "excluded": [],
+      "warnings": [],
+      "identities": {
+        "deploymentIds": [],
+        "versionIds": []
+      },
+      "error": {
+        "code": "contract",
+        "message": "/api/v1/hosts did not match the telemetry contract: expected a hosts array"
+      }
+    }
+  },
+  {
+    "ok": false,
+    "result": {
+      "schema": "statsctl/1",
+      "command": "check hosts",
+      "generatedAtMs": 0,
+      "origin": "fixture",
+      "project": null,
+      "windows": [],
+      "pricingRevision": null,
+      "measurementRevision": null,
+      "coverage": null,
+      "units": null,
+      "priced": [],
+      "excluded": [],
+      "warnings": [],
+      "identities": {
+        "deploymentIds": [],
+        "versionIds": []
+      },
+      "error": {
+        "code": "http_500",
+        "message": "/api/v1/hosts answered 500"
+      }
+    }
+  }
+]
