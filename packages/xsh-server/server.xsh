@@ -98,11 +98,13 @@ proc serve_connection(wire: http.Wire, started: Int, worker_env: Env, connection
     Ok(value) => value
     Err(_) => {
       http.write_response(wire, dispatch.framing_error()?, "GET")?
+      http.discard(wire, started + REQUEST_DEADLINE_NS)?
       return Ok(0)
     }
   }
   let response = dispatch.handle(request, context)?
   http.write_response(wire, response, request.method)?
+  if request.too_large { http.discard(wire, started + REQUEST_DEADLINE_NS)? }
   Ok(if request.method == "HEAD" { 0 } else { response.body.len() })
 }
 

@@ -5,6 +5,8 @@ const MAX_HEAD = 16384
 export const MAX_BODY = 65536
 # Larger declared lengths are only compared with a route limit, so parsing stops here.
 const MAX_LENGTH = 1073741824
+const DISCARD_BYTES = 1048576
+const DISCARD_IDLE_NS = 250000000
 const CHUNK_LINE = rx"""\A[0-9A-Fa-f]+([ \t]*;[ \t]*[!#$%&'*+.^_`|~0-9A-Za-z-]+([ \t]*=[ \t]*([!#$%&'*+.^_`|~0-9A-Za-z-]+|"([\t\x20-\x21\x23-\x5b\x5d-\x7e\x{80}-\x{10ffff}]|\\[\t\x20-\x7e\x{80}-\x{10ffff}])*"))?)*\z"""
 const FORBIDDEN_TRAILERS = ["transfer-encoding", "content-length", "host", "authorization", "content-type", "content-encoding", "stats-gateway-secret", "stats-tailnet-identity", "tailscale-user-login", "trailer"]
 
@@ -147,6 +149,17 @@ proc read_chunked(wire: Wire, initial: Bytes, limit: Int, deadline: Int) -> Resu
     fail "forbidden trailer" when name in FORBIDDEN_TRAILERS
   }
   Ok(Chunked(body: bytes.concat(parts), too_large: false))
+}
+
+## Drop what the client is still sending: closing a socket with unread data resets it before the client reads the response.
+export proc discard(wire: Wire, deadline: Int) -> Result[Unit, Error] {
+  var remaining = DISCARD_BYTES
+  while remaining > 0 {
+    let idle = time.monotonic()? + DISCARD_IDLE_NS
+    let chunk = receive(wire, 65536, if idle < deadline { idle } else { deadline }) ?? b""
+    break when chunk.is_empty()
+    remaining -= chunk.len()
+  }
 }
 
 proc receive_body(wire: Wire, initial: Bytes, chunked: Bool, length: Int, limit: Int, deadline: Int) -> Result[Chunked] {
