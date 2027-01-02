@@ -1,7 +1,7 @@
 #!/usr/bin/env xsh
 ##! A loopback Stats server with one reporting host, for onboarding a service without credentials.
 ##!
-##! Prints one JSON line once ready, then serves until SIGINT or SIGTERM.
+##! Prints one JSON line once ready, then serves until SIGINT or SIGTERM. --empty starts it without the host.
 use batch
 use http
 
@@ -96,8 +96,8 @@ proc serve(role: Role) -> Result[Unit, Error] {
   }
 }
 
-if args.len() != 1 {
-  eprint "usage: xsh tools/local_stack.xsh -- DIR"
+if args.len() == 0 or args[1..] not in [[], ["--empty"]] {
+  eprint "usage: xsh tools/local_stack.xsh -- DIR [--empty]"
   exit 2
 }
 let root = process.script_path()?.resolve()?.parent().parent()
@@ -118,12 +118,12 @@ proc stop() {
 }
 
 let port = server_port(log)?
-let host_id = create_host(root, port)?
+let host_id: Str? = if args.len() == 2 { null } else { create_host(root, port)? }
 let proxy = net.listen("127.0.0.1", 0)?
 let health = net.listen("127.0.0.1", 0)?
 let ready: Record = {
   event: "ready", statsUrl: f"http://localhost:{proxy.port}", ingestOrigin: f"http://127.0.0.1:{port}",
-  hostId: host_id, healthUrl: f"http://127.0.0.1:{health.port}/health",
+  hostId: host_id, healthUrl: f"http://127.0.0.1:{health.port}/health", serverPid: child.pid,
 }
 print --flush json.encode(ready)?
 let _ = [Role(name: "proxy", listener: proxy, upstream: port), Role(name: "health", listener: health, upstream: port)] |> par-map(jobs: 2) { |role| serve(role) } |> collect()

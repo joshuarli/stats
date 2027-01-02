@@ -12,6 +12,7 @@ error LifeError = Failed(message: Str)
 
 type Places = {repo: Path, work: Path, image: Path, iso: Path, bundle: Path, key: Path}
 type Receiver = {origin: Str, server: Str, handle: ProcessHandle?}
+type Ready = {statsUrl: Str, serverPid: Int}
 type Worker = {name: Str, directory: Path, port: Int, running: vm.Guest}
 
 # What a controller does to one worker, in order.
@@ -86,13 +87,13 @@ proc start_receiver(places: Places, directory: Path) -> Result[Receiver, Error] 
   let data = directory / "receiver"
   data.mkdir()?
   let answer = directory / "receiver.out"
-  let handle = spawn process.command_argv(process.which("node")?, ["node", "--experimental-strip-types", (places.repo / "bench/local-receiver.ts").display(), data.display()], stdout: answer, stderr: directory / "receiver.err")?
+  let handle = spawn process.command_argv(process.which("xsh")?, ["xsh", (places.repo / "tools/local_stack.xsh").display(), "--", data.display(), "--empty"], stdout: answer, stderr: directory / "receiver.err")?
   errdefer { let _ = handle.cancel(signal: "TERM", kill_after: 5s) }
   let limit = deadline(40)?
   while time.monotonic()? < limit {
     if answer.exists()? and "\n" in answer.read_text()? {
-      let words = answer.read_text()?.trim().split(" ")
-      return Ok(Receiver(origin: words[0], server: words[1], handle:))
+      let ready = json.decode(answer.read_text()?)?.require(Ready)?
+      return Ok(Receiver(origin: ready.statsUrl, server: f"{ready.serverPid}", handle:))
     }
     time.sleep(100ms)?
   }
@@ -176,8 +177,8 @@ pure inside(value: Any, keys: List[Str]) -> Result[Any, Error] {
 }
 
 proc statsctl(places: Places, receiver: Receiver, words: List[Str]) -> Result[Any, Error] {
-  let entry = places.repo / "cloudflare/src/cli/statsctl.ts"
-  let out = run.capture --text --timeout=60s node --experimental-strip-types $entry @words --origin (receiver.origin) --json
+  let entry = places.repo / "packages/xsh-statsctl/statsctl.xsh"
+  let out = run.capture --text --timeout=60s xsh $entry -- @words --origin (receiver.origin) --json
   if !out.status.ok { return Err(failed(f"statsctl {words.join(" ")}: {out.stdout}{out.stderr}")) }
   json.decode(out.stdout)
 }
@@ -223,11 +224,11 @@ proc retire(places: Places, receiver: Receiver, host: Str) -> Result[Unit, Error
   Ok()
 }
 
-# add-host.sh asks the receiver without credentials, as it does through the tailnet in production.
+# add-host.xsh asks the receiver without credentials, as it does through the tailnet in production.
 proc add_host(places: Places, worker: Worker, receiver: Receiver) -> Result[Bool, Error] {
   let options = ssh_options(places, worker).join(" ")
   let out = env ({STATS_URL: receiver.origin, SSH_OPTS: options}) {
-    run.capture --text --timeout=180s sh (places.repo / "deploy/add-host.sh") (worker.name) f"{USER}@127.0.0.1" ephemeral
+    run.capture --text --timeout=180s xsh (places.repo / "deploy/add-host.xsh") -- (worker.name) f"{USER}@127.0.0.1" ephemeral
   }?
   print --flush f"{out.stdout}{out.stderr}".trim()
   Ok(out.status.ok)
