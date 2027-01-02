@@ -1,9 +1,9 @@
 ##! Bounded HTTP transport for local receiver requests.
 
 ## A single HTTP request with its raw body.
-export type Request = {method: Str, target: Str, authorization: Str?, content_type: Str?, encoding: Str?, gateway_secret: Str?, tailnet_identity: Str?, body: Bytes}
+export type Request = {method: Str, target: Str, authorization: Str?, content_type: Str?, encoding: Str?, gateway_secret: Str?, tailnet_identity: Str?, body: Bytes, origin: Str? = null, request_origin: Str = "", sec_fetch_site: Str? = null, if_none_match: Str? = null, accept_encoding: Str? = null, content_length: Int? = null}
 ## An HTTP response with its raw body.
-export type Response = {status: Int, media: Str, body: Bytes, retry_after_seconds: Int?}
+export type Response = {status: Int, media: Str, body: Bytes, retry_after_seconds: Int?, cache_control: Str? = null, etag: Str? = null}
 
 ## A request whose decoded body exceeds the receiver limit.
 export error TransportError = BodyTooLarge
@@ -15,6 +15,16 @@ const DEADLINE_NS = 5000000000
 const CHUNK_LINE = rx"""\A[0-9A-Fa-f]+([ \t]*;[ \t]*[!#$%&'*+.^_`|~0-9A-Za-z-]+([ \t]*=[ \t]*([!#$%&'*+.^_`|~0-9A-Za-z-]+|"([\t\x20-\x21\x23-\x5b\x5d-\x7e\x{80}-\x{10ffff}]|\\[\t\x20-\x7e\x{80}-\x{10ffff}])*"))?)*\z"""
 
 type Line = {value: Bytes, rest: Bytes}
+
+pure valid_host(text: Str) -> Bool {
+  if text == "" { return false }
+  for i in range(text.count_chars()) {
+    let ch = text[i..i + 1]
+    let ok = rx"\A[A-Za-z0-9]\z".matches(ch) or ch in ".:[]-"
+    if !ok { return false }
+  }
+  true
+}
 
 proc read_line(connection: TcpConnection, initial: Bytes, budget: Int, started: Int) -> Result[Line] {
   var buffer = initial
@@ -118,6 +128,12 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
   var gateway_secret = null
   var tailnet_identity = null
   var host = false
+  var host_value = ""
+  var forwarded_proto = "http"
+  var origin = null
+  var sec_fetch_site = null
+  var if_none_match = null
+  var accept_encoding = null
   for header in parsed.headers {
     let name = header.name.lower()
     if name == "transfer-encoding" {
@@ -150,6 +166,17 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
     } else if name == "host" {
       fail "invalid host" when host or header.value == ""
       host = true
+      host_value = header.value
+    } else if name == "origin" {
+      if origin == null { origin = header.value }
+    } else if name == "sec-fetch-site" {
+      if sec_fetch_site == null { sec_fetch_site = header.value }
+    } else if name == "if-none-match" {
+      if if_none_match == null { if_none_match = header.value }
+    } else if name == "accept-encoding" {
+      if accept_encoding == null { accept_encoding = header.value }
+    } else if name == "x-forwarded-proto" {
+      forwarded_proto = header.value
     }
   }
   fail "missing host" when !host
@@ -171,19 +198,28 @@ export proc read_request(connection: TcpConnection) -> Result[Request, Error] {
     }
     bytes.concat(chunks)
   }
-  Ok(Request(method: parsed.method, target: parsed.target, authorization:, content_type:, encoding:, gateway_secret:, tailnet_identity:, body:))
+  let request_origin = if valid_host(host_value) { if forwarded_proto == "https" { "https://" + host_value } else { "http://" + host_value } } else { "http://stats.internal" }
+  Ok(Request(method: parsed.method, target: parsed.target, authorization:, content_type:, encoding:, gateway_secret:, tailnet_identity:, body:, origin:, request_origin:, sec_fetch_site:, if_none_match:, accept_encoding:, content_length: length))
 }
 
 ## Sends a response with an explicit body length and close header.
 export proc respond(connection: TcpConnection, response: Response) -> Result[Unit, Error] {
   fail "invalid response status" when response.status < 100 or response.status > 599
-  fail "invalid response media" when response.media == "" or response.media.delete("\r\n") != response.media
+  fail "invalid response media" when response.media.delete("\r\n") != response.media
   let retry_header = if let delay = response.retry_after_seconds {
     fail "invalid retry delay" when delay < 0
     f"Retry-After: {delay}\r\n"
   } else { "" }
+  let etag_header = if let value = response.etag {
+    fail "invalid etag" when value == "" or value.delete("\r\n") != value
+    f"ETag: {value}\r\n"
+  } else { "" }
   let length = response.body.len()
-  let cache = if response.status == 503 and response.retry_after_seconds != null { "Cache-Control: no-store\r\n" } else { "" }
-  let head = f"HTTP/1.1 {response.status} Response\r\nContent-Type: {response.media}\r\nContent-Length: {length}\r\n{retry_header}{cache}Connection: close\r\n\r\n"
+  let cache = if let value = response.cache_control {
+    fail "invalid cache control" when value == "" or value.delete("\r\n") != value
+    f"Cache-Control: {value}\r\n"
+  } else if response.status == 503 and response.retry_after_seconds != null { "Cache-Control: no-store\r\n" } else { "" }
+  let media_header = if response.media == "" { "" } else { f"Content-Type: {response.media}\r\n" }
+  let head = f"HTTP/1.1 {response.status} Response\r\n{media_header}Content-Length: {length}\r\n{retry_header}{etag_header}{cache}Connection: close\r\n\r\n"
   connection.send(bytes.concat([bytes.from_text(head), response.body]), timeout: 5s)
 }

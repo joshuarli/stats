@@ -145,10 +145,9 @@ proc authorize(db: SqliteDb, token: Str, host_id: Str, tally: SqliteDb?) -> Resu
   host
 }
 
-## Writes supported Linux samples to a disposable database in one transaction.
-export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms: Int, tally: SqliteDb? = null) -> Result[Outcome, Error] {
-  with db = sqlite.open(database, mode: .ReadWrite)? {
-    db.begin(mode: .Immediate)
+## Writes supported samples through an already opened connection in one transaction.
+export proc ingest_open(db: SqliteDb, token: Str, batch: wire.Batch, received_at_ms: Int, tally: SqliteDb? = null) -> Result[Outcome, Error] {
+  db.begin(mode: .Immediate)
     defer { if db.in_transaction() { db.rollback() } }
     let host = authorize(db, token, batch.host_id, tally)?
     maintenance.check(db, true, tally:)
@@ -206,9 +205,15 @@ export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms
       }
       let _ = meter.execute(db, tally, "INSERT INTO host_history_versions (host_id, version) VALUES (?, 1) ON CONFLICT(host_id) DO UPDATE SET version = version + 1", [batch.host_id])?
     }
-    if !minutes.is_empty() { rollups.rebuild(db, batch.host_id, minutes, tally:) }
-    db.commit()
-    outcome
+  if !minutes.is_empty() { rollups.rebuild(db, batch.host_id, minutes, tally:) }
+  db.commit()
+  Ok(outcome)
+}
+
+## Writes supported Linux samples to a disposable database in one transaction.
+export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms: Int, tally: SqliteDb? = null) -> Result[Outcome, Error] {
+  with db = sqlite.open(database, mode: .ReadWrite)? {
+    ingest_open(db, token, batch, received_at_ms, tally:)?
   }?
 }
 
