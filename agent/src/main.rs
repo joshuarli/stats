@@ -49,12 +49,16 @@ fn parse_bench(arguments: &[String]) -> Option<(u32, u64)> {
     Some((arguments[1].parse().ok()?, arguments[2].parse().ok()?))
 }
 
+impl Invocation {
+    fn usage(&self) -> String {
+        std::iter::once(self.flag).chain(self.arguments.iter().copied()).collect::<Vec<_>>().join(" ")
+    }
+}
+
 fn print_help() {
     println!("Usage: stats <option> [arguments]\n\nOptions:");
     for invocation in INVOCATIONS {
-        let arguments = invocation.arguments.join(" ");
-        let separator = if arguments.is_empty() { "" } else { " " };
-        println!("  {}{}{}\n      {}", invocation.flag, separator, arguments, invocation.description);
+        println!("  {}\n      {}", invocation.usage(), invocation.description);
     }
     println!("\nEach option above takes only the arguments shown.");
     println!("\nLocal awareness subcommands talk to the running agent over a Unix socket:");
@@ -297,7 +301,7 @@ fn main() {
             }
         }
         _ => {
-            eprintln!("usage: stats --config <path> | --once | --bench <iterations> <interval_ms> | --record <bundle> <interval_ms> | --mark <bundle> <label> | --report <bundle> | --report-json <bundle> | --version");
+            eprintln!("usage: stats {}", INVOCATIONS.iter().map(Invocation::usage).collect::<Vec<_>>().join(" | "));
             2
         }
     };
