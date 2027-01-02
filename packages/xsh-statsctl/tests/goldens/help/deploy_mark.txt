@@ -24,7 +24,7 @@ global options:
   --help        print this help and exit; works offline
 
 examples:
-  statsctl deploy mark --service stats-node --version 9df651c1a2b3 --message release --token-file .work/credentials/stats-node-deploy.json --origin http://threadripper.tailcf741.ts.net:18790
+  statsctl deploy mark --service stats-node --version 9df651c1a2b3 --message release --token-file .work/credentials/stats-node-deploy.json --origin http://threadripper:18790
 
 limitations:
   Markers older than 30 days are dropped by the server.

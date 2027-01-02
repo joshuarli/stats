@@ -3,14 +3,14 @@ use display
 use service_incident
 use services
 
-## Health status recorded in a transition.
-export enum TransitionStatus: Str { TransitionHealthy = "ok", TransitionDegraded = "degraded", TransitionDown = "down" }
-## A single recorded change of probe state.
-export type Transition = {at_ms: Int, status: TransitionStatus, http_status: Int?, reason: Str?}
-## Validated probe history.
-export type Transitions = {service: Str, retention_ms: Int, limit: Int, rows: List[Transition]}
-## The check payload, rendered text and process status.
-export type ResultData = {payload: Map[Any], lines: List[Str], status: Int}
+# Health status recorded in a transition.
+enum TransitionStatus: Str { TransitionHealthy = "ok", TransitionDegraded = "degraded", TransitionDown = "down" }
+# A single recorded change of probe state.
+type Transition = {at_ms: Int, status: TransitionStatus, http_status: Int?, reason: Str?}
+# Validated probe history.
+type Transitions = {service: Str, retention_ms: Int, limit: Int, rows: List[Transition]}
+# The check payload, rendered text and process status.
+type ResultData = {payload: Map[Any], lines: List[Str], status: Int}
 enum ProbeState: Str { Up = "up", Down = "down", Unavailable = "unavailable" }
 type Probe = {state: ProbeState, status: Int?, ms: Int?, detail: Str}
 type LatestMarker = {marker_id: Str, deployment_id: Str, version: Str, at_ms: Int, message: Str?, host_ids: List[Str]}

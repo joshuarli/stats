@@ -8,19 +8,10 @@ use remote
 use services
 use service_usage
 
-const PROJECT_ID = "^[a-z][a-z0-9-]{0,31}$"
-const HOST_ID = "^h_[0-9a-f]{32}$"
-const UNIT_NAME = "^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$"
-const MARKER_ID = "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
-const MARKER_VERSION = "^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$"
-const SERVICE_TOKEN = "^nft_[A-Za-z0-9_-]{43}$"
-const AT_MS = "^[0-9]{1,15}$"
 const TEXT_ROWS = 50
 const MAX_MESSAGE_CHARS = 1000
-const MAX_CREDENTIAL_BYTES = 4096
 
 # Placeholder type names for records used in this module.
-type CgroupRow = {hostId: Str?, state: Str, detail: Str}
 type CreatedService = {service: services.Service, deployToken: Str, ingestToken: Str}
 type DeployCredential = {token: Str, host_ids: List[Str]?}
 

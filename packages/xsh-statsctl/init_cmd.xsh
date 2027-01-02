@@ -98,8 +98,8 @@ pure xsh_steps(service: Str) -> Map[Any] {
       f"printf '{{\"endpoint\": \"%s\", \"service\": \"%s\", \"host\": \"%s\", \"token_file\": \"%s\"}}\\n' https://stats.17166969.xyz {service} HOST_ID {directory}/stats-token > {directory}/stats.json",
     ], xsh_program(service), "Both files must be closed to other users. Without stats.json the program sends nothing. DURABLE_ID is the operation's own lasting id, so that sending it twice counts once. The module keeps no queue and never retries: packages/xsh-producer/README.md says what each answer means. Operation, outcome and error codes are low-cardinality fixed labels; never a message, path or user text."),
     step("verify-locally", "Verify against the local stack", false, [
-      "node --experimental-strip-types cloudflare/test/support/local-node.ts --state .work/tmp/local-stats   # prints statsUrl, ingestOrigin, hostId",
-      "export STATS_URL=STATS_URL_FROM_ABOVE STATSCTL_TARGET=node",
+      "xsh tasks.xsh -- local-stack --state .work/tmp/local-stats   # prints statsUrl, ingestOrigin, hostId",
+      "export STATS_URL=STATS_URL_FROM_ABOVE",
       f"statsctl service create --name {service} --lifecycle finite --host LOCAL_HOST_ID --credential-file .work/tmp/{service}.json",
       "# run the program with a second configuration that names ingestOrigin, LOCAL_HOST_ID and this token, then wait for the next whole minute",
       f"statsctl observe application --service {service} --by outcome --window 1h --json",
@@ -120,17 +120,16 @@ pure package_steps(service: Str, language: Str, workload: Str) -> Map[Any] {
     else => "Frames stay off: a Worker isolate is a separate producer lifetime and interval frames are not qualified for isolates. Use createBindingProducer with a service binding and keep flush alive through waitUntil.",
   }
   let install = if language == "typescript" { f"pnpm add @stats/producer@{PRODUCER_VERSION}" } else { f"cargo add stats-producer@{PRODUCER_VERSION} --registry mycrates" }
-  let source = if language == "typescript" { "producer" } else { "stats-producer" }
   let steps: List[Map[Any]] = [
     step("register", "Register the service", true, [
       "statsctl services usage --json   # payload.hosts[].hostId names the hosts a service can run on",
       f"statsctl service create --name {service} --host HOST_ID --health-url HEALTH_URL --credential-file {credentials_path(service)}",
     ], null, "Writes both tokens to a new mode-0600 file and prints neither; the file is the only copy. The service must answer HEALTH_URL as docs/integration.md#4-health-semantics requires; work that runs to an end registers with --lifecycle finite and needs no --health-url. Supply the ingest token to the service through its own secret path, never argv."),
-    step("install", f"Add the v{PRODUCER_VERSION} producer", true, [install], null, f"Run in the service's repository. docs/integration.md#producer-versions lists what the registries serve; the source is packages/{source} here."),
+    step("install", f"Add the v{PRODUCER_VERSION} producer", true, [install], null, "Run in the service's repository. docs/integration.md#producer-versions lists what the registries serve."),
     step("configure", "Configure and record operations", false, [], configuration(service, language, frames), workload_note + " Operation, outcome and error codes are low-cardinality fixed labels; never a message, path or user text. Release must identify the deployed artifact."),
     step("verify-locally", "Verify against the local stack", false, [
-      "node --experimental-strip-types cloudflare/test/support/local-node.ts --state .work/tmp/local-stats   # prints statsUrl, ingestOrigin, hostId, healthUrl",
-      "export STATS_URL=STATS_URL_FROM_ABOVE STATSCTL_TARGET=node",
+      "xsh tasks.xsh -- local-stack --state .work/tmp/local-stats   # prints statsUrl, ingestOrigin, hostId, healthUrl",
+      "export STATS_URL=STATS_URL_FROM_ABOVE",
       f"statsctl service create --name {service} --host LOCAL_HOST_ID --health-url LOCAL_HEALTH_URL?service={service} --credential-file .work/tmp/{service}.json",
       "# run the service with its endpoint set to ingestOrigin, then wait for the next whole minute",
       f"statsctl observe application --service {service} --window 1h --json",

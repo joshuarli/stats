@@ -5,8 +5,8 @@ use workflow
 
 ## Result of routing the command line: help text, a usage failure, or a parsed command.
 export enum Decision { Handled(Str), Failure(Str), Run(Call) }
-## Parsed command and its values or flags.
-export type Call = {spec: commands.CommandSpec, values: Map[Str], flags: Map[Bool], json: Bool}
+# Parsed command and its values or flags.
+type Call = {spec: commands.CommandSpec, values: Map[Str], flags: Map[Bool], json: Bool}
 type Found = {spec: commands.CommandSpec, consumed: Int}
 
 pure align(rows: List[List[Str]]) -> List[Str] {

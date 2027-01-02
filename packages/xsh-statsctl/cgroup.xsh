@@ -1,8 +1,8 @@
 ##! Host cgroup report decoding and the reference missing-cgroup explanations.
 use display
 
-## One service the host agent lists, measured or unreadable.
-export type Entry = {name: Str, state: Str}
+# One service the host agent lists, measured or unreadable.
+type Entry = {name: Str, state: Str}
 ## The host's newest sample as it bears on cgroup service readings.
 export type Report = {received: Float, stale_after: Int, retired: Int?, no_hierarchy: Bool, listed: List[Entry]}
 
@@ -69,8 +69,8 @@ pure replace_entry(entries: List[Entry], entry: Entry) -> List[Entry] {
   result
 }
 
-## Whether a service manager unit names a cgroup the host agent can map.
-export pure unit_names_cgroup(unit: Str) -> Bool {
+# Whether a service manager unit names a cgroup the host agent can map.
+pure unit_names_cgroup(unit: Str) -> Bool {
   guard rx"^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$".matches(unit) else { return false }
   if unit.starts_with("openrc.") { return unit.byte_len() > 7 }
   if unit.ends_with(".scope") {

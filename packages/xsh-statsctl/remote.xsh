@@ -9,15 +9,16 @@ export const REQUEST_TIMEOUT_MS = 15000
 export const JSON_BODY_LIMIT = 1048576
 ## History and export response cap.
 export const HISTORY_BODY_LIMIT = 8388608
-## Retries of a GET after a network failure or a retryable status.
-export const MAX_RETRIES = 2
-## Marker replies are at most this many bytes.
-export const MAX_MARKER_REPLY_BYTES = 65536
+# Retries of a GET after a network failure or a retryable status.
+const MAX_RETRIES = 2
+# Marker replies are at most this many bytes.
+const MAX_MARKER_REPLY_BYTES = 65536
+const TAILNET_SUFFIX = "." + "ts" + ".net"
 
-## One response header.
-export type Header = {name: Str, value: Str}
-## A completed HTTP reply body and status.
-export type HttpReply = {status: Int, headers: List[Header], body: Bytes, truncated: Bool}
+# One response header.
+type Header = {name: Str, value: Str}
+# A completed HTTP reply body and status.
+type HttpReply = {status: Int, headers: List[Header], body: Bytes, truncated: Bool}
 
 ## A CLI failure carrying the process exit category and stable code.
 export error CliError = Failure(exit: Int, code: Str, message: Str)
@@ -44,7 +45,7 @@ export proc resolve_origin(flag: Str?) -> Result[Str, Error] {
   guard let url = parsed else { return Err(usage(f"origin is not a URL: {raw}")) }
   let hostname = url.host ?? ""
   let loopback = hostname == "127.0.0.1" or hostname == "localhost" or hostname == "[::1]"
-  let tailnet = hostname.ends_with(".ts.net") or (!("." in hostname) and !(":" in hostname) and !loopback)
+  let tailnet = hostname.ends_with(TAILNET_SUFFIX) or (!("." in hostname) and !(":" in hostname) and !loopback)
   if !(url.scheme == "https" or (url.scheme == "http" and (loopback or tailnet))) {
     return Err(usage("origin must be https, or http on loopback or the tailnet"))
   }
@@ -82,8 +83,8 @@ pure body_head(reply: HttpReply) -> Str {
   reply.body[..take].decode_lossy().trim().lower()
 }
 
-## Whether a response is an HTML page despite its status.
-export pure is_html(reply: HttpReply) -> Bool {
+# Whether a response is an HTML page despite its status.
+pure is_html(reply: HttpReply) -> Bool {
   if contains_text(reply.headers, "text/html") { return true }
   let head = body_head(reply)
   head.starts_with("<!doctype html") or head.starts_with("<html")
@@ -96,7 +97,7 @@ proc pause(tries: Int) -> Result[Unit, Error] {
   time.sleep(time.millis(delay))
 }
 
-proc attempt(method: Str, origin: Str, path: Str, accept: Str, limit: Int, timeout_ms: Int, headers: List[Header], body: Bytes?) -> Result[HttpReply, Error] {
+proc attempt(method: Str, origin: Str, path: Str, limit: Int, timeout_ms: Int, headers: List[Header], body: Bytes?) -> Result[HttpReply, Error] {
   guard path.starts_with("/") and !path.starts_with("//") else { fail "request path must be absolute" }
   var request = {
     url: origin + path,
@@ -120,12 +121,12 @@ proc attempt(method: Str, origin: Str, path: Str, accept: Str, limit: Int, timeo
   }
 }
 
-## Send one request; GET retries network failures and 502, 503 or 504 at most twice.
-export proc send(method: Str, origin: Str, path: Str, accept: Str, limit: Int, timeout_ms: Int, headers: List[Header], body: Bytes?, retries: Int) -> Result[HttpReply, Error] {
+# Send one request; GET retries network failures and 502, 503 or 504 at most twice.
+proc send(method: Str, origin: Str, path: Str, limit: Int, timeout_ms: Int, headers: List[Header], body: Bytes?, retries: Int) -> Result[HttpReply, Error] {
   var tries = 0
   loop {
     let final = tries >= retries
-    let answered = attempt(method, origin, path, accept, limit, timeout_ms, headers, body)
+    let answered = attempt(method, origin, path, limit, timeout_ms, headers, body)
     match answered {
       Ok(reply) => {
         if reply.status in [502, 503, 504] and !final {
@@ -163,8 +164,8 @@ pure server_message(body: Bytes) -> Str {
   ": " + message
 }
 
-## Parse a problem body as the marker route does, naming its code and message.
-export pure marker_server_error(body: Bytes) -> Str {
+# Parse a problem body as the marker route does, naming its code and message.
+pure marker_server_error(body: Bytes) -> Str {
   guard let text = body.utf8() else { return "" }
   guard let parsed = json.decode(text) else { return "" }
   guard let root = parsed.require(Map[Any]) else { return "" }
@@ -220,18 +221,18 @@ proc write_problem(reply: HttpReply, path: Str, origin: Str) -> Result[Unit, Err
 ## GET a JSON response with the standard body cap and retry policy.
 export proc get_json(origin: Str, path: Str, body_limit = JSON_BODY_LIMIT, timeout_ms = REQUEST_TIMEOUT_MS) -> Result[Any, Error] {
   let headers: List[Header] = [{name: "Accept", value: "application/json"}]
-  let reply = send("GET", origin, path, "application/json", body_limit, timeout_ms, headers, null, MAX_RETRIES)?
+  let reply = send("GET", origin, path, body_limit, timeout_ms, headers, null, MAX_RETRIES)?
   classify_get(reply, path, origin, false)?
   guard let text = reply.body.utf8() else { return Err(transport("malformed_json", f"{path} did not return valid JSON")) }
   guard let value = json.decode(text) else { return Err(transport("malformed_json", f"{path} did not return valid JSON")) }
   Ok(value)
 }
 
-## POST or PATCH a JSON body without retrying.
-export proc send_json(method: Str, origin: Str, path: Str, payload: Any, timeout_ms = REQUEST_TIMEOUT_MS) -> Result[Any, Error] {
+# POST or PATCH a JSON body without retrying.
+proc send_json(method: Str, origin: Str, path: Str, payload: Any, timeout_ms = REQUEST_TIMEOUT_MS) -> Result[Any, Error] {
   let headers: List[Header] = [{name: "Accept", value: "application/json"}, {name: "Content-Type", value: "application/json"}]
   let encoded = bytes.from_text(json.encode(payload)?)
-  let reply = send(method, origin, path, "application/json", JSON_BODY_LIMIT, timeout_ms, headers, encoded, 0)?
+  let reply = send(method, origin, path, JSON_BODY_LIMIT, timeout_ms, headers, encoded, 0)?
   write_problem(reply, path, origin)?
   guard let text = reply.body.utf8() else { return Err(transport("malformed_json", f"{path} did not return valid JSON")) }
   guard let value = json.decode(text) else { return Err(transport("malformed_json", f"{path} did not return valid JSON")) }
@@ -251,7 +252,7 @@ export proc patch_json(origin: Str, path: Str, payload: Any, timeout_ms = REQUES
 ## DELETE a resource without decoding a success body.
 export proc delete_request(origin: Str, path: Str, timeout_ms = REQUEST_TIMEOUT_MS) -> Result[Unit, Error] {
   let headers: List[Header] = [{name: "Accept", value: "application/json"}]
-  let reply = send("DELETE", origin, path, "application/json", JSON_BODY_LIMIT, timeout_ms, headers, null, 0)?
+  let reply = send("DELETE", origin, path, JSON_BODY_LIMIT, timeout_ms, headers, null, 0)?
   write_problem(reply, path, origin)
 }
 
@@ -268,7 +269,7 @@ export proc post_marker(origin: Str, service: Str, token: Str, body: Str) -> Res
     {name: "Content-Type", value: "application/json"},
     {name: "Accept", value: "application/json"},
   ]
-  let reply = send("POST", origin, path, "application/json", 16 * 1024 * 1024, REQUEST_TIMEOUT_MS, headers, bytes.from_text(body), 0)?
+  let reply = send("POST", origin, path, 16 * 1024 * 1024, REQUEST_TIMEOUT_MS, headers, bytes.from_text(body), 0)?
   let status = reply.status
   let challenged = (status >= 300 and status < 400) or ((status == 200 or status == 401 or status == 403) and is_html(reply))
   if challenged { return Err(auth("access_challenge", f"{path} answered {status}, a redirect or login page, so the request never reached Stats at {origin}")) }

@@ -7,9 +7,3 @@ export proc resolve(file: Str) -> Result[Path, Error] {
   if file.starts_with("/") { return Ok(target.normalize()) }
   Ok((Path(base) / target).normalize())
 }
-
-## Resolve a path argument that is already a Path.
-export proc resolve_path(path: Path) -> Result[Path, Error] {
-  let text = path.display()
-  resolve(text)
-}
