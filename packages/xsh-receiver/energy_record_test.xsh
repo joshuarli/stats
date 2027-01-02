@@ -2,32 +2,26 @@ use energy_record
 use frame_error
 use varint
 
-const NODE = r"""
-import {decodeFrame} from './cloudflare/src/ingest/frame.ts';
-import {validateSample} from './cloudflare/src/ingest/sample.ts';
-import {canonicalJson} from './cloudflare/src/protocol.ts';
-const kind=process.argv[1], records=JSON.parse(process.argv[2]);
-const header=[83,84,66,50,2,0,...Array(32).fill(0),records.length];
-const mask=kind==='gpu'?[128,8]:[128,16];
-const frame=Uint8Array.from([...header,...records.flatMap((r,i)=>[i+1,2,3,...mask,0,...r])]);
-const result=decodeFrame(frame);
-if(!result.ok) process.stdout.write(JSON.stringify({ok:false,code:result.code,message:result.message,payloads:[]}));
-else process.stdout.write(JSON.stringify({ok:true,code:null,message:null,payloads:result.batch.samples.map(s=>{const x=validateSample(s); return x.ok?canonicalJson(x.sample[kind]):null;})}));
-"""
-const NODE_FIXTURE = r"""
-import {readFileSync} from 'node:fs'; import {decodeFrame} from './cloudflare/src/ingest/frame.ts'; import {validateSample} from './cloudflare/src/ingest/sample.ts'; import {canonicalJson} from './cloudflare/src/protocol.ts';
-const decoded=decodeFrame(readFileSync(process.argv[1])); if(!decoded.ok) throw new Error(decoded.message); process.stdout.write(JSON.stringify(decoded.batch.samples.map(s=>{const x=validateSample(s); if(!x.ok) throw new Error(x.message); return {gpu:x.sample.gpu===undefined?null:canonicalJson(x.sample.gpu),power:x.sample.power===undefined?null:canonicalJson(x.sample.power)};})));
-"""
 type Oracle = {ok: Bool, code: Str?, message: Str?, payloads: List[Str?]}
 type Fixture = {gpu: Str?, power: Str?}
+type RecordedCase = {kind: Str, records: List[List[Int]], expected: Oracle}
+type FixtureCase = {name: Str, samples: List[Fixture]}
 
 proc reference(kind: Str, records: List[List[Int]]) -> Result[Oracle, Error] {
-  let input = json.encode(records)?
-  let output = run.text node --input-type=module -e $NODE $kind $input
-  json.decode(output)?.require()
+  for item in json.decode(p"packages/xsh-receiver/fixtures/node/energy_record_test/cases.json".read_text()?)?.require(List[RecordedCase])? {
+    if item.kind == kind and item.records == records { return item.expected }
+  }
+  fail "missing recorded energy case"
 }
 
-test gpu_absolute_and_delta_match_node {
+proc frame_samples(name: Str) -> Result[List[Fixture], Error] {
+  for item in json.decode(p"packages/xsh-receiver/fixtures/node/energy_record_test/fixtures.json".read_text()?)?.require(List[FixtureCase])? {
+    if item.name == name { return item.samples }
+  }
+  fail "missing recorded energy fixture"
+}
+
+test gpu_absolute_and_delta_match_node [fs, error] {
   let max = [255,255,255,255,255,255,255,255,255,1]
   for records in [[[0,0,0]], [[0,@max,7]], [[0,10,20],[1,3,4]], [[0,0,0],[1,@max,@max]]] {
     let expected = reference("gpu", records)?
@@ -43,7 +37,7 @@ test gpu_absolute_and_delta_match_node {
   }
 }
 
-test power_all_shapes_and_delta_match_node {
+test power_all_shapes_and_delta_match_node [fs, error] {
   for bits in range(1, 16) {
     let shape = bits % 4 + bits / 4 % 2 * 8 + bits / 8 * 16
     let count = shape % 2 + shape / 2 % 2 * 2 + shape / 8 % 2 + shape / 16 * 2
@@ -60,7 +54,7 @@ test power_all_shapes_and_delta_match_node {
   }
 }
 
-test malformed_groups_match_node_classification {
+test malformed_groups_match_node_classification [fs, error] {
   let max = [255,255,255,255,255,255,255,255,255,1]
   assert energy_record.decode_gpu(b"x", -1, null) is Err(frame_error.FrameError.InvalidFrame {..})
   assert energy_record.decode_power(b"x", -1, null) is Err(frame_error.FrameError.InvalidFrame {..})
@@ -98,11 +92,10 @@ test malformed_groups_match_node_classification {
   }
 }
 
-test real_gpu_power_frames_match_node {
+test real_gpu_power_frames_match_node [fs, error] {
   for name in ["gpu-power", "gpu-power.absolute"] {
     let file = fp"fixtures/v2/frames/{name}.stb2"
-    let raw = run.text node --input-type=module -e $NODE_FIXTURE $file
-    let expected = json.decode(raw)?.require(List[Fixture])?
+    let expected = frame_samples(name)?
     let data = file.read_bytes()?
     var offset = 39
     var previous_gpu: energy_record.Gpu? = null
@@ -135,10 +128,9 @@ test real_gpu_power_frames_match_node {
   }
 }
 
-test linux_power_first_samples_match_node {
+test linux_power_first_samples_match_node [fs, error] {
   let file = p"fixtures/v2/frames/linux-power.stb2"
-  let raw = run.text node --input-type=module -e $NODE_FIXTURE $file
-  let expected = json.decode(raw)?.require(List[Fixture])?
+  let expected = frame_samples("linux-power")?
   let data = file.read_bytes()?
   var offset = 39
   var previous: energy_record.Power? = null
@@ -155,7 +147,7 @@ test linux_power_first_samples_match_node {
   }
 }
 
-test power_full_u64_and_zero_delta_match_node {
+test power_full_u64_and_zero_delta_match_node [fs, error] {
   let max = [255,255,255,255,255,255,255,255,255,1]
   for bits in range(1, 16) {
     let shape = bits % 4 + bits / 4 % 2 * 8 + bits / 8 * 16

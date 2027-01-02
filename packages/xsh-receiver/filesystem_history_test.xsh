@@ -1,3 +1,4 @@
+use delta
 use filesystem_history
 use history_data
 use history_frame
@@ -7,37 +8,34 @@ type ExpectedSeries = {id: Str, columns: List[ExpectedColumn]}
 type Expected = {step_ms: Int, series: List[ExpectedSeries]}
 type Fixture = {raw: List[history_data.Row], rolled: List[Str], raw_expected: Expected, rolled_expected: Expected}
 
-# The control exercises the actual production aggregation and frame column builders.
 proc node_fixture(count: Int) -> Result[Fixture, Error] {
-  let source = r"""
-import { computeDelta } from './cloudflare/src/delta.ts';
-import { rowPoints, pointsFromRows, rollupFromRaw, rollupPoints } from './cloudflare/src/aggregate.ts';
-import { hostHistoryColumns } from './cloudflare/src/history-frame.ts';
-const count = Number(process.argv[1]);
-const samples = Array.from({length: count}, (_, i) => ({
-  seq: String(i+1), atMs: String(1000+i*15000), monoMs: String(i*15000), uptimeMs: String(i*15000),
-  ...(i % 7 === 3 ? {} : {filesystems: [
-    {id:'/data', type:'ext4', total:i%3 ? '18446744073709551615' : '9007199254740993', available:String(i*13)},
-    ...(i % 4 === 0 ? [{id:'/boot',type:'xfs',total:'1001',available:String(700-i%50)}] : [])
-  ]})
-}));
-const rows = samples.map((sample,i) => ({sample,delta:computeDelta(samples[i-1],sample,i%11===0?0:15000)}));
-const raw = rows.map(({sample,delta}) => ({at_ms:Number(sample.atMs),payload:JSON.stringify(sample),delta:JSON.stringify(delta)}));
-const rolls = [];
-for (let i=0; i<rows.length; i+=4) rolls.push(rollupFromRaw(rows.slice(i,i+4),60000+i*15000,60000,null));
-if (rolls.length) rolls[0].filesystems['/zero'] = {total:{sum:5,count:0},available:{sum:1,count:3}};
-function project(series, interval) {
-  const stride = Math.max(1,Math.ceil(Math.max(0,...series.map(s=>s.points.length))/900));
-  const sampled = series.map(s=>({...s,points:s.points.filter((_,i)=>i%stride===0)}));
-  const columns = hostHistoryColumns({hostId:'synthetic',kind:'filesystems',fromMs:0,toMs:20000000,resolution:'raw',stepMs:interval*stride,series:sampled});
-  return {step_ms:interval*stride,series:columns.series.map(s=>({id:s.metadata.id,columns:s.rows.columns.map(c=>({name:c.name,values:Array.from(c.values, String)}))}))};
+  json.decode(fp"packages/xsh-receiver/fixtures/node/filesystem_history_test/count{count}.json".read_text()?)?.require(Fixture)?
 }
-process.stdout.write(JSON.stringify({raw,rolled:rolls.map(JSON.stringify),raw_expected:project(pointsFromRows(rows.map(rowPoints),'filesystems'),15000),rolled_expected:project(rollupPoints(rolls,'filesystems'),60000)}));
-"""
-  let size = f"{count}"
-  let output = run.capture --text node --input-type=module -e $source $size
-  fail "Node filesystem control failed" unless output.status.ok
-  json.decode(output.stdout)?.require()
+
+proc generated_rows(count: Int) -> Result[List[history_data.Row], Error] {
+  let samples: List[Str] = collect {
+    for i in range(count) {
+      let filesystems = if i % 7 == 3 {
+        ""
+      } else {
+        let total = if i % 3 != 0 { "18446744073709551615" } else { "9007199254740993" }
+        let data = f"""{{"id":"/data","type":"ext4","total":"{total}","available":"{i * 13}"}}"""
+        let boot = if i % 4 == 0 { f""",{{"id":"/boot","type":"xfs","total":"1001","available":"{700 - i % 50}"}}""" } else { "" }
+        f""","filesystems":[{data}{boot}]"""
+      }
+      yield f"""{{"seq":"{i + 1}","atMs":"{1000 + i * 15000}","monoMs":"{i * 15000}","uptimeMs":"{i * 15000}"{filesystems}}}"""
+    }
+  }
+  Ok(collect {
+    for i in range(count) {
+      let at = 1000 + i * 15000
+      let payload = samples[i]
+      let interval = if i % 11 == 0 { 0 } else { 15000 }
+      let previous = if i == 0 { "{}" } else { samples[i - 1] }
+      let difference = delta.compute(previous, payload, 0, interval)?
+      yield history_data.Row(at_ms: at, payload:, delta: difference)
+    }
+  })
 }
 
 pure matches(actual: history_frame.Group, expected: Expected) -> Bool {
@@ -58,7 +56,7 @@ pure matches(actual: history_frame.Group, expected: Expected) -> Bool {
   true
 }
 
-test raw_and_rolled_match_node_with_sparse_devices_and_wide_gauges {
+test raw_and_rolled_match_node_with_sparse_devices_and_wide_gauges [fs, error] {
   let fixture = node_fixture(32)?
   assert matches(filesystem_history.project(.Raw(fixture.raw), 15000)?, fixture.raw_expected)
   let rolled = filesystem_history.project(.Rolled(fixture.rolled), 60000)?
@@ -70,10 +68,10 @@ test raw_and_rolled_match_node_with_sparse_devices_and_wide_gauges {
   assert filesystem_history.project(.Rolled([]), 60000)? == history_frame.Group(60000, [])
 }
 
-test longest_filesystem_controls_sampling {
-  let fixture = node_fixture(1060)?
-  assert fixture.raw_expected.step_ms == 30000
-  assert matches(filesystem_history.project(.Raw(fixture.raw), 15000)?, fixture.raw_expected)
+test longest_filesystem_controls_sampling [fs, error] {
+  let expected = json.decode(p"packages/xsh-receiver/fixtures/node/filesystem_history_test/count1060.json".read_text()?)?.require(Expected)?
+  assert expected.step_ms == 30000
+  assert matches(filesystem_history.project(.Raw(generated_rows(1060)?), 15000)?, expected)
 }
 
 test reject_malformed_filesystem_payloads_and_metadata {

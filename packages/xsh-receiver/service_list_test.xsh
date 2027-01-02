@@ -1,41 +1,39 @@
+use http
 use service_list
 use transport
 
 const NOW = 1793510460000
-const ORACLE = "packages/xsh-receiver/oracle/service_list.mts"
 type Reference = {status: Int, media: Str, body: Any}
 type Service = {name: Str, hostIds: List[Str], latestDeployment: Any, health: Any}
 type Body = {services: List[Service]}
 
-proc oracle(action: Str, database: Path, query = "") -> Result[Str, Error] {
-  let argv = [process.which("node")?.display(), ORACLE, action, database.display(), f"{NOW}", query]
-  let output = process.capture(process.command_argv(process.which("node")?, argv, env_clear: true, timeout: 30s))?
-  fail "Node service oracle failed" unless output.status.ok
-  output.stdout as Str
-}
-
 proc setup(root: FsRoot) -> Result[Path, Error] {
   let database = root.host_path()? / "services.db"
-  with file = fs.open_file(database, create: true, exclusive: true)? { database.chmod(0o600) }
-  let _ = oracle("setup", database)?
+  p"packages/xsh-receiver/fixtures/node/setup.sqlite".copy(to: database)?
   database
 }
 
-proc compare(database: Path, query = "") -> Result[transport.Response, Error] {
-  let expected = json.decode(oracle("read", database, query)?)?.require(Reference)?
+proc expected(label: Str) -> Result[Reference, Error] {
+  let table = json.decode(p"packages/xsh-receiver/fixtures/node/service_list_test/expected.json".read_text()?)?.require(Map[Any])?
+  table.get(label)?.require(Reference)?
+}
+
+proc compare(database: Path, query: Str, label: Str) -> Result[transport.Response, Error] {
+  let reference = expected(label)?
   let actual = service_list.response(database, f"/api/v1/services{query}", NOW)?
-  assert actual.status == expected.status
-  assert actual.media == expected.media and actual.retry_after_seconds == null
+  assert actual.status == reference.status
+  assert actual.media == reference.media and actual.retry_after_seconds == null
   let decoded = json.decode(actual.body as Str)?
-  assert json.encode(decoded)? == json.encode(expected.body)?
+  assert json.encode(decoded)? == json.encode(reference.body)?
   actual
 }
 
 test empty_and_query_parameters {
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = setup(root)?
-    for query in ["", "?", "?ignored=1&ignored=2", "?x=%FF&other=a?b"] {
-      let result = compare(database, query)?
+    let queries = ["", "?", "?ignored=1&ignored=2", "?x=%FF&other=a?b"]
+    for i in range(queries.len()) {
+      let result = compare(database, queries[i], f"empty_{i}")?
       assert result.status == 200 and result.body as Str == r"""{"services":[]}"""
     }
     assert service_list.response(database, "/api/v1/services/other", NOW) is Err(_)
@@ -56,7 +54,7 @@ test services_health_deployments_and_order {
       let _ = db.execute("INSERT INTO service_probe_results(service,status,http_status,latency_ms,at_ms,checks,reason) VALUES ('alpha','degraded',503,9,123,?, 'synthetic')", [r"""[{"name":"db","status":"down"}]"""])?
       let _ = db.execute("INSERT INTO service_deployments(service,marker_id,id,at_ms,host_ids,payload) VALUES ('alpha','old','old',?,?,?),('alpha','edge','edge',?,?,?),('alpha','tie','tie',?,?,?),('beta','broken','broken',?,?,?)", [NOW - 2592000001, "[]", r"""{"id":"old"}""", NOW - 2592000000, "[]", r"""{"id":"edge"}""", NOW - 2592000000, "[]", r"""{"id":"tie","versions":[{"id":"v1"}]}""", NOW, "[]", "{"])?
     }
-    let result = compare(database, "?unused=yes")?
+    let result = compare(database, "?unused=yes", "services_all")?
     let services = json.decode(result.body as Str)?.require(Body)?.services
     assert [item.name for item in services] == ["alpha", "beta", "middle", "zeta"]
     assert services[0].hostIds == hosts
@@ -67,7 +65,7 @@ test services_health_deployments_and_order {
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let _ = db.execute("DELETE FROM service_deployments WHERE marker_id IN ('edge','tie')")?
     }
-    let expired = compare(database)?
+    let expired = compare(database, "", "services_expired")?
     let first = json.decode(expired.body as Str)?.require(Body)?.services[0]
     assert json.encode(first.latestDeployment)? == r"""{"status":"none"}"""
   }
@@ -80,23 +78,23 @@ test failure_fallback_and_internal_errors {
       let _ = db.execute("INSERT INTO services(name,token_hash,host_ids,health_url,unit,created_at_ms) VALUES ('web','synthetic','[]','http://127.0.0.1/health',NULL,1)")?
       let _ = db.execute("DROP TABLE service_deployments")?
     }
-    let fallback = compare(database)?
+    let fallback = compare(database, "", "fallback_drop_deployments")?
     assert fallback.status == 200
     let service = json.decode(fallback.body as Str)?.require(Body)?.services[0]
     assert json.encode(service.latestDeployment)? == r"""{"status":"unavailable"}"""
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let _ = db.execute("UPDATE services SET host_ids = '{'")?
     }
-    assert compare(database)?.status == 500
+    assert compare(database, "", "fallback_bad_host_ids")?.status == 500
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let _ = db.execute("UPDATE services SET host_ids = '[]'")?
       let _ = db.execute("INSERT INTO service_probe_results(service,status,http_status,latency_ms,at_ms,checks,reason) VALUES ('web','ok',200,0,1,'{',NULL)")?
     }
-    assert compare(database)?.status == 500
+    assert compare(database, "", "fallback_bad_probe")?.status == 500
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let _ = db.execute("DROP TABLE service_probe_results")?
     }
-    assert compare(database)?.status == 500
+    assert compare(database, "", "fallback_drop_probe")?.status == 500
   }
 }
 
@@ -107,10 +105,14 @@ test transport_handoff_on_loopback {
     let client = net.connect("127.0.0.1", listener.port, timeout: 2s)?
     let server = listener.accept(timeout: 2s)?
     client.send(b"GET /api/v1/services?ignored=1 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", timeout: 2s)
-    let request = transport.read_request(server)?
+    let started = time.monotonic()?
+    let wire = http.Wire(tcp: server, fd: -1)
+    let pending = http.read_head(wire, started + 5000000000, started + 5000000000)?
+    let request = http.read_body(wire, pending, http.MAX_BODY, started + 5000000000)?
     assert request.method == "GET"
     let response = service_list.response(database, request.target, NOW)?
-    transport.respond(server, response)
+    let outgoing = http.Response(status: response.status, media: if response.media == "" { null } else { response.media }, body: response.body, headers: [])
+    http.write_response(wire, outgoing, request.method)?
     server.close()
     var received = b""
     while true {
@@ -136,13 +138,13 @@ test ordered_service_pages_and_fallback {
       }
       let _ = db.execute("COMMIT")?
     }
-    let result = compare(database)?
+    let result = compare(database, "", "ordered_all")?
     let rows = json.decode(result.body as Str)?.require(Body)?.services
     assert [row.name for row in rows] == (names |> sort())
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let _ = db.execute("DROP TABLE service_deployments")?
     }
-    let fallback = compare(database)?
+    let fallback = compare(database, "", "ordered_fallback")?
     let restored = json.decode(fallback.body as Str)?.require(Body)?.services
     assert [row.name for row in restored] == (names |> sort())
     assert json.encode(restored[128].latestDeployment)? == r"""{"status":"unavailable"}"""

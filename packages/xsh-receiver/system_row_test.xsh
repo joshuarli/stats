@@ -1,4 +1,3 @@
-use fixture
 use system_record
 use system_row
 
@@ -8,27 +7,12 @@ proc rows(db: SqliteDb) -> Result[List[Row], Error] {
   sqlite.rows(db, "SELECT host_id, reported_at_ms, payload FROM host_system ORDER BY host_id")?.require()?
 }
 
-test node_parity_replacement_and_rollback {
-  let node = r"""
-import { normalizeSystem } from './cloudflare/src/ingest/sample.ts';
-import { canonicalJson } from './cloudflare/src/protocol.ts';
-const systems = [
- {agent:'a"\\é',hostname:'主机',kernel:'k',arch:'x',threads:1},
- {agent:'b',hostname:'host',kernel:'k',arch:'x',threads:4096,os:'Linux',model:'m"\\😀',cores:4096,sockets:256,maxMhz:100000},
-];
-for (let mask = 0; mask < 32; mask++) systems.push({agent:'a',hostname:'h',kernel:'k',arch:'x',threads:1,
- ...(mask & 1 ? {os:'o'} : {}), ...(mask & 2 ? {model:'m'} : {}),
- ...(mask & 4 ? {cores:2} : {}), ...(mask & 8 ? {sockets:3} : {}), ...(mask & 16 ? {maxMhz:4} : {})});
-process.stdout.write(JSON.stringify(systems.map(s => canonicalJson(normalizeSystem(s)))));
-"""
-  let output = run.text node --input-type=module -e $node
-  let expected = json.decode(output)?.require(List[Str])?
+test node_parity_replacement_and_rollback [fs, error] {
+  let expected = json.decode(p"packages/xsh-receiver/fixtures/node/system_row_test/cases.json".read_text()?)?.require(List[Str])?
   with scratch = fs.tempdir_in(p".work/tmp")? {
     let dir = scratch.host_path()?
     let database = dir / "stats.sqlite"
-    let token_file = dir / "token"
-    token_file.write(fixture.TOKEN, mode: 0o600)
-    let _ = fixture.oracle(.Setup, database)?
+    p"packages/xsh-receiver/fixtures/node-seed.sqlite".copy(to: database)?
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let a = system_record.System(agent: "a\"\\é", hostname: "主机", kernel: "k", arch: "x", threads: 1, os: null, model: null, cores: null, sockets: null, max_mhz: null)
       let b = system_record.System(agent: "b", hostname: "host", kernel: "k", arch: "x", threads: 4096, os: "Linux", model: "m\"\\😀", cores: 4096, sockets: 256, max_mhz: 100000)
@@ -69,14 +53,9 @@ process.stdout.write(JSON.stringify(systems.map(s => canonicalJson(normalizeSyst
       assert rows(db)?[0] == Row(host_id: "host", reported_at_ms: 3, payload: expected[1])
       db.rollback()
     }
-    let read = r"""
-import { DatabaseSync } from 'node:sqlite';
-const db = new DatabaseSync(process.argv[1], {readOnly:true});
-const row = db.prepare('SELECT host_id, reported_at_ms, payload FROM host_system WHERE host_id = ?').get('host');
-process.stdout.write(JSON.stringify(row));
-db.close();
-"""
-    let result = run.text node --input-type=module -e $read $database
-    assert json.decode(result)?.require(Row)? == Row(host_id: "host", reported_at_ms: 3, payload: expected[1])
+    with check = sqlite.open(database, mode: .ReadOnly)? {
+      let stored = sqlite.rows(check, "SELECT host_id, reported_at_ms, payload FROM host_system WHERE host_id = ?", ["host"])?.require(List[Row])?
+      assert stored == [Row(host_id: "host", reported_at_ms: 3, payload: expected[1])]
+    }
   }
 }

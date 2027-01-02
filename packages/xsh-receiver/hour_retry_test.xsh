@@ -1,11 +1,11 @@
 use fixture
 use history_window
-use node_control
 use storage
 use wire
 
 type Hour = {bucket_ms: Int, coverage_ms: Int, partial: Int, payload: Str}
 type Version = {host_id: Str, version: Int}
+type Acks = {initial: Str, late: Str, retry: Str}
 
 proc hours(database: Path) -> Result[List[Hour], Error] {
   with db = sqlite.open(database, mode: .ReadOnly)? {
@@ -18,38 +18,43 @@ proc native_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
   wire.ack(result.accepted, result.duplicates, result.rejected)?
 }
 
-# Read each writer's database with the other implementation, then compare state.
-proc compare_history(native: Path, reference: Path, range: history_window.Range) -> Result[Bytes, Error] {
-  let expected = node_control.history_response(native, range, fixture.NOW)?
+proc expected_frame(name: Str) -> Result[Bytes, Error] {
+  fp"packages/xsh-receiver/fixtures/node/hour_retry_test/{name}.bin".read_bytes()?
+}
+
+proc expected_snapshot(name: Str) -> Result[fixture.Snapshot, Error] {
+  json.decode(fp"packages/xsh-receiver/fixtures/node/hour_retry_test/{name}.json".read_text()?)?.require(fixture.Snapshot)?
+}
+
+proc expected_acks() -> Result[Acks, Error] {
+  json.decode(p"packages/xsh-receiver/fixtures/node/hour_retry_test/acks.json".read_text()?)?.require(Acks)?
+}
+
+proc compare_history(native: Path, reference: Path, range: history_window.Range, expected: Bytes) -> Result[Bytes, Error] {
   let actual = fixture.read_history(reference, fixture.HOST, fixture.NOW, range:)?
-  assert expected.status == 200 and expected.media == "application/vnd.stats.history.v1"
-  assert actual == expected.body
-  let own_node = node_control.history_response(reference, range, fixture.NOW)?
+  assert expected.starts_with(b"STC1")
+  assert actual == expected
   let own_native = fixture.read_history(native, fixture.HOST, fixture.NOW, range:)?
-  assert own_node.status == 200 and own_node.media == expected.media
-  assert own_node.body == expected.body and own_native == actual
+  assert own_native == expected
   assert fixture.snapshot(native)? == fixture.snapshot(reference)?
   actual
 }
 
 test late_sample_rebuilds_finalized_hour_and_duplicate_retry_is_stable {
+  let acks = expected_acks()?
+  let initial_frame = expected_frame("initial_frame")?
+  let late_frame = expected_frame("late_frame")?
   with left = fs.tempdir_in(p".work/tmp")? {
     with right = fs.tempdir_in(p".work/tmp")? {
       let native = fixture.setup(left)?
       let reference = fixture.setup(right)?
       let hour = fixture.NOW / 3600000 * 3600000 - 10800000
-      let first = hour + 30000
-      let late = hour + 60000
-      let third = hour + 120000
-      let other = hour + 3630000
-      let boot = "3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f"
-      let initial = f"""{{"hostId":"{fixture.HOST}","bootId":"{boot}","samples":[{{"seq":"1","atMs":"{first}","monoMs":"1000","uptimeMs":"1000","cpuCount":4}},{{"seq":"3","atMs":"{third}","monoMs":"3000","uptimeMs":"3000","cpuCount":8}},{{"seq":"4","atMs":"{other}","monoMs":"4000","uptimeMs":"4000","cpuCount":2}}]}}"""
-      let insertion = f"""{{"hostId":"{fixture.HOST}","bootId":"{boot}","samples":[{{"seq":"2","atMs":"{late}","monoMs":"2000","uptimeMs":"2000","cpuCount":16}}]}}"""
-      let initial_frame = node_control.call(.Encode, native, initial)?
-      let late_frame = node_control.call(.Encode, native, insertion)?
-      assert native_ingest(native, initial_frame)? == node_control.ingest(reference, initial_frame)?
+      assert native_ingest(native, initial_frame)?.hex() == acks.initial
+      assert native_ingest(reference, initial_frame)?.hex() == acks.initial
+      assert fixture.snapshot(native)? == expected_snapshot("initial_ingested")?
       assert fixture.snapshot(native)? == fixture.snapshot(reference)?
-      let before_frame = compare_history(native, reference, .Month)?
+      let before_frame = compare_history(native, reference, .Month, expected_frame("before_month")?)?
+      assert fixture.snapshot(native)? == expected_snapshot("initial_history")?
       let before_hours = hours(native)?
       assert before_hours.len() == 2 and before_hours[0].bucket_ms == hour and before_hours[1].bucket_ms == hour + 3600000
       assert fixture.snapshot(native)?.pending == "[]"
@@ -57,29 +62,32 @@ test late_sample_rebuilds_finalized_hour_and_duplicate_retry_is_stable {
       # Both writers reopen the finalized databases. The late sample changes the
       # middle minute and its successor, and queues the finalized hour again.
       assert native_ingest(native, late_frame)? == b"STA2\x02\x01\x00\x00"
-      assert node_control.ingest(reference, late_frame)? == b"STA2\x02\x01\x00\x00"
+      assert native_ingest(reference, late_frame)? == b"STA2\x02\x01\x00\x00"
       let queued = fixture.snapshot(native)?
+      assert queued == expected_snapshot("late_ingested")?
       assert queued == fixture.snapshot(reference)? and queued.pending != "[]"
-      let after_frame = compare_history(native, reference, .Month)?
+      let after_frame = compare_history(native, reference, .Month, expected_frame("after_month")?)?
       let after_hours = hours(native)?
       assert before_frame != after_frame
       assert after_hours.len() == 2 and after_hours[0] != before_hours[0] and after_hours[1] == before_hours[1]
       assert fixture.snapshot(native)?.pending == "[]"
-      let _ = compare_history(native, reference, .Day)?
-      let _ = compare_history(native, reference, .Week)?
+      let _ = compare_history(native, reference, .Day, expected_frame("after_day")?)?
+      let _ = compare_history(native, reference, .Week, expected_frame("after_week")?)?
+      assert fixture.snapshot(native)? == expected_snapshot("late_history")?
 
       # Swap writers after another reopen and replay the already accepted frame.
       let before_retry = fixture.snapshot(native)?
-      assert node_control.ingest(native, late_frame)? == b"STA2\x02\x00\x01\x00"
+      assert native_ingest(native, late_frame)? == b"STA2\x02\x00\x01\x00"
       assert native_ingest(reference, late_frame)? == b"STA2\x02\x00\x01\x00"
       let retried = fixture.snapshot(native)?
+      assert retried == expected_snapshot("retry")?
       assert retried == fixture.snapshot(reference)?
       assert retried.samples == before_retry.samples and retried.rollups == before_retry.rollups and retried.pending == before_retry.pending
       let prior_versions = json.decode(before_retry.versions)?.require(List[Version])?
       let versions = json.decode(retried.versions)?.require(List[Version])?
       assert prior_versions.len() == 1 and versions.len() == 1
       assert versions[0].host_id == prior_versions[0].host_id and versions[0].version == prior_versions[0].version + 1
-      assert compare_history(native, reference, .Month)? == after_frame
+      assert compare_history(native, reference, .Month, expected_frame("after_month")?)? == after_frame
       assert hours(native)? == after_hours
     }
   }

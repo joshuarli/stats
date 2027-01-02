@@ -3,35 +3,8 @@ use wire
 type Source = {hostId: Str, bootId: Str, samples: List[Any]}
 type OracleFrame = {frame: List[Int], expected: List[Str?]}
 
-test uptime_frames_match_node {
-  let source = r"""
-import { encodeFrame } from './cloudflare/src/ingest/encode.ts';
-import { decodeFrame } from './cloudflare/src/ingest/frame.ts';
-import { validateSample } from './cloudflare/src/ingest/sample.ts';
-const cpu = { user: '1', system: '2', idle: '3', total: '6' };
-const sample = (seq, values) => ({ seq: String(seq), atMs: String(seq + 100), monoMs: String(seq + 10), ...values });
-const groups = [
-  [sample(1, { uptimeMs: '0' }), sample(2, { uptimeMs: '18446744073709551615', cpuCount: 4096 })],
-  [sample(1, { cpu, uptimeMs: '4294967295', cpuCount: 1 }), sample(2, { cpu, uptimeMs: '4294967296', cpuCount: 4 }), sample(3, { cpu, uptimeMs: '3' })],
-  [sample(1, { uptimeMs: '4', cpuCount: 0 }), sample(2, { uptimeMs: '5', cpuCount: 4097 }), sample(3, { uptimeMs: '6', cpuCount: 2 })],
-  [sample(1, { cpuCount: 1 }), sample(2, { cpu, uptimeMs: '8' }), sample(3, { cpu }), sample(4, { uptimeMs: '9' })]
-];
-const canonical = value => value === null || typeof value !== 'object' ? value : Array.isArray(value) ? value.map(canonical) : Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, canonical(v)]));
-const cases = [];
-for (const samples of groups) for (const delta of [false, true]) {
-  const frame = encodeFrame({ hostId: 'h_0123456789abcdef0123456789abcdef', bootId: '3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f', samples }, { delta });
-  const decoded = decodeFrame(frame);
-  if (!decoded.ok) throw new Error(decoded.message);
-  const expected = decoded.batch.samples.map(item => { const result = validateSample(item); return result.ok ? JSON.stringify(canonical(result.sample)) : null; });
-  cases.push({ frame: [...frame], expected });
-}
-process.stdout.write(JSON.stringify(cases));
-"""
-  let file = module.path()
-  assert file != null
-  let root = file.parent().parent().parent()
-  let output = cd (root) { run.text node --input-type=module -e $source }?
-  let cases = json.decode(output)?.require(List[OracleFrame])?
+test uptime_frames_match_node [fs, error] {
+  let cases = json.decode(p"packages/xsh-receiver/fixtures/node/wire_test/cases.json".read_text()?)?.require(List[OracleFrame])?
   assert cases.len() == 8
   for item in cases {
     let batch = wire.decode(bytes.from_ints(item.frame)?)?

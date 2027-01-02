@@ -1,46 +1,18 @@
 use memory_record
 
-const ORACLE = r"""
-import { decodeFrame } from './cloudflare/src/ingest/frame.ts';
-import { validateSample } from './cloudflare/src/ingest/sample.ts';
-const records = JSON.parse(process.argv[1]);
-const header = [83,84,66,50,2,0,...Array(32).fill(0),records.length];
-const frame = Uint8Array.from([...header,...records.flatMap((r,i)=>[i+1,2,3,4,0,...r])]);
-const result = decodeFrame(frame);
-if (!result.ok) { process.stdout.write(JSON.stringify({ok:false, payloads:[]})); }
-else {
-  const canonical = value => value === null || typeof value !== 'object' ? value : Array.isArray(value) ? value.map(canonical) : Object.fromEntries(Object.entries(value).sort(([a],[b]) => a.localeCompare(b)).map(([k,v]) => [k,canonical(v)]));
-  const payloads = result.batch.samples.map(sample => { const validated = validateSample(sample); return validated.ok ? JSON.stringify(canonical(validated.sample.mem)) : null; });
-  process.stdout.write(JSON.stringify({ok:true,payloads}));
-}
-"""
 type Oracle = {ok: Bool, payloads: List[Str?]}
 type FixtureRecord = {record: List[Int], payload: Str}
+type Recorded = {records: List[List[Int]], expected: Oracle}
 
-test fixture_memory_values_match_node [process, error] {
-  let source = r"""
-import { readFileSync } from 'node:fs';
-import { encodeFrame } from './cloudflare/src/ingest/encode.ts';
-import { decodeFrame } from './cloudflare/src/ingest/frame.ts';
-import { validateSample } from './cloudflare/src/ingest/sample.ts';
-const names = ['macos-backlog-16', 'random-011'];
-const canonical = value => value === null || typeof value !== 'object' ? value : Array.isArray(value) ? value.map(canonical) : Object.fromEntries(Object.entries(value).sort(([a],[b]) => a.localeCompare(b)).map(([k,v]) => [k,canonical(v)]));
-const records = [];
-for (const name of names) {
-  const batch = JSON.parse(readFileSync(`fixtures/v2/sources/${name}.json`));
-  for (const sample of batch.samples.filter(sample => sample.mem)) {
-    const frame = encodeFrame({hostId:batch.hostId,bootId:batch.bootId,samples:[{seq:'1',atMs:'2',monoMs:'3',mem:sample.mem}]});
-    const decoded = decodeFrame(frame);
-    if (!decoded.ok) throw new Error(decoded.message);
-    const validated = validateSample(decoded.batch.samples[0]);
-    if (!validated.ok) throw new Error(validated.message);
-    records.push({record:[...frame.slice(44)],payload:JSON.stringify(canonical(validated.sample.mem))});
+proc recorded(records: List[List[Int]], name: Str) -> Result[Oracle, Error] {
+  for item in json.decode(fp"packages/xsh-receiver/fixtures/node/memory_record_test/{name}".read_text()?)?.require(List[Recorded])? {
+    if item.records == records { return item.expected }
   }
+  fail "missing recorded memory records"
 }
-process.stdout.write(JSON.stringify(records));
-"""
-  let output = run.text node --input-type=module -e $source
-  let records = json.decode(output)?.require(List[FixtureRecord])?
+
+test fixture_memory_values_match_node [fs, error] {
+  let records = json.decode(p"packages/xsh-receiver/fixtures/node/memory_record_test/fixture_records.json".read_text()?)?.require(List[FixtureRecord])?
   assert records.len() > 16
   for record in records {
     let data = bytes.from_ints(record.record)?
@@ -50,7 +22,7 @@ process.stdout.write(JSON.stringify(records));
   }
 }
 
-test node_memory_records_match [process, error] {
+test node_memory_records_match [fs, error] {
   let max = [255,255,255,255,255,255,255,255,255,1]
   let vectors = [
     [[0,1,2,3,4]],
@@ -63,9 +35,7 @@ test node_memory_records_match [process, error] {
     [[1,1,2,3,4,0,0],[5,1,1,1,1,@max,@max]],
   ]
   for records in vectors {
-    let input = json.encode(records)?
-    let output = run.text node --input-type=module -e $ORACLE $input
-    let expected = json.decode(output)?.require(Oracle)?
+    let expected = recorded(records, "node_records.json")?
     assert expected.ok
     var previous: memory_record.Swap? = null
     for i in range(records.len()) {
@@ -79,7 +49,7 @@ test node_memory_records_match [process, error] {
   }
 }
 
-test malformed_records_match_node [process, error] {
+test malformed_records_match_node [fs, error] {
   let max = [255,255,255,255,255,255,255,255,255,1]
   let cases = [
     [[8]], [[4,1,2,3,4]], [[6,1,2,3,4]], [[1,1,2,3,4,5]],
@@ -90,9 +60,7 @@ test malformed_records_match_node [process, error] {
     [[1,1,2,3,4,@max,0],[5,1,2,3,4,1,0]],
   ]
   for records in cases {
-    let input = json.encode(records)?
-    let output = run.text node --input-type=module -e $ORACLE $input
-    let expected = json.decode(output)?.require(Oracle)?
+    let expected = recorded(records, "malformed_records.json")?
     assert !expected.ok
     var previous: memory_record.Swap? = null
     var failed = false

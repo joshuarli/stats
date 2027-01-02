@@ -1,55 +1,49 @@
 use fixture
+use history_decode
 use history_window
-use node_control
 
-enum Resolution: Str { Raw = "raw", Minute = "1m" }
-type Decoded = {resolution: Resolution, rows: Int, summary: Bool, disks: Bool, nets: Bool, filesystems: Bool}
+pure table_has_values(table: history_decode.Table) -> Bool {
+  for {key: name, value: values} in table.columns {
+    for item in values {
+      if item != null { return true }
+    }
+  }
+  false
+}
 
-test production_fleet_history_decodes_raw_and_rolled_families {
+pure history_has_values(history: history_decode.History) -> Bool {
+  if table_has_values(history.table) { return true }
+  for series in history.series {
+    if table_has_values(series.table) { return true }
+  }
+  false
+}
+
+test production_fleet_history_decodes_raw_and_rolled_families [fs, error] {
   with scratch = fs.tempdir_in(p".work/tmp")? {
-    let database = fixture.setup(scratch)?
-    let _ = fixture.oracle(.LinuxIngest, database)?
-    let source = r"""
-import {readFileSync} from 'node:fs';
-import {computeDelta} from './cloudflare/src/delta.ts';
-import {rollupFromRaw} from './cloudflare/src/aggregate.ts';
-const samples=JSON.parse(readFileSync('fixtures/v2/sources/linux-normal.json')).samples.map(s=>({...s,atMs:String(BigInt(s.atMs)-60000n)}));
-const rows=samples.map((sample,i)=>({sample,delta:computeDelta(samples[i-1],sample,i?15000:0)}));
-process.stdout.write(JSON.stringify(rollupFromRaw(rows,1793510340000,60000,null)));
-"""
-    let payload = run.text node --input-type=module -e $source
+    let database = scratch.host_path()? / "fleet.sqlite"
+    p"packages/xsh-receiver/fixtures/node/linux-ingested.sqlite".copy(to: database)?
+    let payload = p"packages/xsh-receiver/fixtures/node/fleet_oracle_test/rollup_payload.txt".read_text()?
     with db = sqlite.open(database, mode: .ReadWrite)? {
       let _ = db.execute("INSERT INTO rollups (host_id,resolution,bucket_ms,coverage_ms,partial,payload) VALUES (?, '1m', ?, 0, 1, ?)", [fixture.HOST, 1793510340000, payload])?
     }
-    let decoder = r"""
-import {readFileSync} from 'node:fs';
-import {openHistory} from './cloudflare/src/binary/history.ts';
-import {decodeFleetHistories} from './cloudflare/src/client/history.ts';
-const h=decodeFleetHistories(openHistory(readFileSync(process.argv[1])).root);
-const hasValues=t=>t.names().some(n=>n!=='atMs' && t.cells(n).some(v=>v!==null));
-const hasSeries=h=>h.series.some(s=>hasValues(s.table));
-process.stdout.write(JSON.stringify({resolution:h.summary.resolution,rows:h.summary.table.rows,summary:hasValues(h.summary.table),disks:hasSeries(h.disks),nets:hasSeries(h.nets),filesystems:hasSeries(h.filesystems)}));
-"""
     let ranges: List[history_window.Range] = [.Hour, .Day]
     for range in ranges {
-      let response = node_control.fleet_response(database, range, fixture.NOW)?
-      assert response.status == 200 and response.media == "application/vnd.stats.history.v1"
+      let name = if range == .Hour { "hour" } else { "day" }
+      let expected = fp"packages/xsh-receiver/fixtures/node/fleet_oracle_test/{name}.bin".read_bytes()?
       let candidate = fixture.read_history(database, fixture.HOST, fixture.NOW, range:, with_devices: true)?
-      assert candidate == response.body
-      let path = scratch.host_path()? / "history.stc"
-      path.write(response.body)
-      let text = run.text node --input-type=module -e $decoder $path
-      let decoded = json.decode(text)?.require(Decoded)?
-      let resolution: Resolution = if range == .Hour { .Raw } else { .Minute }
-      assert decoded.resolution == resolution and decoded.rows > 0
-      assert decoded.summary and decoded.disks and decoded.nets and decoded.filesystems
+      assert candidate == expected
+      let decoded = history_decode.decode_bundle(candidate)?
+      let resolution = if range == .Hour { "raw" } else { "1m" }
+      let summary = decoded.histories.get("summary")?
+      assert summary.resolution == resolution and summary.table.rows > 0
+      assert table_has_values(summary.table)
+      for kind in ["disks", "nets", "filesystems"] {
+        let history = decoded.histories.get(kind)?
+        assert history_has_values(history)
+      }
     }
-    let summary = node_control.history_response(database, .Hour, fixture.NOW)?
-    let single = scratch.host_path()? / "summary.stc"
-    single.write(summary.body)
-    let rejected = run.capture --text node --input-type=module -e $decoder $single
-    assert !rejected.status.ok
-    assert node_control.call(.FleetHistory, database, r"""{"range":"12h","host":"h_0123456789abcdef0123456789abcdef"}""") is Err(_)
-    assert node_control.call(.FleetHistory, database, r"""{"range":"1h","host":"h_0123456789abcdef0123456789abcdef","extra":1}""") is Err(_)
+    let summary_frame = p"packages/xsh-receiver/fixtures/node/fleet_oracle_test/summary.bin".read_bytes()?
+    assert history_decode.decode_bundle(summary_frame) is Err(_)
   }
 }

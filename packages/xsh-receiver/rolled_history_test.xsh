@@ -1,57 +1,47 @@
 use fixture
 use history_window
-use node_control
-use receiver
+use routes
+use storage
+use transport
+use wire
 
-const SECRET = "synthetic-gateway"
-type Reply = {head: Bytes, body: Bytes}
 type Seed = {bucket: Int, payload: Str, resolution: Str}
+type SeedTable = {templates: List[Str], rows: List[List[Any]]}
 
-proc exchange(database: Path, target: Str, now: Int, authenticated = true) -> Result[Reply, Error] {
-  let listener = net.listen("127.0.0.1", 0)?
-  let client = net.connect("127.0.0.1", listener.port, timeout: 2s)?
-  let server = listener.accept(timeout: 2s)?
-  let headers = if authenticated { f"Stats-Gateway-Secret: {SECRET}\r\nStats-Tailnet-Identity: user:synthetic\r\n" } else { "" }
-  client.send(bytes.from_text(f"GET {target} HTTP/1.1\r\nHost: localhost\r\n{headers}\r\n"), timeout: 2s)
-  receiver.serve(server, database, SECRET, now)
-  server.close()
-  var output = b""
-  while true {
-    let part = client.recv(65536, timeout: 2s)?
-    break when part.is_empty()
-    output = bytes.concat([output, part])
+proc clock_now() -> Int { fixture.NOW }
+proc clock_next() -> Int { fixture.NOW + 1 }
+proc clock_shift() -> Int { fixture.NOW + 1234 }
+
+proc expected_frame(name: Str) -> Result[Bytes, Error] {
+  let raw = fp"packages/xsh-receiver/fixtures/node/rolled_history_test/{name}.bin.gz".read_bytes()?
+  compression.decompress(raw, .Gzip, max_bytes: 4000000)
+}
+
+proc exchange(database: Path, target: Str, clock_name: Str, authenticated = true) -> Result[transport.Response, Error] {
+  let identity: Str? = if authenticated { "user:synthetic" } else { null }
+  let request = transport.Request(method: "GET", target:, authorization: null, content_type: null, encoding: null, gateway_secret: null, tailnet_identity: null, body: b"")
+  with db = sqlite.open(database, mode: .ReadWrite)? {
+    let result = if clock_name == "now" { routes.handle(request, db, identity, clock_now) } else if clock_name == "next" { routes.handle(request, db, identity, clock_next) } else { routes.handle(request, db, identity, clock_shift) }
+    match result {
+      Ok(response) => response
+      Err(_) => transport.Response(status: 500, media: "application/json", body: b"{\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}", retry_after_seconds: null)
+    }
   }
-  client.close()
-  listener.close()
-  guard let end = output.find(b"\r\n\r\n") else { fail "missing response head" }
-  Ok(Reply(head: output[..end], body: output[end + 4..]))
 }
 
 proc seeds() -> Result[List[Seed], Error] {
-  let source = r"""
-import {readFileSync} from 'node:fs';
-import {computeDelta} from './cloudflare/src/delta.ts';
-import {rollupFromRaw} from './cloudflare/src/aggregate.ts';
-const linux=JSON.parse(readFileSync('fixtures/v2/sources/linux-normal.json')).samples;
-const mac=JSON.parse(readFileSync('fixtures/v2/sources/macos-normal.json')).samples;
-const service=JSON.parse(readFileSync('fixtures/v2/sources/services.json')).samples;
-const samples=linux.map((s,i)=>({...s,gpu:mac[i].gpu,power:mac[i].power,services:service[i].services}));
-const raw=samples.map((sample,i)=>({sample,delta:computeDelta(samples[i-1],sample,i?15000:0)}));
-const now=1793510460000, end=Math.floor(now/15000)*15000, rows=[];
-for(const [resolution,unit,count] of [['1m',60000,1001],['1h',3600000,721]]) {
- const indices=[-1,...Array.from({length:count},(_,i)=>i),...(resolution==='1m'?[1440,1441]:[])];
- for(const i of indices) {
-  const bucket=Math.floor(end/unit)*unit-i*unit;
-  const p=rollupFromRaw(raw,bucket,unit,null);
-  if(i%3===1) { delete p.cpu; delete p.swap; delete p.gpu; delete p.power; p.gauges={};p.psi={}; }
-  if(i%7===0) p.gauges.uptimeMs={sum:Number('18446744073709551615'),count:1};
-  rows.push({resolution,bucket,payload:JSON.stringify(p)});
- }
-}
-process.stdout.write(JSON.stringify(rows));
-"""
-  let output = run.text node --input-type=module -e $source
-  json.decode(output)?.require()
+  let table = json.decode(p"packages/xsh-receiver/fixtures/node/rolled_history_test/seeds.json".read_text()?)?.require(SeedTable)?
+  Ok(collect {
+    for item in table.rows {
+      fail "invalid seed row" unless item.len() == 3
+      let resolution = item[0].require(Str)?
+      let bucket = item[1].require(Int)?
+      let index = item[2].require(Int)?
+      fail "invalid seed template" if index < 0 or index >= table.templates.len()
+      let payload = table.templates[index].replace("\"bucketMs\":0", with: f"\"bucketMs\":{bucket}")
+      yield Seed(resolution:, bucket:, payload:)
+    }
+  })
 }
 
 proc seed(database: Path, values: List[Seed], cadence: Int?) {
@@ -71,18 +61,13 @@ proc seed(database: Path, values: List[Seed], cadence: Int?) {
 }
 
 proc dense_range(range: history_window.Range) {
-  with left = fs.tempdir_in(p".work/tmp")? {
-    with right = fs.tempdir_in(p".work/tmp")? {
-      let native = fixture.setup(left)?
-      let control = fixture.setup(right)?
-      let values = seeds()?
-      seed(native, values, null)
-      seed(control, values, null)
-      let expected = node_control.fleet_response(control, range, fixture.NOW)?
-      assert expected.status == 200
-      let actual = fixture.read_history(native, fixture.HOST, fixture.NOW, range:, with_devices: true)?
-      assert actual == expected.body, f"dashboard frame differs for {range}"
-    }
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let native = fixture.setup(root)?
+    let values = seeds()?
+    seed(native, values, null)
+    let expected = expected_frame(if range == .Day { "dense_day" } else { "dense_month" })?
+    let actual = fixture.read_history(native, fixture.HOST, fixture.NOW, range:, with_devices: true)?
+    assert actual == expected, f"dashboard frame differs for {range}"
   }
 }
 
@@ -97,23 +82,19 @@ test dense_month_dashboard_history_matches_node_after_hour_finalization {
 
 proc rolled_case(range: history_window.Range, cadence: Bool) {
   let values = seeds()?
-  with left = fs.tempdir_in(p".work/tmp")? {
-    with right = fs.tempdir_in(p".work/tmp")? {
-      let native = fixture.setup(left)?
-      let reference = fixture.setup(right)?
-      let interval = if cadence { 120000 } else { null }
-      seed(native, values, interval)
-      seed(reference, values, interval)
-      for clock in [fixture.NOW, fixture.NOW + 1234] {
-        let label = if range == .Day { "24h" } else if range == .Week { "7d" } else { "30d" }
-        let expected = node_control.history_response(reference, range, clock)?
-        let target = f"/api/v1/hosts/{fixture.HOST}/history?range={label}&kind=summary"
-        let actual = exchange(native, target, clock)?
-        assert expected.status == 200 and expected.media == "application/vnd.stats.history.v1"
-        assert actual.head.starts_with(b"HTTP/1.1 200 ")
-        assert actual.head.find(b"\r\nContent-Type: application/vnd.stats.history.v1\r\n") != null
-        assert actual.body == expected.body, f"frame differs: range={label}, clock={clock}, cadence={cadence}"
-      }
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let native = fixture.setup(root)?
+    let interval = if cadence { 120000 } else { null }
+    seed(native, values, interval)
+    for tag in ["now", "shift"] {
+      let label = if range == .Day { "24h" } else if range == .Week { "7d" } else { "30d" }
+      let name = if range == .Day { "day" } else if range == .Week { "week" } else { "month" }
+      let mode = if cadence { "cadence" } else { "plain" }
+      let expected = expected_frame(f"{name}_{mode}_{tag}")?
+      let target = f"/api/v1/hosts/{fixture.HOST}/history?range={label}&kind=summary"
+      let actual = exchange(native, target, tag)?
+      assert actual.status == 200 and actual.media == "application/vnd.stats.history.v1"
+      assert actual.body == expected, f"frame differs: range={label}, clock={tag}, cadence={cadence}"
     }
   }
 }
@@ -144,79 +125,67 @@ test rolled_month_cadence_matches_real_node_through_receiver {
 }
 
 test empty_unknown_malformed_and_hour_failure {
-  with left = fs.tempdir_in(p".work/tmp")? {
-    with right = fs.tempdir_in(p".work/tmp")? {
-      let native = fixture.setup(left)?
-      let reference = fixture.setup(right)?
-      let ranges: List[history_window.Range] = [.Day, .Week, .Month]
-      for range in ranges {
-        let label = if range == .Day { "24h" } else if range == .Week { "7d" } else { "30d" }
-        let expected = node_control.history_response(reference, range, fixture.NOW + 1)?
-        let target = f"/api/v1/hosts/{fixture.HOST}/history?range={label}&kind=summary"
-        let actual = exchange(native, target, fixture.NOW + 1)?
-        assert actual.head.starts_with(b"HTTP/1.1 200 ") and actual.body == expected.body
-        assert exchange(native, target, fixture.NOW, authenticated: false)?.head.starts_with(b"HTTP/1.1 401 ")
-      }
-      let unknown = "h_ffffffffffffffffffffffffffffffff"
-      let expected = node_control.history_response(reference, .Day, fixture.NOW, host: .Missing)?
-      let actual = exchange(native, f"/api/v1/hosts/{unknown}/history?range=24h&kind=summary", fixture.NOW)?
-      assert expected.status == 404 and actual.head.starts_with(b"HTTP/1.1 404 ") and actual.body == expected.body
-      assert exchange(native, f"/api/v1/hosts/{fixture.HOST}/history?range=31d&kind=summary", fixture.NOW)?.head.starts_with(b"HTTP/1.1 400 ")
-      let extra = exchange(native, f"/api/v1/hosts/{fixture.HOST}/history?range=24h&kind=summary&extra=1", fixture.NOW)?
-      assert extra.head.starts_with(b"HTTP/1.1 200 ") and extra.body == node_control.history_response(reference, .Day, fixture.NOW)?.body
-      let wrong_path = f"/api/v1/hosts/{fixture.HOST}/other/history?range=7d&kind=summary"
-      assert exchange(native, wrong_path, fixture.NOW)?.head.starts_with(b"HTTP/1.1 404 ")
-      let minute = fixture.NOW / 60000 * 60000
-      let invalid = f"""{{"v":1,"bucketMs":{minute},"samples":1,"coverageMs":0,"partial":true,"cpu":{{"user":"bad","system":"0","idle":"0","total":"1"}},"gauges":{{}},"psi":{{}},"disks":{{}},"nets":{{}},"filesystems":{{}}}}"""
-      with db = sqlite.open(native, mode: .ReadWrite)? {
-        let _ = db.execute("INSERT INTO rollups (host_id,resolution,bucket_ms,coverage_ms,partial,payload) VALUES (?, '1m', ?, 0, 1, ?)", [fixture.HOST, minute, invalid])?
-      }
-      let bad_target = f"/api/v1/hosts/{fixture.HOST}/history?range=24h&kind=summary"
-      assert exchange(native, bad_target, fixture.NOW)?.head.starts_with(b"HTTP/1.1 500 ")
-      with db = sqlite.open(native, mode: .ReadWrite)? {
-        let _ = db.execute("DELETE FROM rollups WHERE host_id = ?", [fixture.HOST])?
-      }
-      let hour = fixture.NOW / 3600000 * 3600000
-      with db = sqlite.open(native, mode: .ReadWrite)? {
-        let _ = db.execute("INSERT INTO rollup_pending_hours (host_id,hour_ms) VALUES (?,?)", [fixture.HOST, hour])?
-        let _ = db.execute("CREATE TRIGGER reject_hour BEFORE DELETE ON rollup_pending_hours BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END")?
-      }
-      with db = sqlite.open(reference, mode: .ReadWrite)? {
-        let _ = db.execute("INSERT INTO rollup_pending_hours (host_id,hour_ms) VALUES (?,?)", [fixture.HOST, hour])?
-        let _ = db.execute("CREATE TRIGGER reject_hour BEFORE DELETE ON rollup_pending_hours BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END")?
-      }
-      let target = f"/api/v1/hosts/{fixture.HOST}/history?range=30d&kind=summary"
-      let actual_error = exchange(native, target, fixture.NOW)?
-      let expected_error = node_control.history_response(reference, .Month, fixture.NOW)?
-      assert actual_error.head.starts_with(b"HTTP/1.1 500 ")
-      assert expected_error.status == 500 and actual_error.body == expected_error.body
-      with db = sqlite.open(native, mode: .ReadOnly)? {
-        assert sqlite.rows(db, "SELECT hour_ms FROM rollup_pending_hours WHERE host_id = ?", [fixture.HOST])?.len() == 1
-      }
-      with db = sqlite.open(reference, mode: .ReadOnly)? {
-        assert sqlite.rows(db, "SELECT hour_ms FROM rollup_pending_hours WHERE host_id = ?", [fixture.HOST])?.len() == 1
-      }
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let native = fixture.setup(root)?
+    let ranges: List[history_window.Range] = [.Day, .Week, .Month]
+    for range in ranges {
+      let label = if range == .Day { "24h" } else if range == .Week { "7d" } else { "30d" }
+      let name = if range == .Day { "day" } else if range == .Week { "week" } else { "month" }
+      let expected = expected_frame(f"empty_{name}")?
+      let target = f"/api/v1/hosts/{fixture.HOST}/history?range={label}&kind=summary"
+      let actual = exchange(native, target, "next")?
+      assert actual.status == 200 and actual.body == expected
+      assert exchange(native, target, "now", authenticated: false)?.status == 401
+    }
+    let unknown = "h_ffffffffffffffffffffffffffffffff"
+    let expected = expected_frame("missing")?
+    let actual = exchange(native, f"/api/v1/hosts/{unknown}/history?range=24h&kind=summary", "now")?
+    assert actual.status == 404 and actual.body == expected
+    assert exchange(native, f"/api/v1/hosts/{fixture.HOST}/history?range=31d&kind=summary", "now")?.status == 400
+    let extra = exchange(native, f"/api/v1/hosts/{fixture.HOST}/history?range=24h&kind=summary&extra=1", "now")?
+    assert extra.status == 200 and extra.body == expected_frame("extra")?
+    let wrong_path = f"/api/v1/hosts/{fixture.HOST}/other/history?range=7d&kind=summary"
+    assert exchange(native, wrong_path, "now")?.status == 404
+    let minute = fixture.NOW / 60000 * 60000
+    let invalid = f"""{{"v":1,"bucketMs":{minute},"samples":1,"coverageMs":0,"partial":true,"cpu":{{"user":"bad","system":"0","idle":"0","total":"1"}},"gauges":{{}},"psi":{{}},"disks":{{}},"nets":{{}},"filesystems":{{}}}}"""
+    with db = sqlite.open(native, mode: .ReadWrite)? {
+      let _ = db.execute("INSERT INTO rollups (host_id,resolution,bucket_ms,coverage_ms,partial,payload) VALUES (?, '1m', ?, 0, 1, ?)", [fixture.HOST, minute, invalid])?
+    }
+    let bad_target = f"/api/v1/hosts/{fixture.HOST}/history?range=24h&kind=summary"
+    assert exchange(native, bad_target, "now")?.status == 500
+    with db = sqlite.open(native, mode: .ReadWrite)? {
+      let _ = db.execute("DELETE FROM rollups WHERE host_id = ?", [fixture.HOST])?
+    }
+    let hour = fixture.NOW / 3600000 * 3600000
+    with db = sqlite.open(native, mode: .ReadWrite)? {
+      let _ = db.execute("INSERT INTO rollup_pending_hours (host_id,hour_ms) VALUES (?,?)", [fixture.HOST, hour])?
+      let _ = db.execute("CREATE TRIGGER reject_hour BEFORE DELETE ON rollup_pending_hours BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END")?
+    }
+    let target = f"/api/v1/hosts/{fixture.HOST}/history?range=30d&kind=summary"
+    let actual_error = exchange(native, target, "now")?
+    assert actual_error.status == 500
+    assert actual_error.body == expected_frame("failed")?
+    with db = sqlite.open(native, mode: .ReadOnly)? {
+      assert sqlite.rows(db, "SELECT hour_ms FROM rollup_pending_hours WHERE host_id = ?", [fixture.HOST])?.len() == 1
     }
   }
 }
 
 test maximum_u64_uptime_ingest_to_long_history {
-  with left = fs.tempdir_in(p".work/tmp")? {
-    with right = fs.tempdir_in(p".work/tmp")? {
-      let native = fixture.setup(left)?
-      let reference = fixture.setup(right)?
-      let now = fixture.NOW
-      let input = f"""{{"hostId":"{fixture.HOST}","bootId":"3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f","samples":[{{"seq":"1","atMs":"{now}","monoMs":"1","uptimeMs":"18446744073709551615"}}]}}"""
-      let frame = node_control.call(.Encode, native, input)?
-      assert node_control.ingest(native, frame)? == node_control.ingest(reference, frame)?
-      let ranges: List[history_window.Range] = [.Day, .Month]
-      for range in ranges {
-        let label = if range == .Day { "24h" } else { "30d" }
-        let expected = node_control.history_response(reference, range, now)?
-        let target = f"/api/v1/hosts/{fixture.HOST}/history?range={label}&kind=summary"
-        let actual = exchange(native, target, now)?
-        assert actual.head.starts_with(b"HTTP/1.1 200 ") and actual.body == expected.body
-      }
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let native = fixture.setup(root)?
+    let now = fixture.NOW
+    let frame = p"packages/xsh-receiver/fixtures/node/rolled_history_test/max_frame.bin".read_bytes()?
+    let expected_ack = p"packages/xsh-receiver/fixtures/node/rolled_history_test/max_ack.bin".read_bytes()?
+    let outcome = storage.ingest(native, fixture.TOKEN, wire.decode(frame)?, now)?
+    assert wire.ack(outcome.accepted, outcome.duplicates, outcome.rejected)? == expected_ack
+    let ranges: List[history_window.Range] = [.Day, .Month]
+    for range in ranges {
+      let label = if range == .Day { "24h" } else { "30d" }
+      let name = if range == .Day { "max_day" } else { "max_month" }
+      let target = f"/api/v1/hosts/{fixture.HOST}/history?range={label}&kind=summary"
+      let actual = exchange(native, target, "now")?
+      assert actual.status == 200 and actual.body == expected_frame(name)?
     }
   }
 }

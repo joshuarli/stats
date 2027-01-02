@@ -1,149 +1,105 @@
 use fixture
-use receiver
+use routes
 use storage
+use transport
 
-const GATEWAY = "synthetic-gateway"
+proc clock_now() -> Int { fixture.NOW }
 
-# The fixture supplies identities and timestamps; the production encoder and core
-# independently generate and ingest the same high-counter frame.
-const NODE = r"""
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import source from './fixtures/v2/sources/linux-normal.json' with { type: 'json' };
-import accelerated from './fixtures/v2/sources/gpu-power.json' with { type: 'json' };
-import { encodeFrame } from './cloudflare/src/ingest/encode.ts';
-import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
-import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
-const [action, path] = process.argv.slice(1);
-const token = readFileSync(join(dirname(path), 'token'), 'utf8').trim();
-const includeGpu = action === 'gpu-frame' || action === 'gpu-ingest';
-const samples = source.samples.map(({seq, atMs, monoMs, cpuCount}, i) => ({
-  seq, atMs, monoMs, cpuCount,
-  ...(i === 0 ? {mem: source.samples[0].mem} : {}),
-  ...(includeGpu && i === 0 ? {gpu: accelerated.samples[0].gpu} : {}),
-  cpu: i === 0
-    ? {user: '9223372036854775807', system: '9223372036854775808', idle: '18446744073709551614', iowait: '9223372036854775808', steal: '0', total: '18446744073709551614'}
-    : {user: '9223372036854775808', system: '9223372036854775809', idle: '18446744073709551615', iowait: '9223372036854775809', steal: '1', total: '18446744073709551615'},
-  uptimeMs: i === 0 ? '9223372036854775808' : '18446744073709551615'
-}));
-const frame = Buffer.from(encodeFrame({hostId: source.hostId, bootId: source.bootId, samples}));
-if (action === 'frame' || action === 'gpu-frame') {
-  process.stdout.write(frame);
-} else {
-  const db = new DatabaseSync(path);
-  try {
-    const core = new InstallationCore({
-      sql: nodeSqlScopes(db), clock: {now: () => 1793510460000},
-      scheduler: {pending: async () => null, at: async () => {}},
-      operations: {invocation: () => {}, operation: () => {}}, probesServices: false
-    });
-    if (action === 'ingest' || action === 'replay' || action === 'gpu-ingest') {
-      const response = await core.fetch(new Request('https://installation/ingest', {
-        method: 'POST', headers: {authorization: `Bearer ${token}`, 'content-type': 'application/vnd.stats.ingest.v2'}, body: frame
-      }));
-      assert.equal(response.status, 200);
-      const ack = Buffer.from(await response.arrayBuffer());
-      assert.deepEqual(ack, Buffer.from(action === 'replay' ? '5354413202000200' : '5354413202020000', 'hex'));
-      const rows = db.prepare('SELECT payload FROM samples ORDER BY mono_ms').all();
-      assert.equal(rows.length, 2);
-      for (let i = 0; i < 2; i++) assert.deepEqual(JSON.parse(rows[i].payload), samples[i]);
-      assert.deepEqual((await core.latest(source.hostId)).sample, samples[1]);
-      process.stdout.write(ack);
-    } else if (action === 'history') {
-      const response = await core.fetch(new Request(`https://installation/hosts/${source.hostId}/history?range=1h&kind=summary`));
-      assert.equal(response.status, 200);
-      process.stdout.write(Buffer.from(await response.arrayBuffer()));
-    } else throw new Error('unknown action');
-  } finally { db.close(); }
-}
-"""
-
-type Reply = {head: Bytes, body: Bytes}
-
-proc node(action: Str, database: Path) -> Result[Bytes, Error] {
-  let result = run.capture --bytes node --input-type=module -e $NODE $action $database
-  if !result.status.ok { fail "Node unsigned oracle failed" }
-  Ok(result.stdout)
-}
-
-proc exchange(database: Path, request: Bytes) -> Result[Reply, Error] {
-  let listener = net.listen("127.0.0.1", 0)?
-  let client = net.connect("127.0.0.1", listener.port, timeout: 2s)?
-  let server = listener.accept(timeout: 2s)?
-  client.send(request, timeout: 2s)
-  receiver.serve(server, database, GATEWAY, fixture.NOW)
-  server.close()
-  var output = b""
-  while true {
-    let chunk = client.recv(65536, timeout: 2s)?
-    break when chunk.is_empty()
-    output = bytes.concat([output, chunk])
+proc exchange(database: Path, request: transport.Request) -> Result[transport.Response, Error] {
+  with db = sqlite.open(database, mode: .ReadWrite)? {
+    let result = routes.handle(request, db, null, clock_now)
+    match result {
+      Ok(response) => response
+      Err(_) => transport.Response(status: 500, media: "application/json", body: b"{\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}", retry_after_seconds: null)
+    }
   }
-  guard let end = output.find(b"\r\n\r\n") else { fail "missing HTTP response head" }
-  Ok(Reply(head: output[..end], body: output[end + 4..]))
 }
 
-pure post(body: Bytes) -> Bytes {
-  let length = body.len()
-  let token = fixture.TOKEN
-  let header = f"POST /ingest/v2/batches HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/vnd.stats.ingest.v2\r\nContent-Length: {length}\r\n\r\n"
-  bytes.concat([bytes.from_text(header), body])
+proc post_ingest(database: Path, body: Bytes) -> Result[transport.Response, Error] {
+  let request = transport.Request(method: "POST", target: "/ingest/v2/batches", authorization: f"Bearer {fixture.TOKEN}", content_type: "application/vnd.stats.ingest.v2", encoding: null, gateway_secret: null, tailnet_identity: null, body:)
+  exchange(database, request)
+}
+
+proc get_history(database: Path) -> Result[transport.Response, Error] {
+  let target = f"/api/v1/hosts/{fixture.HOST}/history?range=1h&kind=summary"
+  let request = transport.Request(method: "GET", target:, authorization: null, content_type: null, encoding: null, gateway_secret: null, tailnet_identity: null, body: b"")
+  exchange_identity(database, request)
+}
+
+proc exchange_identity(database: Path, request: transport.Request) -> Result[transport.Response, Error] {
+  with db = sqlite.open(database, mode: .ReadWrite)? {
+    let result = routes.handle(request, db, "user:synthetic", clock_now)
+    match result {
+      Ok(response) => response
+      Err(_) => transport.Response(status: 500, media: "application/json", body: b"{\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}", retry_after_seconds: null)
+    }
+  }
+}
+
+proc expected_snapshot(name: Str) -> Result[fixture.Snapshot, Error] {
+  json.decode(fp"packages/xsh-receiver/fixtures/node/unsigned_test/{name}".read_text()?)?.require(fixture.Snapshot)?
 }
 
 test high_unsigned_cpu_and_uptime_survive_authenticated_ingest_and_replay {
+  let frame = p"packages/xsh-receiver/fixtures/node/unsigned_test/frame.bin".read_bytes()?
+  let initial_ack = p"packages/xsh-receiver/fixtures/node/unsigned_test/initial_ack.txt".read_bytes()?
+  let replay_ack = p"packages/xsh-receiver/fixtures/node/unsigned_test/replay_ack.txt".read_bytes()?
+  let replay2_ack = p"packages/xsh-receiver/fixtures/node/unsigned_test/replay2_ack.txt".read_bytes()?
   with native_root = fs.tempdir_in(p".work/tmp")? {
     with node_root = fs.tempdir_in(p".work/tmp")? {
       let native = fixture.setup(native_root)?
       let reference = fixture.setup(node_root)?
-      let request = node("frame", reference)? |> post(_)
-      let first = exchange(native, request)?
-      assert first.head.starts_with(b"HTTP/1.1 200 ")
+      let first = post_ingest(native, frame)?
+      assert first.status == 200
       assert first.body == b"STA2\x02\x02\x00\x00"
-      assert first.body == node("ingest", reference)?
+      assert first.body == initial_ack
+      let reference_first = post_ingest(reference, frame)?
+      assert reference_first.status == 200 and reference_first.body == initial_ack
       let native_rows = storage.history(native, fixture.HOST)?
       assert native_rows.len() == 2
       assert native_rows[0].payload == "{\"atMs\":\"1793510400000\",\"cpu\":{\"idle\":\"18446744073709551614\",\"iowait\":\"9223372036854775808\",\"steal\":\"0\",\"system\":\"9223372036854775808\",\"total\":\"18446744073709551614\",\"user\":\"9223372036854775807\"},\"cpuCount\":8,\"mem\":{\"available\":\"4294967296\",\"swapFree\":\"2147483648\",\"swapIn\":\"4096000\",\"swapOut\":\"8192000\",\"swapTotal\":\"2147483648\",\"total\":\"8589934592\"},\"monoMs\":\"900000000\",\"seq\":\"900000\",\"uptimeMs\":\"9223372036854775808\"}"
       assert native_rows[1].payload == "{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"18446744073709551615\",\"iowait\":\"9223372036854775809\",\"steal\":\"1\",\"system\":\"9223372036854775809\",\"total\":\"18446744073709551615\",\"user\":\"9223372036854775808\"},\"cpuCount\":8,\"monoMs\":\"900015000\",\"seq\":\"900015\",\"uptimeMs\":\"18446744073709551615\"}"
       let snapshot = fixture.snapshot(native)?
-      assert snapshot == fixture.snapshot(reference)?
-      let replay = exchange(native, request)?
-      assert replay.head.starts_with(b"HTTP/1.1 200 ")
+      assert snapshot == expected_snapshot("initial.json")?
+      assert fixture.snapshot(reference)? == expected_snapshot("initial.json")?
+      let replay = post_ingest(native, frame)?
+      assert replay.status == 200
       assert replay.body == b"STA2\x02\x00\x02\x00"
-      assert replay.body == node("replay", reference)?
+      assert replay.body == replay_ack
+      let reference_replay = post_ingest(reference, frame)?
+      assert reference_replay.status == 200 and reference_replay.body == replay_ack
+      assert fixture.snapshot(native)? == expected_snapshot("replay.json")?
       assert fixture.snapshot(native)? == fixture.snapshot(reference)?
       assert fixture.snapshot(native)?.samples == snapshot.samples
-      # Reopen each database with the other implementation, then compare again.
-      assert node("replay", native)? == b"STA2\x02\x00\x02\x00"
-      let reverse = exchange(reference, request)?
-      assert reverse.head.starts_with(b"HTTP/1.1 200 ")
-      assert reverse.body == b"STA2\x02\x00\x02\x00"
+      # Reopen the XSH-written database and replay through the production path.
+      let reopened = post_ingest(native, frame)?
+      assert reopened.status == 200 and reopened.body == replay2_ack
+      # A second database seeded through the frozen Node frame replays the same way.
+      let reverse = post_ingest(reference, frame)?
+      assert reverse.status == 200
+      assert reverse.body == replay2_ack
+      assert fixture.snapshot(native)? == expected_snapshot("replay2.json")?
       assert fixture.snapshot(native)? == fixture.snapshot(reference)?
-      assert fixture.snapshot(native)?.samples == snapshot.samples
-      let history = bytes.from_text(f"GET /api/v1/hosts/{fixture.HOST}/history?range=1h&kind=summary HTTP/1.1\r\nHost: localhost\r\nStats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n\r\n")
-      let actual = exchange(native, history)?
-      assert actual.head.starts_with(b"HTTP/1.1 200 ")
-      assert actual.body == node("history", reference)?
+      let history = get_history(native)?
+      assert history.status == 200
+      assert history.body == p"packages/xsh-receiver/fixtures/node/unsigned_test/history.bin".read_bytes()?
     }
   }
 }
 
 test gpu_in_high_unsigned_frame_matches_node_and_truncation_is_atomic {
+  let frame = p"packages/xsh-receiver/fixtures/node/unsigned_test/gpu_frame.bin".read_bytes()?
+  let gpu_ack = p"packages/xsh-receiver/fixtures/node/unsigned_test/gpu_ack.txt".read_bytes()?
   with native_root = fs.tempdir_in(p".work/tmp")? {
-    with node_root = fs.tempdir_in(p".work/tmp")? {
-      let native = fixture.setup(native_root)?
-      let reference = fixture.setup(node_root)?
-      let before = fixture.snapshot(native)?
-      let frame = node("gpu-frame", reference)?
-      let refused = exchange(native, post(frame[..frame.len() - 1]))?
-      assert refused.head.starts_with(b"HTTP/1.1 400 ")
-      assert fixture.snapshot(native)? == before
-      let reply = exchange(native, post(frame))?
-      assert reply.head.starts_with(b"HTTP/1.1 200 ")
-      assert reply.body == b"STA2\x02\x02\x00\x00"
-      assert reply.body == node("gpu-ingest", reference)?
-      assert fixture.snapshot(native)? == fixture.snapshot(reference)?
-    }
+    let native = fixture.setup(native_root)?
+    let before = fixture.snapshot(native)?
+    let refused = post_ingest(native, frame[..frame.len() - 1])?
+    assert refused.status == 400
+    assert fixture.snapshot(native)? == before
+    let reply = post_ingest(native, frame)?
+    assert reply.status == 200
+    assert reply.body == b"STA2\x02\x02\x00\x00"
+    assert reply.body == gpu_ack
+    assert fixture.snapshot(native)? == expected_snapshot("gpu.json")?
   }
 }

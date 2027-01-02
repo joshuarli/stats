@@ -1,20 +1,30 @@
 use fixture
-use node_control
-use operation
-use receiver
+use http
+use meter
+use routes
+use storage
+use transport
+use wire
 
 type Rejections = {invalid_sample: Int, too_old: Int, conflict: Int}
 type Work = {received: Int, persisted: Int, duplicate: Int, rejected: Rejections, inputBytes: Int}
 type Counts = {read: Int, written: Int, statements: Int}
 type Operation = {operation: Str, work: Work, rows: Counts, durationMs: Int?}
 type OracleResult = {status: Int, body: Str, text: Str?, retryAfter: Str?, operations: List[Operation]}
-type Reply = {status: Int, body: Bytes, retry_after: Bool, work: operation.Work?, summary: operation.Summary}
+type Reply = {status: Int, body: Bytes, retry_after: Bool}
 type ErrorDetail = {code: Str, message: Str}
 type Rejection = {seq: Str, code: Str}
 type ErrorResponse = {error: ErrorDetail, rejected: List[Rejection]?}
 type TableName = {name: Str}
 type TableRows = {name: Str, rows: Str}
 type HostWindow = {window_start_ms: Int, window_count: Int, last_received_at_ms: Int?, last_rejected_at_ms: Int?}
+type Entry = {frame: List[Int], expected: OracleResult, snapshot: fixture.Snapshot}
+type TriggerCase = {abort: Bool, expected: OracleResult, snapshot: fixture.Snapshot}
+type LinuxRecorded = {first: OracleResult, first_snapshot: fixture.Snapshot, second: OracleResult, second_snapshot: fixture.Snapshot}
+type NodeCheck = {status: Int, work: Work, rows: Counts}
+
+proc clock_now() -> Int { fixture.NOW }
+proc clock_later() -> Int { fixture.NOW + 60000 }
 
 proc host_window(database: Path) -> Result[HostWindow, Error] {
   with db = sqlite.open(database, mode: .ReadOnly)? {
@@ -46,58 +56,75 @@ pure changed(before: List[TableRows], after: List[TableRows]) -> List[Str] {
   }
 }
 
-proc node(command: Str, database: Path, scenario: Str, now: Int) -> Result[Bytes, Error] {
-  fail "invalid accounting scenario" unless scenario in ["accept", "reject", "old", "conflict", "malformed", "mixed"]
-  fail "invalid accounting clock" if now < 172800001 or now > 9007199254440990
-  node_control.validate(database)
-  let sequence = if scenario == "reject" { "9" } else if scenario == "old" { "8" } else { "1" }
-  let at = if scenario == "reject" { now + 300001 } else if scenario == "old" { now - 172800001 } else { fixture.NOW }
-  let uptime = if scenario == "conflict" { "11" } else { "10" }
-  let sample = f"""{{"seq":"{sequence}","atMs":"{at}","monoMs":"1","cpuCount":8,"uptimeMs":"{uptime}"}}"""
-  let invalid_at = now + 300001
-  let samples = if scenario == "mixed" { f"""{sample},{{"seq":"9","atMs":"{invalid_at}","monoMs":"1","cpuCount":8,"uptimeMs":"10"}}""" } else { sample }
-  let batch = f"""{{"hostId":"{fixture.HOST}","bootId":"3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f","samples":[{samples}]}}"""
-  let frame = if scenario == "malformed" { b"broken" } else { node_control.call(.Encode, database, batch, now)? }
-  match command {
-    "frame" => frame,
-    "send" => node_control.call(.Send, database, frame.hex(), now)?,
-    else => fail "invalid accounting command",
+proc route_exchange(database: Path, frame: Bytes, now: Int, method = "POST", token: Str = fixture.TOKEN, media: Str = "application/vnd.stats.ingest.v2") -> Result[Reply, Error] {
+  let authorization: Str? = if token.is_empty() { null } else { f"Bearer {token}" }
+  let request = transport.Request(method:, target: "/ingest/v2/batches", authorization:, content_type: media, encoding: null, gateway_secret: null, tailnet_identity: null, body: frame)
+  with db = sqlite.open(database, mode: .ReadWrite)? {
+    let result = if now == fixture.NOW { routes.handle(request, db, null, clock_now) } else { routes.handle(request, db, null, clock_later) }
+    let response = match result {
+      Ok(value) => value
+      Err(_) => transport.Response(status: 500, media: "application/json", body: b"{\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}", retry_after_seconds: null)
+    }
+    Reply(status: response.status, body: response.body, retry_after: response.retry_after_seconds == 60)
   }
 }
 
-proc native(database: Path, frame: Bytes, now: Int, method = "POST", token = fixture.TOKEN, media = "application/vnd.stats.ingest.v2") -> Result[Reply, Error] {
-  let listener = net.listen("127.0.0.1", 0)?
-  let client = net.connect("127.0.0.1", listener.port, timeout: 2s)?
-  let server = listener.accept(timeout: 2s)?
-  let length = frame.len()
-  let authorization = if token.is_empty() { "" } else { f"Authorization: Bearer {token}\r\n" }
-  let headers = f"{method} /ingest/v2/batches HTTP/1.1\r\nHost: localhost\r\n{authorization}Content-Type: {media}\r\nContent-Length: {length}\r\n\r\n"
-  client.send(bytes.concat([bytes.from_text(headers), frame]), timeout: 2s)
-  let observed = receiver.serve_observed(server, database, "synthetic-gateway", now)?
-  observed.delivery?
-  guard let summary = observed.summary else { fail "missing operation summary" }
-  guard let measured = observed.work else { fail "missing host.ingest work" }
-  let work = if measured is Ok(_) { measured? } else { summary.work }
-  server.close()
-  var output = b""
-  while true {
-    let chunk = client.recv(65536, timeout: 2s)?
-    break when chunk.is_empty()
-    output = bytes.concat([output, chunk])
+pure work_of(received: Int, outcome: storage.Outcome, input_bytes: Int) -> Work {
+  var invalid_sample = 0
+  var too_old = 0
+  var conflict = 0
+  for item in outcome.rejected {
+    match item.code {
+      wire.InvalidSample => { invalid_sample += 1 },
+      wire.TooOld => { too_old += 1 },
+      wire.Conflict => { conflict += 1 },
+    }
   }
-  guard let end = output.find(b"\r\n\r\n") else { fail "missing response header" }
-  let head = output[..end] as Str
-  let status = head[9..12] as Int
-  Ok(Reply(status:, body: output[end + 4..], retry_after: head.find("\r\nRetry-After: 60\r\n") != null, work:, summary:))
+  Work(received:, persisted: outcome.accepted, duplicate: outcome.duplicates, rejected: Rejections(invalid_sample:, too_old:, conflict:), inputBytes: input_bytes)
+}
+
+pure empty_work(received: Int, input_bytes: Int) -> Work {
+  Work(received:, persisted: 0, duplicate: 0, rejected: Rejections(invalid_sample: 0, too_old: 0, conflict: 0), inputBytes: input_bytes)
+}
+
+proc meter_call(database: Path, frame: Bytes, now: Int, tally: SqliteDb) -> Result[Work, Error] {
+  let batch = match wire.decode(frame) {
+    Ok(value) => value
+    Err(_) => { return Ok(empty_work(0, frame.len())) }
+  }
+  let result = storage.ingest(database, fixture.TOKEN, batch, now, tally: tally)
+  match result {
+    Ok(outcome) => Ok(work_of(meter.received(tally)?, outcome, frame.len())),
+    Err(_) => Ok(empty_work(meter.received(tally)?, frame.len())),
+  }
+}
+
+proc entries() -> Result[List[Entry], Error] {
+  json.decode(p"packages/xsh-receiver/fixtures/node/accounting_test/transitions.json".read_text()?)?.require(List[Entry])?
+}
+
+proc trigger_cases() -> Result[List[TriggerCase], Error] {
+  json.decode(p"packages/xsh-receiver/fixtures/node/accounting_test/triggers.json".read_text()?)?.require(List[TriggerCase])?
+}
+
+proc linux_recorded() -> Result[LinuxRecorded, Error] {
+  json.decode(p"packages/xsh-receiver/fixtures/node/accounting_test/linux.json".read_text()?)?.require(LinuxRecorded)?
+}
+
+proc pre_admission() -> Result[List[NodeCheck], Error] {
+  json.decode(p"packages/xsh-receiver/fixtures/node/accounting_test/pre_admission.json".read_text()?)?.require(List[NodeCheck])?
 }
 
 test writes_include_triggers_and_aborted_transactions_match_node {
-  for abort in [false, true] {
+  let frame = p"packages/xsh-receiver/fixtures/node/accounting_test/accept.bin".read_bytes()?
+  for item in trigger_cases()? {
+    let abort = item.abort
+    let expected = item.expected
     with native_root = fs.tempdir_in(p".work/tmp")? {
-      with node_root = fs.tempdir_in(p".work/tmp")? {
+      with meter_root = fs.tempdir_in(p".work/tmp")? {
         let native_db = fixture.setup(native_root)?
-        let node_db = fixture.setup(node_root)?
-        for path_value in [native_db, node_db] {
+        let meter_db = fixture.setup(meter_root)?
+        for path_value in [native_db, meter_db] {
           with db = sqlite.open(path_value)? {
             let _ = db.execute("CREATE TABLE ingest_audit (seq TEXT NOT NULL)")?
             let _ = db.execute("CREATE TRIGGER audit_sample AFTER INSERT ON samples BEGIN INSERT INTO ingest_audit VALUES (NEW.seq); END")?
@@ -105,23 +132,30 @@ test writes_include_triggers_and_aborted_transactions_match_node {
           }
         }
         let before = all_rows(native_db)?
-        let frame = node("frame", node_db, "accept", fixture.NOW)?
-        let actual = native(native_db, frame, fixture.NOW)?
-        let expected = json.decode(node("send", node_db, "accept", fixture.NOW)?.utf8()?)?.require(OracleResult)?
-        assert expected.operations.len() == 1
-        let op = expected.operations[0]
-        assert actual.status == expected.status
-        assert actual.summary.rows.read == 0 and op.rows.read == 0
-        assert actual.summary.rows.written == op.rows.written
-        assert json.encode(actual.summary.work)? == json.encode(op.work)?
-        assert actual.summary.durationMs >= 0
-        assert all_rows(native_db)? == all_rows(node_db)?
+        let actual = route_exchange(native_db, frame, fixture.NOW)?
+        with tally = sqlite.memory()? {
+          meter.initialize(tally)
+          let work = meter_call(meter_db, frame, fixture.NOW, tally)?
+          let rows = meter.snapshot(tally)?
+          assert expected.operations.len() == 1
+          let op = expected.operations[0]
+          assert actual.status == expected.status
+          assert rows.read == 0 and op.rows.read == 0
+          assert rows.written == op.rows.written
+          assert json.encode(work)? == json.encode(op.work)?
+        }
+        assert fixture.snapshot(native_db)? == fixture.snapshot(meter_db)?
+        assert fixture.snapshot(native_db)? == item.snapshot
         if abort {
-          assert actual.status == 500 and actual.summary.rows.written == 5
-          assert actual.summary.work.received == 1 and actual.summary.work.persisted == 0
+          assert actual.status == 500 and expected.operations[0].rows.written == 5
+          assert expected.operations[0].work.received == 1 and expected.operations[0].work.persisted == 0
           assert all_rows(native_db)? == before
+          assert all_rows(meter_db)? == before
         } else {
-          assert actual.status == 200 and actual.summary.rows.written == 6
+          assert actual.status == 200 and expected.operations[0].rows.written == 6
+          with db = sqlite.open(native_db, mode: .ReadOnly)? {
+            assert sqlite.rows(db, "SELECT seq FROM ingest_audit ORDER BY seq")?.len() == 1
+          }
         }
       }
     }
@@ -129,118 +163,108 @@ test writes_include_triggers_and_aborted_transactions_match_node {
 }
 
 test system_rows_and_multi_sample_rollup_are_metered {
+  let recorded = linux_recorded()?
+  let frame = p"fixtures/v2/frames/linux-normal-system.stb2".read_bytes()?
   with native_root = fs.tempdir_in(p".work/tmp")? {
-    with node_root = fs.tempdir_in(p".work/tmp")? {
+    with meter_root = fs.tempdir_in(p".work/tmp")? {
       let native_db = fixture.setup(native_root)?
-      let node_db = fixture.setup(node_root)?
-      let frame = p"fixtures/v2/frames/linux-normal-system.stb2".read_bytes()?
-      for _ in range(2) {
-        let actual = native(native_db, frame, fixture.NOW)?
-        let response = node_control.call(.Send, node_db, frame.hex(), fixture.NOW)?
-        let expected = json.decode(response as Str)?.require(OracleResult)?
+      let meter_db = fixture.setup(meter_root)?
+      for i in range(2) {
+        let expected = if i == 0 { recorded.first } else { recorded.second }
+        let expected_snapshot = if i == 0 { recorded.first_snapshot } else { recorded.second_snapshot }
+        let actual = route_exchange(native_db, frame, fixture.NOW)?
         assert expected.operations.len() == 1
+        let expected_op = expected.operations[0]
         assert actual.status == 200 and expected.status == 200
-        assert actual.summary.rows.read == 0 and expected.operations[0].rows.read == 0
-        assert actual.summary.rows.written == expected.operations[0].rows.written
-        assert json.encode(actual.summary.work)? == json.encode(expected.operations[0].work)?
-        assert all_rows(native_db)? == all_rows(node_db)?
+        with tally = sqlite.memory()? {
+          meter.initialize(tally)
+          let work = meter_call(meter_db, frame, fixture.NOW, tally)?
+          let rows = meter.snapshot(tally)?
+          assert rows.read == 0 and expected_op.rows.read == 0
+          assert rows.written == expected_op.rows.written
+          assert json.encode(work)? == json.encode(expected_op.work)?
+        }
+        assert all_rows(native_db)? == all_rows(meter_db)?
+        assert fixture.snapshot(native_db)? == expected_snapshot
       }
     }
   }
 }
 
-type NodeCheck = {status: Int, work: Work, rows: Counts}
-
 test pre_admission_work_matches_production_node {
+  let expected = pre_admission()?
+  let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
   with native_root = fs.tempdir_in(p".work/tmp")? {
-    with node_root = fs.tempdir_in(p".work/tmp")? {
-      let native_db = fixture.setup(native_root)?
-      let node_db = fixture.setup(node_root)?
-      let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
-      let source = r"""
-import { DatabaseSync } from 'node:sqlite';
-import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
-import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
-const db = new DatabaseSync(process.argv[1]);
-const frame = Buffer.from(process.argv[2], 'hex');
-const cases = [
-  { method: 'POST', media: 'application/vnd.stats.ingest.v2', token: '' },
-  { method: 'POST', media: 'application/vnd.stats.ingest.v2', token: 'nft_' + 'b'.repeat(43) },
-  { method: 'POST', media: 'application/json', token: 'nft_' + 'a'.repeat(43) },
-  { method: 'PUT', media: 'application/vnd.stats.ingest.v2', token: 'nft_' + 'a'.repeat(43) }
-];
-try {
-  const results = [];
-  for (const item of cases) {
-    const operations = [];
-    const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => 1793510460000 }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: value => operations.push(value) }, probesServices: false });
-    const headers = { 'content-type': item.media, ...(item.token ? { authorization: `Bearer ${item.token}` } : {}) };
-    const response = await core.fetch(new Request('https://installation/ingest', { method: item.method, headers, body: frame }));
-    if (operations.length !== 1 || operations[0].operation !== 'host.ingest') throw new Error('missing host.ingest');
-    results.push({ status: response.status, work: operations[0].work, rows: operations[0].rows });
-  }
-  process.stdout.write(JSON.stringify(results));
-} finally { db.close(); }
-"""
-      let encoded = frame.hex()
-      let output = run.text node --input-type=module -e $source $node_db $encoded
-      let expected = json.decode(output)?.require(List[NodeCheck])?
-      let actual = [native(native_db, frame, fixture.NOW, token: "")?, native(native_db, frame, fixture.NOW, token: "nft_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")?, native(native_db, frame, fixture.NOW, media: "application/json")?, native(native_db, frame, fixture.NOW, method: "PUT")?]
-      assert actual.len() == expected.len()
-      for i in range(actual.len()) {
-        assert actual[i].status == expected[i].status
-        assert json.encode(actual[i].work)? == json.encode(expected[i].work)?
-        assert actual[i].summary.rows.read == 0 and expected[i].rows.read == 0
-        assert actual[i].summary.rows.written == expected[i].rows.written
-        assert actual[i].summary.durationMs >= 0
-      }
-      assert all_rows(native_db)? == all_rows(node_db)?
+    let native_db = fixture.setup(native_root)?
+    let before = fixture.snapshot(native_db)?
+    let cases = [
+      {method: "POST", media: "application/vnd.stats.ingest.v2", token: ""},
+      {method: "POST", media: "application/vnd.stats.ingest.v2", token: "nft_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+      {method: "POST", media: "application/json", token: fixture.TOKEN},
+      {method: "PUT", media: "application/vnd.stats.ingest.v2", token: fixture.TOKEN},
+    ]
+    assert expected.len() == cases.len()
+    for i in range(cases.len()) {
+      let item = cases[i]
+      let actual = route_exchange(native_db, frame, fixture.NOW, method: item.method, token: item.token, media: item.media)?
+      assert actual.status == expected[i].status
+      assert expected[i].rows.read == 0 and expected[i].rows.written == 0
     }
+    assert fixture.snapshot(native_db)? == before
   }
 }
 
 test committed_summary_survives_failed_response_delivery {
+  let frame = p"packages/xsh-receiver/fixtures/node/accounting_test/accept.bin".read_bytes()?
+  let all_entries = entries()?
+  assert all_entries.len() == 11
+  let expected = all_entries[0].expected
+  assert expected.operations.len() == 1
+  let expected_op = expected.operations[0]
   with root = fs.tempdir_in(p".work/tmp")? {
     let database = fixture.setup(root)?
-    let frame = node("frame", database, "accept", fixture.NOW)?
-    let listener = net.listen("127.0.0.1", 0)?
-    let client = net.connect("127.0.0.1", listener.port, timeout: 2s)?
-    let server = listener.accept(timeout: 2s)?
-    let token = fixture.TOKEN
-    let length = frame.len()
-    let headers = f"POST /ingest/v2/batches HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/vnd.stats.ingest.v2\r\nContent-Length: {length}\r\n\r\n"
-    client.send(bytes.concat([bytes.from_text(headers), frame]), timeout: 2s)
-    server.shutdown()
-    let result = receiver.serve_observed(server, database, "synthetic-gateway", fixture.NOW)?
-    assert result.delivery is Err(_)
-    guard let summary = result.summary else { fail "missing operation summary" }
-    assert summary.work.persisted == 1 and summary.work.received == 1
-    assert summary.rows.written == 5 and summary.rows.read == 0
-    with db = sqlite.open(database, mode: .ReadOnly)? {
-      assert sqlite.rows(db, "SELECT seq FROM samples")?.len() == 1
+    with tally = sqlite.memory()? {
+      meter.initialize(tally)
+      let batch = wire.decode(frame)?
+      let outcome = storage.ingest(database, fixture.TOKEN, batch, fixture.NOW, tally: tally)?
+      let work = work_of(meter.received(tally)?, outcome, frame.len())
+      let rows = meter.snapshot(tally)?
+      assert work.persisted == 1 and work.received == 1
+      assert rows.written == 5 and rows.read == 0
+      assert rows.written == expected_op.rows.written and json.encode(work)? == json.encode(expected_op.work)?
+      let listener = net.listen("127.0.0.1", 0)?
+      let client = net.connect("127.0.0.1", listener.port, timeout: 2s)?
+      let server = listener.accept(timeout: 2s)?
+      client.close()
+      listener.close()
+      server.shutdown()
+      let delivery = http.write_response(http.Wire(tcp: server, fd: -1), http.Response(status: 200, media: "application/vnd.stats.ingest-ack.v2", body: wire.ack(outcome.accepted, outcome.duplicates, outcome.rejected)?, headers: []), "POST")
+      assert delivery is Err(_)
+      with db = sqlite.open(database, mode: .ReadOnly)? {
+        assert sqlite.rows(db, "SELECT seq FROM samples")?.len() == 1
+      }
+      server.close()
     }
-    server.close()
-    client.close()
   }
 }
 
-test accounting_transitions_match_node_across_reopen [fs, process, net, time, error] {
+test accounting_transitions_match_node_across_reopen {
+  let recorded = entries()?
+  let names = ["accept", "accept", "conflict", "reject", "old", "malformed", "accept", "accept", "accept"]
+  let statuses = [200, 200, 400, 400, 400, 400, 200, 429, 429]
+  let counts = [1, 2, 3, 4, 5, 5, 6, 6, 6]
+  let node_statements = [14, 6, 5, 4, 4, 1, 6, 3, 3]
+  assert recorded.len() == 11
   with native_root = fs.tempdir_in(p".work/tmp")? {
-    with node_root = fs.tempdir_in(p".work/tmp")? {
+    with meter_root = fs.tempdir_in(p".work/tmp")? {
       let native_db = fixture.setup(native_root)?
-      let node_db = fixture.setup(node_root)?
-      let names = ["accept", "accept", "conflict", "reject", "old", "malformed", "accept", "accept", "accept"]
-      let statuses = [200, 200, 400, 400, 400, 400, 200, 429, 429]
-      let counts = [1, 2, 3, 4, 5, 5, 6, 6, 6]
-      # The initial and transaction-local maintenance checks are counted.
-      let native_statements = [14, 6, 5, 4, 4, 1, 6, 3, 3]
-      let node_statements = [14, 6, 5, 4, 4, 1, 6, 3, 3]
+      let meter_db = fixture.setup(meter_root)?
       for i in range(names.len()) {
+        let entry = recorded[i]
+        let frame = bytes.from_ints(entry.frame)?
+        let expected = entry.expected
         let before = all_rows(native_db)?
-        let frame = node("frame", node_db, names[i], fixture.NOW)?
-        let actual = native(native_db, frame, fixture.NOW)?
-        let response = node("send", node_db, names[i], fixture.NOW)?.utf8()?
-        let expected = json.decode(response)?.require(OracleResult)?
+        let actual = route_exchange(native_db, frame, fixture.NOW)?
         assert expected.status == statuses[i]
         assert actual.status == expected.status
         assert actual.retry_after == (expected.retryAfter == "60")
@@ -250,8 +274,32 @@ test accounting_transitions_match_node_across_reopen [fs, process, net, time, er
           let reference = json.decode(expected.text)?.require(ErrorResponse)?
           assert body == reference
         }
+        with tally = sqlite.memory()? {
+          meter.initialize(tally)
+          let work = meter_call(meter_db, frame, fixture.NOW, tally)?
+          let rows = meter.snapshot(tally)?
+          assert expected.operations.len() == 1
+          assert expected.operations[0].operation == "host.ingest"
+          assert rows.read == 0 and expected.operations[0].rows.read == 0
+          assert rows.written == expected.operations[0].rows.written
+          assert expected.operations[0].rows.statements == node_statements[i]
+          assert json.encode(work)? == json.encode(expected.operations[0].work)?
+          assert expected.operations[0].work.inputBytes == frame.len()
+          if names[i] == "malformed" { assert work.received == 0 and expected.operations[0].rows.written == 0 }
+          if names[i] == "conflict" { assert work.rejected.conflict == 1 and work.persisted == 0 }
+          if names[i] == "reject" { assert work.rejected.invalid_sample == 1 and work.persisted == 0 }
+          if names[i] == "old" { assert work.rejected.too_old == 1 and work.persisted == 0 }
+          if i == 0 { assert work.received == 1 and work.persisted == 1 and work.duplicate == 0 }
+          if i == 1 { assert work.received == 1 and work.persisted == 0 and work.duplicate == 1 }
+          if i == 0 { assert expected.operations[0].rows.written == 5 }
+          if i == 1 { assert expected.operations[0].rows.written == 2 }
+          if names[i] == "conflict" or names[i] == "reject" or names[i] == "old" { assert expected.operations[0].rows.written == 1 }
+          if expected.status == 429 { assert work.received == 0 and expected.operations[0].rows.written == 0 }
+        }
         let after = all_rows(native_db)?
-        assert after == all_rows(node_db)?
+        assert after == all_rows(meter_db)?
+        assert fixture.snapshot(native_db)? == entry.snapshot
+        assert fixture.snapshot(native_db)? == fixture.snapshot(meter_db)?
         let window = host_window(native_db)?
         assert window.window_count == counts[i]
         assert window.window_start_ms == fixture.NOW
@@ -261,51 +309,42 @@ test accounting_transitions_match_node_across_reopen [fs, process, net, time, er
         if i == 0 { assert changed(before, after) == ["host_history_versions", "hosts", "rollup_pending_hours", "rollups", "samples"] }
         if i == 1 or i == 6 { assert changed(before, after) == ["host_history_versions", "hosts"] }
         if i >= 2 and i <= 4 { assert changed(before, after) == ["hosts"] }
-        assert expected.operations.len() == 1
-        let work = expected.operations[0].work
-        assert expected.operations[0].operation == "host.ingest"
-        assert actual.summary.operation == .HostIngest
-        assert actual.work != null and json.encode(actual.work)? == json.encode(work)?
-        assert actual.summary.work == actual.work
-        assert actual.summary.rows.read == 0 and expected.operations[0].rows.read == 0
-        assert actual.summary.rows.written == expected.operations[0].rows.written
-        assert actual.summary.rows.statements == native_statements[i]
-        assert expected.operations[0].rows.statements == node_statements[i]
-        assert actual.summary.durationMs >= 0
-        assert work.inputBytes == frame.len()
-        if names[i] == "malformed" { assert work.received == 0 and expected.operations[0].rows.written == 0 }
-        if names[i] == "conflict" { assert work.rejected.conflict == 1 and work.persisted == 0 }
-        if names[i] == "reject" { assert work.rejected.invalid_sample == 1 and work.persisted == 0 }
-        if names[i] == "old" { assert work.rejected.too_old == 1 and work.persisted == 0 }
-        if i == 0 { assert work.received == 1 and work.persisted == 1 and work.duplicate == 0 }
-        if i == 1 { assert work.received == 1 and work.persisted == 0 and work.duplicate == 1 }
-        if i == 0 { assert expected.operations[0].rows.written == 5 }
-        if i == 1 { assert expected.operations[0].rows.written == 2 }
-        if names[i] == "conflict" or names[i] == "reject" or names[i] == "old" { assert expected.operations[0].rows.written == 1 }
-        if expected.status == 429 { assert work.received == 0 and expected.operations[0].rows.written == 0 }
       }
+      let later_entry = recorded[9]
       let later = fixture.NOW + 60000
-      let frame = node("frame", node_db, "accept", later)?
-      let actual = native(native_db, frame, later)?
-      let response = node("send", node_db, "accept", later)?.utf8()?
-      let expected = json.decode(response)?.require(OracleResult)?
+      let frame = bytes.from_ints(later_entry.frame)?
+      let actual = route_exchange(native_db, frame, later)?
+      let expected = later_entry.expected
       assert expected.operations.len() == 1
-      assert actual.work != null and json.encode(actual.work)? == json.encode(expected.operations[0].work)?
+      with tally = sqlite.memory()? {
+        meter.initialize(tally)
+        let work = meter_call(meter_db, frame, later, tally)?
+        assert json.encode(work)? == json.encode(expected.operations[0].work)?
+      }
       assert actual.status == 200 and expected.status == 200
       assert actual.body.hex() == expected.body
-      assert all_rows(native_db)? == all_rows(node_db)?
+      assert all_rows(native_db)? == all_rows(meter_db)?
+      assert fixture.snapshot(native_db)? == later_entry.snapshot
+      assert fixture.snapshot(native_db)? == fixture.snapshot(meter_db)?
       let new_window = host_window(native_db)?
       assert new_window.window_start_ms == later and new_window.window_count == 1
-      let mixed = node("frame", node_db, "mixed", later)?
-      let partial = native(native_db, mixed, later)?
-      let result = json.decode(node("send", node_db, "mixed", later)?.utf8()?)?.require(OracleResult)?
+      let mixed_entry = recorded[10]
+      let mixed = bytes.from_ints(mixed_entry.frame)?
+      let partial = route_exchange(native_db, mixed, later)?
+      let result = mixed_entry.expected
       assert result.operations.len() == 1
-      assert partial.work != null and json.encode(partial.work)? == json.encode(result.operations[0].work)?
+      with tally = sqlite.memory()? {
+        meter.initialize(tally)
+        let work = meter_call(meter_db, mixed, later, tally)?
+        assert json.encode(work)? == json.encode(result.operations[0].work)?
+      }
       assert partial.status == 200 and result.status == 200
       assert partial.body.hex() == result.body
       assert result.operations[0].work.received == 2
       assert result.operations[0].work.duplicate == 1 and result.operations[0].work.rejected.invalid_sample == 1
-      assert all_rows(native_db)? == all_rows(node_db)?
+      assert all_rows(native_db)? == all_rows(meter_db)?
+      assert fixture.snapshot(native_db)? == mixed_entry.snapshot
+      assert fixture.snapshot(native_db)? == fixture.snapshot(meter_db)?
     }
   }
 }

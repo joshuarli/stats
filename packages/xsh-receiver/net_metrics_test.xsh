@@ -3,17 +3,8 @@ use net_metrics
 type Case = {previous: Str, current: Str, expected: Str}
 type ValidationCase = {input: Str, expected: Bool}
 
-test validation_matches_node_frame [process, error] {
-  let source = r"""
-import {encodeFrame} from './cloudflare/src/ingest/encode.ts';
-import {decodeFrame} from './cloudflare/src/ingest/frame.ts';
-const net=id=>({id,rxBytes:'1',rxPackets:'2',rxDrops:'3',rxErrors:'4',txBytes:'5',txPackets:'6',txErrors:'7'});
-const cases=[[net('eth0')],[net('2')],[net('__proto__')],[net('bad/name')],[net('abcdefghijklmnop')],[net('eth0'),net('eth0')],[{...net('eth0'),rxBytes:'18446744073709551616'}],[{...net('eth0'),rxBytes:'01'}],[]];
-const results=cases.map(nets=>{try { const frame=encodeFrame({hostId:'h_0123456789abcdef0123456789abcdef',bootId:'3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f',samples:[{seq:'1',atMs:'2',monoMs:'3',nets}]}); return {input:JSON.stringify(nets),expected:decodeFrame(frame).ok}; } catch {return {input:JSON.stringify(nets),expected:false};}});
-process.stdout.write(JSON.stringify(results));
-"""
-  let output = run.text node --input-type=module -e $source
-  let cases = json.decode(output)?.require(List[ValidationCase])?
+test validation_matches_node_frame [fs, error] {
+  let cases = json.decode(p"packages/xsh-receiver/fixtures/node/net_metrics_test/validation.json".read_text()?)?.require(List[ValidationCase])?
   for item in cases {
     let raw = json.decode(item.input)?
     let values = raw.require_exact(List[net_metrics.Net])?
@@ -22,29 +13,8 @@ process.stdout.write(JSON.stringify(results));
   }
 }
 
-test node_deltas_match_for_fixtures_and_edge_cases [process, fs, error] {
-  let source = r"""
-import {computeDelta} from './cloudflare/src/delta.ts';
-import {readdirSync, readFileSync} from 'node:fs';
-const result=[];
-const add=(a,b)=>result.push({previous:JSON.stringify(a),current:JSON.stringify(b),expected:JSON.stringify(computeDelta({nets:a},{nets:b},1).nets)});
-const n=(id,x='1',extra={})=>({id,rxBytes:x,rxPackets:x,rxDrops:x,rxErrors:x,txBytes:x,txPackets:x,txErrors:x,...extra});
-add([n('eth0')],[n('eth0','2'),n('new')]);
-add([n('eth0')],[n('eth0','0')]);
-add([n('eth0','1',{txDrops:'2'})],[n('eth0','2')]);
-add([n('eth0')],[n('eth0','2',{txDrops:'2'})]);
-add([n('eth0','1',{txDrops:'4'})],[n('eth0','2',{txDrops:'3'})]);
-for (const key of ['rxBytes','rxPackets','rxDrops','rxErrors','txBytes','txPackets','txErrors']) add([n('eth0')],[{...n('eth0','2'),[key]:'0'}]);
-add([n('eth0','18446744073709551614')],[n('eth0','18446744073709551615')]);
-add([n('10'),n('2'),n('eth0'),n('__proto__')],[n('10','2'),n('2','2'),n('eth0','2'),n('__proto__','2')]);
-for (const name of readdirSync('fixtures/v2/sources').filter(x=>x.endsWith('.json'))) {
-  const rows=JSON.parse(readFileSync(`fixtures/v2/sources/${name}`)).samples ?? [];
-  for(let i=1;i<rows.length;i++) if(rows[i-1].nets && rows[i].nets) add(rows[i-1].nets,rows[i].nets);
-}
-process.stdout.write(JSON.stringify(result));
-"""
-  let output = run.text node --input-type=module -e $source
-  let cases = json.decode(output)?.require(List[Case])?
+test node_deltas_match_for_fixtures_and_edge_cases [fs, error] {
+  let cases = json.decode(p"packages/xsh-receiver/fixtures/node/net_metrics_test/deltas.json".read_text()?)?.require(List[Case])?
   assert cases.len() > 6
   for item in cases {
     let before = json.decode(item.previous)?.require_exact(List[net_metrics.Net])?

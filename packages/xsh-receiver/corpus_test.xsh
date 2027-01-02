@@ -4,29 +4,9 @@ use wire
 type ExpectedSample = {seq: Str, payload: Str?}
 type ExpectedFrame = {name: Str, decoded: Bool, code: Str, hostId: Str, bootId: Str, samples: List[ExpectedSample]}
 
-const NODE = r"""
-import { readdirSync, readFileSync } from 'node:fs';
-import { decodeFrame } from './cloudflare/src/ingest/frame.ts';
-import { validateSample } from './cloudflare/src/ingest/sample.ts';
-import { canonicalJson } from './cloudflare/src/protocol.ts';
-
-const names = readdirSync('fixtures/v2/frames').filter(name => name.endsWith('.stb2')).sort();
-const frames = names.map(name => {
-  const result = decodeFrame(readFileSync(`fixtures/v2/frames/${name}`));
-  if (!result.ok) return { name, decoded: false, code: result.code, hostId: '', bootId: '', samples: [] };
-  const samples = result.batch.samples.map(wire => {
-    const checked = validateSample(wire);
-    return { seq: wire.seq.toString(), payload: checked.ok ? canonicalJson(checked.sample) : null };
-  });
-  return { name, decoded: true, code: '', hostId: result.batch.hostId, bootId: result.batch.bootId, samples };
-});
-process.stdout.write(JSON.stringify(frames));
-"""
-
-test every_stb2_frame_matches_node_decode_and_sample_validation [process, fs, error] {
+test every_stb2_frame_matches_node_decode_and_sample_validation [fs, error] {
   let names = [entry.name for entry in fs.children(p"fixtures/v2/frames")? if entry.kind == "file" and entry.name.ends_with(".stb2")] |> sort()
-  let output = run.text node --input-type=module -e $NODE
-  let expected = json.decode(output)?.require(List[ExpectedFrame])?
+  let expected = json.decode(p"packages/xsh-receiver/fixtures/node/corpus_test/frames.json".read_text()?)?.require(List[ExpectedFrame])?
   assert !names.is_empty()
   assert names.len() == expected.len()
   let mismatches: List[Str] = collect {
