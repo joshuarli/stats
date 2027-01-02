@@ -1,0 +1,320 @@
+{
+  "responses": [
+    {
+      "status": 503,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "down",
+        "checks": {
+          "coordinator": {
+            "status": "degraded",
+            "detail": "missing or stale observation"
+          }
+        }
+      }
+    },
+    {
+      "status": 503,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "down",
+        "checks": {
+          "coordinator": {
+            "status": "degraded",
+            "detail": "missing or stale observation"
+          }
+        }
+      }
+    },
+    {
+      "status": 503,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "down",
+        "checks": {
+          "coordinator": {
+            "status": "degraded",
+            "detail": "missing or stale observation"
+          }
+        }
+      }
+    },
+    {
+      "status": 503,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "down",
+        "checks": {
+          "coordinator": {
+            "status": "degraded",
+            "detail": "missing or stale observation"
+          }
+        }
+      }
+    },
+    {
+      "status": 503,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "down",
+        "checks": {
+          "coordinator": {
+            "status": "degraded",
+            "detail": "missing or stale observation"
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "degraded",
+        "checks": {
+          "vm": {
+            "status": "degraded",
+            "detail": "unverified"
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "degraded",
+        "checks": {
+          "registrations": {
+            "status": "degraded",
+            "detail": "2 unconfirmed removals"
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "ok",
+        "checks": {}
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "ok",
+        "checks": {}
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "degraded",
+        "checks": {
+          "lanes": {
+            "status": "degraded",
+            "detail": "configuration mismatch"
+          },
+          "registrations": {
+            "status": "degraded",
+            "detail": "2 unconfirmed removals"
+          },
+          "vm": {
+            "status": "degraded",
+            "detail": "unverified"
+          },
+          "pilot": {
+            "status": "degraded",
+            "detail": "demand unseen"
+          },
+          "github": {
+            "status": "degraded",
+            "detail": "demand unknown for pilot"
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "degraded",
+        "checks": {
+          "scheduler": {
+            "status": "degraded",
+            "detail": "missing, invalid or stale snapshot"
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "degraded",
+        "checks": {
+          "coordinator": {
+            "status": "degraded",
+            "detail": "unavailable"
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "degraded",
+        "checks": {
+          "github": {
+            "status": "degraded",
+            "detail": "demand unknown for zulu, alpha"
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "service": "smolrunners-macos",
+        "status": "degraded",
+        "checks": {
+          "github": {
+            "status": "degraded",
+            "detail": "demand unknown for xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        }
+      }
+    }
+  ],
+  "scenarios": {
+    "Healthy": {
+      "check": {
+        "ok": true,
+        "verified": true,
+        "disconnected": [],
+        "pending": 0,
+        "active": 0,
+        "capacity": 1,
+        "queued": 0,
+        "stalled": [],
+        "warming": false
+      },
+      "health": {
+        "status": 200,
+        "body": {
+          "service": "smolrunners-macos",
+          "status": "ok",
+          "checks": {}
+        }
+      }
+    },
+    "Pending": {
+      "check": {
+        "ok": false,
+        "verified": true,
+        "disconnected": [],
+        "pending": 2,
+        "active": 0,
+        "capacity": 1,
+        "queued": 0,
+        "stalled": [],
+        "warming": false
+      },
+      "health": {
+        "status": 200,
+        "body": {
+          "service": "smolrunners-macos",
+          "status": "degraded",
+          "checks": {
+            "registrations": {
+              "status": "degraded",
+              "detail": "2 unconfirmed removals"
+            }
+          }
+        }
+      }
+    },
+    "Scheduler": {
+      "check": {
+        "ok": false,
+        "verified": true,
+        "disconnected": [],
+        "pending": null,
+        "active": null,
+        "capacity": null,
+        "reason": "scheduler",
+        "queued": 0,
+        "stalled": [],
+        "warming": false
+      },
+      "health": {
+        "status": 200,
+        "body": {
+          "service": "smolrunners-macos",
+          "status": "degraded",
+          "checks": {
+            "scheduler": {
+              "status": "degraded",
+              "detail": "missing, invalid or stale snapshot"
+            }
+          }
+        }
+      }
+    },
+    "Lanes": {
+      "check": {
+        "ok": false,
+        "verified": true,
+        "disconnected": [
+          "pilot"
+        ],
+        "pending": null,
+        "active": null,
+        "capacity": null,
+        "reason": "lanes",
+        "queued": 0,
+        "stalled": [],
+        "warming": false
+      },
+      "health": {
+        "status": 200,
+        "body": {
+          "service": "smolrunners-macos",
+          "status": "degraded",
+          "checks": {
+            "lanes": {
+              "status": "degraded",
+              "detail": "configuration mismatch"
+            },
+            "pilot": {
+              "status": "degraded",
+              "detail": "session stale"
+            }
+          }
+        }
+      }
+    },
+    "Controller": {
+      "check": {
+        "ok": false,
+        "reason": "controller"
+      },
+      "health": {
+        "status": 503,
+        "body": {
+          "service": "smolrunners-macos",
+          "status": "down",
+          "checks": {
+            "coordinator": {
+              "status": "degraded",
+              "detail": "missing or stale observation"
+            }
+          }
+        }
+      }
+    }
+  }
+}

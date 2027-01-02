@@ -1,4 +1,5 @@
 ##! Read service details, health history, deployment markers and probe transitions.
+use linux_rollup
 use maintenance
 use service_list
 use transport
@@ -46,7 +47,7 @@ proc detail(db: SqliteDb, row: Service) -> Result[Str, Error] {
 }
 
 proc deployments(db: SqliteDb, name: Str, now_ms: Int) -> Result[Str, Error] {
-  # Node uses Number arithmetic for the cutoff. Page on the complete ordering,
+  # The cutoff uses binary64 arithmetic. Page on the complete ordering,
   # not OFFSET, so each query stays bounded while retaining rowid tie order.
   let cutoff = (now_ms.float() - 2592000000.0).floor()?
   var last_time: Int? = null
@@ -173,11 +174,7 @@ pure numeric(value: Any) -> Result[Float, Error] {
 }
 
 pure number_json(value: Float) -> Result[Str, Error] {
-  let whole = value.floor()?
-  if whole.float() == value and whole >= -9007199254740991 and whole <= 9007199254740991 {
-    return Ok(f"{whole}")
-  }
-  Ok(f"{value}")
+  Ok(linux_rollup.number_json(value))
 }
 
 proc health_history(db: SqliteDb, name: Str, window: HealthWindow) -> Result[Str, Error] {
@@ -232,8 +229,8 @@ export pure matches(path: Str) -> Bool {
   rx"\A/api/v1/services/[A-Za-z0-9:_-]+(?:/(?:deployments|health/transitions|health))?\z".matches(path)
 }
 
-## Handle the matched full canonical GET target; the caller owns authentication and dispatch.
-export proc response(database: Path, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
+## Handle the matched service detail target using a caller-opened connection.
+export proc response_open(db: SqliteDb, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
   let path = target.split("?")[0]
   fail "unsupported service detail target" unless matches(path)
   let parts = path.split("/")
@@ -242,11 +239,16 @@ export proc response(database: Path, target: Str, now_ms: Int) -> Result[transpo
     if parts.len() == 6 { Health } else { Transitions }
   } else { fail "unsupported service detail target" }
   fail "clock outside safe integer range" when now_ms < -9007199254740991 or now_ms > 9007199254740991
+  db.begin()
+  defer { if db.in_transaction() { let _ = db.rollback() } }
+  maintenance.check(db, false)?
+  let result = inner(db, name, mode, target, now_ms)
+  if let Ok(value) = result { Ok(value) } else { Ok(reply(500, r"""{"error":{"code":"internal","message":"internal error"}}""")) }
+}
+
+## Handle the matched full canonical GET target; the caller owns authentication and dispatch.
+export proc response(database: Path, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
   with db = sqlite.open(database, mode: .ReadOnly)? {
-    db.begin()
-    defer { if db.in_transaction() { db.rollback() } }
-    maintenance.check(db, false)
-    let result = inner(db, name, mode, target, now_ms)
-    if let Ok(value) = result { value } else { reply(500, r"""{"error":{"code":"internal","message":"internal error"}}""") }
+    response_open(db, target, now_ms)?
   }?
 }

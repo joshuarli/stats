@@ -4,26 +4,8 @@ type Entry = {payload: Str, delta: Str, mono: Int}
 type Case = {rows: List[Entry], expected: Str}
 type Row = {payload: Str}
 
-test linux_rollups_match_production_node {
-  let source = r"""
-import fixture from './fixtures/v2/sources/linux-normal.json' with {type:'json'};
-import {computeDelta} from './cloudflare/src/delta.ts';
-import {rollupFromRaw} from './cloudflare/src/aggregate.ts';
-const a=structuredClone(fixture.samples[0]), b=structuredClone(fixture.samples[1]);
-const group=(v,full)=>({some10:v,some60:v,some300:v,total:'0',...(full?{full10:v,full60:v,full300:v,fullTotal:'0'}:{})});
-const hist=(count,max)=>({buckets:[count,...Array(15).fill('0')],count,totalUs:max,minUs:max,maxUs:max});
-const c={...structuredClone(a),seq:'3',monoMs:String(Number(b.monoMs)+1000),atMs:String(Number(b.atMs)+1000),psi:{io:group('0.01',false)},filesystems:[{id:'/new',type:'ext4',total:'18446744073709551615',available:'0'},...a.filesystems],block:hist('18446744073709551615','18446744073709551615')};
-const d={...structuredClone(c),seq:'4',monoMs:String(Number(c.monoMs)+1000),atMs:String(Number(c.atMs)+1000),psi:{cpu:group('0.02',true),io:group('0.02',true)},block:hist('18446744073709551615','18446744073709551615')};
-const many=Array.from({length:60},(_,i)=>({...structuredClone(c),seq:String(i+1),monoMs:String(Number(a.monoMs)+i*1000),atMs:String(Number(a.atMs)+i*1000),filesystems:[{id:'/"\\\né\u2028',type:'xfs',total:'18446744073709551615',available:'9007199254740993'}]}));
-const cases=[[a,b],[b,a],[{...a,psi:{io:group('0.01',false)},filesystems:[],block:hist('0','0')},c,d],[{...a,psi:undefined,filesystems:undefined,block:undefined},b], [c,d],many];
-process.stdout.write(JSON.stringify(cases.map(items=>{
- const samples=items.toSorted((x,y)=>Number(x.monoMs)-Number(y.monoMs));
- const rows=samples.map((sample,i)=>({sample,delta:computeDelta(samples[i-1],sample,i?Number(sample.monoMs)-Number(samples[i-1].monoMs):0)}));
- return {rows:rows.map(({sample,delta})=>({payload:JSON.stringify(sample),delta:JSON.stringify(delta),mono:Number(sample.monoMs)})),expected:JSON.stringify(rollupFromRaw(rows,1793510400000,60000,null))};
-})));
-"""
-  let output = run.text node --input-type=module -e $source
-  let cases = json.decode(output)?.require(List[Case])?
+test linux_rollups_match_production_node [fs, error] {
+  let cases = json.decode(p"packages/xsh-receiver/fixtures/node/linux_rollup_test/cases.json".read_text()?)?.require(List[Case])?
   for scenario in cases {
     with db = sqlite.memory()? {
       let _ = db.execute("CREATE TABLE hosts (host_id TEXT PRIMARY KEY, collection TEXT)")?

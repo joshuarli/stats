@@ -14,11 +14,10 @@ concurrency:
 
 defaults:
   run:
-    shell: bash -euo pipefail {0}
+    shell: sh -eu {0}
 
 env:
   TMPDIR: ${{ github.workspace }}/.work/tmp
-  PNPM_CONFIG_STORE_DIR: ${{ github.workspace }}/.work/tmp/pnpm-store
 
 jobs:
   test:
@@ -37,45 +36,10 @@ jobs:
           tools: jaq rg kache
           lock: .github/tools.lock.json
 
-      - name: Check out legacy baseline
-        uses: actions/checkout@v7.0.1
-        with:
-          ref: e58e9885c90082a006713b14a9d8fe348ecd2dbe
-          path: .work/wt/baseline
-          persist-credentials: false
+      - uses: ./.github/actions/setup-xsh
 
-      - name: Install legacy build tools
-        uses: pnpm/setup@v3.2.0
-        with:
-          version: 12.15.0
-          runtime: node@26.12.1
-          working-directory: .work/wt/baseline
-          dest: ${{ github.workspace }}/.work/tmp/legacy-pnpm
-          install: false
-
-      - name: Build legacy Workers
-        working-directory: .work/wt/baseline
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir cloudflare build
-          pnpm --dir cloudflare run build:observe
-
-      - uses: pnpm/setup@v3.2.0
-        with:
-          version: 12.21.0
-          runtime: node@26.13.1
-          install: false
-
-      - name: Install dependencies
-        run: |
-          mkdir -p .work/tmp
-          pnpm install --frozen-lockfile
-
-      - name: Install Playwright chromium
-        run: pnpm --filter @stats/telemetry exec playwright install --with-deps chromium
-
-      - name: Install the OpenOrange runtime
-        run: cd deploy/orange && pnpm install --frozen-lockfile
+      - name: Prepare scratch directory
+        run: mkdir -p .work/tmp
 
       - id: repomod-kache
         uses: laputa-systems/buildlib/kache-restore@v0.17.0
@@ -83,42 +47,9 @@ jobs:
           target: native
 
       - name: Tests
-        env:
-          BASELINE_WORKTREE: ${{ github.workspace }}/.work/wt/baseline
-        run: make test-ci
+        run: xsh tasks.xsh -- test
 
       - uses: laputa-systems/buildlib/kache-save@v0.17.0
         with:
           key: ${{ steps.repomod-kache.outputs.key }}
           cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
-
-  dashboard:
-    name: dashboard
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/setup@v3.2.0
-        with:
-          version: 12.21.0
-          runtime: node@26.13.1
-          install: false
-
-      - name: Install dependencies
-        run: |
-          mkdir -p .work/tmp
-          pnpm install --frozen-lockfile
-
-      - name: Install Playwright chromium
-        run: pnpm --filter @stats/telemetry exec playwright install --with-deps chromium
-
-      - name: Build dashboard
-        run: pnpm --filter @stats/telemetry build:all
-
-      - name: Dashboard tests
-        run: pnpm --filter @stats/telemetry test:ui --ignore-snapshots

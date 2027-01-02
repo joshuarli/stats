@@ -33,9 +33,11 @@ stays roughly 0.9 GiB on both sides. There is no image or bundle-size change.
 This is a configuration experiment, not percentile acceptance.
 
 [results.json](results.json) contains every read, server timings and process RSS.
-[trial.mjs](trial.mjs) is the executed container-side harness. It expects `/app`
-from the production image and a protected `/bench/corpus.json` with the recorded
-checksum. Preparation and fixture writes stay outside measured reads.
+[trial.mjs](https://github.com/joshuarli/stats/blob/c7a90118e800b49e734a2f8f01f8dd0faed04749/bench/results/2026-11-15-native-cache-retention/trial.mjs)
+was the executed container-side harness, removed with the tooling migration. It
+expected `/app` from the production image and a protected `/bench/corpus.json`
+with the recorded checksum. Preparation and fixture writes stayed outside
+measured reads.
 
 The [pinned optimization flags](https://github.com/rivet-dev/rivet/blob/v3.1.2-rc.1/engine/packages/sqlite-embedded/src/optimization_flags.rs)
 define this setting and its 300,000 ms maximum. Current upstream tuning docs

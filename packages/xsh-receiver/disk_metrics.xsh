@@ -33,7 +33,7 @@ pure list_valid(disks: List[Disk]) -> Bool {
   true
 }
 
-## Render validated disks in Node canonical JSON field order.
+## Render validated disks in canonical JSON field order.
 export pure canonical(values: List[Disk]) -> Result[Str, Error] {
   fail "invalid disks" unless list_valid(values)
   let disks: List[Str] = collect {
@@ -98,7 +98,7 @@ pure disk_delta(before: Disk, after: Disk) -> Result[Str?, Error] {
   f"""{{"id":{id},"name":{name},"reads":"{reads}","readSectors":"{read_sectors}","writes":"{writes}","writeSectors":"{write_sectors}"{optional}}}"""
 }
 
-## Compute Node-compatible disk deltas from validated samples in current order.
+## Compute disk deltas from validated samples in current order.
 export pure delta(before: List[Disk]?, after: List[Disk]?) -> Result[Str, Error] {
   if before != null { fail "invalid previous disks" unless list_valid(before) }
   if after != null { fail "invalid current disks" unless list_valid(after) }

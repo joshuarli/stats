@@ -1,0 +1,1492 @@
+{
+  "collector_runs": [],
+  "host_history_versions": [
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "version": 1
+    },
+    {
+      "host_id": "h_11111111111111111111111111111111",
+      "version": 1
+    },
+    {
+      "host_id": "h_22222222222222222222222222222222",
+      "version": 0
+    }
+  ],
+  "host_system": [],
+  "hosts": [
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "name": "alpha",
+      "token_hash": "a66266e2fe222e83f99d674dd20ce4e2a33863c7a355a4248cc03f418c37cd59",
+      "created_at_ms": 1793496060000,
+      "revoked_at_ms": null,
+      "last_received_at_ms": 1793510460000,
+      "window_start_ms": 1793510460000,
+      "window_count": 1,
+      "collection": "{\"profile\":\"persistent\",\"sampleIntervalMs\":15000,\"uploadIntervalMs\":30000,\"requestTimeoutMs\":10000,\"maxQueueSamples\":16,\"families\":[\"cpu\",\"load\",\"mem\",\"uptime\",\"disks\",\"nets\",\"psi\",\"filesystems\",\"block\",\"gpu\",\"power\",\"services\"]}",
+      "last_rejected_at_ms": null,
+      "retired_at_ms": null,
+      "retired_reason": null,
+      "guest_of": null
+    },
+    {
+      "host_id": "h_11111111111111111111111111111111",
+      "name": "beta",
+      "token_hash": "bd93f737b0921cf50ef89c81364f51d16d9f79c7b2797b0bd989323022c000a5",
+      "created_at_ms": 1793499660000,
+      "revoked_at_ms": 1793510460000,
+      "last_received_at_ms": null,
+      "window_start_ms": 0,
+      "window_count": 0,
+      "collection": "{\"profile\":\"economical\",\"sampleIntervalMs\":60000,\"uploadIntervalMs\":300000,\"requestTimeoutMs\":10000,\"maxQueueSamples\":120,\"families\":[\"cpu\",\"load\",\"mem\",\"uptime\",\"disks\",\"nets\",\"psi\",\"filesystems\",\"block\",\"gpu\",\"power\",\"services\"]}",
+      "last_rejected_at_ms": null,
+      "retired_at_ms": 1793510460000,
+      "retired_reason": "destroyed",
+      "guest_of": "h_0123456789abcdef0123456789abcdef"
+    },
+    {
+      "host_id": "h_22222222222222222222222222222222",
+      "name": "gamma",
+      "token_hash": "a669a8e7e7d7416bd8ff0db6beee6103b46090700bc8bcd25caffce41c4dfea2",
+      "created_at_ms": 1793503260000,
+      "revoked_at_ms": null,
+      "last_received_at_ms": null,
+      "window_start_ms": 0,
+      "window_count": 0,
+      "collection": null,
+      "last_rejected_at_ms": null,
+      "retired_at_ms": null,
+      "retired_reason": null,
+      "guest_of": null
+    }
+  ],
+  "project_hours": [],
+  "project_samples": [
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793496000000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793496300000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793496600000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793496900000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793497200000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793497500000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793497800000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793498100000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793498400000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793498700000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793499000000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793499300000,
+      "value": 100
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793500500000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793500800000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793501100000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793501400000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793501700000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793502000000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793502300000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793502600000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793502900000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793503200000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793503500000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793503800000,
+      "value": 200
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793508600000,
+      "value": 25
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793508900000,
+      "value": 25
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793509200000,
+      "value": 25
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793509500000,
+      "value": 25
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793509800000,
+      "value": 25
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793510100000,
+      "value": 25
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.ms",
+      "bucket_ms": 1793510400000,
+      "value": 25
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793496000000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793496300000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793496600000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793496900000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793497200000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793497500000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793497800000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793498100000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793498400000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793498700000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793499000000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793499300000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793500500000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793500800000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793501100000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793501400000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793501700000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793502000000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793502300000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793502600000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793502900000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793503200000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793503500000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793503800000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793508600000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793508900000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793509200000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793509500000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793509800000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793510100000,
+      "value": 1
+    },
+    {
+      "project": "service:web",
+      "metric": "probe.health.up",
+      "bucket_ms": 1793510400000,
+      "value": 1
+    }
+  ],
+  "rollup_pending_hours": [],
+  "rollups": [
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496000000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496000000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496100000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496060000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496060000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496160000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496120000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496120000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496220000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496180000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496180000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496280000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496240000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496240000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496340000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496300000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496300000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496400000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496360000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496360000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496460000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496420000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496420000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496520000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496480000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496480000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496580000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496540000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496540000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496640000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496600000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496600000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496700000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496660000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496660000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496760000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496720000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496720000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496820000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496780000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496780000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496880000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496840000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496840000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793496940000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496900000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496900000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497000000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793496960000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793496960000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497060000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497020000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497020000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497120000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497080000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497080000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497180000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497140000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497140000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497240000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497200000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497200000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497300000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497260000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497260000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497360000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497320000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497320000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497420000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497380000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497380000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497480000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497440000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497440000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497540000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497500000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497500000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497600000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497560000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497560000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497660000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497620000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497620000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497720000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497680000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497680000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497780000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497740000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497740000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497840000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497800000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497800000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497900000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497860000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497860000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793497960000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497920000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497920000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498020000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793497980000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793497980000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498080000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498040000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498040000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498140000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498100000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498100000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498200000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498160000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498160000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498260000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498220000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498220000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498320000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498280000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498280000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498380000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498340000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498340000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498440000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498400000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498400000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498500000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498460000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498460000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498560000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498520000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498520000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498620000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498580000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498580000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498680000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498640000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498640000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498740000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498700000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498700000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498800000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498760000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498760000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498860000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498820000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498820000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498920000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498880000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498880000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793498980000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793498940000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793498940000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499040000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793499000000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793499000000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499100000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793499060000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793499060000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499160000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793499120000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793499120000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499220000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793499180000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793499180000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499280000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793499240000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793499240000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499340000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793499300000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793499300000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499400000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793499360000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793499360000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499460000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793499420000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793499420000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499520000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793499480000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793499480000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499580000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793499540000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793499540000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"200\",\"system\":\"0\",\"idle\":\"800\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":600,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793499640000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":10,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"30000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"2000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":100000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793500500000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793500500000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793500600000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793500560000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793500560000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793500660000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793500620000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793500620000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793500720000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793500680000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793500680000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793500780000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793500740000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793500740000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793500840000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793500800000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793500800000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793500900000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793500860000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793500860000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793500960000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793500920000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793500920000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501020000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793500980000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793500980000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501080000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501040000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501040000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501140000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501100000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501100000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501200000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501160000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501160000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501260000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501220000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501220000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501320000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501280000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501280000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501380000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501340000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501340000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501440000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501400000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501400000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501500000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501460000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501460000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501560000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501520000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501520000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501620000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501580000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501580000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501680000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501640000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501640000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501740000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501700000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501700000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501800000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501760000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501760000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501860000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501820000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501820000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501920000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501880000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501880000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793501980000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793501940000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793501940000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502040000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502000000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502000000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502100000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502060000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502060000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502160000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502120000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502120000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502220000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502180000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502180000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502280000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502240000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502240000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502340000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502300000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502300000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502400000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502360000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502360000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502460000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502420000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502420000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502520000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502480000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502480000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502580000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502540000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502540000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502640000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502600000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502600000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502700000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502660000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502660000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502760000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502720000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502720000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502820000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502780000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502780000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502880000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502840000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502840000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793502940000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502900000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502900000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503000000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793502960000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793502960000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503060000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503020000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503020000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503120000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503080000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503080000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503180000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503140000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503140000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503240000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503200000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503200000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503300000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503260000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503260000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503360000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503320000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503320000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503420000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503380000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503380000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503480000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503440000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503440000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503540000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503500000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503500000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503600000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503560000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503560000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503660000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503620000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503620000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503720000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503680000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503680000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503780000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503740000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503740000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503840000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503800000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503800000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503900000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503860000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503860000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793503960000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503920000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503920000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793504020000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793503980000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793503980000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793504080000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793504040000,
+      "coverage_ms": 60000,
+      "partial": 0,
+      "payload": "{\"v\":1,\"bucketMs\":1793504040000,\"samples\":1,\"coverageMs\":60000,\"partial\":false,\"cpu\":{\"user\":\"500\",\"system\":\"0\",\"idle\":\"500\",\"total\":\"1000\"},\"gauges\":{\"mem.total\":{\"sum\":1000,\"count\":1},\"mem.available\":{\"sum\":400,\"count\":1},\"cpuCount\":{\"sum\":4,\"count\":1},\"uptimeMs\":{\"sum\":1793504140000,\"count\":1}},\"psi\":{\"cpu\":{\"some60\":{\"sum\":50,\"count\":1}},\"memory\":{\"some60\":{\"sum\":5,\"count\":1}},\"io\":{\"some60\":{\"sum\":5,\"count\":1}}},\"disks\":{\"sda\":{\"readSectors\":\"100\",\"writeSectors\":\"50\",\"coveredMs\":\"60000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"1000\",\"txBytes\":\"500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"},\"lo\":{\"rxBytes\":\"100\",\"txBytes\":\"100\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"60000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":1000,\"count\":1},\"available\":{\"sum\":500,\"count\":1}}},\"services\":{\"web\":{\"cpu\":{\"usec\":\"15000000\",\"coveredMs\":60000},\"io\":{\"readBytes\":\"4000000\",\"writeBytes\":\"0\",\"coveredMs\":60000},\"memoryCurrent\":{\"sum\":200000000,\"count\":1}}}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1m",
+      "bucket_ms": 1793510400000,
+      "coverage_ms": 15000,
+      "partial": 1,
+      "payload": "{\"v\":1,\"bucketMs\":1793510400000,\"samples\":2,\"coverageMs\":15000,\"partial\":true,\"cpu\":{\"user\":\"1500\",\"system\":\"500\",\"idle\":\"13500\",\"total\":\"15610\",\"iowait\":\"100\",\"steal\":\"10\"},\"swap\":{\"swapIn\":\"8192\",\"swapOut\":\"4096\",\"coveredMs\":15000},\"gauges\":{\"load.one\":{\"sum\":0.24,\"count\":2},\"load.five\":{\"sum\":0.4,\"count\":2},\"load.fifteen\":{\"sum\":0.62,\"count\":2},\"mem.total\":{\"sum\":17179869184,\"count\":2},\"mem.available\":{\"sum\":8588886016,\"count\":2},\"mem.swapUsed\":{\"sum\":524288,\"count\":2},\"uptimeMs\":{\"sum\":1800015000,\"count\":2},\"cpuCount\":{\"sum\":16,\"count\":2}},\"psi\":{\"cpu\":{\"some10\":{\"sum\":2.5,\"count\":2},\"some60\":{\"sum\":1.6,\"count\":2},\"some300\":{\"sum\":0.8,\"count\":2}},\"memory\":{\"some10\":{\"sum\":0.2,\"count\":2},\"some60\":{\"sum\":0.1,\"count\":2},\"some300\":{\"sum\":0.04,\"count\":2},\"full10\":{\"sum\":0,\"count\":2},\"full60\":{\"sum\":0,\"count\":2},\"full300\":{\"sum\":0,\"count\":2}},\"io\":{\"some10\":{\"sum\":5,\"count\":2},\"some60\":{\"sum\":2.4,\"count\":2},\"some300\":{\"sum\":1.2,\"count\":2},\"full10\":{\"sum\":2,\"count\":2},\"full60\":{\"sum\":1,\"count\":2},\"full300\":{\"sum\":0.4,\"count\":2}}},\"disks\":{\"8:0\":{\"reads\":\"100\",\"readSectors\":\"800\",\"writes\":\"50\",\"writeSectors\":\"400\",\"ioMs\":\"10\",\"coveredMs\":\"15000\"},\"259:0\":{\"reads\":\"50\",\"readSectors\":\"400\",\"writes\":\"25\",\"writeSectors\":\"200\",\"ioMs\":\"5\",\"coveredMs\":\"15000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"50000\",\"rxPackets\":\"50\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txBytes\":\"40000\",\"txPackets\":\"25\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"15000\"},\"tailscale0\":{\"rxBytes\":\"12500\",\"rxPackets\":\"12\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txBytes\":\"10000\",\"txPackets\":\"6\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"15000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":214748364800,\"count\":2},\"available\":{\"sum\":107373133824,\"count\":2}},\"/var\":{\"total\":{\"sum\":107374182400,\"count\":2},\"available\":{\"sum\":53687091200,\"count\":2}}},\"block\":{\"buckets\":[\"0\",\"0\",\"0\",\"5\",\"20\",\"40\",\"30\",\"10\",\"5\",\"0\",\"0\",\"0\",\"0\",\"0\",\"0\",\"0\"],\"count\":\"110\",\"totalUs\":\"600000\",\"minUs\":\"1500\",\"maxUs\":\"45000\"}}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "resolution": "1h",
+      "bucket_ms": 1793509200000,
+      "coverage_ms": 15000,
+      "partial": 1,
+      "payload": "{\"v\":1,\"bucketMs\":1793509200000,\"samples\":2,\"coverageMs\":15000,\"partial\":true,\"cpu\":{\"user\":\"1500\",\"system\":\"500\",\"idle\":\"13500\",\"total\":\"15610\",\"iowait\":\"100\",\"steal\":\"10\"},\"swap\":{\"swapIn\":\"8192\",\"swapOut\":\"4096\",\"coveredMs\":15000},\"gauges\":{\"load.one\":{\"sum\":0.24,\"count\":2},\"load.five\":{\"sum\":0.4,\"count\":2},\"load.fifteen\":{\"sum\":0.62,\"count\":2},\"mem.total\":{\"sum\":17179869184,\"count\":2},\"mem.available\":{\"sum\":8588886016,\"count\":2},\"mem.swapUsed\":{\"sum\":524288,\"count\":2},\"uptimeMs\":{\"sum\":1800015000,\"count\":2},\"cpuCount\":{\"sum\":16,\"count\":2}},\"psi\":{\"cpu\":{\"some10\":{\"sum\":2.5,\"count\":2},\"some60\":{\"sum\":1.6,\"count\":2},\"some300\":{\"sum\":0.8,\"count\":2}},\"memory\":{\"some10\":{\"sum\":0.2,\"count\":2},\"some60\":{\"sum\":0.1,\"count\":2},\"some300\":{\"sum\":0.04,\"count\":2},\"full10\":{\"sum\":0,\"count\":2},\"full60\":{\"sum\":0,\"count\":2},\"full300\":{\"sum\":0,\"count\":2}},\"io\":{\"some10\":{\"sum\":5,\"count\":2},\"some60\":{\"sum\":2.4,\"count\":2},\"some300\":{\"sum\":1.2,\"count\":2},\"full10\":{\"sum\":2,\"count\":2},\"full60\":{\"sum\":1,\"count\":2},\"full300\":{\"sum\":0.4,\"count\":2}}},\"disks\":{\"8:0\":{\"reads\":\"100\",\"readSectors\":\"800\",\"writes\":\"50\",\"writeSectors\":\"400\",\"ioMs\":\"10\",\"coveredMs\":\"15000\"},\"259:0\":{\"reads\":\"50\",\"readSectors\":\"400\",\"writes\":\"25\",\"writeSectors\":\"200\",\"ioMs\":\"5\",\"coveredMs\":\"15000\"}},\"nets\":{\"eth0\":{\"rxBytes\":\"50000\",\"rxPackets\":\"50\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txBytes\":\"40000\",\"txPackets\":\"25\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"15000\"},\"tailscale0\":{\"rxBytes\":\"12500\",\"rxPackets\":\"12\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txBytes\":\"10000\",\"txPackets\":\"6\",\"txDrops\":\"0\",\"txErrors\":\"0\",\"coveredMs\":\"15000\"}},\"filesystems\":{\"/\":{\"total\":{\"sum\":214748364800,\"count\":2},\"available\":{\"sum\":107373133824,\"count\":2}},\"/var\":{\"total\":{\"sum\":107374182400,\"count\":2},\"available\":{\"sum\":53687091200,\"count\":2}}},\"block\":{\"buckets\":[\"0\",\"0\",\"0\",\"5\",\"20\",\"40\",\"30\",\"10\",\"5\",\"0\",\"0\",\"0\",\"0\",\"0\",\"0\",\"0\"],\"count\":\"110\",\"totalUs\":\"600000\",\"minUs\":\"1500\",\"maxUs\":\"45000\"}}"
+    }
+  ],
+  "samples": [
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "boot_id": "3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f",
+      "seq": "900000",
+      "at_ms": 1793510400000,
+      "received_at_ms": 1793510460000,
+      "mono_ms": 900000000,
+      "elapsed_ms": 0,
+      "delta": "{\"intervalMs\":0,\"disks\":{},\"nets\":{}}",
+      "payload": "{\"atMs\":\"1793510400000\",\"block\":{\"buckets\":[\"0\",\"0\",\"0\",\"5\",\"20\",\"40\",\"30\",\"10\",\"5\",\"0\",\"0\",\"0\",\"0\",\"0\",\"0\",\"0\"],\"count\":\"110\",\"maxUs\":\"45000\",\"minUs\":\"1500\",\"totalUs\":\"600000\"},\"cpu\":{\"idle\":\"90000000\",\"iowait\":\"100000\",\"steal\":\"0\",\"system\":\"2000000\",\"total\":\"93100000\",\"user\":\"1000000\"},\"cpuCount\":8,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"100000\",\"name\":\"sda\",\"reads\":\"1000000\",\"readSectors\":\"8000000\",\"writes\":\"500000\",\"writeSectors\":\"4000000\"},{\"id\":\"259:0\",\"ioMs\":\"50000\",\"name\":\"nvme0n1\",\"reads\":\"500000\",\"readSectors\":\"4000000\",\"writes\":\"250000\",\"writeSectors\":\"2000000\"}],\"filesystems\":[{\"available\":\"53687091200\",\"id\":\"/\",\"total\":\"107374182400\",\"type\":\"ext4\"},{\"available\":\"26843545600\",\"id\":\"/var\",\"total\":\"53687091200\",\"type\":\"xfs\"}],\"load\":{\"fifteen\":\"0.310\",\"five\":\"0.200\",\"one\":\"0.120\"},\"mem\":{\"available\":\"4294967296\",\"swapFree\":\"2147483648\",\"swapIn\":\"4096000\",\"swapOut\":\"8192000\",\"swapTotal\":\"2147483648\",\"total\":\"8589934592\"},\"monoMs\":\"900000000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"900000000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"900000\",\"txBytes\":\"720000000\",\"txDrops\":\"1\",\"txErrors\":\"0\",\"txPackets\":\"450000\"},{\"id\":\"tailscale0\",\"rxBytes\":\"225000000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"225000\",\"txBytes\":\"180000000\",\"txDrops\":\"1\",\"txErrors\":\"0\",\"txPackets\":\"112500\"}],\"psi\":{\"cpu\":{\"some10\":\"1.25\",\"some300\":\"0.40\",\"some60\":\"0.80\",\"total\":\"123456\"},\"io\":{\"full10\":\"1.00\",\"full300\":\"0.20\",\"full60\":\"0.50\",\"fullTotal\":\"1234\",\"some10\":\"2.50\",\"some300\":\"0.60\",\"some60\":\"1.20\",\"total\":\"34567\"},\"memory\":{\"full10\":\"0.00\",\"full300\":\"0.00\",\"full60\":\"0.00\",\"fullTotal\":\"0\",\"some10\":\"0.10\",\"some300\":\"0.02\",\"some60\":\"0.05\",\"total\":\"2345\"}},\"seq\":\"900000\",\"uptimeMs\":\"900000000\"}"
+    },
+    {
+      "host_id": "h_0123456789abcdef0123456789abcdef",
+      "boot_id": "3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f",
+      "seq": "900015",
+      "at_ms": 1793510415000,
+      "received_at_ms": 1793510460000,
+      "mono_ms": 900015000,
+      "elapsed_ms": 15000,
+      "delta": "{\"intervalMs\":15000,\"cpu\":{\"user\":\"1500\",\"system\":\"500\",\"idle\":\"13500\",\"total\":\"15610\",\"iowait\":\"100\",\"steal\":\"10\"},\"swap\":{\"swapIn\":\"8192\",\"swapOut\":\"4096\"},\"disks\":{\"8:0\":{\"id\":\"8:0\",\"name\":\"sda\",\"reads\":\"100\",\"readSectors\":\"800\",\"writes\":\"50\",\"writeSectors\":\"400\",\"ioMs\":\"10\"},\"259:0\":{\"id\":\"259:0\",\"name\":\"nvme0n1\",\"reads\":\"50\",\"readSectors\":\"400\",\"writes\":\"25\",\"writeSectors\":\"200\",\"ioMs\":\"5\"}},\"nets\":{\"eth0\":{\"id\":\"eth0\",\"rxBytes\":\"50000\",\"rxPackets\":\"50\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txBytes\":\"40000\",\"txPackets\":\"25\",\"txDrops\":\"0\",\"txErrors\":\"0\"},\"tailscale0\":{\"id\":\"tailscale0\",\"rxBytes\":\"12500\",\"rxPackets\":\"12\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"txBytes\":\"10000\",\"txPackets\":\"6\",\"txDrops\":\"0\",\"txErrors\":\"0\"}}}",
+      "payload": "{\"atMs\":\"1793510415000\",\"cpu\":{\"idle\":\"90013500\",\"iowait\":\"100100\",\"steal\":\"10\",\"system\":\"2000500\",\"total\":\"93115610\",\"user\":\"1001500\"},\"cpuCount\":8,\"disks\":[{\"id\":\"8:0\",\"ioMs\":\"100010\",\"name\":\"sda\",\"reads\":\"1000100\",\"readSectors\":\"8000800\",\"writes\":\"500050\",\"writeSectors\":\"4000400\"},{\"id\":\"259:0\",\"ioMs\":\"50005\",\"name\":\"nvme0n1\",\"reads\":\"500050\",\"readSectors\":\"4000400\",\"writes\":\"250025\",\"writeSectors\":\"2000200\"}],\"filesystems\":[{\"available\":\"53686042624\",\"id\":\"/\",\"total\":\"107374182400\",\"type\":\"ext4\"},{\"available\":\"26843545600\",\"id\":\"/var\",\"total\":\"53687091200\",\"type\":\"xfs\"}],\"load\":{\"fifteen\":\"0.310\",\"five\":\"0.200\",\"one\":\"0.120\"},\"mem\":{\"available\":\"4293918720\",\"swapFree\":\"2146959360\",\"swapIn\":\"4104192\",\"swapOut\":\"8196096\",\"swapTotal\":\"2147483648\",\"total\":\"8589934592\"},\"monoMs\":\"900015000\",\"nets\":[{\"id\":\"eth0\",\"rxBytes\":\"900050000\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"900050\",\"txBytes\":\"720040000\",\"txDrops\":\"1\",\"txErrors\":\"0\",\"txPackets\":\"450025\"},{\"id\":\"tailscale0\",\"rxBytes\":\"225012500\",\"rxDrops\":\"0\",\"rxErrors\":\"0\",\"rxPackets\":\"225012\",\"txBytes\":\"180010000\",\"txDrops\":\"1\",\"txErrors\":\"0\",\"txPackets\":\"112506\"}],\"psi\":{\"cpu\":{\"some10\":\"1.25\",\"some300\":\"0.40\",\"some60\":\"0.80\",\"total\":\"138456\"},\"io\":{\"full10\":\"1.00\",\"full300\":\"0.20\",\"full60\":\"0.50\",\"fullTotal\":\"1734\",\"some10\":\"2.50\",\"some300\":\"0.60\",\"some60\":\"1.20\",\"total\":\"54567\"},\"memory\":{\"full10\":\"0.00\",\"full300\":\"0.00\",\"full60\":\"0.00\",\"fullTotal\":\"0\",\"some10\":\"0.10\",\"some300\":\"0.02\",\"some60\":\"0.05\",\"total\":\"3345\"}},\"seq\":\"900015\",\"uptimeMs\":\"900015000\"}"
+    }
+  ],
+  "schema_version": [
+    {
+      "version": 16
+    }
+  ],
+  "service_deployments": [
+    {
+      "service": "web",
+      "marker_id": "m0",
+      "id": "78c08161-9628-8dc2-9ef4-e6e6529bb7f5",
+      "at_ms": 1793510460000,
+      "host_ids": "[\"h_0123456789abcdef0123456789abcdef\"]",
+      "payload": "{\"id\":\"78c08161-9628-8dc2-9ef4-e6e6529bb7f5\",\"atMs\":1793488860000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"v0.9.0\",\"percentage\":100}],\"deferred\":false}"
+    },
+    {
+      "service": "web",
+      "marker_id": "m1",
+      "id": "c55722a9-47e7-872e-955c-f57d36e61129",
+      "at_ms": 1793510460000,
+      "host_ids": "[\"h_0123456789abcdef0123456789abcdef\"]",
+      "payload": "{\"id\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"atMs\":1793499660000,\"source\":\"marker\",\"message\":\"ship it\",\"versions\":[{\"id\":\"v1.0.0\",\"percentage\":100}],\"deferred\":false}"
+    },
+    {
+      "service": "web",
+      "marker_id": "m2",
+      "id": "a0ef2fac-9790-8e34-820d-b38b86ab1a49",
+      "at_ms": 1793510460000,
+      "host_ids": "[\"h_0123456789abcdef0123456789abcdef\"]",
+      "payload": "{\"id\":\"a0ef2fac-9790-8e34-820d-b38b86ab1a49\",\"atMs\":1793503260000,\"source\":\"marker\",\"message\":\"second\",\"versions\":[{\"id\":\"v1.1.0\",\"percentage\":100}],\"deferred\":false}"
+    }
+  ],
+  "service_probe_results": [],
+  "service_probe_round": [],
+  "service_probe_transitions": [],
+  "services": [
+    {
+      "name": "web",
+      "token_hash": "bd052257c191e9dbbf68c3e139959c08cf00e6170aedf32ad856530bde9a4286",
+      "host_ids": "[\"h_0123456789abcdef0123456789abcdef\"]",
+      "health_url": "https://web.example/health",
+      "unit": "web2.service",
+      "created_at_ms": 1793506860000,
+      "ingest_token_hash": "91155bb5ff04fc43baa4a0074afa150543c897f9e45a6a065b2fbf95439ba63e",
+      "expected_producers": 3,
+      "lifecycle": "continuous"
+    }
+  ],
+  "stats_import": [],
+  "stats_maintenance": []
+}

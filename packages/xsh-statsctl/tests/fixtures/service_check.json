@@ -1,0 +1,870 @@
+{
+  "cases": [
+    {
+      "id": "failures_base_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "{}",
+      "changes": "{}",
+      "statuses": [
+        {
+          "path": "/api/v1/services/worker",
+          "status": 200
+        }
+      ],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 5,
+      "stdout": "service check worker\nhealth url: http://example.invalid\nprobe: unavailable (unprobed)\nincident: the origin could not provide it; incidents were not checked\nprobe history: the origin could not provide it\nlatest marker: none recorded\nunit: none\nhosts: none\n",
+      "stderr": ""
+    },
+    {
+      "id": "failures_config_401_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "null",
+      "statuses": [
+        {
+          "path": "/api/v1/services/worker",
+          "status": 401
+        }
+      ],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 3,
+      "stdout": "",
+      "stderr": "statsctl: /api/v1/services/worker answered 401\n"
+    },
+    {
+      "id": "failures_config_404_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "null",
+      "statuses": [
+        {
+          "path": "/api/v1/services/worker",
+          "status": 404
+        }
+      ],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 4,
+      "stdout": "",
+      "stderr": "statsctl: /api/v1/services/worker answered 404\n"
+    },
+    {
+      "id": "failures_config_304_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "null",
+      "statuses": [
+        {
+          "path": "/api/v1/services/worker",
+          "status": 304
+        }
+      ],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 3,
+      "stdout": "",
+      "stderr": "statsctl: /api/v1/services/worker answered 304, a redirect that is not followed; the session is not signed in to ORIGIN\n"
+    },
+    {
+      "id": "failures_name_other_text",
+      "machine": false,
+      "config": "{\"name\":\"other\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "null",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 4,
+      "stdout": "",
+      "stderr": "statsctl: /api/v1/services/worker described service other\n"
+    },
+    {
+      "id": "failures_history_empty_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{}",
+      "incident": "null",
+      "changes": "null",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 4,
+      "stdout": "",
+      "stderr": "statsctl: /api/v1/services/worker/deployments did not match the telemetry contract: service history mismatch\n"
+    },
+    {
+      "id": "pending_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 5,
+      "stdout": "service check worker\nhealth url: http://example.invalid\nprobe: unavailable (unprobed)\nincident: the origin could not provide it; incidents were not checked\nprobe history: no state recorded yet\nlatest marker: none recorded\nunit: none\nhosts: none\n",
+      "stderr": ""
+    },
+    {
+      "id": "down_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 7,
+      "stdout": "service check worker\nhealth url: none\nprobe: down (missing)\nincident: the origin could not provide it; incidents were not checked\nprobe history: no state recorded yet\nlatest marker: none recorded\nunit: none\nhosts: none\n",
+      "stderr": ""
+    },
+    {
+      "id": "finite_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1,\"lifecycle\":\"finite\",\"health\":{\"status\":\"unprobed\"}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "service check worker\ncompleteness: this service is finite: Stats sees only what was sent, so it cannot say whether every run finished; judge completeness from the run's own receipts\nhealth url: none\nprobe: unavailable (a finite service without a health URL is not probed)\nincident: the origin could not provide it; incidents were not checked\nprobe history: no state recorded yet\nlatest marker: none recorded\nunit: none\nhosts: none\n",
+      "stderr": ""
+    },
+    {
+      "id": "ok_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"ok\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "service check worker\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: ok (test)\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: v1 (m-v1) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-000000000001\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "tied_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-00000000000A\",\"atMs\":1000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"upper\",\"percentage\":100}],\"deferred\":false},{\"id\":\"00000000-0000-4000-8000-00000000000a\",\"atMs\":1000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"lower\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-00000000000A\",\"markerId\":\"upper\",\"hostIds\":[]},{\"deploymentId\":\"00000000-0000-4000-8000-00000000000a\",\"markerId\":\"lower\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"ok\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "service check worker\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: ok (test)\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: lower (lower) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-00000000000a\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "incident_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"incident\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 7,
+      "stdout": "service check worker\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: incident (test)\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: v1 (m-v1) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-000000000001\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "silent_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"silent\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 5,
+      "stdout": "service check worker\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: silent (test)\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: v1 (m-v1) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-000000000001\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "unknown_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"unknown\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "service check worker\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: unknown (test)\nincidents were not checked: test\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: v1 (m-v1) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-000000000001\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "finite_silent_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"lifecycle\":\"finite\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"silent\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "service check worker\ncompleteness: this service is finite: Stats sees only what was sent, so it cannot say whether every run finished; judge completeness from the run's own receipts\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: silent (test)\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: v1 (m-v1) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-000000000001\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "insufficient_coverage_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"insufficient-coverage\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 5,
+      "stdout": "service check worker\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: insufficient-coverage (test)\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: v1 (m-v1) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-000000000001\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "unknown_operation_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"unknown\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[{\"operation\":\"write\",\"state\":\"unproven\",\"reason\":\"no baseline\",\"source\":\"frames\",\"current\":{\"fromMs\":0,\"toMs\":300000,\"events\":10,\"failed\":6,\"cancelled\":1,\"share\":0.666,\"cancelledShare\":0.1},\"baseline\":null,\"threshold\":null,\"sinceOnset\":null,\"cancellationRise\":false,\"cancellationBaseline\":null,\"cancellationThreshold\":null}],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 5,
+      "stdout": "service check worker\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: unknown (test)\n  write: unproven (no baseline)\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: v1 (m-v1) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-000000000001\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "active_operation_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"incident\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[{\"operation\":\"write\",\"state\":\"failing\",\"reason\":\"no baseline\",\"source\":\"frames\",\"current\":{\"fromMs\":0,\"toMs\":300000,\"events\":10,\"failed\":6,\"cancelled\":1,\"share\":0.666,\"cancelledShare\":0.1},\"baseline\":null,\"threshold\":null,\"sinceOnset\":{\"events\":30,\"failed\":15,\"cancelled\":2,\"share\":0.5,\"cancelledShare\":0.0666,\"onsetMs\":1000,\"durationMs\":180000,\"badMinutes\":3},\"cancellationRise\":false,\"cancellationBaseline\":null,\"cancellationThreshold\":null}],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 7,
+      "stdout": "service check worker\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: incident (test)\n  write: failing since 1970-01-01T00:00:01.000Z, for 3 min\n    now: 66.6% (6 of 9) in the last 5 min, 1 cancelled (10.0%); since onset: 50.0% (15 of 28) failed, 2 cancelled (6.7%), 3 bad minutes; from frames\n    baseline: none, too few events before the onset\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: v1 (m-v1) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-000000000001\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "cancelled_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"cancelling\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[{\"operation\":\"write\",\"state\":\"cancelling\",\"reason\":\"no baseline\",\"source\":\"frames\",\"current\":{\"fromMs\":0,\"toMs\":300000,\"events\":10,\"failed\":6,\"cancelled\":1,\"share\":0.666,\"cancelledShare\":0.1},\"baseline\":null,\"threshold\":null,\"sinceOnset\":null,\"cancellationRise\":false,\"cancellationBaseline\":{\"fromMs\":0,\"toMs\":1000,\"events\":30,\"failed\":1,\"cancelled\":2,\"share\":0.04,\"cancelledShare\":0.05,\"hours\":2},\"cancellationThreshold\":0.2}],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":{\"state\":\"insufficient\",\"reason\":\"missing\",\"fromMs\":0,\"toMs\":1000,\"expected\":2,\"basis\":\"declared\",\"reported\":1,\"unframed\":0,\"missing\":{\"count\":1,\"unidentified\":1,\"producers\":[]}},\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "service check worker\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: cancelling (test)\n  write: cancelling (no baseline)\n    now: 66.6% (6 of 9) failed, 1 cancelled (10.0%) in the last 5 min; from frames\n    cancellation baseline: median hour 5.0%, threshold 20.0%\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\nproducer coverage: insufficient (missing); missing: 1 not identified by any frame in this read\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: v1 (m-v1) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-000000000001\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "huge_min_events_text",
+      "machine": false,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"ok\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":9007199254740993,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "service check worker\nhealth url: https://example.invalid/health\nprobe: up, status 200, 5 ms (ok)\nincident: ok (test)\nproducers: reporting, 1 reporting, 0 silent, 0 stopped, expected 1\n  not covered: some gap\n  not detected: edge failures\nprobe history: no state recorded yet\nlatest marker: v1 (m-v1) at 1970-01-01T00:00:01.000Z\ndeployment: 00000000-0000-4000-8000-000000000001\nunit: worker.service\nhosts: h_0123456789abcdef0123456789abcdef\n",
+      "stderr": ""
+    },
+    {
+      "id": "failures_base_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "{}",
+      "changes": "{}",
+      "statuses": [
+        {
+          "path": "/api/v1/services/worker",
+          "status": 200
+        }
+      ],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 5,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"hostIds\":[],\"latest\":null,\"probe\":{\"state\":\"unavailable\",\"status\":null,\"ms\":null,\"detail\":\"unprobed\"},\"health\":{\"status\":\"unprobed\"},\"transitions\":null,\"incident\":null}}",
+      "stderr": ""
+    },
+    {
+      "id": "failures_config_401_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "null",
+      "statuses": [
+        {
+          "path": "/api/v1/services/worker",
+          "status": 401
+        }
+      ],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 3,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"unauthorized\",\"message\":\"/api/v1/services/worker answered 401\"}}",
+      "stderr": "statsctl: /api/v1/services/worker answered 401\n"
+    },
+    {
+      "id": "failures_config_404_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "null",
+      "statuses": [
+        {
+          "path": "/api/v1/services/worker",
+          "status": 404
+        }
+      ],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"not_found\",\"message\":\"/api/v1/services/worker answered 404\"}}",
+      "stderr": "statsctl: /api/v1/services/worker answered 404\n"
+    },
+    {
+      "id": "failures_config_304_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "null",
+      "statuses": [
+        {
+          "path": "/api/v1/services/worker",
+          "status": 304
+        }
+      ],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 3,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"redirect\",\"message\":\"/api/v1/services/worker answered 304, a redirect that is not followed; the session is not signed in to ORIGIN\"}}",
+      "stderr": "statsctl: /api/v1/services/worker answered 304, a redirect that is not followed; the session is not signed in to ORIGIN\n"
+    },
+    {
+      "id": "failures_name_other_json",
+      "machine": true,
+      "config": "{\"name\":\"other\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "null",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/services/worker described service other\"}}",
+      "stderr": "statsctl: /api/v1/services/worker described service other\n"
+    },
+    {
+      "id": "failures_history_empty_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{}",
+      "incident": "null",
+      "changes": "null",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/api/v1/services/worker/deployments did not match the telemetry contract: service history mismatch\"}}",
+      "stderr": "statsctl: /api/v1/services/worker/deployments did not match the telemetry contract: service history mismatch\n"
+    },
+    {
+      "id": "pending_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 5,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"http://example.invalid\",\"unit\":null,\"hostIds\":[],\"latest\":null,\"probe\":{\"state\":\"unavailable\",\"status\":null,\"ms\":null,\"detail\":\"unprobed\"},\"health\":{\"status\":\"unprobed\"},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":null}}",
+      "stderr": ""
+    },
+    {
+      "id": "down_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":null,\"unit\":null,\"hostIds\":[],\"latest\":null,\"probe\":{\"state\":\"down\",\"status\":null,\"ms\":null,\"detail\":\"missing\"},\"health\":{\"status\":\"missing\"},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":null}}",
+      "stderr": ""
+    },
+    {
+      "id": "finite_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[],\"healthUrl\":null,\"unit\":null,\"createdAtMs\":1,\"lifecycle\":\"finite\",\"health\":{\"status\":\"unprobed\"}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[],\"markers\":[]}",
+      "incident": "null",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":null,\"unit\":null,\"hostIds\":[],\"lifecycle\":\"finite\",\"completeness\":\"this service is finite: Stats sees only what was sent, so it cannot say whether every run finished; judge completeness from the run's own receipts\",\"latest\":null,\"probe\":{\"state\":\"unavailable\",\"status\":null,\"ms\":null,\"detail\":\"a finite service without a health URL is not probed\"},\"health\":{\"status\":\"unprobed\"},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":null}}",
+      "stderr": ""
+    },
+    {
+      "id": "ok_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"ok\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"latest\":{\"markerId\":\"m-v1\",\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"v1\",\"atMs\":1000,\"message\":\"release message\",\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"ok\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    },
+    {
+      "id": "tied_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-00000000000A\",\"atMs\":1000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"upper\",\"percentage\":100}],\"deferred\":false},{\"id\":\"00000000-0000-4000-8000-00000000000a\",\"atMs\":1000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"lower\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-00000000000A\",\"markerId\":\"upper\",\"hostIds\":[]},{\"deploymentId\":\"00000000-0000-4000-8000-00000000000a\",\"markerId\":\"lower\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"ok\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"latest\":{\"markerId\":\"lower\",\"deploymentId\":\"00000000-0000-4000-8000-00000000000a\",\"version\":\"lower\",\"atMs\":1000,\"message\":null,\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"ok\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    },
+    {
+      "id": "incident_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"incident\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"latest\":{\"markerId\":\"m-v1\",\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"v1\",\"atMs\":1000,\"message\":\"release message\",\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"incident\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    },
+    {
+      "id": "silent_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"silent\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 5,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"latest\":{\"markerId\":\"m-v1\",\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"v1\",\"atMs\":1000,\"message\":\"release message\",\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"silent\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    },
+    {
+      "id": "unknown_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"unknown\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"latest\":{\"markerId\":\"m-v1\",\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"v1\",\"atMs\":1000,\"message\":\"release message\",\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"unknown\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    },
+    {
+      "id": "finite_silent_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"lifecycle\":\"finite\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"silent\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"lifecycle\":\"finite\",\"completeness\":\"this service is finite: Stats sees only what was sent, so it cannot say whether every run finished; judge completeness from the run's own receipts\",\"latest\":{\"markerId\":\"m-v1\",\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"v1\",\"atMs\":1000,\"message\":\"release message\",\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"silent\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    },
+    {
+      "id": "insufficient_coverage_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"insufficient-coverage\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 5,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"latest\":{\"markerId\":\"m-v1\",\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"v1\",\"atMs\":1000,\"message\":\"release message\",\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"insufficient-coverage\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    },
+    {
+      "id": "unknown_operation_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"unknown\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[{\"operation\":\"write\",\"state\":\"unproven\",\"reason\":\"no baseline\",\"source\":\"frames\",\"current\":{\"fromMs\":0,\"toMs\":300000,\"events\":10,\"failed\":6,\"cancelled\":1,\"share\":0.666,\"cancelledShare\":0.1},\"baseline\":null,\"threshold\":null,\"sinceOnset\":null,\"cancellationRise\":false,\"cancellationBaseline\":null,\"cancellationThreshold\":null}],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 5,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"latest\":{\"markerId\":\"m-v1\",\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"v1\",\"atMs\":1000,\"message\":\"release message\",\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"unknown\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[{\"operation\":\"write\",\"state\":\"unproven\",\"reason\":\"no baseline\",\"source\":\"frames\",\"current\":{\"fromMs\":0,\"toMs\":300000,\"events\":10,\"failed\":6,\"cancelled\":1,\"share\":0.666,\"cancelledShare\":0.1},\"baseline\":null,\"threshold\":null,\"sinceOnset\":null,\"cancellationRise\":false,\"cancellationBaseline\":null,\"cancellationThreshold\":null}],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    },
+    {
+      "id": "active_operation_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"incident\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[{\"operation\":\"write\",\"state\":\"failing\",\"reason\":\"no baseline\",\"source\":\"frames\",\"current\":{\"fromMs\":0,\"toMs\":300000,\"events\":10,\"failed\":6,\"cancelled\":1,\"share\":0.666,\"cancelledShare\":0.1},\"baseline\":null,\"threshold\":null,\"sinceOnset\":{\"events\":30,\"failed\":15,\"cancelled\":2,\"share\":0.5,\"cancelledShare\":0.0666,\"onsetMs\":1000,\"durationMs\":180000,\"badMinutes\":3},\"cancellationRise\":false,\"cancellationBaseline\":null,\"cancellationThreshold\":null}],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 7,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"latest\":{\"markerId\":\"m-v1\",\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"v1\",\"atMs\":1000,\"message\":\"release message\",\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"incident\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[{\"operation\":\"write\",\"state\":\"failing\",\"reason\":\"no baseline\",\"source\":\"frames\",\"current\":{\"fromMs\":0,\"toMs\":300000,\"events\":10,\"failed\":6,\"cancelled\":1,\"share\":0.666,\"cancelledShare\":0.1},\"baseline\":null,\"threshold\":null,\"sinceOnset\":{\"events\":30,\"failed\":15,\"cancelled\":2,\"share\":0.5,\"cancelledShare\":0.0666,\"onsetMs\":1000,\"durationMs\":180000,\"badMinutes\":3},\"cancellationRise\":false,\"cancellationBaseline\":null,\"cancellationThreshold\":null}],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    },
+    {
+      "id": "cancelled_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"cancelling\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[{\"operation\":\"write\",\"state\":\"cancelling\",\"reason\":\"no baseline\",\"source\":\"frames\",\"current\":{\"fromMs\":0,\"toMs\":300000,\"events\":10,\"failed\":6,\"cancelled\":1,\"share\":0.666,\"cancelledShare\":0.1},\"baseline\":null,\"threshold\":null,\"sinceOnset\":null,\"cancellationRise\":false,\"cancellationBaseline\":{\"fromMs\":0,\"toMs\":1000,\"events\":30,\"failed\":1,\"cancelled\":2,\"share\":0.04,\"cancelledShare\":0.05,\"hours\":2},\"cancellationThreshold\":0.2}],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":{\"state\":\"insufficient\",\"reason\":\"missing\",\"fromMs\":0,\"toMs\":1000,\"expected\":2,\"basis\":\"declared\",\"reported\":1,\"unframed\":0,\"missing\":{\"count\":1,\"unidentified\":1,\"producers\":[]}},\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"latest\":{\"markerId\":\"m-v1\",\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"v1\",\"atMs\":1000,\"message\":\"release message\",\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"cancelling\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":20,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[{\"operation\":\"write\",\"state\":\"cancelling\",\"reason\":\"no baseline\",\"source\":\"frames\",\"current\":{\"fromMs\":0,\"toMs\":300000,\"events\":10,\"failed\":6,\"cancelled\":1,\"share\":0.666,\"cancelledShare\":0.1},\"baseline\":null,\"threshold\":null,\"sinceOnset\":null,\"cancellationRise\":false,\"cancellationBaseline\":{\"fromMs\":0,\"toMs\":1000,\"events\":30,\"failed\":1,\"cancelled\":2,\"share\":0.04,\"cancelledShare\":0.05,\"hours\":2},\"cancellationThreshold\":0.2}],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":{\"state\":\"insufficient\",\"reason\":\"missing\",\"fromMs\":0,\"toMs\":1000,\"expected\":2,\"basis\":\"declared\",\"reported\":1,\"unframed\":0,\"missing\":{\"count\":1,\"unidentified\":1,\"producers\":[]}},\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    },
+    {
+      "id": "huge_min_events_json",
+      "machine": true,
+      "config": "{\"name\":\"worker\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"createdAtMs\":1,\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]}}",
+      "history": "{\"projectId\":\"worker\",\"worker\":\"worker\",\"deployments\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"atMs\":1000,\"source\":\"marker\",\"message\":\"release\\nmessage\",\"versions\":[{\"id\":\"v1\",\"percentage\":100}],\"deferred\":false}],\"markers\":[{\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"markerId\":\"m-v1\",\"hostIds\":[]}]}",
+      "incident": "{\"state\":\"ok\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":9007199254740993,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\",\"private\":\"remove\"}",
+      "changes": "{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]}",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"name\":\"worker\",\"healthUrl\":\"https://example.invalid/health\",\"unit\":\"worker.service\",\"hostIds\":[\"h_0123456789abcdef0123456789abcdef\"],\"latest\":{\"markerId\":\"m-v1\",\"deploymentId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"v1\",\"atMs\":1000,\"message\":\"release message\",\"hostIds\":[]},\"probe\":{\"state\":\"up\",\"status\":200,\"ms\":5,\"detail\":\"ok\"},\"health\":{\"status\":\"ok\",\"atMs\":1000,\"ms\":5,\"httpStatus\":200,\"reason\":null,\"checks\":[]},\"transitions\":{\"service\":\"worker\",\"retentionMs\":604800000,\"limit\":200,\"transitions\":[]},\"incident\":{\"state\":\"ok\",\"reason\":\"test\",\"atMs\":1000,\"fromMs\":0,\"toMs\":1000,\"rule\":{\"lookbackMinutes\":1440,\"maxHistoryFrames\":15000,\"currentMinutes\":5,\"maxCurrentMinutes\":30,\"minEvents\":9007199254740992,\"minFailed\":10,\"minBadMinutes\":3,\"minBaselineEvents\":100,\"minRise\":0.1,\"unprovenShare\":0.5,\"recoveryMinutes\":15,\"silentAfterMs\":420000},\"operations\":[],\"moreOperations\":false,\"producers\":{\"state\":\"reporting\",\"reporting\":1,\"stopped\":0,\"silentCount\":0,\"expected\":1,\"silent\":[]},\"coverage\":null,\"gaps\":[\"some gap\"],\"notDetected\":\"edge failures\"}}}",
+      "stderr": ""
+    }
+  ],
+  "usage_cases": [
+    {
+      "id": "service_check_--help_--origin_http://127.0.0.1:1",
+      "args": [
+        "service",
+        "check",
+        "--help",
+        "--origin",
+        "http://127.0.0.1:1"
+      ],
+      "requests": [],
+      "code": 0,
+      "stdout": "usage: statsctl service check --service NAME\n\ncheck a service's health, latest marker, and whether an incident is happening now\n\nReads the service, its latest recorded health probe, its deployment history, and the probe's state changes of the last 7 days (time, status, HTTP status, reason).\nAlso says whether an incident is happening now. incident.state is incident when an operation's failure share is far above its baseline and has stayed there for at least 3 minutes, with the onset, duration, current share, baseline, threshold and sample sizes; cancelling when cancellations jumped above their baseline without an incident; silent when a producer stopped sending interval frames without a final one and nothing replaced it; insufficient-coverage when fewer producers report than the service expects and none is known to have gone silent, so ok cannot be claimed; unknown when coverage cannot tell; stopped after a clean shutdown; idle when producers send only heartbeats; ok otherwise. A service with expected producer instances configured does not read silent while at least that many lifetimes report. incident.coverage gives the expected, reported and missing producers and the window, whatever the state.\nExit 7 when health is down or missing or an incident is happening, 5 when the probe or marker is pending, a producer is silent, producer coverage is insufficient, or the incident state is unknown because an operation is failing at 50% or more with no baseline (unproven), and 0 otherwise. A finite service is one registered as ending by design: it never reads as silent, a missing health URL or marker is not pending, and completeness says that Stats alone cannot judge whether its runs finished. Exit 0 does not mean the incident state is known: read incident.state and the printed coverage note.\n\naccess: read-only\n\noptions:\n  --service NAME  service name from `statsctl services` (required)\n\nglobal options:\n  --json        print one statsctl/1 JSON document on stdout, for failures too\n  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)\n  --help        print this help and exit; works offline\n\nexamples:\n  statsctl service check --service stats-node\n  statsctl service check --service stats-node --json\n\nlimitations:\n  The health result is the latest probe recorded by the server.\n  A failure before the producer, such as at the edge, never reaches Stats and is not detected.\n  The failure share divides non-cancelled failures by completed events (events minus cancelled); the cancelled share divides cancelled by all events. Rollups carry an exact cancelled count, so they separate cancellations the same way; rollup rows without one count every non-ok event as a failure.\n  Only a producer that sends interval frames can read as silent, after 7 minutes without one; a killed instance that cannot be told from a replacement reads as silent unless the service's expected producer instances are configured and at least that many report.\n  Probe history starts when the server first records a probe after it gained this table, keeps at most 200 changes per service for 7 days, and keeps each service's newest row however old; a changed health URL clears it.\n\ncredentials:\n  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.\n  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway\n  (or tailscale serve) asserts the caller's tailnet identity. Redirects\n  are never followed.\n  `deploy mark` sends only its service deploy token.\n\nexit codes:\n  0  read succeeded, or verification improved\n  2  usage error, or a deploy marker id already recorded with different content\n  3  authentication: a login page, a redirect, 401, or 403\n  4  transport or contract failure, or a command that is not implemented\n  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation\n  6  verification is unchanged or confounded\n  7  verification regressed, or service check found health down or an ongoing incident\n",
+      "stderr": ""
+    },
+    {
+      "id": "service_check_--origin_http://127.0.0.1:1_--json",
+      "args": [
+        "service",
+        "check",
+        "--origin",
+        "http://127.0.0.1:1",
+        "--json"
+      ],
+      "requests": [],
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"missing required option --service\"}}",
+      "stderr": "statsctl: missing required option --service\n"
+    },
+    {
+      "id": "service_check_--service_BAD_--origin_http://127.0.0.1:1_--json",
+      "args": [
+        "service",
+        "check",
+        "--service",
+        "BAD",
+        "--origin",
+        "http://127.0.0.1:1",
+        "--json"
+      ],
+      "requests": [],
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"--service must be a service name such as stats-node\"}}",
+      "stderr": "statsctl: --service must be a service name such as stats-node\n"
+    }
+  ],
+  "timeout_cases": [
+    {
+      "id": "timeout",
+      "machine": true,
+      "config": "",
+      "history": "",
+      "incident": "",
+      "changes": "",
+      "statuses": [],
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"timeout\",\"message\":\"request exceeded 15000 ms\"}}",
+      "stderr": "statsctl: request exceeded 15000 ms\n"
+    }
+  ],
+  "required_cases": [
+    {
+      "id": "required_/api/v1/services/worker",
+      "machine": true,
+      "config": "",
+      "history": "",
+      "incident": "",
+      "changes": "",
+      "statuses": [],
+      "failed_path": "/api/v1/services/worker",
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 3,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"unauthorized\",\"message\":\"/api/v1/services/worker answered 401\"}}",
+      "stderr": "statsctl: /api/v1/services/worker answered 401\n"
+    },
+    {
+      "id": "required_/api/v1/services/worker/deployments",
+      "machine": true,
+      "config": "",
+      "history": "",
+      "incident": "",
+      "changes": "",
+      "statuses": [],
+      "failed_path": "/api/v1/services/worker/deployments",
+      "requests": [
+        "/api/observe/worker/external/incident",
+        "/api/v1/services/worker",
+        "/api/v1/services/worker/deployments",
+        "/api/v1/services/worker/health/transitions"
+      ],
+      "code": 3,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"service check\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"unauthorized\",\"message\":\"/api/v1/services/worker/deployments answered 401\"}}",
+      "stderr": "statsctl: /api/v1/services/worker/deployments answered 401\n"
+    }
+  ]
+}

@@ -1,0 +1,513 @@
+{
+  "about": "Recorded once with Node 26.13.1 from .github/workflows/scripts/outside-watch.ts at c7a90118.",
+  "targets": [
+    "stuff",
+    "crates",
+    "npm",
+    "pypi",
+    "oci",
+    "mirror"
+  ],
+  "bodies": {
+    "stuff": "# stuff registries\n> Aggregate",
+    "crates": "{\"schema_version\": 4, \"registry\": \"cargo\", \"packages\": []}",
+    "npm": "{\"schema_version\": 4, \"registry\": \"npm\", \"packages\": []}",
+    "pypi": "{\"schema_version\": 4, \"registry\": \"pypi\", \"packages\": []}",
+    "oci": "{}",
+    "mirror": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a  alpine/key.pub\n"
+  },
+  "scenarios": [
+    {
+      "input": {
+        "name": "healthy",
+        "open": null
+      },
+      "expected": {
+        "calls": [],
+        "failed": false,
+        "title": "",
+        "body": "",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [
+          "Threadripper answered for every endpoint"
+        ],
+        "failure_message": null
+      }
+    },
+    {
+      "input": {
+        "name": "outage",
+        "down": [
+          "npm",
+          "oci"
+        ],
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: npm, oci",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- npm: HTTP 503 (https://npm.17166969.xyz/current/catalog.json)\n- oci: HTTP 503 (https://oci.17166969.xyz/v2/)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 3,
+          "oci": 3,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: npm, oci; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "continuing-outage",
+        "down": [
+          "npm"
+        ],
+        "open": 7
+      },
+      "expected": {
+        "calls": [],
+        "failed": false,
+        "title": "",
+        "body": "",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 3,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [
+          "issue 7 already records an outage; not answering now: npm"
+        ],
+        "failure_message": null
+      }
+    },
+    {
+      "input": {
+        "name": "recovery",
+        "open": 7
+      },
+      "expected": {
+        "calls": [
+          "comment",
+          "closed"
+        ],
+        "failed": false,
+        "title": "",
+        "body": "",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [
+          "Threadripper answered for every endpoint"
+        ],
+        "failure_message": null
+      }
+    },
+    {
+      "input": {
+        "name": "one-failed-attempt",
+        "failOnce": {
+          "host": "crates",
+          "status": 502
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [],
+        "failed": false,
+        "title": "",
+        "body": "",
+        "seen": {
+          "crates": 2,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [
+          "Threadripper answered for every endpoint"
+        ],
+        "failure_message": null
+      }
+    },
+    {
+      "input": {
+        "name": "replica",
+        "replica": true,
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: stuff, crates, npm, pypi, oci, mirror",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- stuff: Cloudflare answered from the replica because Threadripper did not (https://stuff.17166969.xyz/llms.txt)\n- crates: Cloudflare answered from the replica because Threadripper did not (https://crates.17166969.xyz/current/catalog.json)\n- npm: Cloudflare answered from the replica because Threadripper did not (https://npm.17166969.xyz/current/catalog.json)\n- pypi: Cloudflare answered from the replica because Threadripper did not (https://pypi.17166969.xyz/current/catalog.json)\n- oci: Cloudflare answered from the replica because Threadripper did not (https://oci.17166969.xyz/v2/)\n- mirror: Cloudflare answered from the replica because Threadripper did not (https://mirror.17166969.xyz/current/SHA256SUMS)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 3,
+          "mirror": 3,
+          "npm": 3,
+          "oci": 3,
+          "pypi": 3,
+          "stuff": 3
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: stuff, crates, npm, pypi, oci, mirror; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "timeout-once",
+        "timeoutOnce": "npm",
+        "open": null
+      },
+      "expected": {
+        "calls": [],
+        "failed": false,
+        "title": "",
+        "body": "",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 2,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [
+          "Threadripper answered for every endpoint"
+        ],
+        "failure_message": null
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-0",
+        "wrong": {
+          "host": "stuff",
+          "body": "<html>"
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: stuff",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- stuff: unexpected body (https://stuff.17166969.xyz/llms.txt)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 3
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: stuff; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-1",
+        "wrong": {
+          "host": "crates",
+          "body": "<html>"
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: crates",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- crates: SyntaxError (https://crates.17166969.xyz/current/catalog.json)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 3,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: crates; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-2",
+        "wrong": {
+          "host": "crates",
+          "body": "{}"
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: crates",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- crates: unexpected body (https://crates.17166969.xyz/current/catalog.json)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 3,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: crates; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-3",
+        "wrong": {
+          "host": "crates",
+          "body": "{\"schema_version\": 4, \"registry\": \"npm\", \"packages\": []}"
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: crates",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- crates: unexpected body (https://crates.17166969.xyz/current/catalog.json)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 3,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: crates; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-4",
+        "wrong": {
+          "host": "npm",
+          "body": "{\"schema_version\": 4, \"registry\": \"pypi\", \"packages\": []}"
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: npm",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- npm: unexpected body (https://npm.17166969.xyz/current/catalog.json)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 3,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: npm; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-5",
+        "wrong": {
+          "host": "pypi",
+          "body": "[]"
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: pypi",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- pypi: unexpected body (https://pypi.17166969.xyz/current/catalog.json)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 1,
+          "pypi": 3,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: pypi; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-6",
+        "wrong": {
+          "host": "oci",
+          "body": ""
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: oci",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- oci: unexpected body (https://oci.17166969.xyz/v2/)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 3,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: oci; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-7",
+        "wrong": {
+          "host": "oci",
+          "body": "<html>"
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: oci",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- oci: unexpected body (https://oci.17166969.xyz/v2/)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 3,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: oci; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-8",
+        "wrong": {
+          "host": "oci",
+          "body": "{\"errors\":[]}"
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: oci",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- oci: unexpected body (https://oci.17166969.xyz/v2/)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 1,
+          "mirror": 1,
+          "npm": 1,
+          "oci": 3,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: oci; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-9",
+        "wrong": {
+          "host": "mirror",
+          "body": ""
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: mirror",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- mirror: unexpected body (https://mirror.17166969.xyz/current/SHA256SUMS)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 1,
+          "mirror": 3,
+          "npm": 1,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: mirror; opened issue 9"
+      }
+    },
+    {
+      "input": {
+        "name": "wrong-10",
+        "wrong": {
+          "host": "mirror",
+          "body": "<html>"
+        },
+        "open": null
+      },
+      "expected": {
+        "calls": [
+          "create"
+        ],
+        "failed": true,
+        "title": "Threadripper does not answer: mirror",
+        "body": "@joshuarli these endpoints failed 3 checks in a row from a GitHub runner:\n\n- mirror: unexpected body (https://mirror.17166969.xyz/current/SHA256SUMS)\n\nIf all of them fail, look at Threadripper or the Cloudflare tunnel first; Stats runs there too. This issue closes itself when every endpoint answers.\n\nRun: run",
+        "seen": {
+          "crates": 1,
+          "mirror": 3,
+          "npm": 1,
+          "oci": 1,
+          "pypi": 1,
+          "stuff": 1
+        },
+        "info": [],
+        "failure_message": "Threadripper does not answer: mirror; opened issue 9"
+      }
+    }
+  ]
+}

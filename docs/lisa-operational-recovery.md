@@ -2,7 +2,7 @@
 
 This record describes recovery of the retired OpenOrange deployment. Use
 [production operations](operations.md#production-in-the-threadripper-guest)
-for the Node writer and [the roadmap](roadmap.md) for open recovery work.
+for the receiver state and [the roadmap](roadmap.md) for open recovery work.
 
 ## Execution record
 
@@ -27,11 +27,14 @@ guest imported all 853,605 rows. It served recent receipts for all five
 real hosts and passed a new canary ingest, history read, and duplicate
 replay. Keep the archive owner-only.
 
-To capture another point while this standby is authoritative, run
-`deploy/orange/recovery/capture-standby.sh NAME` from the workstation with
-`STANDBY_SSH_CONFIG`, `STATS_ROLLOUT`, `STATS_CHECK_HOSTS` and
-`STATSCTL` set. It runs `capture-engine.sh` on the guest under the shared
-rollout lease (operation `engine-capture`, 900 s bound), so a capture cannot
+To capture another point while this standby is authoritative, the workstation
+ran
+[capture-standby.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/capture-standby.sh)
+with `STANDBY_SSH_CONFIG`, `STATS_ROLLOUT`, `STATS_CHECK_HOSTS` and
+`STATSCTL` set. It ran
+[capture-engine.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/capture-engine.sh)
+on the guest under the shared rollout lease (operation `engine-capture`, 900 s
+bound), so a capture cannot
 overlap a rollout or another leased mutation. The guest script records which
 of `native-stats`, `stats-infra-collector` and the Engine are running in
 `/var/lib/live-stats/.capture-intent`, stops the app and collector before the
@@ -71,9 +74,12 @@ unset, the Engine sized them from free disk at each start, and a start with
 too little free space left a log it could not write to: the STA-135
 registration failure ([record](../bench/results/2026-11-22-engine-degradation/README.md)).
 With declared sizes, an Engine that no longer fits refuses to start. To apply
-a changed declaration, run `deploy/orange/recovery/apply-engine-config.sh
-NAME` with the capture's variables plus `STUFF_ROOT`. Under the lease
-(operation `engine-config`), `engine-config.sh` records the previous
+a changed declaration,
+[apply-engine-config.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/apply-engine-config.sh)
+ran with the capture's variables plus `STUFF_ROOT`. Under the lease
+(operation `engine-config`),
+[engine-config.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/engine-config.sh)
+records the previous
 configuration and the running services in `/var/lib/live-stats/.config-intent`,
 writes the new file only while the Engine is stopped, and refuses unless the
 Engine logs the declared capacities. On failure it restores the previous file
@@ -82,8 +88,9 @@ The receipt `~/.local/state/openorange/engine-config/NAME.json` is `applied`
 only when the functional check passed within 120 s and `standby-engine
 inspect` shows no drift. On 2026-11-22 it took 18 s.
 
-To prove a capture restores, recreate the writer on a disposable guest with
-`deploy/orange/recovery/guest/recreate.sh NAME CAPTURE_DIR`
+To prove a capture restores, the writer was recreated on a disposable guest
+with
+[recreate.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/guest/recreate.sh)
 ([record](../bench/results/2026-11-22-guest-recreation/README.md)). On
 Threadripper, set `GUEST_ROOT` to tmpfs and `GUEST_CGROUP` to a cgroup with an
 `io.max` limit: the recreation writes about 12 GB, and writes to the shared
@@ -112,7 +119,9 @@ For failback, include the direct producer path in the admission fence.
 Stop `oo-stats-direct-proxy` and `oo-stats-direct-tunnel` before activating
 a new authority or releasing `172.29.80.20` to a local app. Verify each
 producer against the new authority before reopening that path. The relay
-run files are in `deploy/orange/recovery/`. Its image is the pinned
+run files are in the
+[recovery directory](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/).
+Its image is the pinned
 binary used by Lisa's ingress. The host trust, key, and socket paths
 refer to this specific standby.
 
@@ -128,13 +137,10 @@ deploy marker route. The regression exercises the hosts API and the marker
 route and verifies that genuine request errors still return
 HTTP 400. The fix is staged in source for the next application rollout.
 
-Run the external capability probe from a tailnet host with the same
-access as the operator.
-
-```sh
-node deploy/orange/recovery/check-capabilities.mts lisa,threadripper,sentry,tim,m1-max
-```
-
+The external capability probe was run from a tailnet host with the same
+access as the operator
+([check-capabilities.mts](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/check-capabilities.mts)
+with `lisa,threadripper,sentry,tim,m1-max`).
 It reads Stats receipts and Agentctl hosts, verifies a Cargo download
 against its sparse-index checksum, and fetches the published Discover
 search index. The JSON report marks a dated Discover snapshot as
@@ -150,7 +156,7 @@ writer entry now prevents local start and image selection. This proves
 the render and authority guard on Lisa. The live Stats standby is in
 Threadripper's default OpenRC runlevel. A spare disk exercised the VM
 launch path. The standby reboot passed on 2026-11-20 (see the
-[standby operations record](openorange.md#standby-operations-record-2026-11-20)).
+[standby operations record](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md#standby-operations-record-2026-11-20)).
 Reader startup, image retention, publication and operator recovery, the shared maintenance
 lock, full verified backups, disk reserves, and the Engine failure
 mechanism remain open.
@@ -569,7 +575,7 @@ data boundaries before routing users to them.
 | Shared failure domain and dependency loop | Rivet registration took down Stats, Stuff, Discover, and Agentctl. Stuff's registry failures also blocked hosted package consumers. Stored package bytes survived, but the serving path depended on the publication coordinator. |
 | Recovery and migration competed | I kept building the native rehearsal while production dependencies were already failing. I made the degraded-reader path the priority only after the first restart sequence failed. The rehearsal established portability, but it was on the critical path for too much of the investigation. |
 | Restart ownership and deadlines were unclear | A preexisting OpenRC start held the lock. Subsequent start attempts spent their readiness deadline retrying the same registration error. A same-image Engine restart did not clear it. We needed a single operator and a defined point to switch methods. |
-| Release and supervisor state disagreed | Stats was selected at version 26 while version 25 ran and OpenRC said `starting`. The selected rollback image was absent locally. The first ordered restart aborted at preflight. Reconciliation required an explicit choice of available image and another service transition. The [deployment investigation](DEPLOYMENT-STALL-INVESTIGATION.md) records STA-129, now closed as superseded. |
+| Release and supervisor state disagreed | Stats was selected at version 26 while version 25 ran and OpenRC said `starting`. The selected rollback image was absent locally. The first ordered restart aborted at preflight. Reconciliation required an explicit choice of available image and another service transition. The [deployment investigation](https://github.com/joshuarli/stats/blob/e2985414/docs/DEPLOYMENT-STALL-INVESTIGATION.md) records STA-129, now closed as superseded. |
 | The first capture method was wrong | I paused the live Engine for the checksum pass. The pause exceeded its lease and triggered a fence and restart without a completed copy. The later Engine-only stop and checksum completed. Lease budgets and the capture method belong in a tested incident command. |
 | There was no current tested recovery point | The earlier verified logical export was historical. The fresh production listing returned 503. On a recovered copy, the full 14-object export failed on one page and never published an index. The single-installation export succeeded, which helped the dashboard and left the remaining objects unverified. |
 | Rehearsal setup had hidden requirements | The VM needed working SSH access, pinned artifacts, writable directories and service logs. Stats self-observation populated a restore object before import and caused 409. Copy ownership had to match the Engine UID. Each failure consumed time before a stateful check could run. |
@@ -603,15 +609,10 @@ and it reported Rivet 3.1.1. The static versitygw v1.11.0 binary from the
 pinned store image had SHA-256
 `e7e173e1297abf444302383f8d00bb5936d648f294a7095f4c27922c466fee05`.
 
-To reproduce the build from a committed checkout, use the pinned Node and
-pnpm and generate a fresh context. `app/` holds the two Workers and the
+The build context was generated from a committed checkout with
+[build-context.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/build-context.sh)
+and the pinned Node and pnpm toolchain. `app/` holds the two Workers and the
 dashboard. `orange/` holds the locked runtime installation inputs.
-
-```sh
-make work-ready node-ready
-bundle=$(mktemp -d "$PWD/.work/tmp/native-stats.XXXXXX")
-TMPDIR="$PWD/.work/tmp" sh deploy/orange/build-context.sh "$bundle" "$(git rev-parse --short=12 HEAD)"
-```
 
 On the isolated VM, create the Engine's log and object directories before
 starting it. Create each log with its service user's ownership before

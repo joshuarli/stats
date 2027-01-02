@@ -1,9 +1,7 @@
 ##! STB2 disk records and frame-local dictionary state.
 use disk_metrics
+use frame_error
 use varint
-
-## Disk group rejection classification.
-export error DiskError = InvalidFrame(message: Str) | InvalidBatch(message: Str)
 
 ## A frame-local disk identity.
 export type Entry = {major: Int, minor: Int, name: Str}
@@ -23,19 +21,19 @@ export pure empty() -> State {
 }
 
 pure small(data: Bytes, offset: Int, max: Int) -> Result[Small, Error] {
-  let n = varint.read(data, offset) ?? { |_| return Err(DiskError.InvalidFrame("invalid disk integer")) }
-  if n.value.hi != 0 or n.value.lo > max { return Err(DiskError.InvalidFrame("disk integer out of range")) }
+  let n = varint.read(data, offset) ?? { |_| return Err(frame_error.FrameError.InvalidFrame("invalid disk integer")) }
+  if n.value.hi != 0 or n.value.lo > max { return Err(frame_error.FrameError.InvalidFrame("disk integer out of range")) }
   Ok(Small(value: n.value.lo, offset: n.offset))
 }
 
 pure identity(data: Bytes, offset: Int) -> Result[Identity, Error] {
-  let major = varint.read(data, offset) ?? { |_| return Err(DiskError.InvalidFrame("invalid disk major")) }
-  let minor = varint.read(data, major.offset) ?? { |_| return Err(DiskError.InvalidFrame("invalid disk minor")) }
+  let major = varint.read(data, offset) ?? { |_| return Err(frame_error.FrameError.InvalidFrame("invalid disk major")) }
+  let minor = varint.read(data, major.offset) ?? { |_| return Err(frame_error.FrameError.InvalidFrame("invalid disk minor")) }
   let length = small(data, minor.offset, 32)?
-  if length.value == 0 or length.value > data.len() - length.offset { return Err(DiskError.InvalidFrame("invalid disk name length")) }
+  if length.value == 0 or length.value > data.len() - length.offset { return Err(frame_error.FrameError.InvalidFrame("invalid disk name length")) }
   let end = length.offset + length.value
-  let name = data[length.offset..end].utf8() ?? { |_| return Err(DiskError.InvalidFrame("invalid disk name UTF-8")) }
-  if major.value.hi != 0 or major.value.lo > 4095 or minor.value.hi != 0 or minor.value.lo > 1048575 or !rx"^[A-Za-z0-9._-]{1,32}$".matches(name) { return Err(DiskError.InvalidBatch("invalid disk identity")) }
+  let name = data[length.offset..end].utf8() ?? { |_| return Err(frame_error.FrameError.InvalidFrame("invalid disk name UTF-8")) }
+  if major.value.hi != 0 or major.value.lo > 4095 or minor.value.hi != 0 or minor.value.lo > 1048575 or !rx"^[A-Za-z0-9._-]{1,32}$".matches(name) { return Err(frame_error.FrameError.InvalidBatch("invalid disk identity")) }
   Ok(Identity(Entry(major: major.value.lo, minor: minor.value.lo, name:), end))
 }
 
@@ -52,36 +50,36 @@ export pure decode(data: Bytes, offset: Int, prior: State) -> Result[Decoded, Er
     let entry = if reference.value == 0 {
       let found = identity(data, cursor)?
       cursor = found.offset
-      for known in entries { if known == found.entry { return Err(DiskError.InvalidFrame("duplicate disk dictionary entry")) } }
+      for known in entries { if known == found.entry { return Err(frame_error.FrameError.InvalidFrame("duplicate disk dictionary entry")) } }
       entries += [found.entry]
       found.entry
     } else {
       entries[reference.value - 1]
     }
-    for disk in disks { if disk.entry.major == entry.major and disk.entry.minor == entry.minor { return Err(DiskError.InvalidFrame("duplicate disk")) } }
-    return Err(DiskError.InvalidFrame("truncated disk head")) when cursor >= data.len()
+    for disk in disks { if disk.entry.major == entry.major and disk.entry.minor == entry.minor { return Err(frame_error.FrameError.InvalidFrame("duplicate disk")) } }
+    return Err(frame_error.FrameError.InvalidFrame("truncated disk head")) when cursor >= data.len()
     let head = bytes.unpack_le(data, 1, offset: cursor)?
     cursor += 1
-    return Err(DiskError.InvalidFrame("reserved disk head")) when head > 63
+    return Err(frame_error.FrameError.InvalidFrame("reserved disk head")) when head > 63
     let shape = head % 2 + head / 4 % 8 * 4
     let delta = head / 2 % 2 == 1
     var predecessor: Disk? = null
     if prior.previous != null {
       for disk in prior.previous { if disk.entry.major == entry.major and disk.entry.minor == entry.minor { predecessor = disk } }
     }
-    if delta and (predecessor == null or predecessor.shape != shape) { return Err(DiskError.InvalidFrame("missing disk delta predecessor")) }
+    if delta and (predecessor == null or predecessor.shape != shape) { return Err(frame_error.FrameError.InvalidFrame("missing disk delta predecessor")) }
     let count = 4 + shape % 2 + shape / 4 % 2 + shape / 8 % 2 + shape / 16 % 2
-    if delta and predecessor != null and predecessor.counters.len() != count { return Err(DiskError.InvalidFrame("invalid disk delta predecessor")) }
+    if delta and predecessor != null and predecessor.counters.len() != count { return Err(frame_error.FrameError.InvalidFrame("invalid disk delta predecessor")) }
     var counters: List[varint.U64] = []
     for i in range(count) {
-      let found = varint.read(data, cursor) ?? { |_| return Err(DiskError.InvalidFrame("invalid disk counter")) }
+      let found = varint.read(data, cursor) ?? { |_| return Err(frame_error.FrameError.InvalidFrame("invalid disk counter")) }
       cursor = found.offset
-      let value = if delta and predecessor != null { varint.add(predecessor.counters[i], found.value) ?? { |_| return Err(DiskError.InvalidFrame("disk delta overflow")) } } else { found.value }
+      let value = if delta and predecessor != null { varint.add(predecessor.counters[i], found.value) ?? { |_| return Err(frame_error.FrameError.InvalidFrame("disk delta overflow")) } } else { found.value }
       counters += [value]
     }
     var in_flight: varint.U64? = null
     if head / 32 == 1 {
-      let found = varint.read(data, cursor) ?? { |_| return Err(DiskError.InvalidFrame("invalid disk in-flight")) }
+      let found = varint.read(data, cursor) ?? { |_| return Err(frame_error.FrameError.InvalidFrame("invalid disk in-flight")) }
       cursor = found.offset
       in_flight = found.value
     }

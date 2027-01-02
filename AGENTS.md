@@ -1,32 +1,34 @@
 # Stats
 
-A Linux/macOS host agent and Solid telemetry dashboard. Production runs on the
-Node backend (`cloudflare/src/node/`) in the Threadripper guest; `cloudflare/`
-also contains the portable core and the Cloudflare/OpenOrange adapters.
+A Linux/macOS host agent in Rust, and a receiver, dashboard and CLI in XSH. `packages/xsh-server` runs the receiver
+(`xsh-receiver`), the observation store (`xsh-observe`) and the dashboard (`xsh-dashboard`) in one process in the
+Threadripper guest. Write no Bash, Make or TypeScript: repository programs are XSH. The exceptions are the OpenRC units,
+the linker wrapper in `agent/scripts/build-static.xsh` and the browser script `packages/xsh-dashboard/assets/app.js`.
 
 ## Commands
 
 ```sh
-make fixtures          # cross-language corpus, size budgets, byte/row accounting
-make fixtures-write    # regenerate only after a deliberate protocol change
-make agent-test        # Rust unit tests and fixture parity
-make agent-build       # static Linux binaries and ELF checks
-make cloudflare-test   # typecheck, Workers runtime and Node suites
-make dashboard-test    # production build and Playwright
-make preview           # captured fixtures, frozen clock
-make lint              # type-aware Oxlint
-make check             # release gate; offline sandbox requires macOS or Linux namespaces
-make stats-deploy      # deploy stats; observation receiver must already be compatible
-pnpm --dir cloudflare -s statsctl help workflow
-pnpm --dir cloudflare -s statsctl service inspect --service stats --json
-pnpm --dir cloudflare -s statsctl services usage --window 1h   # services by host, hottest first
-pnpm --dir cloudflare -s statsctl verify --service NAME --deployment DEPLOYMENT_ID --policy POLICY.json --json
+xsh tasks.xsh                          # list every target
+xsh tasks.xsh -- fixtures              # cross-language corpus, size budgets, byte/row accounting
+xsh tasks.xsh -- fixtures-write        # regenerate only after a deliberate protocol change
+xsh tasks.xsh -- agent-test            # Rust unit tests and fixture parity
+xsh tasks.xsh -- agent-build           # static Linux binaries and ELF checks
+xsh tasks.xsh -- packages-test         # every XSH package suite
+xsh tasks.xsh -- test                  # fixtures, agent, packages, deploy and tools
+xsh tasks.xsh -- lint                  # type-check every XSH file, reject tracked PNGs
+xsh tasks.xsh -- check                 # lint, test and the static agent build
+xsh tasks.xsh -- local-stack --state .work/tmp/local-stats   # loopback Stats with one reporting host
+xsh tasks.xsh -- stats-deploy          # deploy the receiver; needs the owner's go-ahead
+xsht test packages/xsh-server          # one suite
+packages/xsh-statsctl/statsctl.xsh help workflow
+packages/xsh-statsctl/statsctl.xsh service inspect --service stats --json
+packages/xsh-statsctl/statsctl.xsh services usage --window 1h   # services by host, hottest first
+packages/xsh-statsctl/statsctl.xsh verify --service NAME --deployment DEPLOYMENT_ID --policy POLICY.json --json
 ```
 
-See [testing](docs/testing.md) for e2e, local-stack and producer checks, and
-[operations](docs/operations.md) for deployment and CLI recipes. `make node-ready`
-enforces Node/pnpm pins. Scratch and `TMPDIR` belong under `.work/tmp`.
-Which suite covers each subsystem: [testing](docs/testing.md#where-each-subsystem-is-tested).
+See [testing](docs/testing.md) for the suites and the local stack, and [operations](docs/operations.md) for deployment
+and CLI recipes. Scratch and `TMPDIR` belong under `.work/tmp`. Which suite covers each subsystem:
+[testing](docs/testing.md#where-each-subsystem-is-tested).
 
 ## Invariants
 
@@ -35,8 +37,8 @@ Which suite covers each subsystem: [testing](docs/testing.md#where-each-subsyste
 - Duplicate identity compares canonical stored JSON; absent data and counter regressions remain gaps.
 - Tokens never enter argv, logs, telemetry responses or assets; storage keeps SHA-256 verifiers.
 - Authenticate every non-ingest, non-health data or asset route before access; there is no login allowlist.
-- Only fixed project queries reach Analytics SQL; CLI definitions declare mutation access and target capabilities.
-- Dashboard goldens are WebP. `make dashboard-test` rejects tracked PNGs.
+- CLI definitions declare mutation access.
+- Dashboard goldens are rendered HTML; `xsh tasks.xsh -- lint` rejects tracked PNGs.
 - Default builds need no root or runtime and never load BPF; release probes use only the shipped capabilities and omit failed sources.
 - Linux binaries link no dynamic libraries; macOS links only system libraries and frameworks.
 
@@ -47,21 +49,16 @@ Roadmap: [docs/roadmap.md](docs/roadmap.md) holds all current and future work; i
 | Topic | Doc |
 | --- | --- |
 | Agent installation, configuration and dashboard use | [README](README.md) |
-| Retired OpenOrange deployment and incidents | [OpenOrange](docs/openorange.md) |
 | Lisa recovery history | [Recovery](docs/lisa-operational-recovery.md) |
-| Runtime hardening and release rollback | [Runtime hardening](docs/runtime-hardening.md) |
 | Host wire format, validation and rate semantics | [Protocol](docs/protocol.md) |
 | Binary ingest and history rationale, measurements and limits | [Ingest](docs/binary-ingest.md), [history](docs/binary-history.md) |
 | Components, routes, auth, storage, rollups and frontend constraints | [Architecture](docs/architecture.md) |
-| Builds, deployments, CLI contract and cost reports | [Operations](docs/operations.md) |
+| Builds, deployments and CLI contract | [Operations](docs/operations.md) |
 | Toolchain pins and dependency decisions | [Dependencies](docs/dependencies.md) |
-| Service/application integration and producers | [Contract](docs/integration.md), [TypeScript](packages/producer/README.md), [Rust](packages/stats-producer/README.md), [XSH](packages/xsh-producer/README.md) |
-| Native runtime spans, sampling and platform delivery | [Platform observations](docs/platform-observability.md) |
-| Deployment tracking and comparison | [Deployments](docs/deployments.md) |
-| Tests and screenshot verification | [Testing](docs/testing.md) |
+| Service/application integration and producers | [Contract](docs/integration.md), [Rust](packages/stats-producer/README.md), [XSH](packages/xsh-producer/README.md) |
+| Tests | [Testing](docs/testing.md) |
 | Local development and build ownership | [Development](docs/development.md) |
-| Benchmarks and frontend measurement record | [Benchmarks](bench/README.md), [frontend](docs/frontend-efficiency.md) |
-| Tracing and profiling | [Tracing](docs/TRACING.md), [profiling](docs/profiling.md) |
+| Benchmarks | [Benchmarks](bench/README.md) |
 | Optional block latency | [README: agent config](README.md) |
-| Observability design and costs | [Observe](docs/observe.md), [billing](docs/observe-billing.md) |
+| Observability design | [Observe](docs/observe.md) |
 | Open tickets and design RFCs | [work/tickets](work/tickets) |

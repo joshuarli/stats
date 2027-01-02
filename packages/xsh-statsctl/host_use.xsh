@@ -60,7 +60,7 @@ pure device(row: Map[Any], key: Str, fields: List[Str]) -> Result[Map[Any]?, Err
   Ok(data)
 }
 
-## Recover only a diagnostic when Node parses an overflowing float as infinity.
+## Recover only a diagnostic when a float overflows to infinity.
 ## The pinned JSON codec supplies a byte offset but no field path. The probe
 ## must never supply response data to the caller.
 export pure overflow_field(body: Str, end: Int, host_id: Str) -> Str? {

@@ -1,0 +1,41 @@
+usage: statsctl check hosts --hosts NAMES [options]
+
+verify that each expected host recently delivered telemetry
+
+Reads the installation's host roster and checks each exact name against the server receipt time.
+A host registered with a collection profile is judged by the server from its own upload interval; any other host by a maximum age of 2m. An explicit --max-age applies to every host.
+Exit 7 if an expected host is missing, ambiguous, revoked, retired, stale, offline, awaiting its first observation, or unknown. A name shared by a retired and a live host means the live one. A snapshot can return 200 and still fail the freshness check.
+
+access: read-only
+
+options:
+  --hosts NAMES   comma-separated names of expected online hosts (required)
+  --max-age SPAN  maximum age of the latest host receipt, for every host (default: 2m, or the registered interval of a host with a collection profile)
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl check hosts --hosts threadripper --json
+  statsctl check hosts --hosts threadripper --max-age 2m --json
+
+limitations:
+  Run after at least one reporting interval to verify recovery. A fresh receipt alone does not verify complete backfill.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident

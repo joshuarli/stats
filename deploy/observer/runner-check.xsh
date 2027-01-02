@@ -1,11 +1,12 @@
 ##! Validate a runner health document and merge optional queue demand, as Node's runnerCheck does.
 
-use cycle
+## Ordinary runner failure reason. Controller covers an unreadable or invalid report.
+export enum RunnerReason: Str { Lanes = "lanes", Scheduler = "scheduler", Controller = "controller" }
 
 ## Validated runner observation fields before demand is merged.
-export type RunnerStatus = {ok: Bool, verified: Bool, disconnected: List[Str], pending: Int?, active: Int?, capacity: Int?, reason: cycle.RunnerReason?}
+export type RunnerStatus = {ok: Bool, verified: Bool, disconnected: List[Str], pending: Int?, active: Int?, capacity: Int?, reason: RunnerReason?}
 ## Validated status and its sparse Node-compatible JSON representation.
-export type Check = {ok: Bool, reason: cycle.RunnerReason?, wire: Map[Any]}
+export type Check = {ok: Bool, reason: RunnerReason?, wire: Map[Any]}
 type Loaded = {status: Int, body: Any}
 
 # Optional property lookup at the foreign JSON boundary, matching JavaScript.
@@ -161,7 +162,7 @@ export pure interpret(body: Any, status_code: Int, now_ms: Int, require_observe_
     }
   }
   let lanes_ok = lane_matches(github_lanes, names)
-  let reason: cycle.RunnerReason? = if !lanes_ok { .Lanes } else if !valid { .Scheduler } else { null }
+  let reason: RunnerReason? = if !lanes_ok { .Lanes } else if !valid { .Scheduler } else { null }
   let vm = member(root, "vm_execution")
   guard vm != null else { fail "missing vm execution" }
   let verified = exact_true(member(vm, "verified"))
@@ -186,7 +187,7 @@ pure status_map(status: RunnerStatus, include_reason: Bool) -> Map[Any] {
 }
 
 pure controller() -> Check {
-  let reason: cycle.RunnerReason = .Controller
+  let reason: RunnerReason = .Controller
   Check(ok: false, reason:, wire: {ok: false, reason})
 }
 
@@ -203,7 +204,7 @@ proc load(url: Str) -> Result[Loaded, Error] {
   guard let header = media else { fail "missing content type" }
   fail "unsupported content type" unless header.split(";")[0].trim().lower() == "application/json"
   fail "body too large" if response.truncated
-  let text = response.body as Str
+  let text = response.body.utf8() ?? ""
   let body = json.decode(text)?
   Ok(Loaded(status: response.status, body:))
 }
@@ -226,44 +227,27 @@ export proc check(url: Str) -> Result[Check, Error] {
   Ok(Check(status.ok, status.reason, status_map(status, false)))
 }
 
-## Fetch and validate a runner health URL, then merge demand from the callback.
-export proc check_observed(url: Str, observe: proc(policy: Any, status: Map[Any]) -> Result[Map[Any], Error]) -> Result[Check, Error] {
+## Validated controller status with the policy and assigned counts needed to observe demand.
+export type Probed = {check: Check, policy: Any?, assigned: Any?}
+
+## Fetch and validate a runner health URL without merging queue demand.
+export proc probe_observed(url: Str) -> Result[Probed, Error] {
   let data = match load(url) {
     Ok(value) => value
     Err(problem) => {
       return Err(problem) when problem is Canceled
-      return Ok(controller())
+      return Ok(Probed(check: controller(), policy: null, assigned: null))
     }
   }
   let interpreted = interpret(data.body, data.status, time.now(), true)
   let status = interpreted ?? { |problem|
     return Err(problem) when problem is Canceled
-    return Ok(controller())
+    return Ok(Probed(check: controller(), policy: null, assigned: null))
   }
   let fields = status_map(status, true)
   let root = data.body.require(Map[Any])?
   let scheduler = member(root, "scheduler")
-  let assigned = member(scheduler, "assigned") ?? null
-  let callback_status = fields.set("assigned", assigned)
-  let demand = match observe(member(root, "policy") ?? null, callback_status) {
-    Ok(value) => value
-    Err(problem) => {
-      return Err(problem) when problem is Canceled
-      return Ok(controller())
-    }
-  }
-  let stalled = match as_list(member(demand, "stalled")) {
-    Ok(value) => value
-    Err(problem) => {
-      return Err(problem) when problem is Canceled
-      return Ok(controller())
-    }
-  }
-  var merged = fields
-  for {key: key, value: value} in demand { merged = merged.set(key, value) }
-  let demand_warming = exact_true(member(demand, "warming"))
-  let demand_queued = member(demand, "queued")
-  let warming = status.ok and demand_warming and stalled.is_empty()
-  let ok = status.ok and demand_queued != null and stalled.is_empty()
-  Ok(Check(ok:, reason: status.reason, wire: merged.set("warming", warming).set("ok", ok)))
+  let assigned = member(scheduler, "assigned")
+  let policy = member(root, "policy")
+  Ok(Probed(check: Check(ok: status.ok, reason: status.reason, wire: fields), policy: policy, assigned: assigned))
 }

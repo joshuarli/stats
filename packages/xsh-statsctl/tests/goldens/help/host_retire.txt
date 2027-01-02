@@ -1,0 +1,40 @@
+usage: statsctl host retire --host ID --reason TEXT
+
+record that a host is gone for good and disable its token
+
+MUTATION: retires one host through POST /api/v1/admin/hosts/ID/retire. Its token stops working at once, it leaves the host list, and nothing expects it to report again.
+Its history stays readable by id and expires by the ordinary retention. Repeating the command is safe and answers the first time and reason.
+
+access: MUTATION, it changes remote state
+
+options:
+  --host ID      host id from `statsctl hosts`; a name is refused because names repeat (required)
+  --reason TEXT  why it is gone, 1-200 printable characters (required)
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl host retire --host h_0123456789abcdef0123456789abcdef --reason 'worker destroyed after its job'
+
+limitations:
+  There is no undo: a returning machine needs a new registration.
+  Uploads still queued on the host are refused afterwards, so retire it after its last upload.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident

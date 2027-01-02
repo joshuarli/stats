@@ -1,10 +1,8 @@
 ##! Bounded STB2 system-record decoding.
+use frame_error
 use varint
 
 const CONTROL = rx"[\x00-\x1f\x7f-\x{9f}]"
-
-## System record rejection classification.
-export error SystemError = InvalidFrame(message: Str) | InvalidBatch(message: Str)
 
 ## System facts carried by a frame.
 export type System = {
@@ -18,26 +16,26 @@ type TextRead = {value: Str, offset: Int}
 type NumberRead = {value: Int, offset: Int}
 
 pure text(data: Bytes, start: Int, max: Int) -> Result[TextRead, Error] {
-  let length = varint.read(data, start) ?? { |_| return Err(SystemError.InvalidFrame("invalid system text length")) }
-  if length.value.hi != 0 or length.value.lo < 1 or length.value.lo > max * 4 { return Err(SystemError.InvalidFrame("invalid system text length")) }
+  let length = varint.read(data, start) ?? { |_| return Err(frame_error.FrameError.InvalidFrame("invalid system text length")) }
+  if length.value.hi != 0 or length.value.lo < 1 or length.value.lo > max * 4 { return Err(frame_error.FrameError.InvalidFrame("invalid system text length")) }
   let end = length.offset + length.value.lo
-  return Err(SystemError.InvalidFrame("truncated system text")) when end > data.len()
-  let value = data[length.offset..end].utf8() ?? { |_| return Err(SystemError.InvalidFrame("invalid system UTF-8")) }
-  if value.count_chars() > max or CONTROL.matches(value) { return Err(SystemError.InvalidBatch("invalid system text")) }
+  return Err(frame_error.FrameError.InvalidFrame("truncated system text")) when end > data.len()
+  let value = data[length.offset..end].utf8() ?? { |_| return Err(frame_error.FrameError.InvalidFrame("invalid system UTF-8")) }
+  if value.count_chars() > max or CONTROL.matches(value) { return Err(frame_error.FrameError.InvalidBatch("invalid system text")) }
   Ok(TextRead(value:, offset: end))
 }
 
 pure bounded(data: Bytes, start: Int, max: Int) -> Result[NumberRead, Error] {
-  let result = varint.read(data, start) ?? { |_| return Err(SystemError.InvalidFrame("invalid system number")) }
-  if result.value.hi != 0 or result.value.lo < 1 or result.value.lo > max { return Err(SystemError.InvalidBatch("system number out of range")) }
+  let result = varint.read(data, start) ?? { |_| return Err(frame_error.FrameError.InvalidFrame("invalid system number")) }
+  if result.value.hi != 0 or result.value.lo < 1 or result.value.lo > max { return Err(frame_error.FrameError.InvalidBatch("system number out of range")) }
   Ok(NumberRead(value: result.value.lo, offset: result.offset))
 }
 
 ## Decode one system record at OFFSET without consuming following records.
 export pure decode(data: Bytes, offset: Int) -> Result[Decoded, Error] {
-  if offset < 0 or offset >= data.len() { return Err(SystemError.InvalidFrame("truncated system mask")) }
+  if offset < 0 or offset >= data.len() { return Err(frame_error.FrameError.InvalidFrame("truncated system mask")) }
   let mask = bytes.unpack_le(data, 1, offset:)?
-  return Err(SystemError.InvalidFrame("reserved system mask")) when mask > 31
+  return Err(frame_error.FrameError.InvalidFrame("reserved system mask")) when mask > 31
   let agent = text(data, offset + 1, 32)?
   let hostname = text(data, agent.offset, 64)?
   var cursor = hostname.offset

@@ -28,8 +28,8 @@ values and none on names or structure:
   presence is a bit in a per-group head byte, and each sample carries one
   group-presence mask and one unavailable mask. Paired fields share one bit,
   so half a pair cannot be encoded. Identities are their 16 raw bytes.
-- **Exact numbers.** u64 values travel as varints and stay `u64` in Rust and
-  `bigint` in TypeScript until a checked bound; load and PSI averages are
+- **Exact numbers.** u64 values travel as varints and stay exact in Rust and
+  in the XSH receiver until a checked bound; load and PSI averages are
   integer thousandths and hundredths, never floats.
 - **Inline batch-local dictionaries.** A disk, interface, or filesystem is
   defined the first time a frame uses it and referenced by index afterwards,
@@ -43,10 +43,10 @@ values and none on names or structure:
   shared state. A counter that regressed is sent absolute, and the decoder
   reconstructs absolute values before validation, so the storage layer still
   sees the regression and records a gap.
-- **One normalization boundary.** The Worker decodes into typed bigint values
-  (`src/ingest/frame.ts`), applies the per-sample domain checks, and converts
-  to the stored JSON shape in one place (`src/ingest/sample.ts`). The storage
-  code is untouched.
+- **One normalization boundary.** The receiver decodes into exact integer
+  values (`packages/xsh-receiver/wire.xsh` and the group modules), applies the
+  per-sample domain checks and converts to the stored JSON shape in one place
+  (`sample_record.xsh`). The storage code is untouched.
 
 Rejected alternatives: request compression (adds a dependency and a second
 mode, and the binary frame is already smaller than gzip-9 JSON for normal
@@ -57,49 +57,52 @@ undecodable without server memory).
 
 ## Method
 
-The v1 parser, the v1 encoder comparison, and the v1 end-to-end twin were removed once v1 ingest was retired; check out `5a94fa3` to rerun them. All numbers below were recorded on 2026-11-04 on an Apple M5 Max (18 cores,
-macOS 27.0, arm64) with Node v26.12.1 and Rust nightly-2026-09-15 (rustc
-1.100.0), at commit `5a94fa3` against the baseline `9ee3319` checked out in a
-separate worktree. The machine was shared with another session's
-CPU-bound job (about 600% CPU, load average 8–10 of 18 cores) for every
-timing run. The runs are interleaved, so both sides saw the same load, but
-treat the timings as indicative: they are not a quiet-machine measurement and
-not production CPU.
+The v1 parser, the v1 encoder comparison and the v1 end-to-end twin are kept
+at the revision `5a94fa3`. All numbers below were recorded on 2026-11-04 on an
+Apple M5 Max (18 cores, macOS 27.0, arm64) with Node v26.12.1 and Rust
+nightly-2026-09-15 (rustc 1.100.0), at commit `5a94fa3` against the baseline
+`9ee3319` checked out in a separate worktree. The machine was shared with
+another session's CPU-bound job (about 600% CPU, load average 8–10 of 18
+cores) for every timing run. The runs are interleaved, so both sides saw the
+same load, but treat the timings as indicative: they are not a quiet-machine
+measurement and not production CPU.
 
-```sh
-make fixtures                                   # byte accounting and budgets
-make ingest-bench   # at 5a94fa3 with BASELINE_WORKTREE=.work/wt/baseline for the v1 twins
-```
-
-- **Bytes** come from the golden frames in `fixtures/v2/frames/`, which
-  `make agent-test` requires to equal the agent encoder's output. v1 bytes are
+- **Bytes** come from the golden frames in `fixtures/v2/frames/`, which the
+  agent conformance test requires to equal the agent encoder's output, and
+  which `xsh tasks.xsh -- fixtures` checks against the budgets. v1 bytes are
   the minified v1 JSON batch for the same samples. gzip is computed offline
   with Node's zlib; it is a comparison, not a protocol option.
-- **Rust encoding** (`agent/examples/ingest_bench.rs`, release build): 200
-  warmup calls, then 15 interleaved rounds of 2,000 calls per encoder;
-  median and range of the per-call mean across rounds. Allocations are
-  counted by a counting global allocator for one call. The legacy encoder is
-  the v1 JSON serialization of the same samples, including the u64→decimal
-  formatting the v1 collector did when it built strings.
-- **TypeScript ingest work** (`bench/ingest-decode.ts`): the complete work
-  from body to stored strings on each side. v1 is the original `parseBatch`
-  from `5a94fa3` (JSON parse plus validation), followed by `canonicalJson` of
-  every sample. The generated legacy comparison files are no longer in the
-  working tree. v2 is
-  `decodeFrame`, `validateSample` (domain checks and normalization), and
-  `canonicalJson`. Each case is calibrated to at least 50 ms per round, then
-  15 interleaved rounds; median and range. Both sides produce identical
-  stored bytes for every workload (checked in the run).
-- **End to end** (`cloudflare/bench/ingest.workerd.ts` and a historical v1
-  comparison harness from `5a94fa3`): 300 distinct two-sample uploads
-  after 30 warmups through `SELF.fetch` into the Worker, the Durable Object,
-  SQLite, and the rollup rebuild under local workerd. workerd clamps timers to
-  1 ms, so the mean over 300 requests is the useful figure.
+- **Rust encoding**
+  ([ingest_bench.rs](https://github.com/joshuarli/stats/blob/e2985414/agent/examples/ingest_bench.rs),
+  release build): 200 warmup calls, then 15 interleaved rounds of 2,000 calls
+  per encoder; median and range of the per-call mean across rounds.
+  Allocations are counted by a counting global allocator for one call. The
+  legacy encoder is the v1 JSON serialization of the same samples, including
+  the u64→decimal formatting the v1 collector did when it built strings.
+- **TypeScript ingest work**
+  ([ingest-decode.ts](https://github.com/joshuarli/stats/blob/e2985414/bench/ingest-decode.ts)):
+  the complete work from body to stored strings on each side. v1 is the
+  original `parseBatch` from `5a94fa3` (JSON parse plus validation), followed
+  by `canonicalJson` of every sample. The generated legacy comparison files
+  are no longer in the working tree. v2 is `decodeFrame`, `validateSample`
+  (domain checks and normalization), and `canonicalJson`. Each case is
+  calibrated to at least 50 ms per round, then 15 interleaved rounds; median
+  and range. Both sides produce identical stored bytes for every workload
+  (checked in the run).
+- **End to end**
+  ([ingest.workerd.ts](https://github.com/joshuarli/stats/blob/e2985414/cloudflare/bench/ingest.workerd.ts)
+  and a historical v1 comparison harness from `5a94fa3`): 300 distinct
+  two-sample uploads after 30 warmups through `SELF.fetch` into the Worker,
+  the Durable Object, SQLite, and the rollup rebuild under local workerd.
+  workerd clamps timers to 1 ms, so the mean over 300 requests is the useful
+  figure.
 
 Workload labels: **fixture-derived** batches are the v1 fixtures (realistic
 Linux and macOS values; not live host captures); **synthetic** batches are
-generated by `scripts/fixture-sources.mjs` from seeded random variation;
-**boundary** batches exercise limits. No live host capture was measured.
+generated by
+[fixture-sources.mjs](https://github.com/joshuarli/stats/blob/e2985414/scripts/fixture-sources.mjs)
+from seeded random variation; **boundary** batches exercise limits. No live
+host capture was measured.
 
 ## Results
 
@@ -123,7 +126,7 @@ Request bodies (HTTP headers excluded):
 
 The 50% target for the normal two-sample Linux and macOS uploads is met with
 margin (-85.4% and -82.8%). The budgets in `fixtures/v2/manifest.json` are
-checked by `make fixtures` and sit about 7% above today's sizes. The
+checked by `xsh tasks.xsh -- fixtures` and sit about 7% above today's sizes. The
 high-cardinality backlog does not fit one v1 request at all (95,119 bytes
 against the 65,536-byte cap); v2 sends it in one 13,427-byte request.
 
@@ -141,7 +144,7 @@ uploads a day, request bodies only): 1.40 MB/day with STB2 against 9.60 MB/day
 with v1 JSON. Requests per day, rows per host (11,520 raw, 10,080 one-minute,
 720 hourly at the retention limits), and stored bytes (about 1,986 bytes of
 canonical sample and delta JSON per raw row for the Linux fixture) are the
-same under both protocols; `make fixtures` prints them separately.
+same under both protocols.
 
 Rust encoding, ns per batch, median [min–max], and allocations per call:
 

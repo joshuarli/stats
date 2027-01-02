@@ -4,8 +4,8 @@ use services
 
 ## A registered service and its assigned hosts.
 export type Service = {name: Str, hostIds: List[Str], unit: Str?}
-## A host identity from the host list.
-export type Host = {hostId: Str, name: Str}
+# A host identity from the host list.
+type Host = {hostId: Str, name: Str}
 ## A host list or resource response violated its input contract.
 export error UsageError = HostList | HostIdentity | Resource | Series | Time | Level
 type Point = {cpu: Float?, memory: Float?}
@@ -14,8 +14,8 @@ type Series = {name: Str, points: List[Point]}
 export type Resources = {host_id: Str, services: List[Series]}
 enum Listing { Measured, Unreadable }
 type Entry = {name: Str, listing: Listing}
-## The host's most recent cgroup report.
-export type Report = {received: Float, stale_after: Int, retired: Int?, no_hierarchy: Bool, listed: List[Entry]}
+# The host's most recent cgroup report.
+type Report = {received: Float, stale_after: Int, retired: Int?, no_hierarchy: Bool, listed: List[Entry]}
 ## A host and its optional latest report.
 export type HostReport = {host_id: Str, report: Report?}
 enum Cgroup { Reported, NoHost, NoSample, Stale, NotApplicable, NotInWindow, Unavailable, InvalidUnit, NotListed }

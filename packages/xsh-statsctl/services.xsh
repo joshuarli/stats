@@ -4,18 +4,18 @@ use display
 ## A services response did not satisfy the telemetry contract.
 export error ServiceError = Invalid
 
-## Status of an individual health check.
-export enum CheckStatus { CheckDegraded, CheckDown }
-## Named health check result.
-export type Check = {name: Str, status: CheckStatus}
-## Recorded health probe.
-export type Reading = {at_ms: Int, ms: Int, http_status: Int?, reason: Str?, checks: List[Check]}
+# Status of an individual health check.
+enum CheckStatus { CheckDegraded, CheckDown }
+# Named health check result.
+type Check = {name: Str, status: CheckStatus}
+# Recorded health probe.
+type Reading = {at_ms: Int, ms: Int, http_status: Int?, reason: Str?, checks: List[Check]}
 ## Recorded or pending health state.
 export enum Health { Unprobed, Missing, Healthy(Reading), Degraded(Reading), Down(Reading) }
 ## A service marker deployment.
 export type Marker = {id: Str, at_ms: Int, message: Str?, version: Str}
-## Optional list-view deployment summary.
-export enum Latest { NoDeployment, UnavailableDeployment, AvailableDeployment(Marker) }
+# Optional list-view deployment summary.
+enum Latest { NoDeployment, UnavailableDeployment, AvailableDeployment(Marker) }
 ## Validated service configuration and observed health.
 export type Service = {name: Str, host_ids: List[Str], health_url: Str?, unit: Str?, created_at_ms: Int, expected_producers: Int?, finite: Bool, latest: Latest?, health: Health?}
 
@@ -136,6 +136,21 @@ pure marker(value: Any) -> Result[Marker, Error] {
   Ok(Marker(id:, at_ms: at, message: annotation(message), version: versions[0]))
 }
 
+## Decode and validate a marker deployment object.
+export pure marker_value(value: Any) -> Result[Marker, Error] {
+  marker(value)
+}
+
+## Decode host ids with the service host-id rules.
+export pure host_ids_value(value: Any) -> Result[List[Str], Error] {
+  hosts(value)
+}
+
+## Render a marker deployment in the telemetry wire shape.
+export pure marker_json(value: Marker) -> Map[Any] {
+  {id: value.id, atMs: value.at_ms, source: "marker", message: value.message, versions: [{id: value.version, percentage: 100}], deferred: false}
+}
+
 pure latest(value: Any) -> Result[Latest, Error] {
   let item = object(value)?
   let status = (item.get("status") ?? null).require(Str) ?? ""
@@ -190,8 +205,8 @@ export pure decode_one(value: Any) -> Result[Service, Error] {
   Ok(items[0])
 }
 
-## The marker associated with a recorded deployment.
-export type HistoryMarker = {deployment_id: Str, marker_id: Str, host_ids: List[Str]}
+# The marker associated with a recorded deployment.
+type HistoryMarker = {deployment_id: Str, marker_id: Str, host_ids: List[Str]}
 ## The decoded service deployment history.
 export type ServiceHistory = {deployments: List[Marker], markers: List[HistoryMarker]}
 
@@ -225,7 +240,26 @@ pure trim_table_end(line: Str) -> Str {
   line[..end]
 }
 
-## Render a table with the incumbent CLI's trailing-space handling.
+## Build table lines without printing.
+export proc table_lines(rows: List[List[Str]]) -> Result[List[Str], Error] {
+  var widths = [0 for _ in rows[0]]
+  for row in rows {
+    for i in range(row.len()) {
+      let width = display.width(row[i])
+      if width > widths[i] { widths[i] = width }
+    }
+  }
+  let result: List[Str] = collect {
+    for row in rows {
+      var line = ""
+      for i in range(row.len() - 1) { line += row[i] + " ".repeat(widths[i] + 2 - display.width(row[i]))? }
+      yield trim_table_end(line + row[-1])
+    }
+  }
+  Ok(result)
+}
+
+## Render a table without trailing spaces.
 export proc table(rows: List[List[Str]]) {
   var widths = [0 for _ in rows[0]]
   for row in rows {
@@ -267,7 +301,8 @@ pure latest_json(value: Latest) -> Map[Any] {
   }
 }
 
-pure service_json(item: Service) -> Map[Any] {
+## Normalize a service into the wire shape, omitting absent optional fields.
+export pure service_json(item: Service) -> Map[Any] {
   var output: Map[Any] = {name: item.name, hostIds: item.host_ids, healthUrl: item.health_url, unit: item.unit, createdAtMs: item.created_at_ms}
   if let expected = item.expected_producers { output = output.set("expectedProducers", expected) }
   if item.finite { output = output.set("lifecycle", "finite") }
@@ -276,7 +311,8 @@ pure service_json(item: Service) -> Map[Any] {
   output
 }
 
-pure health_text(item: Service) -> Str {
+## Text describing a service's health.
+export pure health_text(item: Service) -> Str {
   return "finite, no probe" when item.health_url == null and item.finite
   if let state = item.health {
     return match state {

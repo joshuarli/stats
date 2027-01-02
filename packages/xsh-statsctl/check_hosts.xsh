@@ -5,18 +5,18 @@ use display
 export error CheckError = Invalid(message: Str)
 ## Host freshness and registration outcomes.
 export enum State { Reporting, Stale, Offline, Awaiting, Unknown, Missing, Ambiguous, Revoked, Retired }
-## Registered cadence evidence.
-export type Cadence = {state: State, stale_after: Int, sample: Int, observed: Int?}
-## One live host in the roster.
-export type Host = {name: Str, revoked: Bool, last: Int?, cadence: Cadence?}
-## Validated live roster and retired count.
-export type Roster = {hosts: List[Host], retired: Int}
+# Registered cadence evidence.
+type Cadence = {state: State, stale_after: Int, sample: Int, observed: Int?}
+# One live host in the roster.
+type Host = {name: Str, revoked: Bool, last: Int?, cadence: Cadence?}
+# Validated live roster and retired count.
+type Roster = {hosts: List[Host], retired: Int}
 ## Result for one expected name.
 export type Report = {name: Str, state: State, last: Int?, max_age: Int?}
-## Code emitted by the host cadence check.
-export enum WarningCode: Str { CadenceMismatch = "cadence_mismatch" }
-## One cadence warning.
-export type Warning = {code: WarningCode, message: Str}
+# Code emitted by the host cadence check.
+enum WarningCode: Str { CadenceMismatch = "cadence_mismatch" }
+# One cadence warning.
+type Warning = {code: WarningCode, message: Str}
 
 pure invalid(message: Str) -> Error { CheckError.Invalid(message) }
 
@@ -168,16 +168,16 @@ export pure retired_page(data: Any) -> Result[List[Int?], Error] {
   }
 }
 
-## Parse the incumbent command's bounded duration syntax.
+## Parse the bounded duration syntax.
 export pure duration(value: Str) -> Result[Int, Error] {
   guard rx"^[1-9][0-9]{0,5}[smhd]$".matches(value) else {
-    return Err(invalid("--timeout must be a number of seconds, minutes, hours, or days such as 90s, 30m, 2h, or 1d"))
+    return Err(invalid("--max-age must be a number of seconds, minutes, hours, or days such as 90s, 30m, 2h, or 1d"))
   }
   let amount = value[..value.byte_len() - 1] as Int
   let unit = value[value.byte_len() - 1..]
   let factor = match unit { "s" => 1000, "m" => 60000, "h" => 3600000, else => 86400000 }
   let result = amount * factor
-  return Err(invalid("--timeout must be at most 7d")) when result > 604800000
+  return Err(invalid("--max-age must be at most 7d")) when result > 604800000
   Ok(result)
 }
 

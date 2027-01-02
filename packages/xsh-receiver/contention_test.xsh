@@ -1,7 +1,7 @@
 ##! Two bounded loopback receiver workers contend on one disposable fixture.
 use fixture
-use node_control
-use receiver
+use storage
+use wire
 
 type Count = {n: Int}
 enum ReplyStatus { Success, Internal }
@@ -41,13 +41,12 @@ proc reply(client: TcpConnection) -> Result[Reply, Error] {
   Ok(Reply(status:, body: raw[end + 4..]))
 }
 
-proc wave(database: Path, frame: Bytes) -> Result[List[Reply], Error] {
+proc wave(database: Path, frame: Bytes, worker_path: Path) -> Result[List[Reply], Error] {
   let listener = net.listen("127.0.0.1", 0)?
   let executable = process.which("xsh")?
   let module_path = path.absolute(p"packages/xsh-receiver")?.display()
-  let worker_path = path.absolute(p"packages/xsh-receiver/contention_worker.xsh")?.display()
   let tmp = path.absolute(p".work/tmp")?.display()
-  let arguments = [executable.display(), worker_path]
+  let arguments = [executable.display(), worker_path.display()]
   let environment = {PATH: e"PATH" ?? "", TMPDIR: tmp, HOME: tmp, XDG_CACHE_HOME: tmp, XSH_MODULE_PATH: module_path,
     STATS_CONTENTION_DATABASE: database.display(), STATS_CONTENTION_PORT: f"{listener.port}"}
   let first = spawn process.command_argv(executable, arguments, env: environment, env_clear: true) ?
@@ -82,40 +81,82 @@ proc wave(database: Path, frame: Bytes) -> Result[List[Reply], Error] {
   Ok(replies)
 }
 
+proc native_ingest(database: Path, frame: Bytes) -> Result[Bytes, Error] {
+  let outcome = storage.ingest(database, fixture.TOKEN, wire.decode(frame)?, fixture.NOW)?
+  wire.ack(outcome.accepted, outcome.duplicates, outcome.rejected)?
+}
+
 test concurrent_receivers_refuse_writer_lock_then_retry_once {
   if system.uname()?.sysname != "Linux" { test.skip("contention proof uses Linux loopback and SQLite") }
   with root = fs.tempdir_in(p".work/tmp")? {
     with oracle = fs.tempdir_in(p".work/tmp")? {
       let database = fixture.setup(root)?
       let reference = fixture.setup(oracle)?
+      let worker = root.host_path()? / "worker.xsh"
+      worker.write(r"""use fixture
+use http
+use routes
+use transport
+proc clock_now() -> Int { fixture.NOW }
+proc main() {
+  guard let database_text = e"STATS_CONTENTION_DATABASE" else { fail "missing contention database" }
+  guard let port_text = e"STATS_CONTENTION_PORT" else { fail "missing contention coordinator port" }
+  let database = fp"{database_text}"
+  let coordinator_port = port_text as Int
+  let control = net.connect("127.0.0.1", coordinator_port, timeout: 5s)?
+  let listener = net.listen("127.0.0.1", 0)?
+  control.send(bytes.from_text(f"{listener.port}\n"), timeout: 5s)?
+  let connection = listener.accept(timeout: 10s)?
+  control.send(b"R", timeout: 5s)?
+  assert control.recv(1, timeout: 10s)? == b"G"
+  let wire = http.Wire(tcp: connection, fd: -1)
+  let started = time.monotonic()?
+  let pending = http.read_head(wire, started + 5000000000, started + 5000000000)?
+  let request = http.read_body(wire, pending, http.MAX_BODY, started + 5000000000)?
+  let inner = transport.Request(method: request.method, target: request.target, authorization: http.header(request, "authorization"), content_type: http.header(request, "content-type"), encoding: http.header(request, "content-encoding"), gateway_secret: null, tailnet_identity: null, body: request.body, origin: http.header(request, "origin"), request_origin: request.origin, sec_fetch_site: http.header(request, "sec-fetch-site"), if_none_match: http.header(request, "if-none-match"), content_length: if request.too_large { http.MAX_BODY + 1 } else { request.body.len() })
+  var response = transport.Response(status: 500, media: "application/json", body: b"{\"error\":{\"code\":\"internal\",\"message\":\"internal error\"}}", retry_after_seconds: null)
+  with db = sqlite.open(database, mode: .ReadWrite)? {
+    match routes.handle(inner, db, null, clock_now) {
+      Ok(value) => { response = value }
+      Err(_) => {}
+    }
+  }
+  let outgoing = http.Response(status: response.status, media: if response.media == "" { null } else { response.media }, body: response.body, headers: [])
+  http.write_response(wire, outgoing, request.method)?
+  connection.close()
+  listener.close()
+  control.close()
+}
+main()
+""")
       let frame = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
       let before = fixture.snapshot(database)?
       with lock = sqlite.open(database, mode: .ReadWrite)? {
         lock.begin(mode: .Immediate)
-        let blocked = wave(database, frame)?
+        let blocked = wave(database, frame, worker)?
         assert blocked.len() == 2 and blocked[0].status == .Internal and blocked[1].status == .Internal
         for item in blocked {
           let problem = json.decode(item.body as Str)?.require(ProblemBody)?
-          assert problem.error.code == "internal" and problem.error.message == "receiver failed"
+          assert problem.error.code == "internal" and problem.error.message == "internal error"
         }
         lock.rollback()
       }
       assert fixture.snapshot(database)? == before
-      let retries = wave(database, frame)?
+      let retries = wave(database, frame, worker)?
       assert retries.len() == 2
       assert retries[0].status == .Success and retries[1].status == .Success
       let accepted = b"STA2\x02\x01\x00\x00"
       let duplicate = b"STA2\x02\x00\x01\x00"
       assert (retries[0].body == accepted and retries[1].body == duplicate) or (retries[0].body == duplicate and retries[1].body == accepted)
-      assert node_control.ingest(reference, frame)? == accepted
-      assert node_control.ingest(reference, frame)? == duplicate
+      assert native_ingest(reference, frame)? == accepted
+      assert native_ingest(reference, frame)? == duplicate
       with db = sqlite.open(database, mode: .ReadOnly)? {
         let count = sqlite.rows(db, "SELECT COUNT(*) AS n FROM samples")?.require(List[Count])?
         assert count.len() == 1 and count[0].n == 1
         assert db.query("PRAGMA integrity_check")?.rows[0][0] == "ok"
       }
       assert fixture.snapshot(database)? == fixture.snapshot(reference)?
-      assert node_control.history(database)? == node_control.history(reference)?
+      assert fixture.read_history(database, fixture.HOST, fixture.NOW)? == fixture.read_history(reference, fixture.HOST, fixture.NOW)?
     }
   }
 }

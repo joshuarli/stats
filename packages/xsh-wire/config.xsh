@@ -69,7 +69,7 @@ export pure decode(text: Str, directory: Path) -> Result[Config, Error] {
   fail "endpoint must be https, or loopback http for local tests" if !ENDPOINT.matches(endpoint)
   fail "tokenFile must not be empty" if file.tokenFile == ""
   Ok(Config(
-    endpoint:, host: file.hostId, token_file: directory / file.tokenFile,
+    endpoint:, host: file.hostId, token_file: if file.tokenFile.starts_with("/") { Path(file.tokenFile) } else { directory / file.tokenFile },
     sample_ms: bounded("sampleIntervalMs", file.sampleIntervalMs, 15000, 15000, 3600000)?,
     upload_ms: bounded("uploadIntervalMs", file.uploadIntervalMs, 30000, 10000, 3600000)?,
     queue: bounded("maxQueueSamples", file.maxQueueSamples, 16, 1, 256)?,

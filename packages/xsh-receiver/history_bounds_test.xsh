@@ -1,12 +1,19 @@
 use fixture
 use history_window
-use node_control
 
+type Recorded = {label: Str, status: Int, media: Str?, hex: Str}
 type Table = {rows: Int}
 type Window = {fromMs: Int, toMs: Int, resolution: Str, stepMs: Int}
 type Node = {metadata: Window}
 type Document = {node: Node}
 type Metadata = {metadata: Document, tables: List[Table]}
+
+proc expected_frame(label: Str) -> Result[Recorded, Error] {
+  for item in json.decode(p"packages/xsh-receiver/fixtures/node/history_bounds_test/expected.json".read_text()?)?.require(List[Recorded])? {
+    if item.label == label { return item }
+  }
+  fail "missing recorded history bounds frame"
+}
 
 proc insert_raw(database: Path, timestamp: Int, sequence: Int, elapsed: Int) {
   let payload = f"""{{"seq":"{sequence}","atMs":"{timestamp}","monoMs":"{sequence}","cpuCount":8}}"""
@@ -40,11 +47,11 @@ test raw_window_crossing_epoch_matches_node {
     let times = [0, 1, 14999, 15000, 15001]
     for i in range(times.len()) { insert_raw(database, times[i], i + 1, if i == 0 { 0 } else { 1000 }) }
     for clock in [0, 1, 14999, 15000, 15001] {
-      let expected = node_control.history_response(database, .Hour, clock)?
+      let expected = expected_frame(f"raw_{clock}")?
       assert expected.status == 200 and expected.media == "application/vnd.stats.history.v1"
       let actual = fixture.read_history(database, fixture.HOST, clock)?
       let count = if clock < 15000 { 1 } else { 4 }
-      assert actual == expected.body and row_count(actual)? == count
+      assert actual.hex() == expected.hex and row_count(actual)? == count
       assert window(actual)?.fromMs == clock / 15000 * 15000 - 3600000
       for i in range(count) { assert at(actual, i)? == times[i].float() }
     }
@@ -86,10 +93,10 @@ test cadence_changes_gap_coverage_without_changing_inclusion {
     let steps = [15000, 15000, 60000]
     for i in range(cadences.len()) {
       set_cadence(database, cadences[i])
-      let expected = node_control.history_response(database, .Hour, fixture.NOW + 1234)?
+      let expected = expected_frame(f"cadence_{i}")?
       assert expected.status == 200 and expected.media == "application/vnd.stats.history.v1"
       let actual = fixture.read_history(database, fixture.HOST, fixture.NOW + 1234)?
-      assert actual == expected.body and row_count(actual)? == 4
+      assert actual.hex() == expected.hex and row_count(actual)? == 4
       assert window(actual)?.stepMs == steps[i]
       for j in range(4) { assert at(actual, j)? == times[j + 1].float() }
       assert coverage_at(actual, 4, 0)? == 1.0
@@ -109,10 +116,11 @@ test rolled_windows_crossing_epoch_match_node {
     insert_rollup(database, 3600000, "1h", 40000)
     let ranges: List[history_window.Range] = [.Day, .Week, .Month]
     for range in ranges {
-      let expected = node_control.history_response(database, range, 15000)?
+      let name = if range == .Day { "day" } else if range == .Week { "week" } else { "month" }
+      let expected = expected_frame(f"rolled_{name}")?
       assert expected.status == 200 and expected.media == "application/vnd.stats.history.v1"
       let actual = fixture.read_history(database, fixture.HOST, 15000, range:)?
-      assert actual == expected.body and row_count(actual)? == 1 and at(actual, 0)? == 0.0
+      assert actual.hex() == expected.hex and row_count(actual)? == 1 and at(actual, 0)? == 0.0
     }
     insert_rollup(database, -60000, "1m", 1000)
     assert fixture.read_history(database, fixture.HOST, 15000, range: .Day) is Err(_)
@@ -127,15 +135,15 @@ test missing_and_late_minutes_follow_node_after_cadence_change {
     for bucket in [start - 60000, start, start + 120000, end - 60000, end, end + 60000] {
       insert_rollup(database, bucket, "1m", 30000)
     }
-    let before_node = node_control.history_response(database, .Day, end)?
+    let before_node = expected_frame("late_before")?
     let before = fixture.read_history(database, fixture.HOST, end, range: .Day)?
-    assert before_node.status == 200 and before == before_node.body and row_count(before)? == 4
+    assert before_node.status == 200 and before.hex() == before_node.hex and row_count(before)? == 4
     assert at(before, 0)? == start.float() and at(before, 1)? == (start + 120000).float() and at(before, 3)? == end.float()
     insert_rollup(database, start + 60000, "1m", 15000)
     set_cadence(database, 120000)
-    let after_node = node_control.history_response(database, .Day, end)?
+    let after_node = expected_frame("late_after")?
     let after = fixture.read_history(database, fixture.HOST, end, range: .Day)?
-    assert after_node.status == 200 and after == after_node.body and row_count(after)? == 5
+    assert after_node.status == 200 and after.hex() == after_node.hex and row_count(after)? == 5
     assert window(before)?.stepMs == 60000 and window(after)?.stepMs == 120000
     assert at(after, 1)? == (start + 60000).float()
     assert coverage_at(after, 5, 1)? == 15000.0

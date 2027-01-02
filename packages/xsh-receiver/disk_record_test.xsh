@@ -1,17 +1,27 @@
 use disk_metrics
 use disk_record
+use frame_error
 use varint
 
-const NODE = """import {readFileSync} from 'node:fs'; import {decodeFrame} from './cloudflare/src/ingest/frame.ts'; import {validateSample} from './cloudflare/src/ingest/sample.ts'; import {canonicalJson} from './cloudflare/src/protocol.ts'; const h=readFileSync('fixtures/v2/frames/minimal.stb2').subarray(0,39); const r=decodeFrame(Buffer.concat([h,Buffer.from([1,2,3,32,0,...JSON.parse(process.argv[1])])])); if(!r.ok) process.stdout.write(r.code); else { const s=validateSample(r.batch.samples[0]); process.stdout.write(s.ok ? canonicalJson(s.sample.disks) : 'sample-error'); }"""
-const NODE_DISKS = """import {readFileSync} from 'node:fs'; import {decodeFrame} from './cloudflare/src/ingest/frame.ts'; import {validateSample} from './cloudflare/src/ingest/sample.ts'; import {canonicalJson} from './cloudflare/src/protocol.ts'; const r=decodeFrame(readFileSync(process.argv[1])); if(!r.ok) process.exit(1); process.stdout.write(JSON.stringify(r.batch.samples.map(x=>{ const s=validateSample(x); return s.ok ? canonicalJson(s.sample.disks) : null; })));"""
-const NODE_MULTI = """import {readFileSync} from 'node:fs'; import {decodeFrame} from './cloudflare/src/ingest/frame.ts'; import {validateSample} from './cloudflare/src/ingest/sample.ts'; import {canonicalJson} from './cloudflare/src/protocol.ts'; const h=readFileSync('fixtures/v2/frames/minimal.stb2').subarray(0,38); const r=decodeFrame(Buffer.concat([h,Buffer.from(JSON.parse(process.argv[1]))])); if(!r.ok) process.stdout.write(r.code); else process.stdout.write(canonicalJson(validateSample(r.batch.samples.at(-1)).sample.disks));"""
+type RecordCase = {values: List[Int], expected: Str}
+type MultiCase = {tail: List[Int], expected: Str}
+type FixtureCase = {name: Str, expected: List[Str]}
 
 proc node(record: List[Int]) -> Result[Str, Error] {
-  let input = json.encode(record)?
-  run.text node --input-type=module -e $NODE $input
+  for item in json.decode(p"packages/xsh-receiver/fixtures/node/disk_record_test/records.json".read_text()?)?.require(List[RecordCase])? {
+    if item.values == record { return item.expected }
+  }
+  fail "missing recorded disk record"
 }
 
-test disk_absolute_matches_node_and_keeps_boundary {
+proc fixture_disks(name: Str) -> Result[List[Str], Error] {
+  for item in json.decode(p"packages/xsh-receiver/fixtures/node/disk_record_test/fixtures.json".read_text()?)?.require(List[FixtureCase])? {
+    if item.name == name { return item.expected }
+  }
+  fail "missing recorded disk fixture"
+}
+
+test disk_absolute_matches_node_and_keeps_boundary [fs, error] {
   let record = [1, 0, 8, 0, 3, 115, 100, 97, 61, 1, 2, 3, 4, 5, 6, 7, 8, 9]
   let decoded = disk_record.decode(bytes.from_ints([@record, 42])?, 0, disk_record.empty())?
   assert decoded.offset == record.len()
@@ -24,12 +34,12 @@ test disk_delta_and_absent_previous {
   let next = disk_record.decode(bytes.from_ints([1, 1, 3, 1, 1, 1, 1, 1])?, 0, first.state)?
   assert next.payload == """[{"id":"8:0","ioMs":"6","name":"sda","reads":"2","readSectors":"3","writes":"4","writeSectors":"5"}]"""
   let absent = disk_record.State(entries: first.state.entries, previous: null)
-  assert disk_record.decode(bytes.from_ints([1, 1, 3, 1, 1, 1, 1, 1])?, 0, absent) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints([1, 1, 3, 1, 1, 1, 1, 1])?, 0, absent) is Err(frame_error.FrameError.InvalidFrame {..})
   let absolute = disk_record.decode(bytes.from_ints([1, 1, 0, 1, 2, 3, 4])?, 0, absent)?
   assert absolute.state.entries.len() == 1
 }
 
-test disk_rejections_match_node {
+test disk_rejections_match_node [fs, error] {
   for record in [
     [17],
     [1, 1],
@@ -41,7 +51,7 @@ test disk_rejections_match_node {
   ] {
     let expected = node(record)?
     let got = disk_record.decode(bytes.from_ints(record)?, 0, disk_record.empty())
-    if expected == "invalid_batch" { assert got is Err(disk_record.DiskError.InvalidBatch {..}) } else { assert expected == "invalid_frame"; assert got is Err(disk_record.DiskError.InvalidFrame {..}) }
+    if expected == "invalid_batch" { assert got is Err(frame_error.FrameError.InvalidBatch {..}) } else { assert expected == "invalid_frame"; assert got is Err(frame_error.FrameError.InvalidFrame {..}) }
   }
 }
 
@@ -75,22 +85,20 @@ pure disk_start(data: Bytes, start: Int) -> Result[Int, Error] {
   Ok(cursor)
 }
 
-test real_linux_normal_first_disk_matches_node {
+test real_linux_normal_first_disk_matches_node [fs, error] {
   let file = p"fixtures/v2/frames/linux-normal.stb2"
   let data = file.read_bytes()?
   let start = disk_start(data, 39)?
-  let raw = run.text node --input-type=module -e $NODE_DISKS $file
-  let expected = json.decode(raw)?.require(List[Str])?
+  let expected = fixture_disks("linux-normal")?
   let got = disk_record.decode(data, start, disk_record.empty())?
   assert got.payload == expected[0]
   assert got.offset > start
 }
 
-test real_disk_latency_all_samples_match_node {
+test real_disk_latency_all_samples_match_node [fs, error] {
   let file = p"fixtures/v2/frames/disk-latency.stb2"
   let data = file.read_bytes()?
-  let raw = run.text node --input-type=module -e $NODE_DISKS $file
-  let expected = json.decode(raw)?.require(List[Str])?
+  let expected = fixture_disks("disk-latency")?
   var offset = 39
   var state = disk_record.empty()
   for value in expected {
@@ -109,24 +117,24 @@ test disk_shapes_deltas_and_overflow {
   assert "18446744073709551615" in first.payload
   let values = json.decode(first.payload)?.require_exact(List[disk_metrics.Disk])?
   assert first.payload == disk_metrics.canonical(values)?
-  assert disk_record.decode(bytes.from_ints([1, 1, 2, 1, 0, 0, 0])?, 0, first.state) is Err(disk_record.DiskError.InvalidFrame {..})
-  assert disk_record.decode(bytes.from_ints([1, 1, 3, 0, 0, 0, 0, 0])?, 0, first.state) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints([1, 1, 2, 1, 0, 0, 0])?, 0, first.state) is Err(frame_error.FrameError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints([1, 1, 3, 0, 0, 0, 0, 0])?, 0, first.state) is Err(frame_error.FrameError.InvalidFrame {..})
   let reset = disk_record.decode(bytes.from_ints([1, 1, 33, 1, 2, 3, 4, 5, 7])?, 0, first.state)?
   assert "\"inFlight\":\"7\"" in reset.payload
   assert "\"ioMs\":\"5\"" in reset.payload
 }
 
-test dictionary_and_duplicate_identity_controls {
+test dictionary_and_duplicate_identity_controls [fs, error] {
   let first = disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 97, 0, 1, 2, 3, 4])?, 0, disk_record.empty())?
-  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 97, 0, 1, 2, 3, 4])?, 0, first.state) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 97, 0, 1, 2, 3, 4])?, 0, first.state) is Err(frame_error.FrameError.InvalidFrame {..})
   let duplicate = [2, 0, 8, 0, 1, 97, 0, 1, 2, 3, 4, 0, 8, 0, 1, 98, 0, 1, 2, 3, 4]
-  assert disk_record.decode(bytes.from_ints(duplicate)?, 0, disk_record.empty()) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints(duplicate)?, 0, disk_record.empty()) is Err(frame_error.FrameError.InvalidFrame {..})
   assert node(duplicate)? == "invalid_frame"
-  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 255])?, 0, disk_record.empty()) is Err(disk_record.DiskError.InvalidFrame {..})
-  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 47])?, 0, disk_record.empty()) is Err(disk_record.DiskError.InvalidBatch {..})
+  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 255])?, 0, disk_record.empty()) is Err(frame_error.FrameError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints([1, 0, 8, 0, 1, 47])?, 0, disk_record.empty()) is Err(frame_error.FrameError.InvalidBatch {..})
 }
 
-test all_disk_shapes_match_node {
+test all_disk_shapes_match_node [fs, error] {
   for bits in range(32) {
     let shape = bits % 2 + bits / 2 % 2 * 4 + bits / 4 % 2 * 8 + bits / 8 % 2 * 16 + bits / 16 * 32
     let count = 4 + bits % 2 + bits / 2 % 2 + bits / 4 % 2 + bits / 8 % 2
@@ -141,11 +149,13 @@ test all_disk_shapes_match_node {
 }
 
 proc node_multi(tail: List[Int]) -> Result[Str, Error] {
-  let input = json.encode(tail)?
-  run.text node --input-type=module -e $NODE_MULTI $input
+  for item in json.decode(p"packages/xsh-receiver/fixtures/node/disk_record_test/multi.json".read_text()?)?.require(List[MultiCase])? {
+    if item.tail == tail { return item.expected }
+  }
+  fail "missing recorded disk multi frame"
 }
 
-test missing_group_preserves_dictionary_not_previous {
+test missing_group_preserves_dictionary_not_previous [fs, error] {
   let first = [1, 0, 8, 0, 1, 97, 0, 1, 2, 3, 4]
   let gap = [2, 3, 4, 1, 0, 0, 1, 2, 3, 4]
   let prefix = [3, 1, 2, 3, 32, 0, @first, @gap, 3, 4, 5, 32, 0]
@@ -153,12 +163,12 @@ test missing_group_preserves_dictionary_not_previous {
   let absent = disk_record.State(entries: decoded.state.entries, previous: null)
   let delta = [1, 1, 2, 1, 1, 1, 1]
   assert node_multi([@prefix, @delta])? == "invalid_frame"
-  assert disk_record.decode(bytes.from_ints(delta)?, 0, absent) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints(delta)?, 0, absent) is Err(frame_error.FrameError.InvalidFrame {..})
   let absolute = [1, 1, 0, 5, 6, 7, 8]
   assert disk_record.decode(bytes.from_ints(absolute)?, 0, absent)?.payload == node_multi([@prefix, @absolute])?
 }
 
-test delta_shapes_and_in_flight_match_node {
+test delta_shapes_and_in_flight_match_node [fs, error] {
   for bits in range(16) {
     let shape = bits % 2 + bits / 2 % 2 * 4 + bits / 4 % 2 * 8 + bits / 8 % 2 * 16
     let count = 4 + bits % 2 + bits / 2 % 2 + bits / 4 % 2 + bits / 8 % 2
@@ -173,12 +183,12 @@ test delta_shapes_and_in_flight_match_node {
   }
 }
 
-test overflow_matches_node {
+test overflow_matches_node [fs, error] {
   let max = [255, 255, 255, 255, 255, 255, 255, 255, 255, 1]
   let first = [1, 0, 8, 0, 1, 97, 0, @max, 2, 3, 4]
   let delta = [1, 1, 2, 1, 0, 0, 0]
   let frame = [2, 1, 2, 3, 32, 0, @first, 2, 3, 4, 32, 0, @delta]
   let initial = disk_record.decode(bytes.from_ints(first)?, 0, disk_record.empty())?
-  assert disk_record.decode(bytes.from_ints(delta)?, 0, initial.state) is Err(disk_record.DiskError.InvalidFrame {..})
+  assert disk_record.decode(bytes.from_ints(delta)?, 0, initial.state) is Err(frame_error.FrameError.InvalidFrame {..})
   assert node_multi(frame)? == "invalid_frame"
 }

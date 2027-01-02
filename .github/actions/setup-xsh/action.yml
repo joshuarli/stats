@@ -1,0 +1,8 @@
+name: setup-xsh
+description: Put the xsh and xsht pinned by the repository locks on PATH.
+runs:
+  using: composite
+  steps:
+    - name: Install pinned XSH binaries
+      shell: sh
+      run: sh .github/xsh .github/actions/setup-xsh/install.xsh

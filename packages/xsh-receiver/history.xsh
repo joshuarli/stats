@@ -63,6 +63,31 @@ pure column(name: Str, is_byte: Bool, values: List[Float?]) -> history_frame.Col
   history_frame.Column(name:, is_byte:, values:)
 }
 
+## Build all requested series and totals on a caller-opened connection.
+export proc read_open(db: SqliteDb, host_id: Str, now_ms: Int, window: history_window.Window, selection: Selection) -> Result[Bytes, Error] {
+  let with_volume = match selection { Single(_) => false, Bundle(_, include) => include }
+  let loaded = history_rows.load_open(db, host_id, window, now_ms, with_volume)?
+  let resolution = window.resolution
+  let unit = match resolution { history_window.Raw => 15000, history_window.Minute => 60000, history_window.Hourly => 3600000 }
+  var interval = unit
+  var has_collection = false
+  if loaded.collection != null {
+    let configured = json.decode(loaded.collection)?.require(Collection)?.sampleIntervalMs
+    fail "invalid collection interval" if configured <= 0 or configured > 3600000
+    if resolution == .Raw { interval = configured } else { interval = ((if configured > unit { configured } else { unit }) + unit - 1) / unit * unit }
+    has_collection = true
+  }
+  fail "invalid collection interval" if interval <= 0
+  let content: history_frame.Content = match selection {
+    Single(kind) => .Single(project(kind, loaded.source, interval, has_collection)?)
+    Bundle(kinds, _) => {
+      let groups = collect { for kind in kinds { yield project(kind, loaded.source, interval, has_collection)? } }
+      (.Bundle(groups, loaded.volume))
+    }
+  }
+  history_frame.encode(host_id, window, content)
+}
+
 ## Build all requested series and totals from the same unsampled read.
 export proc read(database: Path, host_id: Str, now_ms: Int, window: history_window.Window, selection: Selection) -> Result[Bytes, Error] {
   let with_volume = match selection { Single(_) => false, Bundle(_, include) => include }

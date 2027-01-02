@@ -5,27 +5,8 @@ type Snapshot = {open: List[Str], pending: List[Pending]}
 
 const DATE = "2024-01-01T00:00:00.123Z"
 const ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-const NODE = r"""
-import {readFileSync} from 'node:fs';
-const dir = process.argv[1], enabled = process.argv[2] === 'true';
-process.argv[1] = './deploy/observer/runner-health.xsh';
-const {Outbox} = await import('./deploy/observer/observer.mjs');
-const RealDate = Date;
-globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : ['2024-01-01T00:00:00.123Z'])); } };
-const events = [['health',true],['health',true],['smolrunners',true],['smolrunners',true],['smolrunners-worker',true],['health',false],['smolrunners',false],['smolrunners',false],['health',true]];
-const out = [];
-const ids = ['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','cccccccc-cccc-cccc-cccc-cccccccccccc'];
-const seen = new Map();
-const stable = id => { if (!seen.has(id)) seen.set(id, ids[seen.size]); return seen.get(id); };
-for (const [name,failed] of events) {
-  const box = new Outbox(dir, enabled);
-  box.transition(name,failed);
-  const fresh = new Outbox(dir, enabled);
-  const rows = readFileSync(dir + '/alerts.jsonl','utf8').trim().split('\n').map(JSON.parse).map(x => x.id ? {...x,id:stable(x.id)} : x);
-  out.push({open:[...fresh.open], pending:fresh.pending.map(x=>({id:stable(x.id),at:x.at,condition:x.condition,transition:x.transition})), rows});
-}
-console.log(JSON.stringify(out));
-"""
+# Expected transitions were recorded once from observer.mjs Outbox under Node
+# 26.13.1 at revision c7a90118. No Node runs here.
 
 type Event = {condition: Str, failed: Bool}
 const CHILD = r"""
@@ -34,21 +15,20 @@ cli main(dir: Path, condition: Str) {
   outbox.transition(dir, condition, true, true, "2024-01-01T00:00:00.123Z", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")?
 }
 """
+const READ_CHILD = r"""
+use outbox_state as outbox
+cli main(dir: Path) {
+  print (json.encode(outbox.reconstruct(dir)?)?)
+}
+"""
 
-proc replay(ctx: TestContext, enabled: Bool) {
+proc replay(ctx: TestContext, enabled: Bool, expected: List[Any]) {
   let root = test.temp_dir(ctx, name: if enabled { "outbox-pending" } else { "outbox-local" })?
-  let node_dir = root / "node"
   let xsh_dir = root / "xsh"
-  node_dir.mkdir()
   xsh_dir.mkdir()
-  let flag = if enabled { "true" } else { "false" }
-  let node = process.which("node")?
   let xsh = process.which("xsh")?
   let scratch = path.absolute(p".work/tmp")?.display()
-  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch}
-  let reference = process.capture(process.command_argv(node, [node, p"--input-type=module", p"-e", fp"{NODE}", node_dir, fp"{flag}"], env: clean_env, env_clear: true, timeout: 10s))?
-  assert reference.status.ok, reference.stderr as Str
-  let expected = json.decode(reference.stdout as Str)?.require(List[Any])?
+  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch, XSH_MODULE_PATH: "deploy/observer"}
   let events: List[Event] = [
     {condition: "health", failed: true}, {condition: "health", failed: true},
     {condition: "smolrunners", failed: true}, {condition: "smolrunners", failed: true},
@@ -58,10 +38,12 @@ proc replay(ctx: TestContext, enabled: Bool) {
   ]
   let ids = [ID, ID, ID, ID, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", ID, "cccccccc-cccc-cccc-cccc-cccccccccccc", ID, ID]
   var actual: List[Any] = []
+  let reader = root / "readback.xsh"
+  reader.write(READ_CHILD)
   for i in range(events.len()) {
     let event = events[i]
     outbox.transition(xsh_dir, event.condition, event.failed, enabled, DATE, ids[i])
-    let readback = process.capture(process.command_argv(xsh, [xsh, p"deploy/observer/outbox.xsh", p"--", xsh_dir], env: clean_env, env_clear: true, timeout: 5s))?
+    let readback = process.capture(process.command_argv(xsh, [xsh, reader, p"--", xsh_dir], env: clean_env, env_clear: true, timeout: 5s))?
     assert readback.status.ok
     let snapshot = json.decode(readback.stdout as Str)?.require(Snapshot)?
     let lines = (xsh_dir / "alerts.jsonl").read_text()?.split("\n")
@@ -71,9 +53,10 @@ proc replay(ctx: TestContext, enabled: Bool) {
   assert json.encode(actual)? == json.encode(expected)?
 }
 
-test transitions_match_node_and_restart [fs, process, env, net, time, error] { |ctx|
-  replay(ctx, false)
-  replay(ctx, true)
+test transitions_match_reference_and_restart [fs, process, env, net, time, error] { |ctx|
+  let fixture = json.read(p"deploy/observer/tests/fixtures/outbox_transition.json")?.require(Map[Any])?
+  replay(ctx, false, fixture.get("local")?.require(List[Any])?)
+  replay(ctx, true, fixture.get("enabled")?.require(List[Any])?)
 }
 
 test transition_preserves_invalid_and_bounded_journals [fs, process, net, time, error] { |ctx|
@@ -98,8 +81,11 @@ test transition_preserves_invalid_and_bounded_journals [fs, process, net, time, 
   assert file.read_text()? == ""
   let row = """{"condition":"health","transition":"open","delivery":"unconfigured"}\n"""
   file.write(row.repeat(10000)?)
-  assert outbox.transition(root, "other", true, false, DATE, null) is Err(_)
-  assert file.read_text()? == row.repeat(10000)?
+  outbox.transition(root, "other", true, false, DATE, null)?
+  let lines = file.read_text()?.split("\n")
+  assert lines.len() == 10002 and lines[10000].starts_with("{\"at\":"), lines[10000]
+  let snapshot = outbox.reconstruct(root)?
+  assert "health" in snapshot.open and "other" in snapshot.open
 }
 
 test delivered_alerts_stay_cleared_after_new_transition [fs, process, net, time, error] { |ctx|
@@ -139,7 +125,7 @@ test simultaneous_reuse_appends_only_once [fs, process, env, net, time, error] {
   script.write(CHILD)
   let xsh = process.which("xsh")?
   let scratch = path.absolute(p".work/tmp")?.display()
-  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch}
+  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch, XSH_MODULE_PATH: "deploy/observer"}
   let first = process.spawn_duplex(process.command_argv(xsh, [xsh, script, p"--", root, p"smolrunners"], env: clean_env, env_clear: true), lifetime: 10s)?
   let second = process.spawn_duplex(process.command_argv(xsh, [xsh, script, p"--", root, p"smolrunners-worker"], env: clean_env, env_clear: true), lifetime: 10s)?
   let a = wait first?
@@ -175,4 +161,76 @@ test append_keeps_prior_bytes_and_creation_mode [fs, process, net, time, error] 
   assert file.read_text()?.starts_with(initial)
   assert file.metadata()?.mode.bit_and(0o777) == 0o640
   assert outbox.reconstruct(root)?.open.is_empty()
+}
+
+test complete_records_one_receipt_for_the_first_pending_alert [fs, process, net, time, error] { |ctx|
+  let root = test.temp_dir(ctx, name: "outbox-complete")?
+  let B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+  outbox.transition(root, "smolrunners", true, true, DATE, ID)
+  outbox.transition(root, "smolrunners-worker", true, true, DATE, B)
+  let receipts = root / "runner-delivered.jsonl"
+  assert !outbox.complete(root, false, DATE)?
+  assert !receipts.exists()? and outbox.reconstruct(root)?.pending.len() == 2
+  assert outbox.complete(root, true, DATE)?
+  assert outbox.reconstruct(root)?.pending.len() == 1
+  assert outbox.reconstruct(root)?.pending[0].id == B
+  assert receipts.read_text()? == json.encode({id: ID, at: DATE})? + "\n"
+  assert outbox.complete(root, true, "bad") is Err(_)
+  assert outbox.reconstruct(root)?.pending.len() == 1
+  assert receipts.read_text()? == json.encode({id: ID, at: DATE})? + "\n"
+  assert outbox.complete(root, true, DATE)?
+  assert outbox.reconstruct(root)?.pending.is_empty()
+  assert outbox.complete(root, true, DATE)?
+  assert receipts.read_lines()?.len() == 2
+  let target = root / "target"
+  target.write("")
+  outbox.transition(root, "smolrunners-worker", false, false, DATE, null)?
+  let third = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+  outbox.transition(root, "smolrunners-worker", true, true, DATE, third)?
+  receipts.remove()
+  let before_failure = outbox.reconstruct(root)?.pending.len()
+  receipts.symlink(to: target)
+  assert outbox.complete(root, true, DATE) is Err(_)
+  assert target.read_text()? == ""
+  receipts.remove()
+  assert outbox.reconstruct(root)?.pending.len() == before_failure
+}
+
+const LOCK_READ_CHILD = r"""
+use outbox_state as outbox
+cli main(dir: Path, marker: Path) {
+  marker.write("ready")
+  print (json.encode(outbox.reconstruct(dir)?)?)
+}
+"""
+
+test reconstruct_waits_for_writer_lock_on_partial_journal [fs, process, env, net, time, error] { |ctx|
+  let root = test.temp_dir(ctx, name: "outbox-lock")?
+  let alerts = root / "alerts.jsonl"
+  let first = json.encode({condition: "health", transition: "open", delivery: "unconfigured"})? + "\n"
+  let second = json.encode({condition: "health", transition: "resolve", delivery: "unconfigured"})? + "\n"
+  let half = second[0..second.count_chars() / 2]
+  alerts.write(first + half)
+  let reader = root / "reader.xsh"
+  reader.write(LOCK_READ_CHILD)
+  let marker = root / "ready"
+  let xsh = process.which("xsh")?
+  let scratch = path.absolute(p".work/tmp")?.display()
+  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch, XSH_MODULE_PATH: "deploy/observer"}
+  let lock = fs.lock(root)?
+  let child = process.spawn_duplex(process.command_argv(xsh, [xsh, reader, p"--", root, marker], env: clean_env, env_clear: true), lifetime: 10s)?
+  defer { let _ = child.cancel(signal: "KILL", kill_after: 1s) }
+  let started = time.now()
+  while !marker.exists()? and time.now() - started < 5000 { time.sleep(25ms) }
+  assert marker.exists()?
+  time.sleep(300ms)
+  alerts.write(first + second)
+  fs.unlock(lock)?
+  var output = b""
+  while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+  let status = wait child?
+  assert status.ok, output as Str
+  let snapshot = json.decode(output as Str)?.require(Map[Any])?
+  assert snapshot.get("open")?.require(List[Str])?.is_empty()
+  assert snapshot.get("pending")?.require(List[Any])?.is_empty()
 }

@@ -1,0 +1,20 @@
+{
+  "files": {
+    "agent/bpf/block_latency.bpf.c": "#define BOUND1 100ULL\n#define BOUND2 1000ULL\n",
+    "agent/src/model.rs": "pub const BLOCK_BUCKETS: usize = 3;\npub const FILESYSTEM_TYPES: [&str; 2] = [\"ext4\", \"xfs\"];\n",
+    "agent/src/transport.rs": "pub const INGEST_PATH: &str = \"/ingest/v2/batches\";\n",
+    "agent/src/wire.rs": "pub const REQUEST_MEDIA_TYPE: &str = \"application/vnd.stats.ingest.v2\";\npub const ACK_MEDIA_TYPE: &str = \"application/vnd.stats.ingest-ack.v2\";\npub const MAX_BODY: usize = 65_536;\n",
+    "fixtures/v2/acks.json": "{\"cases\":[{\"name\":\"a\",\"frame\":\"frames/acks/all-accepted.sta2\"}]}\n",
+    "fixtures/v2/annotated.json": "{\"vectors\":[{\"name\":\"v\",\"batch\":\"minimal\"}]}\n",
+    "fixtures/v2/frames/acks/all-accepted.sta2": "STA2",
+    "fixtures/v2/frames/minimal.absolute.stb2": "STB2",
+    "fixtures/v2/frames/minimal.stb2": "STB2",
+    "fixtures/v2/malformed.json": "{\"cases\":[{\"name\":\"empty\",\"code\":\"invalid_frame\",\"hex\":\"00\"}]}\n",
+    "fixtures/v2/manifest.json": "{\"batches\":[{\"name\":\"minimal\",\"samples\":[\"accept\"],\"source\":\"sources/minimal.json\",\"frame\":\"frames/minimal.stb2\",\"budget\":10}]}\n",
+    "fixtures/v2/sources/minimal.json": "{\"samples\":[{\"seq\":1}]}\n",
+    "packages/xsh-receiver/block_metrics.xsh": "return false when value.buckets.len() != 3\n  let bounds = [100, 1000]\n",
+    "packages/xsh-receiver/filesystem_metrics.xsh": "export enum FilesystemType: Str {\n  Ext4 = \"ext4\", Xfs = \"xfs\",\n}\n",
+    "packages/xsh-receiver/routes.xsh": "if media != \"application/vnd.stats.ingest.v2\" {}\nmedia: \"application/vnd.stats.ingest-ack.v2\", body\nif path == \"/ingest/v2/batches\" {}\n",
+    "packages/xsh-server/http.xsh": "export const MAX_BODY = 65536\n"
+  }
+}

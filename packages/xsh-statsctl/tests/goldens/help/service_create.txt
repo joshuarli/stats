@@ -1,0 +1,48 @@
+usage: statsctl service create --name NAME --host ID[,ID...] --credential-file FILE [options]
+
+create a service and write its two credentials to an owner-only file
+
+MUTATION: creates one service through POST /api/v1/admin/services and writes the response to a new JSON file with mode 0600.
+The file holds the deploy token used by `statsctl deploy mark` and the ingest token reserved for application telemetry. Neither token is printed in text or JSON output; the file is the only copy.
+The command refuses to overwrite an existing file and refuses a symbolic link or a file readable by group or others.
+Management routes use the tailnet identity the target's gateway or tailscale serve asserts; statsctl sends no credential.
+
+access: MUTATION, it changes remote state
+
+options:
+  --name NAME                  service name: 1-32 lowercase letters, digits, or hyphens, starting with a letter (required)
+  --host ID[,ID...]            host ids the service runs on, comma-separated (required)
+  --health-url URL             https URL, or an http URL on the tailnet or loopback, probed for health; required unless --lifecycle finite
+  --lifecycle KIND             continuous for a service that keeps running, finite for a command or batch job that ends; a finite service needs no health URL and never reads as silent (default continuous)
+  --unit UNIT                  service manager unit or cgroup name shown on the service page
+  --expected-producers N|none  producer instances that should be reporting; fewer is insufficient coverage in service check and verify, and at least this many suppresses silence
+  --credential-file FILE       new file to hold {name, hostIds, deployToken, ingestToken}, created mode 0600; never passed in argv (required)
+
+global options:
+  --json        print one statsctl/1 JSON document on stdout, for failures too
+  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)
+  --help        print this help and exit; works offline
+
+examples:
+  statsctl service create --name stats-node --host h_0123456789abcdef0123456789abcdef --health-url https://stats.example/health --credential-file .work/credentials/stats-node.json
+  statsctl service create --name nightly-build --lifecycle finite --host h_0123456789abcdef0123456789abcdef --credential-file .work/credentials/nightly-build.json
+
+limitations:
+  The server returns both credentials once; they cannot be read back from the service.
+  If the file is lost, rotate both credentials with `statsctl service token rotate`; the service itself is not recreated.
+
+credentials:
+  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.
+  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway
+  (or tailscale serve) asserts the caller's tailnet identity. Redirects
+  are never followed.
+  `deploy mark` sends only its service deploy token.
+
+exit codes:
+  0  read succeeded, or verification improved
+  2  usage error, or a deploy marker id already recorded with different content
+  3  authentication: a login page, a redirect, 401, or 403
+  4  transport or contract failure, or a command that is not implemented
+  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation
+  6  verification is unchanged or confounded
+  7  verification regressed, or service check found health down or an ongoing incident

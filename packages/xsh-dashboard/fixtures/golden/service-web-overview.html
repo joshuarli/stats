@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>web · Stats</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<header class="topbar"><div class="topbar-start"><nav class="primary-nav" aria-label="Primary"><a href="/" aria-current="false">Hosts</a><a href="/services" aria-current=" page">Services</a></nav></div><div class="timebar"><div class="segmented" role="group" aria-label="Time range"><a class="segment" href="/service/web?section=overview" aria-pressed="true">1h</a><a class="segment" href="/service/web?section=overview&amp;range=6h" aria-pressed="false">6h</a><a class="segment" href="/service/web?section=overview&amp;range=24h" aria-pressed="false">24h</a><a class="segment" href="/service/web?section=overview&amp;range=7d" aria-pressed="false">7d</a><a class="segment" href="/service/web?section=overview&amp;range=30d" aria-pressed="false">30d</a></div><div class="pan"><span class="icon-button is-disabled" aria-hidden="true"><svg class="icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><span class="icon-button is-disabled" aria-hidden="true"><svg class="icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span></div><output class="window" aria-label="Visible time window">Past 1 hour</output><button class="btn live on" type="button" data-action="live" aria-pressed="true"><span class="live-dot" aria-hidden="true"></span>Live</button><button class="icon-button" type="button" data-action="refresh" aria-label="Refresh"><svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5V6h-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></button><button class="btn theme-toggle" type="button" data-action="theme" aria-label="Toggle color theme">Theme</button></div></header>
+<main class="content" id="main" data-target="/service/web?section=overview">
+<header class="page-header"><div class="page-title"><h1>web</h1></div><div class="page-extra"><span class="badge badge-ok"><span class="badge-dot" aria-hidden="true"></span>ok</span><a class="project-pill tone-neutral" href="/service/web?section=deploys">1.1.0 · 2h ago</a></div></header>
+<nav class="section-tabs" aria-label="Service sections"><a href="/service/web?section=overview" aria-current="page">Overview</a><a href="/service/web?section=resources">Resources</a><a href="/service/web?section=deploys">Deployments</a><a href="/service/web?section=errors">Errors</a><a href="/service/web?section=signals">Signals</a></nav>
+<div class="project-content"><section class="status-strip dense cols-5" aria-label="Service summary"><div class="strip-cell strip-still"><span class="tile-label"><span>Failing</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">0<span class="tile-unit">%</span></span><span class="tile-detail">0 of 5</span></div><div class="strip-cell strip-still"><span class="tile-label"><span>Work</span></span><span class="tile-value">5</span><span class="tile-detail">events</span></div><div class="strip-cell strip-still"><span class="tile-label"><span>Typical time</span></span><span class="tile-value">55<span class="tile-unit"> ms</span></span><span class="tile-detail">longest 55 ms</span></div><div class="strip-cell strip-still"><span class="tile-label"><span>Health check</span><span class="health health-ok"><span class="health-icon" aria-hidden="true">●</span><span class="sr-only">OK</span></span></span><span class="tile-value">100<span class="tile-unit">%</span></span><span class="tile-detail">answers in 55 ms</span></div><div class="strip-cell strip-still"><span class="tile-label"><span>Open issues</span></span><span class="tile-value">0</span><span class="tile-detail">none</span></div></section><section class="widget"><div class="widget-head"><h2>Events</h2><div class="widget-meta"><span class="cell-note">5 events</span></div></div><div class="widget-body "><div class="result-chips" role="group" aria-label="Filter events"><a class="result-chip" href="/service/web?section=overview&amp;result=ok" aria-pressed="false"><i class="result-swatch result-blue"></i>ok<span class="cell-note">5</span></a></div><div class="event-split"><div class="event-plot"><div class="event-plot-area"><svg class="event-plot-svg" viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="Events by time and duration"><rect class="event-bucket result-blue" x="0.50" y="4.00" width="6.83" height="60.00"></rect><rect class="event-bucket result-blue" x="8.83" y="4.00" width="6.83" height="60.00"></rect><rect class="event-bucket result-blue" x="17.17" y="4.00" width="6.83" height="60.00"></rect><rect class="event-bucket result-blue" x="25.50" y="4.00" width="6.83" height="60.00"></rect><rect class="event-bucket result-blue" x="33.83" y="4.00" width="6.83" height="60.00"></rect><path class="event-dot result-blue" d="M0.00,170.15h0"></path><path class="event-dot result-blue" d="M10.00,170.15h0"></path><path class="event-dot result-blue" d="M20.00,170.15h0"></path><path class="event-dot result-blue" d="M30.00,170.15h0"></path><path class="event-dot result-blue" d="M40.00,170.15h0"></path><line class="chart-grid" x1="0" y1="153.93" x2="600" y2="153.93"></line><line class="chart-grid" x1="0" y1="91.49" x2="600" y2="91.49"></line></svg><svg class="event-plot-labels" aria-hidden="true"><text class="chart-x-label" x="0.00%" y="214" text-anchor="start" data-ms="1793876400000" data-span="3600000">11:00</text><text class="chart-x-label" x="16.67%" y="214" text-anchor="middle" data-ms="1793877000000" data-span="3600000">11:10</text><text class="chart-x-label" x="33.33%" y="214" text-anchor="middle" data-ms="1793877600000" data-span="3600000">11:20</text><text class="chart-x-label" x="50.00%" y="214" text-anchor="middle" data-ms="1793878200000" data-span="3600000">11:30</text><text class="chart-x-label" x="66.67%" y="214" text-anchor="middle" data-ms="1793878800000" data-span="3600000">11:40</text><text class="chart-x-label" x="83.33%" y="214" text-anchor="middle" data-ms="1793879400000" data-span="3600000">11:50</text><text class="chart-x-label" x="100.00%" y="214" text-anchor="end" data-ms="1793880000000" data-span="3600000">12:00</text><text class="chart-y-label" x="-6" y="156.93" text-anchor="end">100 ms</text><text class="chart-y-label" x="-6" y="94.49" text-anchor="end">1.0 s</text></svg></div></div><div class="event-inspect"><div class="event-inspect-head"><b><i class="result-swatch result-blue"></i>ok</b><span class="event-steps"><a class="event-step" href="/service/web?section=overview&amp;event=after-1793876580000" aria-label="Earlier event">‹</a><span class="cell-note">5 of 5</span><span class="event-step is-disabled" aria-label="Later event">›</span></span></div><span class="cell-note">note save, <time data-ms="1793876640000">Nov 5, 11:04:00</time></span><dl class="event-facts"><div><dt>Took</dt><dd>55 ms</dd></div><div><dt>saves</dt><dd>1</dd></div><div><dt>Release</dt><dd class="event-release" title="1.1.0">1.1.0</dd></div></dl><div class="event-actions"><a class="link" href="/service/web?section=overview&amp;result=ok">All 5 with ok</a><a class="link" href="/service/web?section=overview&amp;operation=note.save">All 5 of note save</a><a class="link" href="/service/web?section=overview&amp;from=1793876339945&amp;to=1793876940000">Zoom page to this event</a></div></div></div><details class="chart-data"><summary>Event data table</summary><div class="table-scroll"><table class="data-table compact" data-span="3600000" aria-label="Events data"><thead><tr><th scope="col">Time</th><th scope="col">Result</th><th scope="col">Operation</th><th scope="col">Duration</th></tr></thead><tbody><tr data-at="1793876400000"><th scope="row">11:00</th><td>ok</td><td>note save</td><td>55 ms</td></tr><tr data-at="1793876460000"><th scope="row">11:01</th><td>ok</td><td>note save</td><td>55 ms</td></tr><tr data-at="1793876520000"><th scope="row">11:02</th><td>ok</td><td>note save</td><td>55 ms</td></tr><tr data-at="1793876580000"><th scope="row">11:03</th><td>ok</td><td>note save</td><td>55 ms</td></tr><tr data-at="1793876640000"><th scope="row">11:04</th><td>ok</td><td>note save</td><td>55 ms</td></tr></tbody></table></div></details></div></section><section class="widget"><div class="widget-head"><h2>Results by operation</h2></div><div class="widget-body flush"><div class="table-scroll operation-results"><table class="data-table" aria-label="Results by operation"><thead><tr><th scope="col">Operation</th><th scope="col">Results</th><th scope="col" class="numeric">Events</th><th scope="col" class="numeric">Failed</th><th scope="col" class="numeric">Median</th><th scope="col" class="numeric">95th pct</th></tr></thead><tbody><tr><td><a class="operation-name" href="/service/web?section=overview&amp;operation=note.save">note save</a></td><td><span class="result-bar" role="img" aria-label="ok: 5 (100%)"><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="result-blue" x="0.00" y="0" width="100.00" height="8"><title>ok: 5 (100%)</title></rect></svg></span></td><td class="numeric">5</td><td class="numeric cell-note">0</td><td class="numeric">55 ms</td><td class="numeric">55 ms</td></tr></tbody></table></div></div></section><section class="widget" id="health-check"><div class="widget-head"><h2>Health check</h2><div class="widget-meta"><span class="cell-note">100% up</span></div></div><div class="widget-body "><div class="chart" data-chart="Probe time" data-from="1793876400000" data-to="1793880000000" data-min-zoom="30000"><div class="chart-main">
+<div class="chart-plot" data-chart-plot tabindex="0" role="img" aria-label="Probe time; latest probe time 55 ms">
+<svg class="chart-svg" viewBox="0 0 1000.00 128.00" preserveAspectRatio="none" aria-hidden="true">
+<line class="chart-grid" x1="0" y1="128.00" x2="1000.00" y2="128.00"></line>
+<line class="chart-grid" x1="0" y1="81.52" x2="1000.00" y2="81.52"></line>
+<line class="chart-grid" x1="0" y1="35.04" x2="1000.00" y2="35.04"></line>
+<path class="chart-area viz-blue" d="M0.00,128.00 L0.00,0.19 L0.00,128.00 Z"></path>
+<path class="chart-point viz-blue" d="M0.00,0.19h0"></path>
+<line class="chart-crosshair" x1="0" y1="0" x2="0" y2="128.00"></line>
+<rect class="chart-zoom" x="0" y="0" width="0" height="128.00"></rect>
+</svg><svg class="chart-labels" aria-hidden="true"><text class="chart-y-label" x="-6" y="131.00" text-anchor="end">0 ms</text><text class="chart-y-label" x="-6" y="84.52" text-anchor="end">20 ms</text><text class="chart-y-label" x="-6" y="38.04" text-anchor="end">40 ms</text><text class="chart-x-label" x="0.00%" y="142" text-anchor="start" data-ms="1793876400000" data-span="3600000">11:00</text><text class="chart-x-label" x="16.67%" y="142" text-anchor="middle" data-ms="1793877000000" data-span="3600000">11:10</text><text class="chart-x-label" x="33.33%" y="142" text-anchor="middle" data-ms="1793877600000" data-span="3600000">11:20</text><text class="chart-x-label" x="50.00%" y="142" text-anchor="middle" data-ms="1793878200000" data-span="3600000">11:30</text><text class="chart-x-label" x="66.67%" y="142" text-anchor="middle" data-ms="1793878800000" data-span="3600000">11:40</text><text class="chart-x-label" x="83.33%" y="142" text-anchor="middle" data-ms="1793879400000" data-span="3600000">11:50</text><text class="chart-x-label" x="100.00%" y="142" text-anchor="end" data-ms="1793880000000" data-span="3600000">12:00</text></svg>
+<div class="chart-tip" hidden></div>
+</div>
+<div class="chart-legend-inline">
+<span class="inline-key"><span class="legend-swatch viz-blue"></span><span>probe time</span><b>55 ms</b></span>
+</div>
+</div>
+<details class="chart-data"><summary>Data table</summary><div class="table-scroll">
+<table class="data-table compact" data-chart-table data-span="3600000" aria-label="Probe time data">
+<thead><tr><th scope="col">Time</th>
+<th scope="col">probe time</th>
+</tr></thead><tbody>
+<tr data-at="1793876400000"><th scope="row">11:00</th>
+<td>55 ms</td>
+</tr>
+<tr data-at="1793876700000"><th scope="row">11:05</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877000000"><th scope="row">11:10</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877300000"><th scope="row">11:15</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877600000"><th scope="row">11:20</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793877900000"><th scope="row">11:25</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878200000"><th scope="row">11:30</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878500000"><th scope="row">11:35</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793878800000"><th scope="row">11:40</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879100000"><th scope="row">11:45</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879400000"><th scope="row">11:50</th>
+<td data-null="true">—</td>
+</tr>
+<tr data-at="1793879700000"><th scope="row">11:55</th>
+<td data-null="true">—</td>
+</tr>
+</tbody></table></div></details>
+</div></div></section></div>
+</main>
+</body>
+</html>

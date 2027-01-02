@@ -1,18 +1,1 @@
-{
-  "kind": "ticket",
-  "version": 2,
-  "ref": {
-    "repo": "joshuarli/stats",
-    "id": "STA-150"
-  },
-  "title": "Infrastructure metrics ingest scans the scrape table on every write",
-  "priority": "P4",
-  "state": "open",
-  "problem": "Metrics ingest runs `SELECT DISTINCT`, `count(*)` and an expiry delete ordered by unindexed `expires_at` against `metric_scrapes`, which retains up to 20,000 payload rows. The production guest collector was removed on 2026-11-26. The qualification harness still posts infrastructure batches and reads the results for its release evidence. The cost at the row cap is unmeasured. Where: cloudflare/src/metrics/store-core.ts (`ingest`); deploy/orange/qualification/promotion.mts; docs/operations.md (production cutover).",
-  "recommendation": "Check for other deployed writers and measure qualifying writes at the row cap before changing the schema. If the scans are material, remove them from the ingest path and demonstrate the improvement with a paired measurement. Retiring the path requires resolving the qualification consumer as well as any deployed writers.",
-  "scope": [
-    "cloudflare/src/metrics/store-core.ts",
-    "deploy/orange/qualification/promotion.mts",
-    "docs/operations.md"
-  ]
-}
+{"completion":{"revision":"5d774394e27215f9cfa34b19b442a04abb315fc4","verified":"Moot: infrastructure metrics ingest and its scrape table are removed with the Node receiver."},"kind":"ticket","priority":"P4","problem":"Metrics ingest runs `SELECT DISTINCT`, `count(*)` and an expiry delete ordered by unindexed `expires_at` against `metric_scrapes`, which retains up to 20,000 payload rows. The production guest collector was removed on 2026-11-26. The qualification harness still posts infrastructure batches and reads the results for its release evidence. The cost at the row cap is unmeasured. Where: cloudflare/src/metrics/store-core.ts (`ingest`); deploy/orange/qualification/promotion.mts; docs/operations.md (production cutover).","recommendation":"Check for other deployed writers and measure qualifying writes at the row cap before changing the schema. If the scans are material, remove them from the ingest path and demonstrate the improvement with a paired measurement. Retiring the path requires resolving the qualification consumer as well as any deployed writers.","ref":{"id":"STA-150","repo":"joshuarli/stats"},"resolution":"done","scope":["cloudflare/src/metrics/store-core.ts","deploy/orange/qualification/promotion.mts","docs/operations.md"],"state":"closed","title":"Infrastructure metrics ingest scans the scrape table on every write","version":2}

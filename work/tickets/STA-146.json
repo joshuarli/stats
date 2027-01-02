@@ -8,10 +8,10 @@
   "title": "Host history rebuilds and service reads repeatedly parse rollup payloads",
   "priority": "P3",
   "state": "open",
-  "problem": "A 24h history rebuild within minute retention parses the full one-minute payloads. Late ingest can rebuild a closed minute and the minute that holds the following sample. `GET /hosts/:id/services` also parses whole payloads to read their `services` fields and has no ETag. It chooses minute or hour rollups from the requested window. On 2026-12-05, a 24h history rebuild took 28.2 ms of CPU over 200 runs (52 percent parsing, 8 percent GC). Median service reads over seven runs took 3.75 ms for 6h, 13.9 ms for 24h and 29.4 ms for 2d. Where: cloudflare/src/core/installation/installation.ts (`historyBuilder`, out-of-order ingest, `GET /hosts/:id/services`); cloudflare/src/core/installation/service-resources.ts (`resourceWindow`).",
-  "recommendation": "Project only the `services` object for service reads. For history, reuse computed points for closed minutes and invalidate affected entries on minute rebuild, purge and alarm deletion. Acceptance includes warm/cold parity through late ingest, at least a 2x reduction in paired CPU measurements for the 24h history rebuild and service reads, and a passing `make cloudflare-test`.",
+  "problem": "A 24h history rebuild within minute retention parses the full one-minute payloads. Late ingest can rebuild a closed minute and the minute that holds the following sample. `GET /hosts/:id/services` also parses whole payloads to read their `services` fields and has no ETag. It chooses minute or hour rollups from the requested window. On the retired Node receiver (2026-12-05) a 24h rebuild took 28.2 ms of CPU, 52 percent of it parsing. The XSH receiver keeps the same structure and its cost is unmeasured. Where: packages/xsh-receiver/history_rows.xsh, host_usage.xsh.",
+  "recommendation": "Measure the XSH receiver first. Then project only the `services` object for service reads, and for history reuse computed points for closed minutes, invalidated on minute rebuild, purge and retention. Acceptance includes warm/cold parity through late ingest, at least a 2x reduction in paired CPU measurements for the 24h history rebuild and service reads, and passing receiver tests.",
   "scope": [
-    "cloudflare/src/core/installation/installation.ts",
-    "cloudflare/src/core/installation/service-resources.ts"
+    "packages/xsh-receiver/history_rows.xsh",
+    "packages/xsh-receiver/host_usage.xsh"
   ]
 }

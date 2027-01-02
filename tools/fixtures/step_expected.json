@@ -1,0 +1,55 @@
+{
+  "about": "Recorded once from scripts/step.sh at c7a90118 with STEP_LOG_DIR=.work/tmp/step-golden.",
+  "scenarios": {
+    "ok": {
+      "args": [
+        "my step",
+        "sh",
+        "-c",
+        "printf \"hello\\nworld\\n\""
+      ],
+      "exitCode": 0,
+      "stdout": "  \u001b[32m✓\u001b[0m my step (0s)\n",
+      "stderr": "",
+      "log": "hello\nworld\n"
+    },
+    "show": {
+      "args": [
+        "-s",
+        "world",
+        "show",
+        "sh",
+        "-c",
+        "printf \"  world line\\nother\\nworld2\\n\""
+      ],
+      "exitCode": 0,
+      "stdout": "  \u001b[32m✓\u001b[0m show (0s)\n      world line\n      world2\n",
+      "stderr": "",
+      "log": "  world line\nother\nworld2\n"
+    },
+    "fail": {
+      "args": [
+        "bad/label",
+        "sh",
+        "-c",
+        "printf \"one\\ntwo\\n\"; exit 3"
+      ],
+      "exitCode": 3,
+      "stdout": "  \u001b[31m✗\u001b[0m bad/label (0s, exit 3)\n      one\n      two\n      full log: .work/tmp/step-golden/bad-label.log\n",
+      "stderr": "",
+      "log": "one\ntwo\n"
+    },
+    "token": {
+      "args": [
+        "tok",
+        "sh",
+        "-c",
+        "echo \"Please run login command to generate token\""
+      ],
+      "exitCode": 1,
+      "stdout": "  \u001b[31m✗\u001b[0m tok (0s, exit 1)\n      Please run login command to generate token\n      full log: .work/tmp/step-golden/tok.log\n",
+      "stderr": "",
+      "log": "Please run login command to generate token\n"
+    }
+  }
+}

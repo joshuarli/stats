@@ -1,21 +1,12 @@
 use wire
 
+type Recorded = {tail: List[Int], expected: Str}
+
 proc node_result(tail: List[Int]) -> Result[Str, Error] {
-  let source = r"""
-import { readFileSync } from 'node:fs';
-import { decodeFrame } from './cloudflare/src/ingest/frame.ts';
-import { validateSample } from './cloudflare/src/ingest/sample.ts';
-import { canonicalJson } from './cloudflare/src/protocol.ts';
-const header = readFileSync('fixtures/v2/frames/minimal.stb2').subarray(0, 39);
-const result = decodeFrame(Buffer.concat([header, Buffer.from(JSON.parse(process.argv[1]))]));
-if (!result.ok) process.stdout.write('frame-error');
-else {
-  const sample = validateSample(result.batch.samples[0]);
-  process.stdout.write(sample.ok ? canonicalJson(sample.sample) : 'sample-error');
-}
-"""
-  let input = json.encode(tail)?
-  run.text node --input-type=module -e $source $input
+  for item in json.decode(p"packages/xsh-receiver/fixtures/node/load_record_test/cases.json".read_text()?)?.require(List[Recorded])? {
+    if item.tail == tail { return item.expected }
+  }
+  fail "missing recorded load case"
 }
 
 proc frame(tail: List[Int]) -> Result[Bytes, Error] {
@@ -23,7 +14,7 @@ proc frame(tail: List[Int]) -> Result[Bytes, Error] {
   Ok(bytes.concat([original[..39], bytes.from_ints(tail)?]))
 }
 
-test load_values_match_node_fixed_point {
+test load_values_match_node_fixed_point [fs, error] {
   for tail in [
     [1, 2, 3, 2, 0, 0, 1, 127],
     [1, 2, 3, 2, 0, 232, 7, 233, 7, 255, 147, 235, 220, 3],
@@ -36,7 +27,7 @@ test load_values_match_node_fixed_point {
   }
 }
 
-test invalid_load_does_not_reject_other_samples {
+test invalid_load_does_not_reject_other_samples [fs, error] {
   let first = [1, 2, 3, 2, 0, 128, 148, 235, 220, 3, 0, 0]
   let second = [2, 3, 4, 2, 0, 0, 1, 127]
   let original = p"fixtures/v2/frames/minimal.stb2".read_bytes()?
@@ -57,7 +48,7 @@ test truncated_or_overlapping_groups_fail_closed {
   assert json.decode(item.payload)?.require(Record)?.get("unavailable")?.require(List[Str])? == ["cpu"]
 }
 
-test load_over_limit_is_sample_rejection {
+test load_over_limit_is_sample_rejection [fs, error] {
   for tail in [
     [1, 2, 3, 2, 0, 128, 148, 235, 220, 3, 0, 0],
     [1, 2, 3, 2, 0, 0, 128, 148, 235, 220, 3, 0],
@@ -69,7 +60,7 @@ test load_over_limit_is_sample_rejection {
   }
 }
 
-test load_with_supported_groups_matches_node {
+test load_with_supported_groups_matches_node [fs, error] {
   for mask in range(8) {
     let cpu = mask % 2 == 1
     let uptime = mask / 2 % 2 == 1
@@ -86,7 +77,7 @@ test load_with_supported_groups_matches_node {
   }
 }
 
-test load_malformed_varints_reject_frame {
+test load_malformed_varints_reject_frame [fs, error] {
   for tail in [
     [1, 2, 3, 2, 0, 0, 0],
     [1, 2, 3, 2, 0, 0, 0, 128, 0],

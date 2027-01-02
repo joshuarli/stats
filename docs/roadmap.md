@@ -12,9 +12,9 @@ This is the single plan for this repository: all current and future work, and th
   5. **Closed.** STA-172 retained all [Stats readers](awareness.md#reader-comparison-with-mactop-2026-12-30-mac177). STA-174 covered [Linux and SSH delivery](integration.md#linux-lane-qualification-2026-12-31). STA-175 passed [labeled replay](awareness.md#labeled-workload-replay) on both platforms. CPU alone remains diagnostic.
   9. **Judge both soaks (STA-176)** after seven full days each, from `~/.local/state/stats-soak/samples.jsonl` on each host. Then remove the recorders: the LaunchAgent `xyz.17166969.stats-soak` on `sentry` and the `stats-soak` line in the user crontab on the Threadripper.
 
-- **XSH host agent.** The [Linux agent in XSH](../packages/xsh-wire/README.md) collects every metric family the Rust agent sends except block latency (eBPF), encodes the same bytes, and has the same retry, queue and shutdown rules. On 2026-12-31 the two ran side by side on Threadripper for 15 minutes against a private receiver: each took 61 samples, and all 61 were accepted without a failure, duplicate or drop. The XSH agent used 7.1 MB of private memory, flat after the first minute, and 0.3 s of CPU. Its proportional memory was 15.2 to 19.2 MB, depending on how many other processes shared the `xsh` binary, so it is at the edge of the 16 MiB budget rather than clearly inside it. The Rust agent used 1.0 to 2.2 MB private and 7.3 s of CPU, most of it in the local awareness service, which the XSH agent does not have. The Rust agent and the TypeScript CLI remain in production. Before switching a host, the owner must approve registering a second, shadow host with the production receiver; the awareness service also needs an owner outside this agent, and macOS is not covered.
+- **XSH host agent.** The [Linux agent in XSH](../packages/xsh-wire/README.md) collects every metric family the Rust agent sends except block latency (eBPF), encodes the same bytes, and has the same retry, queue and shutdown rules. On 2026-12-31 the two ran side by side on Threadripper for 15 minutes against a private receiver: each took 61 samples, and all 61 were accepted without a failure, duplicate or drop. The XSH agent used 7.1 MB of private memory, flat after the first minute, and 0.3 s of CPU. Its proportional memory was 15.2 to 19.2 MB, depending on how many other processes shared the `xsh` binary, so it is at the edge of the 16 MiB budget rather than clearly inside it. The Rust agent used 1.0 to 2.2 MB private and 7.3 s of CPU, most of it in the local awareness service, which the XSH agent does not have. The Rust agent remains in production. Before switching a host, the owner must approve registering a second, shadow host with the production receiver; the awareness service also needs an owner outside this agent, and macOS is not covered.
 
-- **[Fleet language displacement](#campaign-xsh-displacement), 2026-12-31.** The [native soak analyzer](../bench/README.md#offline-native-soak-analysis) now runs in XSH. The [development CLI](../packages/xsh-statsctl/README.md) supports project and host discovery through an authenticated loopback proxy. Complete host queries, origin selection and authentication before switching callers. The production CLI and receiver still use TypeScript. Keep the Rust collector in place.
+- **Single receiver platform, written in XSH (owner decision, 2027-01-01).** The Cloudflare and OpenOrange adapters, project and cost features, artifact upload, local Worker stack and compatibility CI are removed. This supersedes [Decision 2](#campaign-simplification-and-self-optimization) and the two capability cuts under [Fewer and faster](#campaign-fewer-and-faster). The receiver, dashboard, CLI, observer, deployment scripts and repository tasks are now XSH, and no TypeScript, Make or bash remains. The dashboard ships one browser script, and CI starts from a POSIX bootstrap that verifies and execs the pinned `xsh`. Schema version 16 and existing rows are unchanged. **Production still runs the last Node release.** Next: rehearse the release in a disposable guest, change the service units in the IaC repository, then run an owner-authorized canary. The [campaign](#campaign-xsh-displacement) lists what each step needs. Sections below that name `cloudflare/`, Make targets or `.mjs` scripts record work done before this change; the files are in Git at `e2985414`.
 
 **Owner decision, 2026-12-16: pause P6–P9 and speculative performance research indefinitely.** Preserve all drafts and evidence; ordinary production reliability, compatibility, security and necessary maintenance remain in scope. The candidate qualification is separate. Resume performance work only on explicit owner direction identifying a measured operational bottleneck.
 
@@ -26,8 +26,7 @@ This is the single plan for this repository: all current and future work, and th
 
 - [Threadripper consolidation](#campaign-threadripper-consolidation) moved canonical ingress, the receiver deployment path and producer ingress to Threadripper. The shared Lisa edge remains in service.
 - Production revision: `4ec18abadc83` (`stats-node-4ec18abadc83`), CI and lint green on master. The previous release `2ca6601147fb` is the rollback. The earlier accepted revision `7065c9e8` is superseded.
-- The Cloudflare compatibility candidate passed on branch `ci/candidate-qualification` at `d27da4791ac7cf613bbc572d97cb6d033232e083` ([run 48975112244](https://github.com/joshuarli/stats/actions/runs/48975112244)): `@cloudflare/vite-plugin` 2.0.3, `@cloudflare/vitest-plugin` 1.11.3, `cf` 1.1.0, Miniflare 5.20261208.1 and workerd 1.20261208.1, all resolved from upstream npm. The earlier failures had separate causes: upstream npm dropped the `beta` dist-tag when v2 went stable, and the Stuff npm registry serves no dist-tags for `@cloudflare/vite-plugin` and stale `latest` tags for the Vitest plugin (1.10.3) and `cf` (1.0.0-rc.7). The job now selects `latest` and takes the whole group from the registry that resolved the Vite plugin. The candidate needs three migrations that the isolated clone applies and `proposed.diff` records: `bindings.analytics` to `bindings.analyticsSql`, Build Output `v0` to `v1`, and the `analytics-sql` binding type (the local topology now accepts both). The pinned toolchain is unchanged; adopting the candidate group is a separate decision.
-- The Engine incident and failed soak are archived in the [load contention record](openorange.md#load-contention-2026-11-25) and [standby soak](../bench/results/2026-11-22-standby-soak/README.md). The owner waived the 24-hour native soak on November 29.
+- The Engine incident and failed soak are archived in the [load contention record](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md#load-contention-2026-11-25) and [standby soak](../bench/results/2026-11-22-standby-soak/README.md). The owner waived the 24-hour native soak on November 29.
 - Performance P6–P9 remain unqualified. The fresh fixture preparation and first overhead study are consumed; STUF-90's tenth Engine shutdown is historical evidence.
 - INF-11 Engine promotion is cancelled by the retirement campaign. Observer alert delivery is deferred (STA-130).
 - On 2026-11-24 the Lisa-to-Threadripper DNS regression was repaired durably in `~/usr` (`ts.net.` forwarded to MagicDNS plus the tailnet search domain), and Stats was re-verified end to end: health 200, dashboard 200, `statsctl check ingest` all seven steps pass.
@@ -36,39 +35,38 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Campaign XSH displacement
 
-Track delivery in the typed tickets below. The production receiver remains
-`cloudflare/src/node`. Keep the TypeScript implementation as the comparison
-target until the replacement passes each caller's contract.
+The repository has one implementation of each component. What remains is
+qualification and the production change. Production runs Node release
+`4ec18abadc83`, which is also the rollback.
 
-| Work | Evidence before switching callers |
+| Work | Evidence before closing |
 | --- | --- |
-| [X0 · Replace standalone tooling with XSH](../work/tickets/STA-177.json) | Offline fixture parity including failure and interruption |
-| [X1 · Deliver statsctl in XSH](../work/tickets/STA-178.json) | Read and mutation registry, target checks, snapshots, output and exit parity |
-| [X2 · Move observation and deployment to XSH](../work/tickets/STA-179.json) | Observer replay and guest provisioning with rollback |
-| [X3 · Port portable ingest and SQLite to XSH](../work/tickets/STA-180.json) | Cross-language corpus and database round trips in both directions |
+| [X2 · Move observation and deployment to XSH](../work/tickets/STA-179.json) | Guest provisioning and rollback rehearsal |
 | [X4 · Qualify the XSH HTTP receiver](../work/tickets/STA-181.json) | Private traffic replay, resource bounds and authorized single-writer canary |
 | [X5 · Remove Node from production](../work/tickets/STA-182.json) | Clean guest starts and serves the dashboard with no Node runtime |
-| [X6 · Replace legacy test and build infrastructure](../work/tickets/STA-183.json) | Repeatable offline tests and browser builds from a clean checkout |
-| [X7 · Qualify collector alternatives after the server migration](../work/tickets/STA-184.json) | Equal-feature measurement including awareness on each platform |
-| [X8 · Simplify dashboard delivery independently](../work/tickets/STA-185.json) | Authenticated browser behavior, WebP goldens and accessibility |
+| [X7 · Qualify collector alternatives](../work/tickets/STA-184.json) | Equal-feature measurement including awareness on each platform |
+| [X8 · Qualify the server-rendered dashboard](../work/tickets/STA-185.json) | Browser interaction, accessibility and WebP comparisons |
 
-**Receiver boundary.** Reuse STB2/STA2 and the current schema. Run read-only
-comparisons against the same snapshot. Replay writes against independent
-copies, including malformed frames, duplicate and conflicting deliveries,
-interrupted commits and retries. Compare stored rows and query results after
-reopening each database with the other implementation. Keep credentials out
-of traces. Exercise the authenticated HTTP API through the dashboard and CLI.
-Keep Cloudflare and OpenOrange compatibility tests until their consumers are
-accounted for. Node removal from the production service precedes retirement
-of build tools and browser dependencies.
+**Cutover.** The receiver reads and writes the same database as the Node
+release, in both directions, so a rollback needs no data conversion. Before
+the change:
 
-**Runtime gaps.** Record reproducible failures against the pinned XSH
-revision before changing a contract. For example, `bench/rusage.py` needs
-child CPU, peak RSS and block I/O counters. XSH documents no spawned-child
-rusage in its Python porting cases. Retain that wrapper until an equivalent
-measurement exists. Keep the Rust menu bar, OS bindings and performance
-sensitive readers. Evaluate HTML, CSS, SVG and minimal browser JavaScript
-separately, preserving useful charting code.
+1. Install `xsh` at the locked revision on the guest and the observer host,
+   and `openssl` on the observer host.
+2. Rehearse the release, its health check and a rollback in a disposable
+   guest from a copy of the database.
+3. Change both service units in the IaC repository in the same window as the
+   release. The release layout no longer has `cloudflare/src/node/main.mjs`.
+   A rollback to a Node release needs the old unit back first, since
+   `iac rollback` restores the release and not the unit.
+4. Move callers in other repositories from `pnpm --dir cloudflare -s statsctl`
+   to `packages/xsh-statsctl/statsctl.xsh`.
+5. Get the owner's authorization for the canary, and take a backup first.
+
+**Runtime limits.** An unhandled XSH fault ends the process, so the service
+supervisor must restart it. The [architecture](architecture.md) describes how
+the receiver keeps acknowledged data across a restart. Keep the Rust agent,
+menu bar and OS bindings.
 
 ## Charter
 
@@ -78,12 +76,9 @@ Preserve exact acknowledged data, authentication, bounded queues and gap semanti
 
 | ID | Campaign | Owned files | Prerequisites | Acceptance command |
 | --- | --- | --- | --- | --- |
-| NS | Native Stats | `cloudflare/src/node/`, `deploy/node/`, `deploy/observer/` | Parity lane `campaign/native-stats-parity` accepted | Per-stage acceptance in the campaign below |
-| S3 | Simplification | `cloudflare/src/metrics/`, release evaluator | Bring forward the measurements needed by S2 | `make cloudflare-test`; verify the investigation scenarios below |
-| S4 | Simplification | `deploy/orange/`, Stuff runtime build | Isolated runtime baseline | `make orange-test`; compare edit-to-ready and closure against baseline |
-| STA-128 | Performance W4 | `bench/observation-overhead*.mjs` | Classify original browser failure, preserve attempt ledger; no new allowance is implied | `node --test bench/observation-overhead-analysis.test.mjs`; full five-pair study requires its original conditions |
+| STA-128 | Performance W4 | `bench/results/` | Classify original browser failure, preserve attempt ledger; no new allowance is implied | Full five-pair study requires its original conditions and a new harness |
 | FF | Fewer and faster | Per candidate | FF-0 baseline (done) | Per slice in the campaign below |
-| SIG | Stats Signal | `packages/producer/`, `packages/stats-producer/`, `cloudflare/src/observe/`, `cloudflare/src/node/`, CLI and docs | SIG-0 (done); owner confirms the SIG-1 cap values; coordinate with FF; per-slice gates below | Existing affected suites, fixtures and release-policy verification; production evidence per slice |
+| SIG | Stats Signal | `packages/stats-producer/`, `packages/xsh-producer/`, `packages/xsh-observe/`, `packages/xsh-receiver/`, CLI and docs | SIG-0 (done); owner confirms the SIG-1 cap values; coordinate with FF; per-slice gates below | Existing affected suites, fixtures and release-policy verification; production evidence per slice |
 
 ## Campaign: Compute observation
 
@@ -120,7 +115,7 @@ Owner decision, 2026-12-24: `agent-admit` sends its finished jobs, and there is 
 | CO-2 | Boxes, in the `iac` repository: receipts at the authoritative transitions, and one explicit command that settles ended jobs and sends. | **First vertical slice:** a real job ends once in a local receiver and is read with `statsctl` next to host history; sent again it is not counted twice; with Stats down Boxes behaves the same. *Merged in [iac #34](https://github.com/joshuarli/iac/pull/34) as `5926bfbf64bbc3a13dd0807fdf9a751557b90b01`.* |
 | CO-3 | Receiver and agent: profiles, freshness, finite services. | Two upload intervals, clock skew and delayed uploads give the right state; existing hosts read exactly as before. *Merged in #134 as `855e72ca14dd04317bdf55fee1cd8c6a4ce75754`, deployed with CO-6; [profiles](architecture.md#collection-profiles), [finite services](integration.md#finite-services). Hosts without a profile are proven unchanged against responses recorded from release `4ec18abadc83`.* |
 | CO-4 | Retirement and churn: retire, reconcile, bounds on what retired hosts keep. | Hundreds of synthetic host lifetimes in sequence and together; same name with different machines; history still readable after retirement; a revoked token is refused. *Merged in #135 as `54b687eced4eac1d99b87e1e84f6bb05da10a939`, deployed with CO-6; [retirement](architecture.md#host-retirement). Retired hosts expire by the ordinary retention and keep only a registration, so no existing data is deleted.* |
-| CO-5 | `statsctl`: workloads by host, release, backend, operation and outcome, with real receiver queries, coverage and units; the agent skill. | The owner's ten questions are answered or honestly refused; missing never reads as zero; no total is computed from a truncated list. *Merged in #136 as `325523405daa0529e6e3e9fe889816c430330d3d`, deployed with CO-6; [workloads](integration.md#workloads), [which command answers what](operations.md#what-the-compute-hosts-did).* |
+| CO-5 | `statsctl`: workloads by host, release, backend, operation and outcome, with real receiver queries, coverage and units; the agent skill. | The owner's ten questions are answered or honestly refused; missing never reads as zero; no total is computed from a truncated list. *Merged in #136 as `325523405daa0529e6e3e9fe889816c430330d3d`, deployed with CO-6; [workloads](integration.md#workloads), [which command answers what](https://github.com/joshuarli/stats/blob/e2985414/docs/operations.md#what-the-compute-hosts-did).* |
 | CO-6 | Production: `boxes` observed with the economical profile, Boxes registered, measured overhead, a comparison across releases or backends. | Within the budgets below, or the measured miss reported. *Deployed on 2026-12-23 as `327179ed8351`. Native and container jobs are compared; releases cannot be yet. After one hour every budget but traffic holds: about 40 MB a month instead of 20. The reading after 24 hours is open; [results](#co-6-deployment).* |
 | CO-7 | Short-lived hosts end to end in local disposable VMs. A cloud trial needs the owner's approval and a cost limit. | Create, enroll, observe, retire, and every failure between them. *Done in local VMs on 2026-12-23; [results](#co-7-short-lived-hosts). No cloud trial was made.* |
 
@@ -157,11 +152,11 @@ An upload sends about 4.3 KB. Each one opens a new TLS connection, because five 
 
 Native and container jobs on Threadripper, 20 each of `sha256sum` over 56 MB, all `ok`: the median was 302 ms native and 214 ms in a container, p95 351 ms and 439 ms. This does not say which backend is faster: the host was busy, the runs were few, and the two had different limits. Durations include starting the job.
 
-The [ten questions](operations.md#what-the-compute-hosts-did) were asked of production. Eight have an answer. Two are refused, with the reason: the work per CPU-second of a backend, because no job is accounted for on its own, and the comparison with the previous release, because only 0.5.0 has sent anything.
+The [ten questions](https://github.com/joshuarli/stats/blob/e2985414/docs/operations.md#what-the-compute-hosts-did) were asked of production. Eight have an answer. Two are refused, with the reason: the work per CPU-second of a backend, because no job is accounted for on its own, and the comparison with the previous release, because only 0.5.0 has sent anything.
 
 Found on the way:
 
-- `make add-host` fails for a Linux host on a machine that cannot run aarch64 programs, such as Threadripper, because `make agent-build` builds both architectures. After the x86_64 half is built, run `deploy/add-host.sh NAME SSH PROFILE`, which the target would call.
+- `xsh tasks.xsh -- add-host` fails for a Linux host on a machine that cannot run aarch64 programs, such as Threadripper, because `agent-build` builds both architectures. After the x86_64 half is built, run `deploy/add-host.xsh NAME SSH PROFILE`, which the target would call.
 - Boxes names an operation `boxes.job.detach` but never sends it. The job's own end is reported, so no work is missing.
 - `boxes receipts send` ends with status 0 when another send is at work, so `receipts ls` can still count pending ones right after it.
 
@@ -170,12 +165,12 @@ What remains:
 1. Removing the backup, 4.1 GB — decision:STA-165/pre-co6:
 
    ```sh
-   sh deploy/native/guest-ssh.sh 'rm -r /var/lib/stats-node/pre-co6'
+   xsh deploy/native/guest-ssh.xsh 'rm -r /var/lib/stats-node/pre-co6'
    ```
 
 2. Comparing releases, once a Boxes version after 0.5.0 has run.
 
-Rules for a rollback of the receiver, `make stats-rollback RELEASE=4ec18abadc83`:
+Rules for a rollback of the receiver, `xsh tasks.xsh -- stats-rollback --release 4ec18abadc83`:
 
 - During it, administer no hosts (register, retire, rotate), because release `4ec18abadc83` can rotate the token of a retired host.
 - A release before the 200-host list cannot show services in its dashboard or `statsctl` once one service lists more than 64 hosts. Shorten that list before rolling back.
@@ -192,7 +187,7 @@ statsctl service token revoke --service boxes
 
 ### CO-7 short-lived hosts
 
-Done on 2026-12-23 in local virtual machines, with a receiver of their own and no contact with production. [The driver](../bench/README.md#short-lived-hosts) uses `add-host.sh`, the x86_64 agent, Boxes and `statsctl` as they are.
+Done on 2026-12-23 in local virtual machines, with a receiver of their own and no contact with production. [The driver](../bench/README.md#short-lived-hosts) uses `add-host.xsh`, the x86_64 agent, Boxes and `statsctl` as they are.
 
 | Question | Result |
 | --- | --- |
@@ -203,7 +198,7 @@ Done on 2026-12-23 in local virtual machines, with a receiver of their own and n
 | What does a host read as? | `awaiting-first-observation` with no use before its first sample, then `reporting`, `stale`, `offline`, and `revoked` or `retired`. A revoked token is refused. |
 | Does churn lose history? | No. After 3 machines at once and 20 in turn with one name, all 23 histories and 69 operations were readable among 323 retired hosts. |
 
-It found one defect. For a name that was registered, `add-host.sh` rotated the token and gave the new machine the dead one's host ID, against the contract above. It now refuses that for `ephemeral` hosts and names the host to retire. Other profiles still rotate, because a permanent machine may be reinstalled.
+It found one defect. For a name that was registered, `add-host.xsh` rotated the token and gave the new machine the dead one's host ID, against the contract above. It now refuses that for `ephemeral` hosts and names the host to retire. Other profiles still rotate, because a permanent machine may be reinstalled.
 
 Limits:
 
@@ -273,7 +268,7 @@ Events by service, 7 days: Stats 42,763 (16 failed, all cancelled bodies), `agen
 
 Storage, measured on a local store built by the production schema (synthetic poll events, 30,000 rows): 1,712 B per event, of which the covering index is 34%; 976 B after dropping that index and vacuuming. At that rate the Stats week above is about 73 MB (derived). Over 200,000 events the raw operations read took 196 ms warm and the same totals from minute rollups 0.6 ms. Deleting 1,000 expired rows took 58 to 69 ms at 20 events a second and 15 to 18 ms without the rollup delete trigger. Times are indicative: the host's load average was 16 to 20.
 
-Reproduce from the repository root with `S="pnpm --dir cloudflare -s statsctl"`:
+Reproduce from the repository root with `S=packages/xsh-statsctl/statsctl.xsh`:
 
 ```sh
 $S services --json
@@ -445,7 +440,7 @@ The owner approved the sampling policy above as Stuff's initial policy, with the
   - **Next:** Stuff's producer v0.3.0 adoption ([stuff #491](https://github.com/laputa-systems/stuff/pull/491)) needs a Stuff production deploy from main. That deploy is still blocked by the recorded ingress-header hazard: the Stuff guest accepts only `X-OO-Ingress`, main sends `X-Stuff-Ingress`, and Stuff's owner-gated B1 rollout resolves it.
 - **After Stuff sends frames:** check producer coverage against Stuff's roster of three instances (two readers and the publisher). A lifetime that never reports is invisible to the receiver's per-lifetime checks, so this check ran in the qualification ([evidence](#stuff-producer-030-adoption-measured-2026-12-21)). *Receiver side on branch `feat/producer-coverage`, not deployed:* see [producer coverage](#producer-coverage-2026-12-23). Also measure raw-event volume against about 28,000 a week, frame count and bytes, SQLite writes, receiver CPU and producer overhead. Show that changing the detail rate leaves the frame-derived counts and latency unchanged.
 - **Worker isolates:** Stuff's Worker build sends no interval frames until isolate lifetime and delivery semantics are qualified separately.
-- **Stats' own telemetry on producer 0.3.0 (2026-12-21, deployed 04:01 UTC in `stats-node-96c7a7e6fd73`; measure it against this forecast):** the receiver's producer sends interval frames and keeps 2% of successful detail for its repetitive operations ([policy](platform-observability.md)); failures and operator requests keep detail. The 24 h read of `statsctl observe application --service stats` held 5,348 events (`installation.request` 2,497; `http.get.hosts` 1,400; `http.response.body` 1,192; `cleanup.retention` 141; 22 from operator requests). Replaying that population through the producer with a fake clock stored 91 events a day (2% of the sampled operations plus the 22 kept), 98.3% fewer: 1% gives 52, 5% gives 203. Frames add 1,440 a day, one for each minute with work, about 780 B each. Net rows fall from 5,348 to about 1,530 a day (-71%) and wire bytes from 2.38 MB to 1.16 MB (-51%); a week of frames is about 10,000 against the 50,000 cap. The 24 h window includes hours before 1B was deployed: the last hour held 164 events (72 `http.get.hosts`), so steady state is lower and the frame cost is the larger part of what remains. Ingest stays unobserved by the self-observation budget; counting it in frames without rows is a separate owner decision.
+- **Stats' own telemetry on producer 0.3.0 (2026-12-21, deployed 04:01 UTC in `stats-node-96c7a7e6fd73`; measure it against this forecast):** the receiver's producer sends interval frames and keeps 2% of successful detail for its repetitive operations ([policy](https://github.com/joshuarli/stats/blob/e2985414/docs/platform-observability.md)); failures and operator requests keep detail. The 24 h read of `statsctl observe application --service stats` held 5,348 events (`installation.request` 2,497; `http.get.hosts` 1,400; `http.response.body` 1,192; `cleanup.retention` 141; 22 from operator requests). Replaying that population through the producer with a fake clock stored 91 events a day (2% of the sampled operations plus the 22 kept), 98.3% fewer: 1% gives 52, 5% gives 203. Frames add 1,440 a day, one for each minute with work, about 780 B each. Net rows fall from 5,348 to about 1,530 a day (-71%) and wire bytes from 2.38 MB to 1.16 MB (-51%); a week of frames is about 10,000 against the 50,000 cap. The 24 h window includes hours before 1B was deployed: the last hour held 164 events (72 `http.get.hosts`), so steady state is lower and the frame cost is the larger part of what remains. Ingest stays unobserved by the self-observation budget; counting it in frames without rows is a separate owner decision.
   - **Measured, first hour after the deploy (2026-12-21 04:42–05:41 UTC, `statsctl observe application --service stats --window 1h --json`):** the producer stored 59 interval frames from one lifetime, a complete series with no gaps, and no detail events. The frames covered 68 operations with no failures: 58 `http.get.hosts`, 5 `installation.request` and 5 `cleanup.retention`. Before the deploy the last measured hour held 164 stored events (72 `http.get.hosts`), so stored rows fell from 164 to 59 (−64%) in that pair. The operation mix differs between the two hours, so this is not a controlled comparison. At 2% sampling, 68 successful operations are expected to keep about one detail event; none were kept. Wire bytes and a 24 h read are still open.
 
 A rollback to the previous release opens the migrated store, but it enforces neither the cap nor the floor, so a replay of a removed event is counted again. Only events removed by the cap are exposed: the previous receiver already rejects an event older than seven days, so a service that never reached 50,000 rows or 96 MiB of payload cannot double count. Prefer rolling forward. If a rollback is unavoidable, treat the counts of any service that reached the cap as unproven from the rollback until seven days later.
@@ -638,7 +633,7 @@ when the operational question is answered.
 
 Owner-authorized 2026-12-17: a bounded simplification investigation. Reduce the work Stats performs and the machinery it keeps, without changing what it observes or guarantees. FF-0 (baseline and ranked candidates) is done; FF-1 has landed candidates 1 to 5 and 7 in [Ranked candidates](#ranked-candidates), one commit each, with results in [FF-1 results](#ff-1-results). FF-2 is enforced for the per-unit caps by `cloudflare/test/node/self-observation-budget.test.ts` ([FF-2 results](#ff-2-results)); the day ceilings stay text. Candidate 6 is closed without landing (see [Conclusions](#conclusions)); candidate 8 landed (`5b62ea9`); candidates 9 and 10 are open.
 
-Areas: architecture, ingestion, storage, dashboard, agents, observability and development. Reuse the runtime metrics in `cloudflare/src/node/runtime.ts`, the [frontend efficiency record](frontend-efficiency.md) and this roadmap's simplification evidence.
+Areas: architecture, ingestion, storage, dashboard, agents, observability and development. Reuse the runtime metrics in `cloudflare/src/node/runtime.ts`, the [frontend efficiency record](https://github.com/joshuarli/stats/blob/e2985414/docs/frontend-efficiency.md) and this roadmap's simplification evidence.
 
 ### Preserve
 
@@ -666,7 +661,7 @@ Sampling fidelity, acknowledged telemetry, history, gap semantics, authenticatio
 
 FF-0 measured at base `68dccef` on 2026-12-17. Counts are exact and repeatable. Times are indicative: the host (Alpine/musl, 32 CPUs) carried a load average of 17 to 21 throughout, so no timing here is a gate value. Production reads used only existing read-only `statsctl` commands. A row marked *derived* multiplies a measured unit cost by a measured production rate; *inferred* marks a fact read from behavior rather than a record.
 
-**Not measurable on this host.** `workerd` and Chromium are glibc binaries and this host is musl (`spawn workerd ENOENT`). So the 38 Workers-runtime test files, the 16 Playwright files, `make dev`, `make dashboard-bench`, the full `pnpm --dir cloudflare build` (its Cloudflare Vite plugin starts `workerd`) and the Node parity tests did not run, and the `test/node` suites that need a built Node artifact were timed only where they run without one. Dashboard requests per view, dashboard bytes and the dev loop therefore come from [frontend efficiency](frontend-efficiency.md) and `docs/dev-loop/`, labelled recorded. A glibc Linux or macOS host makes them measurable. Production runtime series were unreadable too: `statsctl native series` fails with `body_too_large` at 24h (the CLI caps a response at 1,048,576 bytes) and with `contract: invalid native series` at 1h and 6h, so production database sizes and runtime metrics are not in this baseline. The unit costs below come from scratch scripts that this lane could not commit (it may write only this file). The execution-count part is now committed as `cloudflare/bench/sql-executions.ts` (`bf0a1d4`). The harness wraps `DatabaseSync.prototype.prepare` to count prepares and executions per SQL text, then drives `openNodeInstallation` behind `createStatsServer` with `encodeFrame` frames (500 after 100 warm-up) and `/api/v1/hosts` reads over loopback. FF-1's first slice commits it as the FF-2 budget check.
+**Not measurable on this host.** `workerd` and Chromium are glibc binaries and this host is musl (`spawn workerd ENOENT`). So the 38 Workers-runtime test files, the 16 Playwright files, `make dev`, `make dashboard-bench`, the full `pnpm --dir cloudflare build` (its Cloudflare Vite plugin starts `workerd`) and the Node parity tests did not run, and the `test/node` suites that need a built Node artifact were timed only where they run without one. Dashboard requests per view, dashboard bytes and the dev loop therefore come from [frontend efficiency](https://github.com/joshuarli/stats/blob/e2985414/docs/frontend-efficiency.md) and `docs/dev-loop/`, labelled recorded. A glibc Linux or macOS host makes them measurable. Production runtime series were unreadable too: `statsctl native series` fails with `body_too_large` at 24h (the CLI caps a response at 1,048,576 bytes) and with `contract: invalid native series` at 1h and 6h, so production database sizes and runtime metrics are not in this baseline. The unit costs below come from scratch scripts that this lane could not commit (it may write only this file). The execution-count part is now committed as `cloudflare/bench/sql-executions.ts` (`bf0a1d4`). The harness wraps `DatabaseSync.prototype.prepare` to count prepares and executions per SQL text, then drives `openNodeInstallation` behind `createStatsServer` with `encodeFrame` frames (500 after 100 warm-up) and `/api/v1/hosts` reads over loopback. FF-1's first slice commits it as the FF-2 budget check.
 
 #### Baseline
 
@@ -677,7 +672,7 @@ FF-0 measured at base `68dccef` on 2026-12-17. Counts are exact and repeatable. 
 | Storage | Bytes per frame | wire 497 B; stored payload 5,289 B (two 1,685 B sample payloads plus one 1,919 B minute rollup rewritten per frame, 10.6 times the wire); main file grows 9,380 B | scratch harness (`dbstat` after shutdown) |
 | Storage | Runtime sampler tick, every 10 s | 34 families; 1,650 B row; 8.14 executions (4.08 are `total_changes`); 2.05 prepares; 1 transaction; 1 row inserted, plus 1 expired row deleted per tick (the delete is inferred from `store-core.ts:51` once rows are a day old); 390 us CPU; 8,640 rows kept, about 14.3 MB | scratch harness, 200 ticks |
 | Dashboard | Server work per read | `/api/v1/hosts`: 26 executions (about 20 of them self-observation), 3 events, 5 rows written, 165 B body; history 1h and 24h, all kinds: 35 executions, 4 events, 6 rows, 127 to 174 kB; `/api/v1/runtime`: 3 executions, 0 events. Application events add 0.85 ms CPU to a read: 2.06 to 2.17 ms off, 2.90 to 3.04 ms on | scratch harness; `readcpu.ts` for CPU |
-| Dashboard | API requests per view, cold / warm (recorded) | fleet 9/8 (a live tick is 1 + one history request per host); host 3/2; projects 10/9; project 11/10; project with sections open 15/14; services and service 3/2. Initial JavaScript, gzip: fleet 81,081 B; host 122,119 B; projects 98,268 B; project 139,434 B; services 88,559 B | [frontend efficiency](frontend-efficiency.md#request-and-byte-reductions-f3); `make dashboard-bench` on a glibc host |
+| Dashboard | API requests per view, cold / warm (recorded) | fleet 9/8 (a live tick is 1 + one history request per host); host 3/2; projects 10/9; project 11/10; project with sections open 15/14; services and service 3/2. Initial JavaScript, gzip: fleet 81,081 B; host 122,119 B; projects 98,268 B; project 139,434 B; services 88,559 B | [frontend efficiency](https://github.com/joshuarli/stats/blob/e2985414/docs/frontend-efficiency.md#request-and-byte-reductions-f3); `make dashboard-bench` on a glibc host |
 | Dashboard | Production use of the views | 0 history requests in 24 h; the API reads in the event record are dominated by 1,419 `/api/v1/hosts` polls (one per 61 s) | `statsctl observe application --service stats --window 24h --json` |
 | Agents | One sample | median collection 1.46 to 1.67 ms over five runs; CPU 1.5 ms (0.2 user, 1.3 system); about 182 syscalls (47 read, 30 open, 26 close, 26 `fcntl`, 15 `mmap`/`munmap`, 20 `stat` of which 18 fail with ENOENT on virtual interfaces); RSS 0.92 to 1.16 MB; binary 3.0 MB | `stats --bench 40 100`; `strace -f -c stats --bench 20 100` |
 | Agents | Build and test | cold `cargo build --release --locked` 45.4 s wall; `cargo test --all-targets --locked` 22.05 s, 112 tests, exit 0; 139 locked crates (root workspace 124) | `make agent-build`; `make agent-test` |
@@ -942,7 +937,7 @@ does not mark their open work complete or reset their consumed attempt budgets.
 1. **Keep the current OpenOrange/Rivet deployment while reducing its operating
    surface.** Begin with the supported Threadripper standby writer. A move back
    to Lisa is a separate fenced transfer with its own evidence.
-2. **Keep the portable application boundary.** `InstallationCore`, observation
+2. **Keep the portable application boundary.** Superseded 2027-01-01: Node is the only platform. `InstallationCore`, observation
    and metric cores, SQL/clock/scheduler ports, HTTP contracts and producer
    protocols remain the basis of portability. Keep the two Workers and existing
    actor ownership unless measurements justify a particular boundary change.
@@ -974,11 +969,11 @@ durability/recovery proof. They are not prerequisites for this campaign.
 
 | Finding | Evidence at the review baseline | Consequence |
 | --- | --- | --- |
-| Full runtime identity, bound receipts, two owned OpenOrange patches and unattended recovery exist | [INF qualification record](openorange.md#runtime-release-record-2026-11-20) | Extend these mechanisms; preserve their negative controls. |
-| Standby app deployment has a separate activation/rollback implementation | [standby-deploy.sh](openorange.md#deploying-to-the-standby-writer) reads selection before the lease, checks public health after releasing it, and obtains a new lease for unconditional rollback | A failed deployment can restore its old selection after another deployment has taken ownership. This is a source-level race, not an attributed incident cause. |
-| The supported standby Engine has manually maintained configuration | [standby incident record](openorange.md#standby-incident-2026-11-21) records an untracked Engine definition and manually applied limits | Reproduction and recovery currently depend on facts outside the checkout. |
-| The fast profile is deliberately small | [promotion profile](../deploy/orange/qualification/profiles/promotion.json): 60-second warmup, 600-second measurement, 10 requests/second, 25% relative resource tolerances | Retain its useful functional checks; add representative and failure-specific qualification. Do not label a pass as a performance win. |
-| Metric history has a different recovery contract | [metric store](../cloudflare/src/metrics/store-core.ts) retains 24 hours; [logical backup](../cloudflare/src/cli/commands/backup.ts) covers Installation and observations | Freeze optimization evidence independently of metric retention; explicitly define metrics recovery before claiming all-state portability. |
+| Full runtime identity, bound receipts, two owned OpenOrange patches and unattended recovery exist | [INF qualification record](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md#runtime-release-record-2026-11-20) | Extend these mechanisms; preserve their negative controls. |
+| Standby app deployment has a separate activation/rollback implementation | [standby-deploy.sh](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md#deploying-to-the-standby-writer) reads selection before the lease, checks public health after releasing it, and obtains a new lease for unconditional rollback | A failed deployment can restore its old selection after another deployment has taken ownership. This is a source-level race, not an attributed incident cause. |
+| The supported standby Engine has manually maintained configuration | [standby incident record](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md#standby-incident-2026-11-21) records an untracked Engine definition and manually applied limits | Reproduction and recovery currently depend on facts outside the checkout. |
+| The fast profile is deliberately small | [promotion profile](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/qualification/profiles/promotion.json): 60-second warmup, 600-second measurement, 10 requests/second, 25% relative resource tolerances | Retain its useful functional checks; add representative and failure-specific qualification. Do not label a pass as a performance win. |
+| Metric history has a different recovery contract | [metric store](https://github.com/joshuarli/stats/blob/e2985414/cloudflare/src/metrics/store-core.ts) retains 24 hours; [logical backup](https://github.com/joshuarli/stats/blob/e2985414/cloudflare/src/cli/commands/backup.ts) covers Installation and observations | Freeze optimization evidence independently of metric retention; explicitly define metrics recovery before claiming all-state portability. |
 | Observation overhead is still unqualified | [STA-128](../work/tickets/STA-128.json), [resumption](roadmap.md#campaign-performance) | Preserve the <3% CPU and <5% latency targets and the failed-study record. The 38.8% insertion-batching component win does not close this gate. |
 
 The November 18 clocksource/HPET incident has a separate recorded mechanism.
@@ -1420,7 +1415,7 @@ Complete the campaign only when the supported target is reproducible; deployment
 
 ### Needs environment and reference
 
-Use isolated state for stress and recovery. A real Cloudflare staging rehearsal needs an available, authorized account; local workerd parity does not establish production readiness. Read the [S0 baseline](../bench/results/2026-11-22-sim-s0-baseline/README.md), [standby soak](../bench/results/2026-11-22-standby-soak/README.md), [incident record](openorange.md), and [metrics RFC](rfc/INF-7-infrastructure-metrics.md).
+Use isolated state for stress and recovery. A real Cloudflare staging rehearsal needs an available, authorized account; local workerd parity does not establish production readiness. Read the [S0 baseline](../bench/results/2026-11-22-sim-s0-baseline/README.md), [standby soak](../bench/results/2026-11-22-standby-soak/README.md), [incident record](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md), and [metrics RFC](rfc/INF-7-infrastructure-metrics.md).
 
 ## Campaign: Infrastructure release
 
@@ -1430,7 +1425,7 @@ Qualify exact owned OpenOrange and Rivet artifacts against a verified baseline, 
 
 ### Baseline and reference
 
-The original review started from Stats `7fc3ff9` and Stuff `9fb6f1d`. The bound-receipt promotion and unattended recovery are documented in [OpenOrange operations](openorange.md#runtime-release-record-2026-11-20); the [metrics RFC](rfc/INF-7-infrastructure-metrics.md) remains the contract. RivetKit and the N-API addon still need owned rebuilds.
+The original review started from Stats `7fc3ff9` and Stuff `9fb6f1d`. The bound-receipt promotion and unattended recovery are documented in [OpenOrange operations](https://github.com/joshuarli/stats/blob/e2985414/docs/openorange.md#runtime-release-record-2026-11-20); the [metrics RFC](rfc/INF-7-infrastructure-metrics.md) remains the contract. RivetKit and the N-API addon still need owned rebuilds.
 
 ### Deliverables and backlog
 

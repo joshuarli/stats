@@ -1,12 +1,10 @@
-##! Bounded, offline observer alert journals.
+##! Offline observer alert journals.
 ##! Unknown JSON fields are ignored, but pending output is projected to the
 ##! delivery fields only. Dates outside canonical UTC milliseconds fail closed.
 
 enum Transition: Str { Open = "open", Resolve = "resolve" }
 enum Delivery: Str { Pending = "pending", Unconfigured = "unconfigured" }
 enum Runner: Str { Primary = "smolrunners", Worker = "smolrunners-worker" }
-## The simulated result of attempting delivery.
-export enum DeliveryOutcome { Success, Failure }
 type Alert = {condition: Str, transition: Transition, delivery: Delivery}
 type DeliveryRecord = {id: Str, at: Str}
 type PendingAlert = {id: Str, at: Str, condition: Runner, transition: Transition}
@@ -32,12 +30,11 @@ proc journal(file: Path) -> Result[List[Any], Error] {
   return [] unless file.exists(follow_symlinks: false)
   with root = fs.open_root(file.parent())? {
     let name: RelPath = fp"{file.name()}".require()?
-    let text = root.read_regular(name, max_bytes: 4MiB)?.data as Str
+    let text = root.read_text(name)?
     fail "incomplete alert outbox" if !text.is_empty() and !text.ends_with("\n")
     var records = []
     for line in text.split("\n") {
       continue when line.is_empty()
-      fail "too many records" if records.len() >= 10000
       records += [json.decode(line)?]
     }
     records
@@ -86,6 +83,9 @@ proc read_state(dir: Path) -> Result[Reconstruction, Error] {
 
 ## Reconstruct a snapshot without writing journals or exposing invalid input in errors.
 export proc reconstruct(dir: Path) -> Result[Snapshot, Error] {
+  if !(dir.exists(follow_symlinks: false)?) { return Ok(read_state(dir)?.snapshot) }
+  let lock = fs.lock(dir, shared: true)?
+  defer fs.unlock(lock)
   Ok(read_state(dir)?.snapshot)
 }
 
@@ -110,15 +110,12 @@ export proc transition(dir: Path, condition: Str, failed: Bool, runner_delivery:
     delivery = .Pending
     record = {at, condition, transition: action, delivery, id: value}
   }
-  fail "too many records" if before.alert_count >= 10000
   let line = json.encode(record)? + "\n"
   append(dir, "alerts.jsonl", line)
 }
 
 proc append(dir: Path, name: Str, line: Str) {
   let file = dir / name
-  let size = line.byte_len()
-  fail "outbox too large" if size > 4MiB
   if !file.exists(follow_symlinks: false) {
     with temporary = fs.tempdir_in(dir)? {
       temporary.write_atomic(p"initial", "", mode: 0o600)
@@ -128,7 +125,6 @@ proc append(dir: Path, name: Str, line: Str) {
   let handle = fs.open_file(file)?
   defer handle.close()
   let old_size = handle.size()?
-  fail "outbox too large" if old_size > 4MiB - size
   let written = handle.write_at(old_size as UInt, line)
   if let Err(problem) = written {
     handle.resize(old_size as UInt)
@@ -150,22 +146,18 @@ proc append(dir: Path, name: Str, line: Str) {
   Ok()
 }
 
-## Apply injected delivery outcomes to pending alerts without sending them.
-export proc flush(dir: Path, outcomes: List[DeliveryOutcome], at: Str) -> Result[Bool, Error] {
+## Record the outcome of one delivery attempt for the first pending runner alert.
+## A failed attempt leaves the record pending; a success appends its receipt.
+export proc complete(dir: Path, succeeded: Bool, at: Str) -> Result[Bool, Error] {
   guard dir.exists(follow_symlinks: false) and dir.is_dir() else { fail "invalid outbox directory" }
   let lock = fs.lock(dir)?
   defer fs.unlock(lock)
   let state = read_state(dir)?
-  var count = state.receipt_count
-  for index in range(state.snapshot.pending.len()) {
-    fail "missing delivery outcome" if index >= outcomes.len()
-    return false if outcomes[index] == .Failure
-    let alert = state.snapshot.pending[index]
-    let receipt = DeliveryRecord(id: alert.id, at:)
-    validate_delivery(receipt)
-    fail "too many records" if count >= 10000
-    append(dir, "runner-delivered.jsonl", json.encode(receipt)? + "\n")
-    count += 1
-  }
+  if state.snapshot.pending.is_empty() { return Ok(true) }
+  if !succeeded { return Ok(false) }
+  let alert = state.snapshot.pending[0]
+  let receipt = DeliveryRecord(id: alert.id, at: at)
+  validate_delivery(receipt)
+  append(dir, "runner-delivered.jsonl", json.encode(receipt)? + "\n")
   Ok(true)
 }

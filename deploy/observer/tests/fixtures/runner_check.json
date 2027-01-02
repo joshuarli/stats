@@ -1,0 +1,144 @@
+{
+  "healthy": {
+    "ok": true,
+    "verified": true,
+    "disconnected": [],
+    "pending": 0,
+    "active": 0,
+    "capacity": 2
+  },
+  "pending": {
+    "ok": false,
+    "verified": true,
+    "disconnected": [],
+    "pending": 2,
+    "active": 0,
+    "capacity": 2
+  },
+  "stale": {
+    "ok": false,
+    "reason": "scheduler"
+  },
+  "lanes": {
+    "ok": false,
+    "reason": "lanes"
+  },
+  "empty_lanes_plain": {
+    "ok": false,
+    "reason": "lanes"
+  },
+  "empty_lanes_observe": {
+    "ok": false,
+    "verified": true,
+    "disconnected": [
+      "pilot"
+    ],
+    "pending": 0,
+    "active": 0,
+    "capacity": 2,
+    "reason": "lanes",
+    "queued": 0,
+    "stalled": [],
+    "warming": false
+  },
+  "unavailable": {
+    "ok": false,
+    "verified": true,
+    "disconnected": [],
+    "pending": 0,
+    "active": 0,
+    "capacity": 2
+  },
+  "observed": {
+    "ok": true,
+    "verified": true,
+    "disconnected": [],
+    "pending": 0,
+    "active": 0,
+    "capacity": 2,
+    "queued": 0,
+    "stalled": [],
+    "warming": false
+  },
+  "stalled": {
+    "ok": false,
+    "verified": true,
+    "disconnected": [],
+    "pending": 0,
+    "active": 0,
+    "capacity": 2,
+    "queued": 2,
+    "stalled": [
+      {
+        "lane": "pilot",
+        "reason": "demand unseen"
+      }
+    ],
+    "warming": false
+  },
+  "observed_lanes": {
+    "ok": false,
+    "verified": true,
+    "disconnected": [
+      "pilot"
+    ],
+    "pending": 0,
+    "active": 0,
+    "capacity": 2,
+    "reason": "lanes",
+    "queued": 0,
+    "stalled": [],
+    "warming": false
+  },
+  "bad_labels": {
+    "ok": false,
+    "reason": "controller"
+  },
+  "plain_labels": {
+    "ok": true,
+    "verified": true,
+    "disconnected": [],
+    "pending": 0,
+    "active": 0,
+    "capacity": 2
+  },
+  "malformed": {
+    "ok": false,
+    "reason": "controller"
+  },
+  "wrong_media": {
+    "ok": false,
+    "reason": "controller"
+  },
+  "future": {
+    "ok": false,
+    "reason": "scheduler"
+  },
+  "controller": {
+    "ok": false,
+    "reason": "controller"
+  },
+  "duplicate_plain": {
+    "ok": true,
+    "verified": true,
+    "disconnected": [],
+    "pending": 0,
+    "active": 0,
+    "capacity": 2
+  },
+  "duplicate_observe": {
+    "ok": true,
+    "verified": true,
+    "disconnected": [],
+    "pending": 0,
+    "active": 0,
+    "capacity": 2,
+    "queued": 0,
+    "stalled": [],
+    "warming": false
+  },
+  "oversize": {
+    "ok": false,
+    "reason": "controller"
+  }
+}

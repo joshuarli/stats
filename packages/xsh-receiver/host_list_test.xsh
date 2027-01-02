@@ -1,65 +1,38 @@
 ##! Host roster parity tests and isolated synthetic fixture setup.
 use fixture
 use host_list
-use node_control
+use storage
+use wire
 
 type Oracle = {status: Int, media: Str, body: Any}
 type Listed = {hostId: Str, revoked: Bool, online: Bool, observedSampleIntervalMs: Int?}
 type Roster = {hosts: List[Listed], retiredHosts: Int?}
 
-## Create a private synthetic fixture using the production migration and ingest.
+## Create a private synthetic fixture from the committed Node-migrated database.
 proc setup(root: FsRoot, seed = false) -> Result[Path, Error] {
   let dir = root.host_path()?
-  node_control.prepare_token(dir)
   let database = dir / "host.db"
-  with file = fs.open_file(database, create: true, exclusive: true)? { database.chmod(0o600) }
-  let node = process.which("node")?
-  let source = r"""
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
-import { tokenHash } from './cloudflare/src/auth.ts';
-import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
-import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
-const [path, tokenPath, seed] = process.argv.slice(1);
-const token = readFileSync(tokenPath, 'utf8').trim();
-if (token !== `nft_${'a'.repeat(43)}` || !['yes', 'no'].includes(seed)) throw new Error('invalid synthetic fixture');
-const db = new DatabaseSync(path);
-try {
-  const now = 1793510460000;
-  const core = new InstallationCore({ sql: nodeSqlScopes(db), clock: { now: () => now }, scheduler: { pending: async () => null, at: async () => {} }, operations: { invocation: () => {}, operation: () => {} }, probesServices: false }, { projects: () => '[]', deploymentsEnabled: () => false });
-  core.initialize();
-  db.prepare('INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)').run('h_0123456789abcdef0123456789abcdef', 'synthetic', await tokenHash(token), now);
-  if (seed === 'yes') {
-    const body = readFileSync('fixtures/v2/frames/linux-normal-system.stb2');
-    const response = await core.fetch(new Request('http://127.0.0.1/ingest', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/vnd.stats.ingest.v2' }, body }));
-    if (response.status !== 200 || Buffer.from(await response.arrayBuffer()).toString('hex') !== '5354413202020000') throw new Error('synthetic ingest failed');
+  p"packages/xsh-receiver/fixtures/node/setup.sqlite".copy(to: database)?
+  if seed {
+    let frame = p"fixtures/v2/frames/linux-normal-system.stb2".read_bytes()?
+    let outcome = storage.ingest(database, fixture.TOKEN, wire.decode(frame)?, fixture.NOW)?
+    assert wire.ack(outcome.accepted, outcome.duplicates, outcome.rejected)? == b"STA2\x02\x02\x00\x00"
   }
-} finally { db.close(); }
-"""
-  let mode = if seed { "yes" } else { "no" }
-  let token = dir / "token"
-  let argv = [node.display(), "--input-type=module", "-e", source, database.display(), token.display(), mode]
-  let plan = process.command_argv(node, argv, env_clear: true, timeout: 10s)
-  let status = process.run(plan)?
-  fail "synthetic fixture setup failed" unless status.ok
   database
 }
 
-proc compare(database: Path, target: Str, now: Int) {
-  node_control.validate(database)
-  let output = database.parent() / "host-list-oracle.json"
-  let node = process.which("node")?
-  let script = "packages/xsh-receiver/oracle/host_list.mts"
-  let argv = [node.display(), script, database.display(), target, f"{now}"]
-  let plan = process.command_argv(node, argv, env_clear: true, stdout: output, timeout: 10s)
-  let status = process.run(plan)?
-  fail "host list Node control failed" unless status.ok
-  let expected = json.decode(output.read_text()?)?.require(Oracle)?
+proc expected(label: Str) -> Result[Oracle, Error] {
+  let table = json.decode(p"packages/xsh-receiver/fixtures/node/host_list_test/expected.json".read_text()?)?.require(Map[Any])?
+  table.get(label)?.require(Oracle)?
+}
+
+proc compare(database: Path, target: Str, now: Int, label: Str) {
+  let reference = expected(label)?
   let actual = host_list.response(database, target, now)?
-  assert actual.status == expected.status
-  assert actual.media == expected.media
+  assert actual.status == reference.status
+  assert actual.media == reference.media
   assert actual.retry_after_seconds == null
-  assert json.encode(json.decode(actual.body as Str)?)? == json.encode(expected.body)?
+  assert json.encode(json.decode(actual.body as Str)?)? == json.encode(reference.body)?
 }
 
 proc execute(db: SqliteDb, statement: Str) {
@@ -70,15 +43,15 @@ test empty_and_unprofiled_rosters {
   with scratch = fs.tempdir_in(p".work/tmp")? {
     let database = setup(scratch)?
     let before = fixture.snapshot(database)?
-    compare(database, "/api/v1/hosts?ignored=1&ignored=2", fixture.NOW)
+    compare(database, "/api/v1/hosts?ignored=1&ignored=2", fixture.NOW, "empty_base")
     assert fixture.snapshot(database)? == before
     with db = sqlite.open(database, mode: .ReadWrite)? {
       execute(db, "UPDATE hosts SET last_received_at_ms = 1793510415000")
     }
-    compare(database, "/api/v1/hosts", fixture.NOW)
-    compare(database, "/api/v1/hosts", fixture.NOW + 1)
+    compare(database, "/api/v1/hosts", fixture.NOW, "empty_recent")
+    compare(database, "/api/v1/hosts", fixture.NOW + 1, "empty_recent_next")
     with db = sqlite.open(database, mode: .ReadWrite)? { execute(db, "DELETE FROM hosts") }
-    compare(database, "/api/v1/hosts", fixture.NOW)
+    compare(database, "/api/v1/hosts", fixture.NOW, "empty_deleted")
   }
 }
 
@@ -104,15 +77,15 @@ test profiles_retirement_order_cadence_and_freshness {
     assert roster.hosts[1].observedSampleIntervalMs == 30
     let before = fixture.snapshot(database)?
     for offset in [-45002, -45001, 0, 45001, 45002, 105003, 105004, 400000] {
-      compare(database, "/api/v1/hosts?x=%2F", fixture.NOW + offset)
+      compare(database, "/api/v1/hosts?x=%2F", fixture.NOW + offset, f"offset_{offset}")
     }
     assert fixture.snapshot(database)? == before
     with db = sqlite.open(database, mode: .ReadWrite)? {
       execute(db, "UPDATE hosts SET last_rejected_at_ms = 1793510506000 WHERE host_id = 'h_0123456789abcdef0123456789abcdef'")
     }
-    compare(database, "/api/v1/hosts", fixture.NOW + 46000)
+    compare(database, "/api/v1/hosts", fixture.NOW + 46000, "profile_rejected")
     with db = sqlite.open(database, mode: .ReadWrite)? { execute(db, "UPDATE hosts SET retired_at_ms = 1") }
-    compare(database, "/api/v1/hosts", fixture.NOW)
+    compare(database, "/api/v1/hosts", fixture.NOW, "profile_retired")
   }
 }
 
@@ -138,7 +111,7 @@ test roster_crosses_page_boundary {
         let _ = db.execute("INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)", [f"synthetic-{i}", "paged", f"hash-{i}", 1])?
       }
     }
-    compare(database, "/api/v1/hosts", 1793510460000)
+    compare(database, "/api/v1/hosts", 1793510460000, "paged")
   }
 }
 

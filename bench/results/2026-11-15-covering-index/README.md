@@ -61,9 +61,12 @@ then acknowledges 64 exact duplicates without adding rows.
 There is no measurable acknowledgment or CPU difference within this spread.
 The new index adds 278,528 bytes in this small fixture. Timing gates exit 0
 before and after the write trial. [ingest.json](ingest.json) records every batch.
-[read-trial.mjs](read-trial.mjs) and [ingest-trial.mjs](ingest-trial.mjs) are the
-executed container-side harnesses. They require the protected corpus checksum
-and the `/app` layout of the pinned image.
+[read-trial.mjs](https://github.com/joshuarli/stats/blob/c7a90118e800b49e734a2f8f01f8dd0faed04749/bench/results/2026-11-15-covering-index/read-trial.mjs)
+and
+[ingest-trial.mjs](https://github.com/joshuarli/stats/blob/c7a90118e800b49e734a2f8f01f8dd0faed04749/bench/results/2026-11-15-covering-index/ingest-trial.mjs)
+were the executed container-side harnesses, removed with the tooling
+migration. They required the protected corpus checksum and the `/app` layout
+of the pinned image.
 
 The Linux rehearsal also accepts 64 events, acknowledges 64 duplicates,
 rejects a changed duplicate with 409, and retains identical summaries across

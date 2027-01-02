@@ -59,12 +59,17 @@ proc read_details(db: SqliteDb, host: Str, system: Bool) -> Result[transport.Res
   answer(200, body)
 }
 
+## Read host details using a caller-opened connection.
+export proc response_open(db: SqliteDb, host: Str, system: Bool) -> Result[transport.Response, Error] {
+  fail "invalid host id" unless HOST.matches(host)
+  let result = read_details(db, host, system)
+  if result is Err(maintenance.Denied.Importing {..}) { let _ = result? }
+  if let Ok(found) = result { Ok(found) } else { Ok(answer(500, r"""{"error":{"code":"internal","message":"internal error"}}""")) }
+}
+
 ## Return the inner response for a canonical host ID; caller authenticates and dispatches.
 export proc response(database: Path, host: Str, system: Bool) -> Result[transport.Response, Error] {
-  fail "invalid host id" unless HOST.matches(host)
   with db = sqlite.open(database, mode: .ReadOnly)? {
-    let result = read_details(db, host, system)
-    if result is Err(maintenance.Denied.Importing {..}) { let _ = result? }
-    if let Ok(found) = result { found } else { answer(500, r"""{"error":{"code":"internal","message":"internal error"}}""") }
+    response_open(db, host, system)?
   }?
 }

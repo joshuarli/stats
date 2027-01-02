@@ -20,7 +20,7 @@ pure new_service(name: Str) -> Service {
   Service(name:, cpu: null, cpu_covered: 0, read: null, written: null, io_covered: 0, memory: 0.0, memory_count: 0)
 }
 
-## Validate service samples and add memory and interval measurements in Node order.
+## Validate service samples and add memory and interval measurements in stored order.
 export pure advance(state: State, samples: List[service_metrics.Service]?, raw: Record, delta_text: Str, delta_fields: Record, interval: Int) -> Result[State, Error] {
   fail "invalid services" if "services" in raw and samples == null
   var values = state.services
@@ -59,25 +59,25 @@ export pure advance(state: State, samples: List[service_metrics.Service]?, raw: 
       if change.ioReadBytes != null and change.ioWriteBytes != null {
         read = counters.add(read ?? "0", change.ioReadBytes)?
         written = counters.add(written ?? "0", change.ioWriteBytes)?
-        io_covered += interval
+        io_covered = linux_rollup.js_add(io_covered, interval)
       }
-      values[at] = {...old, cpu: counters.add(old.cpu ?? "0", change.cpuUsec)?, cpu_covered: old.cpu_covered + interval, read: read, written: written, io_covered: io_covered}
+      values[at] = {...old, cpu: counters.add(old.cpu ?? "0", change.cpuUsec)?, cpu_covered: linux_rollup.js_add(old.cpu_covered, interval), read: read, written: written, io_covered: io_covered}
     }
   }
   Ok(State(values))
 }
 
-## Render the optional service totals in Node's insertion and field order.
+## Render the optional service totals in stored insertion and field order.
 export pure render(state: State) -> Result[Str, Error] {
   return "" when state.services.is_empty()
   let entries: List[Str] = collect {
     for item in state.services {
       var fields = []
-      if item.cpu != null { fields += [f"""\"cpu\":{{\"usec\":\"{item.cpu}\",\"coveredMs\":{item.cpu_covered}}}"""] }
-      if item.read != null and item.written != null { fields += [f"""\"io\":{{\"readBytes\":\"{item.read}\",\"writeBytes\":\"{item.written}\",\"coveredMs\":{item.io_covered}}}"""] }
+      if item.cpu != null { fields += [f"""\"cpu\":{{\"usec\":\"{item.cpu}\",\"coveredMs\":{linux_rollup.js_int(item.cpu_covered)}}}"""] }
+      if item.read != null and item.written != null { fields += [f"""\"io\":{{\"readBytes\":\"{item.read}\",\"writeBytes\":\"{item.written}\",\"coveredMs\":{linux_rollup.js_int(item.io_covered)}}}"""] }
       if item.memory_count > 0 {
         let total = linux_rollup.number_json(item.memory)
-        fields += [f"""\"memoryCurrent\":{{\"sum\":{total},\"count\":{item.memory_count}}}"""]
+        fields += [f"""\"memoryCurrent\":{{\"sum\":{total},\"count\":{linux_rollup.js_int(item.memory_count)}}}"""]
       }
       yield json.encode(item.name)? + ":{" + fields.join(",") + "}"
     }

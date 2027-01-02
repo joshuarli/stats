@@ -3,7 +3,7 @@
 Stats monitors Linux and macOS hosts and displays their telemetry in a
 tailnet-only dashboard. The agent samples every 15 seconds by default and
 uploads binary batches over HTTPS. Threadripper handles HTTPS and tailnet
-identity. Node.js and SQLite run in its `stats-recovery-vm` guest.
+identity. One [XSH](packages/xsh-server/README.md) process with SQLite runs in its `stats-recovery-vm` guest.
 
 See [host provisioning](docs/operations.md#deployment) and the
 [application telemetry guide](docs/integration.md).
@@ -36,7 +36,7 @@ Start it with one of:
   `systemctl enable --now stats`.
 - OpenRC (Alpine): install `agent/contrib/openrc/stats`, then
   `rc-service stats start`.
-- No service manager: `agent/contrib/supervise.sh /etc/stats/agent.json`.
+- No service manager: `agent/contrib/supervise.xsh /etc/stats/agent.json`.
 
 Stop it with SIGTERM; the supervisor and service scripts stop the child and
 keep the configuration. [Retire the host](docs/architecture.md#host-retirement), or revoke its
@@ -47,7 +47,7 @@ credential if it may return, before removing the binary, configuration, and toke
 From a tailnet device with this repository, point it at the host:
 
 ```sh
-make add-host NAME=m1-max SSH=josh@m1-max
+xsh tasks.xsh -- add-host --name m1-max --ssh josh@m1-max
 ```
 
 The target detects the remote OS. On macOS it builds the native binary and
@@ -56,7 +56,7 @@ it builds the static musl binary and installs an OpenRC service that runs as
 the `stats` user, using passwordless `doas` or `sudo`. Either way it creates
 the host when the name is new, rotates the token when the server knows the host
 but the target has no config, installs the binary, config, token, and service
-unit, and waits for the first upload. Set `SSH=local`, or omit `SSH`, to set up
+unit, and waits for the first upload. Set `--ssh local`, or omit `--ssh`, to set up
 the machine running the command. Rerunning keeps the existing host, token and
 optional agent settings while updating the endpoint, host ID and token-file path.
 
@@ -215,9 +215,9 @@ stats --record run.jsonl 1000 &
 recorder=$!
 # wait until run.jsonl exists, then name each part of the work
 stats --mark run.jsonl build
-make build
+cargo build
 stats --mark run.jsonl tests
-make test
+cargo test
 kill "$recorder"
 stats --report run.jsonl
 ```
@@ -309,27 +309,27 @@ next login; the agent keeps running and warning. Remove it with
 
 ## Dashboard
 
-Open `https://stats.17166969.xyz` from a tailnet device (no login), or use the Node
-installation's tailnet origin. Hosts are at `/`, projects at `#/projects`, and
-services at `#/services`. The Hosts page draws every host on one scale, in cores
+Open `https://stats.17166969.xyz` from a tailnet device (no login). Hosts are at `/` and
+services at `/services`. The Hosts page draws every host on one scale, in cores
 and bytes, so a small machine's line stays small beside a large one's. Host pages show resource status, charts and device
 tables. Uptime is measured at the latest sample. The Network and Disk headers give the bytes moved in the selected
 window; their tooltips give the total since boot, from the cumulative counters on the latest sample. The since-boot
 total covers the disks and interfaces still reporting; devices and interfaces
 can reset their own counters. The Services page lists every service, worst first. A service page plots its
 newest events by time and duration, filtered by clicking a result, an operation or a stretch of time, and adds
-resources, deployment comparisons, errors and signals. Applications send events directly to Stats. Cloudflare project histories and
-cost views use the retained provider adapter.
+resources, deployment comparisons, errors and signals. Applications send events directly to Stats.
 
 Host controls:
 
-- Choose 1 h, 6 h, 24 h, 7 d or 90 d, or drag a chart to zoom all charts to the
-  same window. The minimum zoom is two samples of the selected storage tier.
-- `z` zooms out, `[` and `]` pan, `Escape` resets zoom, `l` toggles live refresh,
-  and `/` focuses host search, which appears with more than ten hosts. Live refresh pauses while zoomed or hidden.
-- Hover a status band to inspect its interval and peak. Pressure panels share
-  the kernel's 10 s, 1 min or 5 min average selector. Host facts appear beside
-  the name; device tables show devices still reporting.
+- Choose 1 h, 6 h, 24 h, 7 d or 30 d, or drag across a chart to zoom every chart to the
+  same window. The minimum zoom is two samples of the selected storage tier. The arrows
+  beside the ranges pan a zoomed page, and its reset link returns to the range.
+- Hover a chart, or focus it and use the arrow keys, for the values at one time. Each
+  chart's data table lists the same values. Axes use the browser's time zone; deployment
+  windows are labelled UTC.
+- Live refresh runs every 15 seconds and pauses while the page is zoomed or hidden.
+- Pressure charts share the kernel's 10 s, 1 min or 5 min average selector. Host facts
+  are behind the button beside the name; device tables show devices still reporting.
 
 A host is online when a sample arrived in the last 45 seconds, or within the
 limit of its [collection profile](docs/architecture.md#collection-profiles). Missing values

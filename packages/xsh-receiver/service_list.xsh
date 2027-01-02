@@ -64,19 +64,24 @@ proc listing(db: SqliteDb, now_ms: Int, fallback: Bool) -> Result[Str, Error] {
   Ok(f"""{{"services":[{services.join(",")}]}}""")
 }
 
-## Handle only GET /api/v1/services after gateway authentication. Query parameters are ignored.
-export proc response(database: Path, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
+## Handle the service list using a caller-opened connection; query parameters are ignored.
+export proc response_open(db: SqliteDb, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
   fail "unsupported service list target" unless target.split("?")[0] == "/api/v1/services"
   fail "clock outside safe integer range" if now_ms < -9007196662740991 or now_ms > 9007199254740991
+  # Keep all ordered pages on the same snapshot while another writer runs.
+  let _ = db.execute("BEGIN")?
+  defer { if db.in_transaction() { let _ = db.rollback() } }
+  maintenance.check(db, false)?
+  let primary = listing(db, now_ms, false)
+  let result = if let Ok(body) = primary { Ok(body) } else { listing(db, now_ms, true) }
+  let status = if result is Ok(_) { 200 } else { 500 }
+  let body = if let Ok(value) = result { value } else { r"""{"error":{"code":"internal","message":"internal error"}}""" }
+  Ok(transport.Response(status:, media: "application/json", body: bytes.from_text(body), retry_after_seconds: null))
+}
+
+## Handle only GET /api/v1/services after gateway authentication. Query parameters are ignored.
+export proc response(database: Path, target: Str, now_ms: Int) -> Result[transport.Response, Error] {
   with db = sqlite.open(database, mode: .ReadOnly)? {
-    # Keep all ordered pages on the same snapshot while another writer runs.
-    let _ = db.execute("BEGIN")?
-    defer { if db.in_transaction() { db.rollback() } }
-    maintenance.check(db, false)
-    let primary = listing(db, now_ms, false)
-    let result = if let Ok(body) = primary { Ok(body) } else { listing(db, now_ms, true) }
-    let status = if result is Ok(_) { 200 } else { 500 }
-    let body = if let Ok(value) = result { value } else { r"""{"error":{"code":"internal","message":"internal error"}}""" }
-    transport.Response(status:, media: "application/json", body: bytes.from_text(body), retry_after_seconds: null)
+    response_open(db, target, now_ms)?
   }?
 }

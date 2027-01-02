@@ -12,7 +12,7 @@ on:
         default: 'v0.1.0'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
@@ -20,177 +20,67 @@ concurrency:
 
 defaults:
   run:
-    shell: bash -euo pipefail {0}
+    shell: sh -eu {0}
 
 jobs:
-  dashboard-macos:
-    uses: ./.github/workflows/dashboard-macos.yml
-    permissions:
-      contents: read
-
   build-agent-linux:
-    runs-on: ubuntu-26.04-arm
+    strategy:
+      matrix:
+        include:
+          - arch: aarch64
+            runner: ubuntu-26.04-arm
+          - arch: x86_64
+            runner: ubuntu-26.04
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Install the pinned Rust toolchain
-        run: |
-          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
-          rustup toolchain install "$toolchain" --profile minimal
-      - name: Fetch the macOS dependency sources for the macOS job
-        run: cd agent && cargo fetch --locked --target aarch64-apple-darwin
+      - uses: ./.github/actions/setup-xsh
       - name: Build agent (Linux musl)
-        run: make agent-build AGENT_ARCH=aarch64
-      - name: Save the cargo registry for the macOS job
-        run: |
-          cargo_registry=
-          for candidate in "${CARGO_HOME:-}" "$HOME/.cargo" /usr/local/cargo; do
-            [ -n "$candidate" ] || continue
-            registry="$candidate/registry"
-            [ -d "$registry" ] || continue
-            if [ -n "$(find "$registry" -mindepth 1 -print -quit 2>/dev/null)" ]; then
-              cargo_registry=$registry
-              break
-            fi
-          done
-          test -n "$cargo_registry" || { echo "cargo registry not found" >&2; exit 1; }
-          rm -rf "$GITHUB_WORKSPACE/.cargo-registry"
-          mkdir -p "$GITHUB_WORKSPACE/.cargo-registry"
-          cp -a "$cargo_registry/." "$GITHUB_WORKSPACE/.cargo-registry/"
-      - name: Upload cargo registry
+        run: xsh tasks.xsh -- agent-build --agent-arch ${{ matrix.arch }}
+      - name: Upload the binary
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: cargo-registry
-          path: .cargo-registry
-          include-hidden-files: true
-      - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: agent-linux
-          path: |
-            agent/dist/stats-*-aarch64-unknown-linux-musl
-            agent/dist/SHA256SUMS
-
-  build-agent-linux-x86_64:
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Build agent (Linux musl)
-        run: make agent-build AGENT_ARCH=x86_64
-      - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: agent-linux-x86_64
-          path: |
-            agent/dist/stats-*-x86_64-unknown-linux-musl
-            agent/dist/SHA256SUMS
+          name: agent-${{ matrix.arch }}-linux
+          path: agent/dist/stats-*-${{ matrix.arch }}-unknown-linux-musl
 
   build-agent-macos:
-    needs: build-agent-linux
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Install the pinned Rust toolchain
-        run: |
-          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
-          rustup toolchain install "$toolchain" --profile minimal
-      - name: Download the cargo registry from the Linux job
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: cargo-registry
-          path: .cargo-registry
-      - name: Restore the cargo registry
-        run: |
-          cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-          mkdir -p "$cargo_home/registry"
-          cp -a "$GITHUB_WORKSPACE/.cargo-registry/." "$cargo_home/registry/"
+      - uses: ./.github/actions/setup-xsh
       - name: Build agent (macOS arm64)
-        run: |
-          cd agent
-          cargo build --release --locked --offline
-          mkdir -p dist
-          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
-          cp target/release/stats "dist/stats-$version-aarch64-apple-darwin"
-          (cd dist && shasum -a 256 "stats-$version-aarch64-apple-darwin" > SHA256SUMS.macos)
-      - name: Upload macOS artifacts
+        working-directory: agent
+        run: cargo build --release --locked
+      - name: Name the release asset
+        run: xsh .github/workflows/scripts/package-macos.xsh -- agent stats
+      - name: Upload the binary
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: agent-macos
-          path: |
-            agent/dist/stats-*-aarch64-apple-darwin
-            agent/dist/SHA256SUMS.macos
-
-  build-statsctl:
-    runs-on: ubuntu-26.04-arm
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Setup Node
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .node-version
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6.1.1
-        with:
-          version: 12.21.0
-      - name: Install dependencies
-        run: cd cloudflare && pnpm install --frozen-lockfile
-      - name: Build statsctl
-        run: ./scripts/build-statsctl.sh
-      - name: Upload statsctl
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: statsctl
-          path: |
-            dist/statsctl-*.mjs
-            dist/SHA256SUMS.statsctl
+          name: agent-aarch64-macos
+          path: agent/dist/stats-*-aarch64-apple-darwin
 
   publish:
-    needs: [build-agent-linux, build-agent-linux-x86_64, build-agent-macos, build-statsctl, dashboard-macos]
+    needs: [build-agent-linux, build-agent-macos]
+    permissions:
+      contents: write
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Download artifacts
+      - uses: ./.github/actions/setup-xsh
+      - name: Download the binaries
         uses: actions/download-artifact@v8.0.2
         with:
-          path: artifacts
-      - name: Determine tag
-        id: tag
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            tag="${{ inputs.tag }}"
-            if [ -z "$tag" ]; then
-              version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' agent/Cargo.toml | head -n 1)
-              tag="v$version"
-            fi
-          else
-            tag="${GITHUB_REF#refs/tags/}"
-          fi
-          test -n "$tag"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          printf 'releasing %s\n' "$tag"
-      - name: Prepare release assets
-        run: |
-          tag="${{ steps.tag.outputs.tag }}"
-          mkdir -p release
-          find artifacts/agent-linux -type f -name 'stats-*' -exec cp {} release/ \;
-          find artifacts/agent-linux-x86_64 -type f -name 'stats-*' -exec cp {} release/ \;
-          find artifacts/agent-macos -type f -name 'stats-*' -exec cp {} release/ \;
-          find artifacts/statsctl -type f -name 'statsctl-*' -exec cp {} release/ \;
-          cp install.sh release/
-          (cd release && sha256sum stats-* statsctl-*.mjs install.sh > ../SHA256SUMS.new)
-          if curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag/SHA256SUMS" -o SHA256SUMS.old; then
-            while read -r digest name; do
-              [ -n "$digest" ] || continue
-              if ! grep -q "  $name$" SHA256SUMS.new; then
-                printf '%s  %s\n' "$digest" "$name" >> SHA256SUMS.new
-              fi
-            done < SHA256SUMS.old
-          fi
-          sort -k2 SHA256SUMS.new > release/SHA256SUMS
-          rm -f SHA256SUMS.new SHA256SUMS.old
-          ls -la release/
+          path: release
+          merge-multiple: true
+      - name: Add the installer
+        run: cp install.xsh release/
+      - name: Write SHA256SUMS
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: xsh .github/workflows/scripts/release-sums.xsh -- release "$TAG"
       - name: Create release
         uses: softprops/action-gh-release@v3.1.1
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
+          tag_name: ${{ inputs.tag || github.ref_name }}
           files: release/*
           generate_release_notes: true

@@ -1,6 +1,6 @@
 ##! Arithmetic on canonical unsigned telemetry counters.
 
-## Check the canonical unsigned decimal counters used by the Node receiver.
+## Check the canonical unsigned decimal counters.
 export pure valid_decimal(value: Str) -> Bool {
   rx"\A(0|[1-9][0-9]{0,19})\z".matches(value) and (value.byte_len() < 20 or value <= "18446744073709551615")
 }

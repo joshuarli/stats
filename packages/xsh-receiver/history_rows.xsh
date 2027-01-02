@@ -36,26 +36,31 @@ proc rows(db: SqliteDb, host_id: Str, window: history_window.Window) -> Result[h
   (.Rolled(payloads))
 }
 
-## Hourly reads commit pending buckets before parsing the selected rows, as Node does.
-export proc load(database: Path, host_id: Str, window: history_window.Window, now_ms: Int, with_volume: Bool) -> Result[Snapshot, Error] {
+## Hourly reads commit pending buckets before parsing the selected rows.
+export proc load_open(db: SqliteDb, host_id: Str, window: history_window.Window, now_ms: Int, with_volume: Bool) -> Result[Snapshot, Error] {
   let {from_ms, to_ms, ..} = window
   fail "invalid history window" if now_ms < 0 or from_ms < -2592000000 or (from_ms < 0 and window.range == null) or to_ms < 0 or to_ms > 9007199254740991 or from_ms > to_ms or to_ms - from_ms > 2592000000
+  defer { if db.in_transaction() { let _ = db.rollback() } }
+  if window.resolution == .Hourly {
+    db.begin(mode: .Immediate)
+    maintenance.check(db, false)?
+    let _ = profile(db, host_id)?
+    let _ = rollups.finalize_hours(db, host_id)?
+    db.commit()
+  }
+  db.begin()
+  maintenance.check(db, false)?
+  let host = profile(db, host_id)?
+  let source = rows(db, host_id, window)?
+  let volume = if with_volume { history_volume.load(db, host_id, source, from_ms, to_ms, window.resolution, now_ms)? } else { null }
+  db.commit()
+  Ok(Snapshot(collection: host.collection, source:, volume:))
+}
+
+## Load history for one window from a disposable database path.
+export proc load(database: Path, host_id: Str, window: history_window.Window, now_ms: Int, with_volume: Bool) -> Result[Snapshot, Error] {
   let mode: sqlite.OpenMode = if window.resolution == .Hourly { .ReadWrite } else { .ReadOnly }
   with db = sqlite.open(database, mode:)? {
-    defer { if db.in_transaction() { db.rollback() } }
-    if window.resolution == .Hourly {
-      db.begin(mode: .Immediate)
-      maintenance.check(db, false)
-      let _ = profile(db, host_id)?
-      let _ = rollups.finalize_hours(db, host_id)?
-      db.commit()
-    }
-    db.begin()
-    maintenance.check(db, false)
-    let host = profile(db, host_id)?
-    let source = rows(db, host_id, window)?
-    let volume = if with_volume { history_volume.load(db, host_id, source, from_ms, to_ms, window.resolution, now_ms)? } else { null }
-    db.commit()
-    Snapshot(collection: host.collection, source:, volume:)
+    load_open(db, host_id, window, now_ms, with_volume)?
   }?
 }

@@ -1,4 +1,4 @@
-##! Ordering device IDs as the incumbent Node receiver does under en-US collation.
+##! Ordering device IDs under en-US collation.
 
 ## IDs whose relative order is not qualified by this implementation.
 export error HistoryOrderError = Unsupported
@@ -21,7 +21,7 @@ pure key(name: Str) -> Result[Str, Error] {
   Ok(primary + "\x01" + case_order)
 }
 
-## Sort printable ASCII device IDs by Node's en-US localeCompare. Equal IDs need
+## Sort printable ASCII device IDs by en-US collation. Equal IDs need
 ## no collation, so any identical non-ASCII or control IDs can pass unchanged.
 ## Differing IDs outside printable ASCII fail closed rather than guessing Unicode order.
 export pure ids(names: List[Str]) -> Result[List[Str], Error] {

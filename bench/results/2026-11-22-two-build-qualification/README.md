@@ -9,7 +9,7 @@ could compare runtimes but never one Stats build with another.
 
 - `deploy/orange/app-release.mts` builds the committed tree into an app
   release directory: both Workers, their descriptors and the collector. That
-  is the directory `make standby-deploy` stages, digested as
+  is the directory the retired `standby-deploy` target staged, digested as
   `stats-app-manifest/1`. The TypeScript digest matches Stuff's
   `oomanifest.app_digest` on a golden tree (`qualification/manifest.test.mts`).
 - `promotion.mts` requires `--baseline-app` and `--candidate-app`. Holding a

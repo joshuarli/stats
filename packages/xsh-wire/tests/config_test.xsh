@@ -14,6 +14,12 @@ test defaults_match_the_rust_agent {
   assert settings.scope.families == config.FAMILIES and settings.scope.services.is_empty()
 }
 
+test a_token_file_is_relative_to_the_configuration_or_absolute {
+  let absolute = text().replace("\"tokenFile\": \"token\"", with: "\"tokenFile\": \"/run/secrets/stats\"")
+  assert config.decode(text(), p"/etc/stats")?.token_file == p"/etc/stats/token"
+  assert config.decode(absolute, p"/etc/stats")?.token_file == p"/run/secrets/stats"
+}
+
 test choices_are_read {
   let settings = config.decode(text(rest: """, "sampleIntervalMs": 20000, "maxQueueSamples": 4, "includeVirtualFilesystems": true,
     "families": ["cpu", "services"], "services": [{"name": "web", "unit": "nginx.service"}]"""), p"/")?

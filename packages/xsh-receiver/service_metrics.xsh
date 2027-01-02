@@ -68,7 +68,7 @@ pure delta(before: Service, after: Service) -> Result[Str?, Error] {
   fields + "}"
 }
 
-## Compute Node-compatible service delta JSON in current-sample order.
+## Compute canonical service delta JSON in current-sample order.
 export pure compute(previous: List[Service]?, current: List[Service]?) -> Result[Str?, Error] {
   if previous != null { fail "invalid previous services" unless valid_list(previous) }
   if current != null { fail "invalid current services" unless valid_list(current) }

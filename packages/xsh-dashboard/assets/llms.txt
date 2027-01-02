@@ -1,0 +1,85 @@
+# stats
+
+Host and application telemetry for one owner, served by one XSH process in the Threadripper guest. Data and asset routes require the owner's tailnet gateway; health and token-authenticated ingest have their own boundaries. This file describes the pages and the API under /api/v1. Every API answer is JSON except a history response, which is a binary frame (see "History frames").
+
+## Authentication
+
+From a device on the owner's tailnet, send no credential:
+
+    curl -s https://stats.17166969.xyz/api/v1/services
+
+A request that does not come through the gateway answers 401. Errors are `{"error":{"code","message"}}`. Do not call the `/admin/*` routes; they create, rotate, revoke, retire, and purge hosts and services.
+
+## Pages
+
+- `/` lists provisioned hosts with CPU, GPU, memory, disk and network trends.
+- `/host/<id>` shows one host's summary, charts, facts and cgroup services.
+- `/services` lists registered services with health, work and deployments.
+- `/service/<name>` has Overview, Resources, Deployments, Errors and Signals sections.
+
+Query parameters: `range=1h|6h|24h|7d|30d`, `from`/`to` epoch milliseconds for zoom,
+`section=overview|resources|deploys|errors|signals`, and list sorting with `sort` and `dir`.
+
+## Services and application events
+
+    GET /api/v1/services
+    GET /api/v1/services/:name/deployments
+    GET /api/v1/services/:name/deployments/:id/comparison?window=1h|6h|24h
+    GET /api/observe/:name/external/telemetry?from=MS&to=MS
+    GET /api/observe/:name/issues
+
+Service lists include bounded latestDeployment summaries. Native deployment markers record verified activations, including rollbacks. Comparisons remain pending until their measurement windows fill.
+
+Application telemetry retains seven days. Its provenance is application; totals summarize all events in the half-open window, buckets are sparse, operations lists the 20 busiest operations, and recent contains the newest 50 event records. moreOperations and moreRecent indicate omitted detail. Empty totals is null; missing buckets are gaps. HTTP events carry work.http_status and elapsed time to response headers. Other events report application work. durationMsSum divided by events is mean event wall time, including waits, not CPU time. Request URLs, headers, query strings and bodies are never captured. Cancelled requests have no invented HTTP status. Accepted events persist; failed request-event delivery is best effort.
+
+## Native runtime series
+
+The server stores bounded runtime samples with their release, source commit and process start time. Read one family over a safe window; each point carries the identity that produced it.
+
+    GET /api/observe/stats-infra/metrics/native?family=rss_bytes&from=MS&to=MS
+    statsctl native series --family rss_bytes --window 24h --json
+
+`family` must be a catalogued family; an unknown family or invalid window is 400. Empty points is a valid result, not a failure. The read path is authenticated by the same gateway as other data routes.
+
+## Hosts (agent telemetry)
+
+    GET /api/v1/hosts
+    GET /api/v1/hosts/:hostId/latest
+    GET /api/v1/hosts/:hostId/system
+    GET /api/v1/hosts/:hostId/history?range=1h|6h|24h|7d|30d&kind=summary|disks|nets|filesystems|block
+    GET /api/v1/hosts/:hostId/history?from=<epoch ms>&to=<epoch ms>&kind=...
+    GET /api/v1/hosts/:hostId/history?range=1h&kinds=summary,disks,nets
+
+`from` and `to` replace `range` and may span at most 30 days. History is downsampled to at most 900 points and carries `stepMs`. `latest` and `system` answer 404 until the host has reported. `kinds` replaces `kind` and returns the selected histories as one bundle, decoded `{hostId, histories: {kind: history}}`. History responses carry `ETag`; send `If-None-Match` to receive `304` when the source data has not changed.
+
+Data rules: u64 counters and timings arrive as decimal strings. A missing value is absent or `unavailable`, never zero. Rates are computed from monotonic-clock deltas within one boot, and a counter regression is a gap, never a negative rate.
+
+## History frames
+
+Host history answers with content type `application/vnd.stats.history.v1`, not JSON: a 16-byte header, a JSON descriptor, then little-endian numeric columns. Send `Accept-Encoding: gzip` (`curl --compressed`); the body is compressed on the wire and your client decodes it. Absent cells are missing, never zero. The layout, node shapes, and field names are in [Architecture](https://github.com/joshuarli/stats/blob/master/docs/architecture.md#history-frames). Errors are still JSON.
+
+## statsctl
+
+For usage, incident and deployment-verification questions, use `statsctl` instead of calling these routes by hand. It reads through the tailnet gateway without a human credential and prints one `statsctl/1` JSON document with `--json`. From a checkout of the repository:
+
+    packages/xsh-statsctl/statsctl.xsh help workflow
+    packages/xsh-statsctl/statsctl.xsh services usage --window 1h --json
+    packages/xsh-statsctl/statsctl.xsh hosts --window 24h --json
+    packages/xsh-statsctl/statsctl.xsh observe application --service boxes --by host --backend any --window 24h --json
+
+`statsctl help workflow` has the recipes and `statsctl help verify` the policy fields. Exit 5 means pending or insufficient data, 6 unchanged or confounded, 7 regressed; none of them is a pass. `verify --service NAME` compares a service's resource levels around a deployment marker; it cannot show fewer resources for the same work.
+
+Service administration writes one owner-only credential file and never prints either token:
+
+    packages/xsh-statsctl/statsctl.xsh service create --name tansu --host h_0123456789abcdef0123456789abcdef --health-url https://lisa.tail1234.ts.net/health --credential-file .work/credentials/tansu.json
+    packages/xsh-statsctl/statsctl.xsh service create --name nightly --host h_0123456789abcdef0123456789abcdef --lifecycle finite --credential-file .work/credentials/nightly.json
+    packages/xsh-statsctl/statsctl.xsh service inspect --service tansu
+    packages/xsh-statsctl/statsctl.xsh service token rotate --service tansu --kind ingest --credential-file .work/credentials/tansu.json
+    packages/xsh-statsctl/statsctl.xsh service check --service tansu
+
+Only explicitly classified mutation commands write. `deploy mark` writes a service marker, and service administration changes the named service and protected credential file. Command help lists access.
+
+## More
+
+- [Wire protocol](https://github.com/joshuarli/stats/blob/master/docs/protocol.md): the binary host ingest format, validation, and rate semantics.
+- [Architecture](https://github.com/joshuarli/stats/blob/master/docs/architecture.md): components, routes, auth, storage, and rollups.

@@ -1,0 +1,42 @@
+#!/bin/sh
+# Run a script on the XSH release pinned in .github/xsh-runtime.lock: download it, verify its size and SHA-256, and exec it.
+#
+#   sh .github/xsh SCRIPT [ARGS...]
+set -eu
+
+fail() {
+  printf 'xsh: %s\n' "$*" >&2
+  exit 1
+}
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+case "$(uname -s) $(uname -m)" in
+  "Darwin arm64") target=aarch64-apple-darwin ;;
+  "Linux x86_64") target=x86_64-unknown-linux-musl ;;
+  "Linux aarch64"|"Linux arm64") target=aarch64-unknown-linux-musl ;;
+  *) fail "unsupported host $(uname -s) $(uname -m)" ;;
+esac
+
+url='' size='' digest=''
+while read -r row_target row_url row_size row_digest _; do
+  if [ "$row_target" = "$target" ]; then url=$row_url size=$row_size digest=$row_digest; fi
+done < "$root/xsh-runtime.lock"
+case "$url" in https://?*) ;; *) fail "no HTTPS runtime is pinned for $target" ;; esac
+[ "${#digest}" -eq 64 ] || fail "the SHA-256 pinned for $target is malformed"
+
+verified() {
+  [ "$(wc -c < "$1" | tr -d ' ')" = "$size" ] || return 1
+  if command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum < "$1"); else sum=$(shasum -a 256 < "$1"); fi
+  [ "${sum%% *}" = "$digest" ]
+}
+
+directory=${RUNNER_TEMP:?RUNNER_TEMP is required}/xsh-pinned/bin
+runtime=$directory/xsh
+if [ ! -f "$runtime" ] || ! verified "$runtime"; then
+  mkdir -p "$directory"
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 10 -o "$runtime.part" "$url"
+  verified "$runtime.part" || { rm -f "$runtime.part"; fail "$url does not match its pinned size and SHA-256"; }
+  chmod 700 "$runtime.part"
+  mv -f "$runtime.part" "$runtime"
+fi
+exec "$runtime" "$@"

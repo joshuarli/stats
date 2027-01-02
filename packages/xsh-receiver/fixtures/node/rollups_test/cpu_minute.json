@@ -1,0 +1,1 @@
+{"expected":"{\"v\":1,\"bucketMs\":60000,\"samples\":3,\"coverageMs\":50000,\"partial\":false,\"cpu\":{\"user\":\"18446744073709551616\",\"system\":\"4\",\"idle\":\"6\",\"total\":\"18446744073709551620\"},\"gauges\":{\"cpuCount\":{\"sum\":24,\"count\":2}},\"psi\":{},\"disks\":{},\"nets\":{},\"filesystems\":{}}"}

@@ -3,7 +3,7 @@ use counters
 
 ## One interval's latency histogram in canonical unsigned decimal form.
 export type Block = {buckets: List[Str], count: Str, totalUs: Str, minUs: Str, maxUs: Str}
-## Numeric history point with Node-compatible percentile bounds.
+## Numeric history point with percentile bounds.
 export type Point = {atMs: Int, count: Float, totalUs: Float, minUs: Float, maxUs: Float, p50Us: Float, p95Us: Float, p99Us: Float}
 
 pure valid_histogram(value: Block, rolled: Bool) -> Result[Bool, Error] {

@@ -1,4 +1,4 @@
-##! Decode and render the native runtime series produced by the Node receiver.
+##! Decode and render the native runtime series served by the receiver.
 use display
 
 ## A native-series response is invalid or outside the supported producer subset.
@@ -9,7 +9,7 @@ export enum NativeFamily: Str {
   CpuUser = "cpu_user_us", CpuSystem = "cpu_system_us", Rss = "rss_bytes", HeapUsed = "heap_used_bytes", HeapTotal = "heap_total_bytes", External = "external_bytes", ArrayBuffers = "array_buffers_bytes", OpenFds = "open_fds", StartTime = "start_time_ms", LoopP50 = "event_loop_delay_p50_ns", LoopP99 = "event_loop_delay_p99_ns", LoopMax = "event_loop_delay_max_ns", LoopUtilization = "event_loop_utilization", GcCount = "gc_count", GcPause = "gc_pause_us", ActiveRequests = "active_requests", InflightStreams = "inflight_streams", ResponseBytes = "response_bytes", SqliteStatements = "sqlite_statements", SqliteStatementUs = "sqlite_statement_us", SqliteTransactions = "sqlite_transactions", SqliteTransactionUs = "sqlite_transaction_us", SqliteBusy = "sqlite_busy", SqliteMainBytes = "sqlite_main_bytes", SqliteWalBytes = "sqlite_wal_bytes", SqliteRetention = "sqlite_retention_lateness_ms", SqliteCheckpointBusy = "sqlite_checkpoint_busy", SqliteCheckpointLog = "sqlite_checkpoint_log", SqliteCheckpointed = "sqlite_checkpoint_checkpointed", TelemetryAdmitted = "telemetry_admitted", TelemetrySent = "telemetry_sent", TelemetryDropped = "telemetry_dropped", TelemetryRetried = "telemetry_retried", TelemetryQueueHigh = "telemetry_queue_high"
 }
 
-## Families in the incumbent catalog's display order.
+## Families in display order.
 export pure families() -> List[NativeFamily] {
   [.CpuUser, .CpuSystem, .Rss, .HeapUsed, .HeapTotal, .External, .ArrayBuffers, .OpenFds, .StartTime, .LoopP50, .LoopP99, .LoopMax, .LoopUtilization, .GcCount, .GcPause, .ActiveRequests, .InflightStreams, .ResponseBytes, .SqliteStatements, .SqliteStatementUs, .SqliteTransactions, .SqliteTransactionUs, .SqliteBusy, .SqliteMainBytes, .SqliteWalBytes, .SqliteRetention, .SqliteCheckpointBusy, .SqliteCheckpointLog, .SqliteCheckpointed, .TelemetryAdmitted, .TelemetrySent, .TelemetryDropped, .TelemetryRetried, .TelemetryQueueHigh]
 }
@@ -253,7 +253,7 @@ export proc render(body: Str, machine: Bool) -> Result[Map[Any], Error] {
   let series = decode(body)?
   let from = timestamp(series.fromMs)?
   let to = timestamp(series.toMs)?
-  # The Node command renders even for JSON, so validate all displayed timestamps first.
+  # Validate every displayed timestamp, for JSON output too.
   let start = if series.points.len() > 50 { series.points.len() - 50 } else { 0 }
   var rows = [["time", "value", "release", "source", "node", "started"]]
   for i in range(series.points.len()) {

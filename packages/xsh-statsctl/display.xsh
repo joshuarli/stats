@@ -10,11 +10,24 @@ export pure width(text: Str) -> Int {
 
 ## Render a receipt or collector time with millisecond precision.
 export proc timestamp(ms: Int?) -> Result[Str, Error] {
-  if let value = ms { return time.format_ms(value, "%Y-%m-%dT%H:%M:%S.%3NZ", utc: true) }
+  if let value = ms {
+    # For a year past 9999, %Y starts with "+" under musl but not under macOS.
+    let text = time.format_ms(value, "%Y-%m-%dT%H:%M:%S.%3NZ", utc: true)?.replace("+", with: "")
+    let sign = if value >= 3093527980800000 { "+" } else if value >= 253402300800000 { "+0" } else { "" }
+    return Ok(sign + text)
+  }
   Ok("never")
 }
 
-## Format a number with the fixed decimal rounding used by the Node CLI.
+## Normalize a number to the JSON shape JavaScript prints (whole numbers as integers).
+export pure json_number(value: Float) -> Any {
+  if value.abs() <= 9007199254740991.0 {
+    if let Ok(whole) = value.floor() { if whole.float() == value { return whole } }
+  }
+  value
+}
+
+## Format a number with the fixed decimal rounding used in tables.
 export pure fixed(value: Float, precision: Int) -> Result[Str, Error] {
   fail "unsupported fixed precision" if precision not in [0, 1, 2]
   return Ok(match precision { 0 => "0", 1 => "0.0", else => "0.00" }) when value == 0.0
