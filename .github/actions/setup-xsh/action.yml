@@ -1,0 +1,64 @@
+name: setup-xsh
+description: Install the pinned xsh and xsht binaries with verified checksums from the repository locks.
+runs:
+  using: composite
+  steps:
+    - name: Install pinned XSH binaries
+      shell: bash
+      run: |
+        set -euo pipefail
+        case "$(uname -s) $(uname -m)" in
+          "Darwin arm64") target=aarch64-apple-darwin ;;
+          "Linux x86_64") target=x86_64-unknown-linux-musl ;;
+          "Linux aarch64"|"Linux arm64") target=aarch64-unknown-linux-musl ;;
+          *) printf 'xsh: unsupported host %s %s\n' "$(uname -s)" "$(uname -m)" >&2; exit 1 ;;
+        esac
+        hash_file() {
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$1" | awk '{print $1}'
+          else
+            shasum -a 256 "$1" | awk '{print $1}'
+          fi
+        }
+        bin_dir="$RUNNER_TEMP/xsh-pinned/bin"
+        mkdir -p "$bin_dir"
+        install_tool() {
+          tool=$1
+          lock=$2
+          smoke=$3
+          url='' size='' digest=''
+          while read -r row_target row_url row_size row_digest row_revision extra || [ -n "${row_target:-}" ]; do
+            [ -z "${extra:-}" ] || { printf '%s\n' 'invalid XSH runtime lock record' >&2; exit 1; }
+            case "$row_target" in
+              aarch64-apple-darwin|aarch64-unknown-linux-musl|x86_64-unknown-linux-musl) ;;
+              *) printf 'unknown target in runtime lock: %s\n' "$row_target" >&2; exit 1 ;;
+            esac
+            case "$row_url" in https://?*) ;; *) printf '%s\n' 'runtime URL must use HTTPS' >&2; exit 1 ;; esac
+            case "$row_size" in ''|0|0*|*[!0-9]*) printf '%s\n' 'invalid runtime size' >&2; exit 1 ;; esac
+            [ "${#row_digest}" -eq 64 ] || { printf '%s\n' 'invalid runtime SHA-256' >&2; exit 1; }
+            case "$row_digest" in *[!0-9a-f]*) printf '%s\n' 'invalid runtime SHA-256' >&2; exit 1 ;; esac
+            [ "${#row_revision}" -eq 40 ] || { printf '%s\n' 'invalid runtime source revision' >&2; exit 1; }
+            case "$row_revision" in *[!0-9a-f]*) printf '%s\n' 'invalid runtime source revision' >&2; exit 1 ;; esac
+            if [ "$row_target" = "$target" ]; then
+              url=$row_url size=$row_size digest=$row_digest
+            fi
+          done < "$lock"
+          [ -n "$url" ] || { printf 'no runtime pinned for %s for %s\n' "$tool" "$target" >&2; exit 1; }
+          cache="$RUNNER_TEMP/xsh-pinned/$digest"
+          mkdir -p "$cache"
+          product="$cache/$tool"
+          if [ ! -f "$product" ] || [ "$(wc -c < "$product" | tr -d ' ')" != "$size" ] || [ "$(hash_file "$product")" != "$digest" ]; then
+            staged="$cache/$tool.part"
+            rm -f "$staged"
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 10 -o "$staged" "$url"
+            [ "$(wc -c < "$staged" | tr -d ' ')" = "$size" ] || { rm -f "$staged"; printf '%s\n' 'runtime size mismatch' >&2; exit 1; }
+            [ "$(hash_file "$staged")" = "$digest" ] || { rm -f "$staged"; printf '%s\n' 'runtime SHA-256 mismatch' >&2; exit 1; }
+            chmod 700 "$staged"
+            mv -f "$staged" "$product"
+          fi
+          "$product" "$smoke" >/dev/null
+          ln -sf "$product" "$bin_dir/$tool"
+        }
+        install_tool xsh "$GITHUB_WORKSPACE/.github/xsh-runtime.lock" --startup
+        install_tool xsht "$GITHUB_WORKSPACE/.github/xsh-checker.lock" --help
+        printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"

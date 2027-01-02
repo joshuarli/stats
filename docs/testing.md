@@ -1,25 +1,26 @@
 # Testing
 
-Run the narrowest target while iterating, `make test` for every local suite, and `make check` before release.
+Run the narrowest target while iterating, `xsh tasks.xsh -- test` for every local suite, and `xsh tasks.xsh -- check` before release.
 
 | Command | Covers |
 | --- | --- |
-| `make test` | Fixtures, agent, receiver, CLI, end-to-end and dashboard suites |
-| `make fixtures` | Ingest corpus manifest, size budgets and cross-file constants |
-| `make agent-test` | Rust unit tests, golden-frame reproduction, annotated vectors, acknowledgment decoding, seeded prefix properties |
-| `make node-e2e` | `deploy/deployed-smoke.sh` and the real agent binary against the Node server on a scratch data directory, plus its SIGTERM drain and startup checks |
-| `pnpm --dir cloudflare test:scripts` | `deploy/*.sh` under stubbed `ssh`, `curl`, and `cf` with no network: SIGHUP, SIGINT, and SIGTERM run one cleanup and then re-raise the signal, so the script dies by it and a calling shell or `make` loop stops too; and a deploy reports success only on a receipt that arrives after the restart |
-| `make cloudflare-test` | Typecheck and the receiver, observation core, CLI and unit suites |
-| `make dashboard-test` | Dashboard build, Playwright tests (including one against the Node server), and the tracked-PNG check |
-| `make lint` | Type-aware Oxlint |
+| `xsh tasks.xsh -- test` | Fixtures, agent, receiver, CLI, end-to-end and dashboard suites |
+| `xsh tasks.xsh -- fixtures` | Ingest corpus manifest, size budgets and cross-file constants |
+| `xsh tasks.xsh -- agent-test` | Rust unit tests, golden-frame reproduction, annotated vectors, acknowledgment decoding, seeded prefix properties |
+| `xsh tasks.xsh -- node-e2e` | `deploy/deployed-smoke.xsh` and the real agent binary against the Node server on a scratch data directory, plus its SIGTERM drain and startup checks |
+| `pnpm --dir cloudflare test:scripts` | `deploy/` XSH scripts under stubbed `ssh`, `curl`, and `cf` with no network: SIGHUP, SIGINT, and SIGTERM run one cleanup and then re-raise the signal, so the script dies by it and a calling shell loop stops too; and a deploy reports success only on a receipt that arrives after the restart |
+| `xsh tasks.xsh -- cloudflare-test` | Typecheck and the receiver, observation core, CLI and unit suites |
+| `xsh tasks.xsh -- dashboard-test` | Dashboard build, Playwright tests (including one against the Node server), and the tracked-PNG check |
+| `xsh tasks.xsh -- lint` | Type-aware Oxlint |
+| `xsht test tools` | Ported tooling, fixture, build, supervisor and outside-watch checks |
 
-`make agent-test` on macOS does not compile the Linux-only readers. Run it on
+`xsh tasks.xsh -- agent-test` on macOS does not compile the Linux-only readers. Run it on
 Linux before changing them.
 
 ## Where each subsystem is tested
 
-`make test` runs the local suites.
-Linux CI runs `make test-ci` and the dashboard browser tests without screenshot
+`xsh tasks.xsh -- test` runs the local suites.
+Linux CI runs `xsh tasks.xsh -- test-ci` and the dashboard browser tests without screenshot
 comparisons. The opt-in macOS dashboard workflow runs the same browser tests
 with the macOS-rendered goldens and is required for release publication.
 
@@ -44,7 +45,7 @@ with the macOS-rendered goldens and is required for release publication.
 
 On macOS, `cargo test --locked` in `menu-bar/` covers rates, gaps, stale and disconnected
 states, warning order, click targets and signal identity, and launches the program once.
-Neither CI nor `make check` runs it, so run it after changing the crate or the agent's
+Neither CI nor `xsh tasks.xsh -- check` runs it, so run it after changing the crate or the agent's
 awareness types. To look at a view without a collector or
 screen recording permission:
 
@@ -67,7 +68,7 @@ retained every Stats reader. The owner closed the comparison on December 31.
 Repeat matched contention tests only if proposing a replacement. Production
 qualification still exercises the retained readers under contention.
 
-`make agent-test` includes the deterministic awareness tracker, checkpoint and
+`xsh tasks.xsh -- agent-test` includes the deterministic awareness tracker, checkpoint and
 Unix-socket tests: pressure critical/recovery/gap, growth windows and recovery,
 PID reuse, reparenting/nested attribution and nearest-root charging, permission
 loss coverage, cursor replay/gap, bounded malformed requests and slow
@@ -83,7 +84,7 @@ cd agent && cargo run --release --example awareness_contention -- pressure|growt
 
 It needs `qemu` with hardware acceleration, Docker (to fetch the VM's kernel) and
 the `ARCH-unknown-linux-musl` Rust target; by default it tests the binary from
-`make agent-build` for the host's architecture. The same program is the VM's init
+`xsh tasks.xsh -- agent-build` for the host's architecture. The same program is the VM's init
 process.
 
 `pressure` first runs a busy host with free memory, which must not warn. It then
@@ -136,7 +137,7 @@ checks that the frame encoder (`src/ingest/encode.ts`, used by
 tests for ad hoc batches) reproduces the agent's golden bytes. The unit
 suite posts every golden and malformed frame through the public route.
 After a deliberate format or corpus change, edit the sources and run
-`make fixtures-write` to re-encode the frames; review the binary diff against `annotated.json`.
+`xsh tasks.xsh -- fixtures-write` to re-encode the frames; review the binary diff against `annotated.json`.
 
 ## Node target tests
 
@@ -157,7 +158,7 @@ adapter.
 
 ## Dashboard lifecycle and payload checks
 
-These run under `make dashboard-test` and use deferred routes and Playwright's
+These run under `xsh tasks.xsh -- dashboard-test` and use deferred routes and Playwright's
 clock, never sleeps:
 
 - `cloudflare/test/ui/lifecycle.spec.ts` covers subject changes, aborts, polling
@@ -171,8 +172,7 @@ covers the conditional history cache with a stubbed `fetch`.
 
 `cloudflare/test/ui/replay.spec.ts` serves the captures in
 `cloudflare/test/ui/captures/` with the clock frozen at the capture time. It
-compares the host summary and charts on each captured host page. Baselines live beside the spec as WebP files, and `make
-dashboard-test` rejects tracked PNGs. The replay
+compares the host summary and charts on each captured host page. Baselines live beside the spec as WebP files, and `xsh tasks.xsh -- dashboard-test` rejects tracked PNGs. The replay
 zeroes the card scroll offset, because Playwright's scroll-into-view would
 otherwise leave a card shorter than the viewport partly off-screen and
 unpainted.

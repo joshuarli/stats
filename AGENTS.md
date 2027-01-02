@@ -7,15 +7,15 @@ receiver platform; `cloudflare/` keeps its old directory name.
 ## Commands
 
 ```sh
-make fixtures          # cross-language corpus and size budgets
-make fixtures-write    # re-encode frames after a deliberate edit of fixtures/v2/sources
-make agent-test        # Rust unit tests and fixture parity
-make agent-build       # static Linux binaries and ELF checks
-make cloudflare-test   # typecheck and the receiver, CLI and unit suites
-make dashboard-test    # production build and Playwright
-make lint              # type-aware Oxlint
-make check             # release gate; offline sandbox requires macOS or Linux namespaces
-make stats-deploy      # deploy stats; observation receiver must already be compatible
+xsh tasks.xsh -- fixtures          # cross-language corpus and size budgets
+xsh tasks.xsh -- fixtures-write    # re-encode frames after a deliberate edit of fixtures/v2/sources
+xsh tasks.xsh -- agent-test        # Rust unit tests and fixture parity
+xsh tasks.xsh -- agent-build       # static Linux binaries and ELF checks
+xsh tasks.xsh -- cloudflare-test   # typecheck and the receiver, CLI and unit suites
+xsh tasks.xsh -- dashboard-test    # production build and Playwright
+xsh tasks.xsh -- lint              # type-aware Oxlint
+xsh tasks.xsh -- check             # release gate; offline sandbox requires macOS or Linux namespaces
+xsh tasks.xsh -- stats-deploy      # deploy stats; observation receiver must already be compatible
 pnpm --dir cloudflare -s statsctl help workflow
 pnpm --dir cloudflare -s statsctl service inspect --service stats --json
 pnpm --dir cloudflare -s statsctl services usage --window 1h   # services by host, hottest first
@@ -23,7 +23,7 @@ pnpm --dir cloudflare -s statsctl verify --service NAME --deployment DEPLOYMENT_
 ```
 
 See [testing](docs/testing.md) for e2e, local-stack and producer checks, and
-[operations](docs/operations.md) for deployment and CLI recipes. `make node-ready`
+[operations](docs/operations.md) for deployment and CLI recipes. `xsh tasks.xsh -- node-ready`
 enforces Node/pnpm pins. Scratch and `TMPDIR` belong under `.work/tmp`.
 Which suite covers each subsystem: [testing](docs/testing.md#where-each-subsystem-is-tested).
 
@@ -35,7 +35,7 @@ Which suite covers each subsystem: [testing](docs/testing.md#where-each-subsyste
 - Tokens never enter argv, logs, telemetry responses or assets; storage keeps SHA-256 verifiers.
 - Authenticate every non-ingest, non-health data or asset route before access; there is no login allowlist.
 - CLI definitions declare mutation access.
-- Dashboard goldens are WebP. `make dashboard-test` rejects tracked PNGs.
+- Dashboard goldens are WebP. `xsh tasks.xsh -- dashboard-test` rejects tracked PNGs.
 - Default builds need no root or runtime and never load BPF; release probes use only the shipped capabilities and omit failed sources.
 - Linux binaries link no dynamic libraries; macOS links only system libraries and frameworks.
 

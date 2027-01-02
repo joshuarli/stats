@@ -6,14 +6,15 @@ Use Node from `.node-version` and pnpm from `package.json`. Run these commands
 from the repository root:
 
 ```sh
-make work-ready node-ready
+xsh tasks.xsh -- work-ready
+xsh tasks.xsh -- node-ready
 pnpm install --frozen-lockfile
 pnpm --dir cloudflare exec playwright install chromium
-make fixtures
+xsh tasks.xsh -- fixtures
 ```
 
 Dependency and browser downloads happen during bootstrap. Fixtures are committed.
-`make fixtures` validates them. Regenerate them only for a deliberate protocol change.
+`xsh tasks.xsh -- fixtures` validates them. Regenerate them only for a deliberate protocol change.
 
 ## Select tests
 
@@ -42,15 +43,15 @@ That route does not count as default coverage.
 
 ## Build the agent
 
-Run `make clean` to remove this checkout’s Cargo agent output and release builds (`./agent/target`, `./agent/dist` and `./dist`). It refuses symlinked output paths and leaves local state and `.work` intact.
+Run `xsh tasks.xsh -- clean` to remove this checkout’s Cargo agent output and release builds (`./agent/target`, `./agent/dist` and `./dist`). It refuses symlinked output paths and leaves local state and `.work` intact.
 
-Run `make agent-build` for both static Linux targets, or `make agent-build-macos`
+Run `xsh tasks.xsh -- agent-build` for both static Linux targets, or `xsh tasks.xsh -- agent-build-macos`
 on a Mac. The cross-build requirements and release artifacts are in
 [operations](operations.md#release-build).
 
 For a native source build, run
 `cargo build --release --manifest-path agent/Cargo.toml`. Default builds omit
-the Linux block probe. To include it, build `agent/scripts/build-probe.sh` with
+the Linux block probe. To include it, build `agent/scripts/build-probe.xsh` with
 a BPF-capable clang selected by `LLVM_CLANG`, then build the agent with
 `STATS_BLOCK_PROBE=/path/to/block_latency.bpf.o cargo build --features block-latency`.
 Run the latter command from `agent/`. The embedded probe assumes the standard

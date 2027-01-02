@@ -37,6 +37,8 @@ jobs:
           tools: jaq rg kache
           lock: .github/tools.lock.json
 
+      - uses: ./.github/actions/setup-xsh
+
       - uses: pnpm/setup@v3.2.0
         with:
           version: 12.21.0
@@ -56,8 +58,11 @@ jobs:
         with:
           target: native
 
+      - name: Tool checks
+        run: xsht test tools
+
       - name: Tests
-        run: make test-ci
+        run: xsh tasks.xsh -- test-ci
 
       - uses: laputa-systems/buildlib/kache-save@v0.17.0
         with:

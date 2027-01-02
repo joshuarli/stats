@@ -48,8 +48,8 @@ fn golden(relative: &str, bytes: &[u8]) {
         fs::write(&path, bytes).unwrap();
         return;
     }
-    let expected = fs::read(&path).unwrap_or_else(|error| panic!("{relative}: {error}; run make fixtures-write"));
-    assert!(expected == bytes, "{relative}: the encoder output differs from the golden frame; run make fixtures-write and review the diff");
+    let expected = fs::read(&path).unwrap_or_else(|error| panic!("{relative}: {error}; run xsh tasks.xsh -- fixtures-write"));
+    assert!(expected == bytes, "{relative}: the encoder output differs from the golden frame; run xsh tasks.xsh -- fixtures-write and review the diff");
 }
 
 fn hex(text: &str) -> Vec<u8> {

@@ -9,7 +9,7 @@ export PATH=/Users/josh/.local/bin:$PATH
 export TMPDIR="$PWD/.work/tmp"
 pnpm install --frozen-lockfile --offline
 pnpm --dir cloudflare install --frozen-lockfile --offline
-make orange-ready worker-bundle observe-bundle
+# the retired orange-ready, worker-bundle and observe-bundle targets prepared the runtime
 node --experimental-strip-types --test --test-concurrency=1 deploy/orange/runtime-canary.test.mts
 node --experimental-strip-types --test --test-concurrency=1 deploy/orange/canary.test.mts
 ```

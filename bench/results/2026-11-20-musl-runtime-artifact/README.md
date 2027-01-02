@@ -12,7 +12,7 @@ Both candidate closure digests were `sha256:4f8480e3299b926ba32d88f6cff81b33f58c
 
 ## Canary
 
-`make worker-bundle observe-bundle` exited 0. The paired canary uses extracted archives mounted read-only into separate Alpine containers. It runs the shared workload, observes delivery and resources, checks state-copy recovery, and uses the actual `statsctl verify release` and replay. Its candidate manifest includes the candidate `runtime-closure` digest. A separate container runs the external Engine from the candidate closure and checks metrics for both `stats` and `stats-observe`.
+The retired `worker-bundle` and `observe-bundle` targets exited 0. The paired canary uses extracted archives mounted read-only into separate Alpine containers. It runs the shared workload, observes delivery and resources, checks state-copy recovery, and uses the actual `statsctl verify release` and replay. Its candidate manifest includes the candidate `runtime-closure` digest. A separate container runs the external Engine from the candidate closure and checks metrics for both `stats` and `stats-observe`.
 
 The [historical canary test](https://github.com/joshuarli/stats/blob/6bfb00d5b71448aff19b76bbc526b298c1c48b6c/deploy/orange/runtime-artifact.test.mts) ran under Node with `--experimental-strip-types --test` and `TMPDIR=$PWD/.work/tmp`.
 

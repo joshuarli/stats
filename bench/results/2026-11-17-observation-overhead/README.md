@@ -79,7 +79,7 @@ the cancellation regression requires the scratch mount's `exec` option:
 node --test /source/bench/observation-overhead-analysis.test.mjs /source/bench/observation-overhead-server.test.mjs /source/bench/native-scale-engine.test.mjs /source/bench/native-scale-fixture.test.mjs
 ```
 
-Pinned-Node syntax checks and `make lint` pass. Full repository tests and the
+Pinned-Node syntax checks and `xsh tasks.xsh -- lint` pass. Full repository tests and the
 release gate were not run. The separately recorded insertion optimization changes observation source;
 there is no production deployment.
 The [benchmark instructions](../../README.md#native-observation-overhead)

@@ -56,7 +56,7 @@ The candidate SHA-256 is
 Their compiled diff changes only `ingestExternal`'s insertion loop.
 The Stats bundle and runtime packages remain identical.
 
-Use `make observe-bundle` before and after the source change to produce the
+Use the retired `observe-bundle` target before and after the source change to produce the
 two artifacts with the pinned Node and package toolchain. Copy them into the
 protected comparison mount as `baseline.js` and `candidate.js`. The existing
 fixture tool creates new service actors for each round and reverses variant

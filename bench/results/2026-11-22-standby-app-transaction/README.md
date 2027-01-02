@@ -102,7 +102,7 @@ export STATS_ROLLOUT=~/repos/laputa-systems/stuff/deploy/openorange/bin/rollout 
   STANDBY_SSH_CONFIG=~/.config/stats/standby/ssh_config \
   STATS_CHECK_CREDENTIAL_FILE=~/.config/stats/synthetic-check.json \
   STATSCTL=~/.local/state/openorange/rollout/tools/statsctl
-make standby-deploy-check
-make standby-deploy
+xsh tasks.xsh -- stats-deploy-check
+# the retired standby-deploy target deployed the standby app
 "$STATS_ROLLOUT" status --run ~/.local/state/openorange/rollouts/RUN
 ```
