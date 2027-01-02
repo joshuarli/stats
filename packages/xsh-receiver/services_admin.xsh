@@ -222,10 +222,13 @@ export pure parse_update(text: Str) -> Result[Update, Error] {
   var url: Str? = null
   if "healthUrl" in record {
     has_health = true
-    guard let checked = health_url(record.get("healthUrl")?) else {
-      return Err(refused(400, "invalid_request", HEALTH_URL_RULE))
+    let raw = record.get("healthUrl")?
+    if raw != null {
+      guard let checked = health_url(raw) else {
+        return Err(refused(400, "invalid_request", HEALTH_URL_RULE))
+      }
+      url = checked
     }
-    url = checked
   }
   var has_unit = false
   var unit: Str? = null

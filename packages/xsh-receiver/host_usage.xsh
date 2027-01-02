@@ -644,7 +644,7 @@ export proc host_service_resources(db: SqliteDb, host_id: Str, window: ResourceW
     if row.bucketMs < window.fromMs or row.bucketMs >= window.toMs { continue }
     let at_ms = window.fromMs + (row.bucketMs - window.fromMs) / window.stepMs * window.stepMs
     let at_key = f"{at_ms}"
-    let payload = json.decode(row.payload)?.require(Map[Any])?
+    let payload = gauge_json.decode(row.payload)?.value.require(Map[Any])?
     if !("services" in payload) { continue }
     let services = payload.get("services")?.require(Map[Any])?
     for name in services.keys() {

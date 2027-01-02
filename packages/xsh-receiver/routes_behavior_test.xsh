@@ -147,6 +147,10 @@ test services_and_markers {
     assert cleared.status == 200 and !("expectedProducers" in json.decode(cleared.body.decode_lossy())?.require(Map[Any])?)
     let clear_health = call(db, "PATCH", "/api/v1/admin/services/web", bytes.from_text(r"""{"healthUrl":null}"""), "application/json")?
     assert clear_health.status == 400
+    let unprobed = call(db, "PATCH", "/api/v1/admin/services/web", bytes.from_text(r"""{"healthUrl":null,"lifecycle":"finite"}"""), "application/json")?
+    assert unprobed.status == 200, unprobed.body.decode_lossy()
+    let probed = call(db, "PATCH", "/api/v1/admin/services/web", bytes.from_text(r"""{"healthUrl":"https://web.example/health","lifecycle":"continuous"}"""), "application/json")?
+    assert probed.status == 200, probed.body.decode_lossy()
     let missing_patch = call(db, "PATCH", "/api/v1/admin/services/missing", bytes.from_text(r"""{"unit":null}"""), "application/json")?
     assert missing_patch.status == 404
 

@@ -57,3 +57,20 @@ test linux_power_matches_node_both_writers { compare("linux-power") }
 test services_matches_node_both_writers { compare("services") }
 test service_boundaries_match_node_both_writers { compare("services-boundaries") }
 test histogram_matches_node_both_writers { compare("block-histogram") }
+
+test gauge_sums_past_i64_still_read_back {
+  for name in ["u64-boundaries", "services-boundaries"] {
+    with root = fs.tempdir_in(p".work/tmp")? {
+      let database = fixture.setup(root)?
+      assert exchange(database, fp"fixtures/v2/frames/{name}.stb2".read_bytes()?)?.status == 200
+      with db = sqlite.open(database, mode: .ReadWrite)? {
+        let window = f"fromMs={fixture.NOW - 7200000}&toMs={fixture.NOW}"
+        for path in [f"services?{window}", f"usage?{window}", "history?range=1h", "history?range=1h&kinds=disks,nets&volume=1", "history?range=24h&kinds=disks,nets&volume=1", "history?range=30d&kinds=disks,nets&volume=1"] {
+          let request = transport.Request(method: "GET", target: f"/api/v1/hosts/{fixture.HOST}/{path}", authorization: null, content_type: null, encoding: null, gateway_secret: null, tailnet_identity: null, body: b"")
+          let response = routes.handle(request, db, "user:synthetic", clock_now)?
+          assert response.status == 200, f"{name} {path}: {response.body.decode_lossy()}"
+        }
+      }
+    }
+  }
+}
