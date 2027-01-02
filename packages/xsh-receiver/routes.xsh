@@ -383,7 +383,7 @@ proc handle_host_services(request: transport.Request, db: SqliteDb, host_id: Str
   Ok(response(200, body))
 }
 
-proc handle_api(request: transport.Request, db: SqliteDb, metrics_db: SqliteDb?, snapshot_value: runtime.RuntimeSnapshot?, now_ms: Int) -> Result[transport.Response, Error] {
+proc handle_api(request: transport.Request, db: SqliteDb, metrics_db: SqliteDb?, snapshot_value: runtime.RuntimeSnapshot?, now_ms: Int, read_application: comparison.ApplicationReader?) -> Result[transport.Response, Error] {
   let path = request.target.split("?")[0]
   let method = request.method
   let parts = path.split("/")
@@ -440,7 +440,7 @@ proc handle_api(request: transport.Request, db: SqliteDb, metrics_db: SqliteDb?,
   let comparison_match = rx"\A/api/v1/services/([^/]+)/deployments/([^/]+)/comparison\z".captures(path)
   if !comparison_match.is_empty() {
     if method != "GET" { return Ok(problem(405, "invalid_request", "method not allowed")) }
-    return comparison.compare_route(db, comparison_match[1], comparison_match[2], request.target, now_ms, true)
+    return comparison.compare_route(db, comparison_match[1], comparison_match[2], request.target, now_ms, true, read_application)
   }
   if parts.len() >= 5 and parts[1] == "api" and parts[2] == "v1" and parts[3] == "hosts" {
     let host_id = parts[4]
@@ -512,7 +512,7 @@ proc handle_api(request: transport.Request, db: SqliteDb, metrics_db: SqliteDb?,
   Ok(problem(404, "not_found", "unknown object route"))
 }
 
-proc dispatch(request: transport.Request, db: SqliteDb, identity: Str?, clock: proc() -> Int, metrics_db: SqliteDb?, snapshot_value: runtime.RuntimeSnapshot?) -> Result[transport.Response, Error] {
+proc dispatch(request: transport.Request, db: SqliteDb, identity: Str?, clock: proc() -> Int, metrics_db: SqliteDb?, snapshot_value: runtime.RuntimeSnapshot?, read_application: comparison.ApplicationReader?) -> Result[transport.Response, Error] {
   let now_ms = clock()
   let path = request.target.split("?")[0]
   if path == "/health" and request.method == "GET" {
@@ -555,14 +555,14 @@ proc dispatch(request: transport.Request, db: SqliteDb, identity: Str?, clock: p
   if path.starts_with("/api/v1/") {
     if identity == null { return Ok(problem(401, "unauthorized", "gateway identity is required")) }
     if cross_site(request) { return Ok(problem(403, "forbidden", "cross-origin request")) }
-    return handle_api(request, db, metrics_db, snapshot_value, now_ms)
+    return handle_api(request, db, metrics_db, snapshot_value, now_ms, read_application)
   }
   Ok(problem(404, "not_found", "unsupported receiver route"))
 }
 
 ## Handle one parsed request against an opened installation database and clock; unexpected failures are returned for the caller to log.
-export proc handle(request: transport.Request, db: SqliteDb, identity: Str?, clock: proc() -> Int, metrics_db: SqliteDb? = null, snapshot_value: runtime.RuntimeSnapshot? = null) -> Result[transport.Response, Error] {
-  let result = dispatch(request, db, identity, clock, metrics_db, snapshot_value)
+export proc handle(request: transport.Request, db: SqliteDb, identity: Str?, clock: proc() -> Int, metrics_db: SqliteDb? = null, snapshot_value: runtime.RuntimeSnapshot? = null, read_application: comparison.ApplicationReader? = null) -> Result[transport.Response, Error] {
+  let result = dispatch(request, db, identity, clock, metrics_db, snapshot_value, read_application)
   match result {
     Ok(response_value) => Ok(with_no_store(response_value))
     Err(error) => api_failure(error)

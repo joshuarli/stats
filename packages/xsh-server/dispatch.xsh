@@ -1,11 +1,13 @@
 ##! Request authorization and dispatch to receiver, observation, page and asset routes.
 use assets
+use comparison
 use config
 use health_check
 use http
 use observations
 use observe_http
 use observe_routes
+use observe_store
 use pages
 use query
 use routes
@@ -19,6 +21,7 @@ const PAGE = rx"\A/(services|host/[A-Za-z0-9:_-]+|service/[A-Za-z0-9:_-]+)?\z"
 const MARKER = rx"\A/ingest/services/[^/]+/deployments\z"
 const NATIVE_METRICS = "/api/observe/stats-infra/metrics/native"
 const ASSET_CACHE = "private, max-age=31536000, immutable"
+const APPLICATION_EVENT_LIMIT = 5000
 const COMPRESSED_MEDIA = ["application/vnd.stats.history.v1", "application/json", "text/html"]
 const IMPORT_LIMITS: Map[Int] = {
   "/api/v1/admin/objects/installation/import/begin": 1048576,
@@ -104,6 +107,19 @@ pure adapt(inner: transport.Response) -> http.Response {
   http.Response(status: inner.status, media: if inner.media == "" { null } else { inner.media }, body: inner.body, headers:)
 }
 
+proc read_application(root: Path, service: Str, now_ms: Int, from_ms: Int, to_ms: Int) -> Result[observe_store.ExternalRead, Error] {
+  with store = observations.open(root, service)? {
+    observe_store.read_external_events(store, service, now_ms, from_ms, to_ms, APPLICATION_EVENT_LIMIT, true)?
+  }?
+}
+
+proc application_evidence(root: Path, service: Str, now_ms: Int, from_ms: Int, to_ms: Int) -> comparison.ApplicationEvidence {
+  match read_application(root, service, now_ms, from_ms, to_ms) {
+    Ok(value) => comparison.Read(value)
+    Err(_) => comparison.Failed
+  }
+}
+
 proc receive(request: http.Request, context: Context, identity: Str? = null) -> Result[http.Response, Error] {
   let length = if request.too_large { http.MAX_BODY + 1 } else { request.body.len() }
   let inner = transport.Request(
@@ -114,7 +130,7 @@ proc receive(request: http.Request, context: Context, identity: Str? = null) -> 
     if_none_match: http.header(request, "if-none-match"), content_length: length,
   )
   let snapshot: runtime.RuntimeSnapshot? = if identity != null and request.path == "/api/v1/runtime" { worker_state.snapshot(context.subject)? } else { null }
-  Ok(adapt(routes.handle(inner, context.db, identity, clock, context.metrics_db, snapshot)?))
+  Ok(adapt(routes.handle(inner, context.db, identity, clock, context.metrics_db, snapshot, comparison.ApplicationReader(root: context.subject.observe_dir, read: application_evidence))?))
 }
 
 proc negotiated(request: http.Request, response: http.Response) -> Result[http.Response, Error] {

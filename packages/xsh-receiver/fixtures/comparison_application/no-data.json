@@ -1,0 +1,272 @@
+{
+  "name": "no-data",
+  "recordedWith": {
+    "node": "v26.14.0",
+    "script": "node --experimental-strip-types .work/tmp/record_comparison_application.mts"
+  },
+  "input": {
+    "nowMs": 1793515500000,
+    "probesServices": true,
+    "service": {
+      "name": "web",
+      "token_hash": "synthetic-token-hash",
+      "ingest_token_hash": null,
+      "host_ids": "[\"h_0123456789abcdef0123456789abcdef\"]",
+      "health_url": null,
+      "unit": null,
+      "expected_producers": null,
+      "lifecycle": "continuous",
+      "created_at_ms": 1793429100000
+    },
+    "deployments": [
+      {
+        "service": "web",
+        "marker_id": "v1",
+        "id": "78c08161-9628-8dc2-9ef4-e6e6529bb7f5",
+        "at_ms": 1793506800000,
+        "host_ids": "[\"h_0123456789abcdef0123456789abcdef\"]",
+        "payload": "{\"id\":\"78c08161-9628-8dc2-9ef4-e6e6529bb7f5\",\"atMs\":1793506800000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"1.0.0\",\"percentage\":100}],\"deferred\":false}"
+      },
+      {
+        "service": "web",
+        "marker_id": "v2",
+        "id": "c55722a9-47e7-872e-955c-f57d36e61129",
+        "at_ms": 1793510400000,
+        "host_ids": "[\"h_0123456789abcdef0123456789abcdef\"]",
+        "payload": "{\"id\":\"c55722a9-47e7-872e-955c-f57d36e61129\",\"atMs\":1793510400000,\"source\":\"marker\",\"message\":null,\"versions\":[{\"id\":\"1.1.0\",\"percentage\":100}],\"deferred\":false}"
+      }
+    ],
+    "rollups": [],
+    "project_samples": []
+  },
+  "application": {
+    "mode": "read",
+    "window": {
+      "fromMs": 1793506500000,
+      "toMs": 1793514600000
+    },
+    "read": {
+      "events": [],
+      "removedThroughMs": null
+    }
+  },
+  "expected": {
+    "deploymentId": "c55722a9-47e7-872e-955c-f57d36e61129",
+    "window": "1h",
+    "before": {
+      "fromMs": 1793506800000,
+      "toMs": 1793510400000
+    },
+    "after": {
+      "fromMs": 1793510700000,
+      "toMs": 1793514300000
+    },
+    "readyAtMs": 1793515200000,
+    "spec": {
+      "before": {
+        "deploymentId": "78c08161-9628-8dc2-9ef4-e6e6529bb7f5",
+        "versionIds": [
+          "1.0.0"
+        ],
+        "fromMs": 1793506800000,
+        "toMs": 1793510400000
+      },
+      "after": {
+        "deploymentId": "c55722a9-47e7-872e-955c-f57d36e61129",
+        "versionIds": [
+          "1.1.0"
+        ],
+        "fromMs": 1793510700000,
+        "toMs": 1793514300000
+      }
+    },
+    "reasons": [
+      "No source reported enough data in both windows; missing data is not zero."
+    ],
+    "reasonCodes": [
+      "no-data"
+    ],
+    "warnings": [
+      "Resource levels and per-work ratios are descriptive, not causal. A per-work ratio is shown only when the resource is attributable and the work counter is complete; otherwise it is unavailable. Service CPU and I/O per work unit divide by observed work: producer drops, rejected batches and sequence gaps are not recorded, so completion is unproven.",
+      "Host rollups include every process on the host, not only this service. Heuristic signals, not significance tests or proof of causation.",
+      "Application latency is measured by the application; a successful event has outcome \"ok\". Application work counts are the application's own measurements, and a missing key makes that ratio unavailable. Service CPU and I/O per work unit are per observed work: completeness requires all reported producer sessions to reconcile their accepted, dropped, queued and sequence evidence through the window. Legacy or incomplete evidence remains unproven; a producer that never reported shows only in producer coverage. A five-minute bucket with no events while the service was up withholds ratios unless delivery reconciles.",
+      "Probe times are not user-request latency."
+    ],
+    "metrics": [
+      {
+        "metric": "host.cpu",
+        "label": "Host CPU used",
+        "unit": "%",
+        "before": null,
+        "after": null,
+        "delta": null,
+        "deltaPercent": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "metric": "host.memory",
+        "label": "Host memory used",
+        "unit": "%",
+        "before": null,
+        "after": null,
+        "delta": null,
+        "deltaPercent": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "metric": "host.pressure.cpu",
+        "label": "Host CPU pressure (some, 60 s)",
+        "unit": "%",
+        "before": null,
+        "after": null,
+        "delta": null,
+        "deltaPercent": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "metric": "host.pressure.memory",
+        "label": "Host memory pressure (some, 60 s)",
+        "unit": "%",
+        "before": null,
+        "after": null,
+        "delta": null,
+        "deltaPercent": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "metric": "host.pressure.io",
+        "label": "Host I/O pressure (some, 60 s)",
+        "unit": "%",
+        "before": null,
+        "after": null,
+        "delta": null,
+        "deltaPercent": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "metric": "host.net",
+        "label": "Host network throughput (rx + tx, excluding lo)",
+        "unit": "B/s",
+        "before": null,
+        "after": null,
+        "delta": null,
+        "deltaPercent": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "metric": "host.disk",
+        "label": "Host disk throughput (read + write)",
+        "unit": "B/s",
+        "before": null,
+        "after": null,
+        "delta": null,
+        "deltaPercent": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "metric": "probe.health.ms",
+        "label": "Health probe mean response time",
+        "unit": "ms",
+        "before": null,
+        "after": null,
+        "delta": null,
+        "deltaPercent": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "metric": "probe.health.failure",
+        "label": "Health probe failure share",
+        "unit": "%",
+        "before": null,
+        "after": null,
+        "delta": null,
+        "deltaPercent": null,
+        "verdict": "insufficient-data"
+      }
+    ],
+    "hostIds": [
+      "h_0123456789abcdef0123456789abcdef"
+    ],
+    "sources": [
+      {
+        "source": "hosts",
+        "status": "unavailable",
+        "detail": "No host reported enough rollups in both windows."
+      },
+      {
+        "source": "cgroup",
+        "status": "unavailable",
+        "detail": "No host reported the service's cgroup in both windows; host metrics are used."
+      },
+      {
+        "source": "probe",
+        "status": "unavailable",
+        "detail": "The service has no health URL."
+      },
+      {
+        "source": "application",
+        "status": "unavailable",
+        "detail": "No application events were reported in either window."
+      }
+    ],
+    "work": [],
+    "applicationSuppression": null,
+    "applicationCoverage": {
+      "before": {
+        "buckets": 12,
+        "bucketsWithEvents": 0,
+        "emptyBucketsWhileUp": 0,
+        "completeness": "unproven",
+        "unrecorded": [
+          "producer-drops",
+          "rejected-batches",
+          "sequence-gaps"
+        ]
+      },
+      "after": {
+        "buckets": 12,
+        "bucketsWithEvents": 0,
+        "emptyBucketsWhileUp": 0,
+        "completeness": "unproven",
+        "unrecorded": [
+          "producer-drops",
+          "rejected-batches",
+          "sequence-gaps"
+        ]
+      }
+    },
+    "producerCoverage": {
+      "before": {
+        "fromMs": 1793506800000,
+        "toMs": 1793510400000,
+        "expected": null,
+        "basis": null,
+        "reported": 0,
+        "unframed": 0,
+        "missing": {
+          "count": 0,
+          "unidentified": 0,
+          "producers": []
+        },
+        "state": "unknown",
+        "reason": "no expected producer count is declared, and no earlier producer with interval frames shows one"
+      },
+      "after": {
+        "fromMs": 1793510700000,
+        "toMs": 1793514300000,
+        "expected": null,
+        "basis": null,
+        "reported": 0,
+        "unframed": 0,
+        "missing": {
+          "count": 0,
+          "unidentified": 0,
+          "producers": []
+        },
+        "state": "unknown",
+        "reason": "no expected producer count is declared, and no earlier producer with interval frames shows one"
+      },
+      "observed": []
+    }
+  }
+}
