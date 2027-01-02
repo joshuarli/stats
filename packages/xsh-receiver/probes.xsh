@@ -1,6 +1,5 @@
 ##! Service health probe decisions, storage, and transition history.
 use maintenance
-use meter
 use transport
 
 const SERVICE_PROBE_NAME = "health"

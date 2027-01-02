@@ -11,7 +11,6 @@ use host_list
 use host_usage
 use jobs
 use maintenance
-use meter
 use metrics_store
 use probes
 use query

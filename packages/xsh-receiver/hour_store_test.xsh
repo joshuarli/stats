@@ -1,14 +1,13 @@
 use fixture
-use meter
 use rollups
 
 type Count = {n: Int}
 
-proc drain(database: Path, host: Str?, tally: SqliteDb? = null) -> Result[Int, Error] {
+proc drain(database: Path, host: Str?) -> Result[Int, Error] {
   with db = sqlite.open(database, mode: .ReadWrite)? {
     db.begin(mode: .Immediate)
     defer { if db.in_transaction() { db.rollback() } }
-    let count = rollups.finalize_hours(db, host, tally)?
+    let count = rollups.finalize_hours(db, host)?
     db.commit()
     count
   }?
@@ -65,13 +64,8 @@ test host_reads_leave_other_hosts_pending_and_count_only_actual_writes {
     let native = linux_state(left)?
     execute(native, "INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES ('other', 'other', 'unused', 0)")
     execute(native, "INSERT INTO rollup_pending_hours (host_id, hour_ms) VALUES ('other', 0)")
-    with tally = sqlite.memory()? {
-      meter.initialize(tally)
-      assert drain(native, fixture.HOST, tally)? == 1
-      assert meter.snapshot(tally)? == meter.Rows(read: 0, written: 2, statements: 5)
-      assert drain(native, fixture.HOST, tally)? == 0
-      assert meter.snapshot(tally)? == meter.Rows(read: 0, written: 2, statements: 6)
-    }
+    assert drain(native, fixture.HOST)? == 1
+    assert drain(native, fixture.HOST)? == 0
     let after = fixture.snapshot(native)?
     assert after == expected_snapshot("host_drained.json")?
     assert "other" in after.pending

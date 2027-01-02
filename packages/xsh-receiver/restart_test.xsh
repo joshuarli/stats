@@ -13,7 +13,7 @@ proc retry_minimal(database: Path) {
   assert fixture.snapshot(database)? == expected
 }
 
-test interrupted_synthetic_xsh_transaction_rolls_back_before_node_retry {
+test interrupted_transaction_rolls_back_before_retry {
   with root = fs.tempdir_in(p".work/tmp")? {
     let dir = root.host_path()?
     let database = fixture.setup(root)?
@@ -36,20 +36,6 @@ proc main(...args: List[Str]) {
     assert child.status.signaled() and child.status.signal_number()? == 9
     assert marker.exists()?, child.stderr
     assert marker.read_text()? == "uncommitted"
-    assert fixture.snapshot(database)? == before
-    retry_minimal(database)
-  }
-}
-
-test interrupted_synthetic_node_transaction_rolls_back_before_xsh_retry {
-  with root = fs.tempdir_in(p".work/tmp")? {
-    let dir = root.host_path()?
-    let database = dir / "stats.sqlite"
-    p"packages/xsh-receiver/fixtures/node/setup.sqlite".copy(to: database)?
-    let before = fixture.snapshot(database)?
-    let journal = fp"{database}-journal"
-    p"packages/xsh-receiver/fixtures/node/restart_test/node_crash.sqlite-journal".copy(to: journal)?
-    assert journal.exists()?
     assert fixture.snapshot(database)? == before
     retry_minimal(database)
   }

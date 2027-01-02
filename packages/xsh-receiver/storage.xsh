@@ -7,7 +7,6 @@ use energy_metrics
 use filesystem_metrics
 use limits
 use maintenance
-use meter
 use net_metrics
 use psi_metrics
 use rollups
@@ -134,8 +133,8 @@ proc check_payload(payload: Str) -> Result[sample_record.Sample, Error] {
   value
 }
 
-proc authorize(db: SqliteDb, token: Str, host_id: Str, tally: SqliteDb?) -> Result[Host, Error] {
-  let hosts = meter.rows(db, tally, "SELECT token_hash, revoked_at_ms, retired_at_ms, window_start_ms, window_count FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
+proc authorize(db: SqliteDb, token: Str, host_id: Str) -> Result[Host, Error] {
+  let hosts = sqlite.rows(db, "SELECT token_hash, revoked_at_ms, retired_at_ms, window_start_ms, window_count FROM hosts WHERE host_id = ?", [host_id])?.require(List[Host])?
   return Err(StorageError.Unauthorized("host credential rejected")) when hosts.len() != 1
   let host = hosts[0]
   let digest = hash.sha256(bytes.from_text(token)).hex()
@@ -146,15 +145,14 @@ proc authorize(db: SqliteDb, token: Str, host_id: Str, tally: SqliteDb?) -> Resu
 }
 
 ## Writes supported samples through an already opened connection in one transaction.
-export proc ingest_open(db: SqliteDb, token: Str, batch: wire.Batch, received_at_ms: Int, tally: SqliteDb? = null) -> Result[Outcome, Error] {
+export proc ingest_open(db: SqliteDb, token: Str, batch: wire.Batch, received_at_ms: Int) -> Result[Outcome, Error] {
   db.begin(mode: .Immediate)
     defer { if db.in_transaction() { db.rollback() } }
-    let host = authorize(db, token, batch.host_id, tally)?
-    maintenance.check(db, true, tally:)
+    let host = authorize(db, token, batch.host_id)?
+    maintenance.check(db, true)
     let charge = limits.check(limits.Window(window_start_ms: host.window_start_ms, window_count: host.window_count), received_at_ms)
     return Err(StorageError.RateLimited("host request rate exceeded")) when charge == null
     if batch.samples.is_empty() or batch.samples.len() > 16 { return Err(StorageError.Unsupported("unsupported batch size")) }
-    meter.admit(tally, batch.samples.len())
     var outcome = Outcome(accepted: 0, duplicates: 0, rejected: [])
     var valid: List[wire.Sample] = []
     var minutes = []
@@ -170,15 +168,15 @@ export proc ingest_open(db: SqliteDb, token: Str, batch: wire.Batch, received_at
       } else { valid += [sample] }
     }
     for sample in valid |> sort-by .mono_ms {
-      let existing = meter.rows(db, tally, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? AND seq = ?", [batch.host_id, batch.boot_id, sample.seq])?.require(List[Payload])?
+      let existing = sqlite.rows(db, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? AND seq = ?", [batch.host_id, batch.boot_id, sample.seq])?.require(List[Payload])?
       if ! existing.is_empty() {
         if existing[0].payload == sample.payload { outcome.duplicates += 1 } else { outcome.rejected += [wire.Rejection(sample.seq, .Conflict)] }
         continue
       }
-      let same = meter.rows(db, tally, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms = ? LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Payload])?
+      let same = sqlite.rows(db, "SELECT payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms = ? LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Payload])?
       if !same.is_empty() { outcome.rejected += [wire.Rejection(sample.seq, .InvalidSample)]; continue }
-      let previous = meter.rows(db, tally, "SELECT seq, at_ms, mono_ms, payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms < ? ORDER BY mono_ms DESC LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Neighbor])?
-      let next = meter.rows(db, tally, "SELECT seq, at_ms, mono_ms, payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms > ? ORDER BY mono_ms ASC LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Neighbor])?
+      let previous = sqlite.rows(db, "SELECT seq, at_ms, mono_ms, payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms < ? ORDER BY mono_ms DESC LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Neighbor])?
+      let next = sqlite.rows(db, "SELECT seq, at_ms, mono_ms, payload FROM samples WHERE host_id = ? AND boot_id = ? AND mono_ms > ? ORDER BY mono_ms ASC LIMIT 1", [batch.host_id, batch.boot_id, sample.mono_ms])?.require(List[Neighbor])?
       var elapsed = 0
       var difference = "{\"intervalMs\":0,\"disks\":{},\"nets\":{}}"
       if !previous.is_empty() {
@@ -187,33 +185,33 @@ export proc ingest_open(db: SqliteDb, token: Str, batch: wire.Batch, received_at
         elapsed = sample.mono_ms - prior.mono_ms
         difference = delta.compute(prior.payload, sample.payload, prior.mono_ms, sample.mono_ms)?
       }
-      let _ = meter.execute(db, tally, "INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [batch.host_id, batch.boot_id, sample.seq, sample.at_ms, received_at_ms, sample.mono_ms, elapsed, difference, sample.payload])?
+      let _ = db.execute("INSERT INTO samples (host_id, boot_id, seq, at_ms, received_at_ms, mono_ms, elapsed_ms, delta, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [batch.host_id, batch.boot_id, sample.seq, sample.at_ms, received_at_ms, sample.mono_ms, elapsed, difference, sample.payload])?
       minutes += [sample.at_ms / 60000 * 60000]
       if !next.is_empty() {
         let following = next[0]
         let _ = check_payload(following.payload)?
         let following_delta = delta.compute(sample.payload, following.payload, sample.mono_ms, following.mono_ms)?
-        let _ = meter.execute(db, tally, "UPDATE samples SET elapsed_ms = ?, delta = ? WHERE host_id = ? AND boot_id = ? AND seq = ?", [following.mono_ms - sample.mono_ms, following_delta, batch.host_id, batch.boot_id, following.seq])?
+        let _ = db.execute("UPDATE samples SET elapsed_ms = ?, delta = ? WHERE host_id = ? AND boot_id = ? AND seq = ?", [following.mono_ms - sample.mono_ms, following_delta, batch.host_id, batch.boot_id, following.seq])?
         minutes += [following.at_ms / 60000 * 60000]
       }
       outcome.accepted += 1
     }
-    limits.charge(db, batch.host_id, charge, outcome.accepted + outcome.duplicates > 0, tally:)
+    limits.charge(db, batch.host_id, charge, outcome.accepted + outcome.duplicates > 0)
     if outcome.accepted + outcome.duplicates > 0 {
       if let facts = batch.host_system {
-        system_row.write(db, batch.host_id, received_at_ms, facts, tally:)
+        system_row.write(db, batch.host_id, received_at_ms, facts)
       }
-      let _ = meter.execute(db, tally, "INSERT INTO host_history_versions (host_id, version) VALUES (?, 1) ON CONFLICT(host_id) DO UPDATE SET version = version + 1", [batch.host_id])?
+      let _ = db.execute("INSERT INTO host_history_versions (host_id, version) VALUES (?, 1) ON CONFLICT(host_id) DO UPDATE SET version = version + 1", [batch.host_id])?
     }
-  if !minutes.is_empty() { rollups.rebuild(db, batch.host_id, minutes, tally:) }
+  if !minutes.is_empty() { rollups.rebuild(db, batch.host_id, minutes) }
   db.commit()
   Ok(outcome)
 }
 
 ## Writes supported Linux samples to a disposable database in one transaction.
-export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms: Int, tally: SqliteDb? = null) -> Result[Outcome, Error] {
+export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms: Int) -> Result[Outcome, Error] {
   with db = sqlite.open(database, mode: .ReadWrite)? {
-    ingest_open(db, token, batch, received_at_ms, tally:)?
+    ingest_open(db, token, batch, received_at_ms)?
   }?
 }
 

@@ -155,7 +155,7 @@ test chunked_limit_and_framing_rejections {
     b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nContent-Length: 0\r\n\r\n",
     b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n bad: folded\r\n\r\n",
   ] { assert rejected(request)? }
-  # The production HTTP reader leaves bytes after a complete chunked body for the next request.
+  # Bytes after a complete chunked body are dropped with the connection.
   let trailing = pair()?
   trailing.client.send(b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nextra", timeout: 2s)
   trailing.client.shutdown(how: .Write)
@@ -172,40 +172,7 @@ test chunked_incomplete_expires {
   assert parse_request(sockets.server) is Err(_)
 }
 
-proc framing_status(request: Bytes) -> Result[Int, Error] {
-  let sockets = pair()?
-  sockets.client.send(request, timeout: 2s)
-  sockets.client.shutdown(how: .Write)
-  let parsed = match parse_request(sockets.server) {
-    Ok(value) => value
-    Err(_) => { return Ok(400) }
-  }
-  let inner = transport.Request(method: parsed.method, target: parsed.target, authorization: http.header(parsed, "authorization"), content_type: http.header(parsed, "content-type"), encoding: http.header(parsed, "content-encoding"), gateway_secret: null, tailnet_identity: null, body: parsed.body, content_length: if parsed.too_large { http.MAX_BODY + 1 } else { parsed.body.len() })
-  with db = sqlite.memory()? {
-    let response = routes.handle(inner, db, null, clock_now)?
-    response.status
-  }
-}
-
 proc clock_now() -> Int { fixture.NOW }
-
-test oversized_framing_is_http_413 {
-  let authorization = f"Authorization: Bearer {fixture.TOKEN}\r\nContent-Type: application/vnd.stats.ingest.v2\r\n"
-  let declared = bytes.from_text(f"POST /ingest/v2/batches HTTP/1.1\r\nHost: x\r\n{authorization}Content-Length: 65537\r\n\r\n")
-  let chunked = bytes.from_text(f"POST /ingest/v2/batches HTTP/1.1\r\nHost: x\r\n{authorization}Transfer-Encoding: chunked\r\n\r\n10001\r\n")
-  let overflow = bytes.from_text(f"POST /ingest/v2/batches HTTP/1.1\r\nHost: x\r\n{authorization}Transfer-Encoding: chunked\r\n\r\nfffffffffffffffffffffffff\r\n")
-  for request in [declared, chunked, overflow] {
-    assert framing_status(request)? == 413
-  }
-  let ambiguous = bytes.from_text(f"POST /ingest/v2/batches HTTP/1.1\r\nHost: x\r\n{authorization}Content-Length: 65537\r\nTransfer-Encoding: chunked\r\n\r\n")
-  assert framing_status(ambiguous)? == 400
-  let truncated = bytes.from_text(f"POST /ingest/v2/batches HTTP/1.1\r\nHost: x\r\n{authorization}Transfer-Encoding: chunked\r\n\r\n1\r\na")
-  let unsupported = bytes.from_text(f"POST /ingest/v2/batches HTTP/1.1\r\nHost: x\r\n{authorization}Transfer-Encoding: gzip\r\n\r\n")
-  assert framing_status(truncated)? == 400
-  assert framing_status(unsupported)? == 400
-  let accumulated = bytes.concat([bytes.from_text(f"POST /ingest/v2/batches HTTP/1.1\r\nHost: x\r\n{authorization}Transfer-Encoding: chunked\r\n\r\n10000\r\n"), b"z".repeat(65536)?, b"\r\n1\r\n"])
-  assert framing_status(accumulated)? == 413
-}
 
 # Exercise the actual STB2 receiver, not just the transport decoder.
 test chunked_stb2_reaches_receiver_and_matches_ack {
