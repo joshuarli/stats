@@ -5,7 +5,7 @@ use maintenance
 use query
 use transport
 
-## Admin refusals carry the HTTP status and body code Node returns.
+## Admin refusals carry the HTTP status and body code.
 export error AdminError = Refused(status: Int, code: Str, message: Str)
 
 const RETIRED_CONFLICT = "the host is retired; register a new host instead"
@@ -32,7 +32,7 @@ pure refused(status: Int, code: Str, message: Str) -> Error {
   AdminError.Refused(status:, code:, message:)
 }
 
-# Node string length counts UTF-16 code units.
+# Name limits count UTF-16 code units.
 ## Count UTF-16 code units the way JavaScript string length does.
 export pure utf16_len(text: Str) -> Int {
   var total = 0
@@ -85,7 +85,7 @@ pure resolve_families(value: Any) -> List[Str]? {
   [name for name in FAMILIES if name in chosen]
 }
 
-## Validate and resolve collection settings exactly as Node's parseCollection.
+## Validate and resolve collection settings.
 export pure parse_collection(value: Any) -> Result[Collection?, Error] {
   guard let row = value.require(Map[Any]) else {
     return Err(refused(400, "invalid_request", "collection must be an object with a profile and optional overrides"))
@@ -159,12 +159,12 @@ export pure parse_collection(value: Any) -> Result[Collection?, Error] {
   Ok(Collection(profile:, sampleIntervalMs: sample, uploadIntervalMs: upload, requestTimeoutMs: timeout, maxQueueSamples: queue, families:))
 }
 
-## Canonical stored JSON in Node's property order.
+## Canonical stored JSON in stored property order.
 export pure collection_json(value: Collection) -> Result[Str, Error] {
   Ok(f"{{\"profile\":{json.encode(value.profile)?},\"sampleIntervalMs\":{value.sampleIntervalMs},\"uploadIntervalMs\":{value.uploadIntervalMs},\"requestTimeoutMs\":{value.requestTimeoutMs},\"maxQueueSamples\":{value.maxQueueSamples},\"families\":{json.encode(value.families)?}}}")
 }
 
-## Generate one host bearer token in Node's format.
+## Generate one host bearer token.
 export proc generate_token() -> Result[Str, Error] {
   let raw = random.secure_bytes(32)?
   let encoded = raw.base64().replace("+", with: "-").replace("/", with: "_").delete("=")
@@ -176,7 +176,7 @@ export pure token_hash(token: Str) -> Str {
   hash.sha256(bytes.from_text(token)).hex()
 }
 
-## Generate one host id in Node's format.
+## Generate one host id.
 export proc generate_host_id() -> Result[Str, Error] {
   Ok("h_" + random.secure_bytes(16)?.hex())
 }

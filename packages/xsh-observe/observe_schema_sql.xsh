@@ -1,4 +1,4 @@
-##! Schema SQL captured from the Node observe reference.
+##! Schema SQL.
 
 ## Ordered schema statements executed on every initialize.
 export const SCHEMA_STATEMENTS = [

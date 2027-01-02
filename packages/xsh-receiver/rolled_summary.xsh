@@ -8,7 +8,7 @@ type GpuInput = {active: Str, total: Str}
 type PowerInput = {cpuNj: Str?, cpuCoveredMs: Int?, batteryMwSum: Str?, batteryReadings: Str?, gpuNj: Str?, gpuCoveredMs: Int?, systemMwSum: Str?, systemReadings: Str?}
 type Payload = {v: Int, bucketMs: Int, samples: Int, coverageMs: Int, partial: Bool, cpu: CpuInput?, swap: SwapInput?, gpu: GpuInput?, power: PowerInput?, gauges: Map[Any], psi: Map[Any], disks: Map[Any], nets: Map[Any], filesystems: Map[Any]}
 
-## Optional fields correspond to absent properties in the Node summary point.
+## Optional fields correspond to absent properties in the summary point.
 export type Cpu = {user: Float, system: Float, idle: Float, iowait: Float?, steal: Float?}
 ## Averaged load.
 export type Load = {one: Float, five: Float?, fifteen: Float?}
@@ -64,7 +64,7 @@ pure watt(value: Str?, denominator: Float, divisor: Float) -> Result[Float?, Err
   if denominator <= 0.0 { Ok(null) } else { Ok(amount / denominator / divisor) }
 }
 
-## Convert one persisted rollup; null output members represent absent Node properties.
+## Convert one persisted rollup; null output members represent absent properties.
 export pure point(payload: Str) -> Result[Point, Error] {
   let raw = gauge_json.decode(payload)?.value
   let fields = raw.require(Record)?

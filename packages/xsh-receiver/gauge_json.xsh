@@ -1,4 +1,4 @@
-##! Decode persisted rollups with Node's binary64 gauge sums.
+##! Decode persisted rollups with binary64 gauge sums.
 
 type Decoded = {value: Any, text: Str}
 

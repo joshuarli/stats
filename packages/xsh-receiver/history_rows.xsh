@@ -36,7 +36,7 @@ proc rows(db: SqliteDb, host_id: Str, window: history_window.Window) -> Result[h
   (.Rolled(payloads))
 }
 
-## Hourly reads commit pending buckets before parsing the selected rows, as Node does.
+## Hourly reads commit pending buckets before parsing the selected rows.
 export proc load_open(db: SqliteDb, host_id: Str, window: history_window.Window, now_ms: Int, with_volume: Bool) -> Result[Snapshot, Error] {
   let {from_ms, to_ms, ..} = window
   fail "invalid history window" if now_ms < 0 or from_ms < -2592000000 or (from_ms < 0 and window.range == null) or to_ms < 0 or to_ms > 9007199254740991 or from_ms > to_ms or to_ms - from_ms > 2592000000

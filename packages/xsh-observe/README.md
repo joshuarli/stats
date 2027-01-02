@@ -1,6 +1,6 @@
 # xsh-observe
 
-XSH implementation of the Node observability receiver under `cloudflare/src/observe`, plus the observe dispatch predicates from `cloudflare/src/core/http.ts`.
+The observability receiver: event and interval ingest, grouping, retention, and the observe read routes that `xsh-server` dispatches.
 
 ## Shape
 
@@ -14,14 +14,14 @@ XSH implementation of the Node observability receiver under `cloudflare/src/obse
 
 ## Fixtures and goldens
 
-Tests read the shared `fixtures/observe-ingest` corpus directly. `fixtures/route-golden.json`, `fixtures/application-goldens.json`, `fixtures/previous-store-golden.json`, `fixtures/node-store-golden.json`, `fixtures/previous-store.sqlite` and `fixtures/node-current-store.sqlite` were recorded once from the reference TypeScript implementation (Node `sqlite` and the reference `handleApi`/store functions) at base revision `c7a90118e800b49e734a2f8f01f8dd0faed04749`. Tests explain the exact reference scenario beside each golden assertion. No test runs Node.
+Tests read the shared `fixtures/observe-ingest` corpus directly. `fixtures/route-golden.json`, `fixtures/application-goldens.json`, `fixtures/previous-store-golden.json`, `fixtures/node-store-golden.json`, `fixtures/previous-store.sqlite` and `fixtures/node-current-store.sqlite` were recorded from the retired TypeScript receiver at `c7a90118e800b49e734a2f8f01f8dd0faed04749` and cannot be regenerated. Each golden assertion names its recorded scenario.
 
 ## Interchange
 
-The schema, indexes, triggers and canonical stored payloads match the Node release byte-for-byte where SQLite stores them, so a store written by either implementation is read by the other. `migration_test.xsh` migrates a previous-release Node database and reads a current Node-created database through the XSH observe_routes.
+The schema, indexes, triggers and canonical stored payloads match the retired Node receiver byte for byte where SQLite stores them, so an existing production store opens without conversion. `migration_test.xsh` upgrades a previous-release database and reads a current one.
 
-## Known differences
+## JSON rules
 
-- XSH `json.decode` rejects duplicate object keys; Node `JSON.parse` keeps the last one. The route reports `invalid_json` where Node may accept the document.
-- Integers outside signed 64-bit range fail XSH JSON decoding as `invalid_json`; Node keeps them as doubles and rejects them with field-specific codes.
-- Route response JSON keys are emitted sorted and integral floats are normalized to integer text to match JavaScript `JSON.stringify`; object member order is not preserved.
+- Duplicate object keys are rejected as `invalid_json`.
+- Integers outside the signed 64-bit range are rejected as `invalid_json`.
+- Route response JSON keys are emitted sorted and integral floats are normalized to integer text; object member order is not preserved.

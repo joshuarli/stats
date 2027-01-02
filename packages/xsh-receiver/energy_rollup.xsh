@@ -40,7 +40,7 @@ export pure advance(state: State, sample: sample_record.Sample, raw: Record, gpu
   Ok(State(gpu:, power:))
 }
 
-## Render GPU and power totals in Node's rollup field order.
+## Render GPU and power totals in rollup field order.
 export pure render(state: State) -> Str {
   var result = ""
   if state.gpu != null { result += f""",\"gpu\":{{\"active\":\"{state.gpu.active}\",\"total\":\"{state.gpu.total}\"}}""" }

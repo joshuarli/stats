@@ -31,7 +31,7 @@ export pure decode(input: Str) -> Result[List[Filesystem], Error] {
   Ok(parsed)
 }
 
-## Encode validated filesystems in the Node receiver's canonical field order.
+## Encode validated filesystems in canonical field order.
 export pure canonical(values: List[Filesystem]) -> Result[Str, Error] {
   fail "invalid filesystem sample" unless valid(values)
   let fields: List[Str] = collect {
@@ -44,7 +44,7 @@ export pure canonical(values: List[Filesystem]) -> Result[Str, Error] {
   Ok("[" + fields.join(",") + "]")
 }
 
-## Accumulate gauges using the Node receiver's number conversion and ordering.
+## Accumulate gauges in stored order with binary64 conversion.
 export pure gauges(samples: List[List[Filesystem]?]) -> Result[List[Gauge], Error] {
   var result: List[Gauge] = []
   for sample in samples {

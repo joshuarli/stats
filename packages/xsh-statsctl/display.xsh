@@ -26,7 +26,7 @@ export pure json_number(value: Float) -> Any {
   value
 }
 
-## Format a number with the fixed decimal rounding used by the Node CLI.
+## Format a number with the fixed decimal rounding used in tables.
 export pure fixed(value: Float, precision: Int) -> Result[Str, Error] {
   fail "unsupported fixed precision" if precision not in [0, 1, 2]
   return Ok(match precision { 0 => "0", 1 => "0.0", else => "0.00" }) when value == 0.0

@@ -1,4 +1,4 @@
-##! Store schema initialization and upgrades, matching the Node release.
+##! Store schema initialization and upgrades.
 use observe_model
 use observe_schema_sql as sql
 

@@ -1,4 +1,4 @@
-##! Incident query SQL captured from the Node observe reference.
+##! Incident query SQL.
 
 
 ## Incident query frameCandidates.

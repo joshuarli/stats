@@ -76,7 +76,7 @@ SIGINT, 143 for SIGTERM); a second signal forces termination.
 ## Tests
 
 Tests resolve paths relative to the package directory and run against loopback
-stub servers; they never start Node. Run them from the package directory:
+stub servers. Run them from the package directory:
 
 ```sh
 cd packages/xsh-statsctl

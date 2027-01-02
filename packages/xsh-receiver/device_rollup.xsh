@@ -1,4 +1,4 @@
-##! Accumulate exact device deltas in Node's property order.
+##! Accumulate exact device deltas in stored property order.
 use counters
 use disk_metrics
 use net_metrics

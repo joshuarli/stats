@@ -9,7 +9,7 @@ const REPLACED_TABLES = ["service_probe_round"]
 const NAME_PATTERN = rx"\A[a-z_][a-z0-9_]{0,62}\z"
 const IDENT = rx"\A[a-z_][a-z0-9_]{0,62}\z"
 
-## A logical backup failure with the code and status Node maps it to.
+## A logical backup failure with its response code and status.
 export error SnapshotError = Incompatible(message: Str) | Conflict(message: Str) | Integrity(message: Str) | Invalid(message: Str) | Maintenance(message: Str)
 
 ## HTTP status for a snapshot error code.
@@ -280,7 +280,7 @@ proc digest_rows(table: Str, shapes_list: List[Shape], db: SqliteDb) -> Result[R
   Ok(RowDigest(rows:, sha256: digest))
 }
 
-## Parse the export limit as Node's Number does, then clamp it like exportPage.
+## Parse the export limit as a JavaScript number, then clamp it.
 export pure export_limit(text: Str?) -> Int {
   guard let raw = text else { return MAX_PAGE_ROWS }
   let trimmed = raw.trim()

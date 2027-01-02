@@ -508,7 +508,7 @@ pure encode_diagnostics(diagnostics: observe_model.ExternalDiagnostics) -> Str {
   f"\"version\":{diagnostics.version},\"name\":{quote(diagnostics.name)},\"message\":{quote(diagnostics.message)},\"frames\":[{frames.join(",")}]"
 }
 
-## Canonical event JSON, matching the TypeScript field order.
+## Canonical event JSON in stored field order.
 export pure encode_event(event: observe_model.ExternalEvent) -> Str {
   var parts: List[Str] = []
   if let delivery = event.delivery { parts += [f"\"delivery\":{encode_delivery(delivery)}"] }
@@ -574,7 +574,7 @@ pure encode_plain_series_list(series: List[observe_model.FrameSeries]) -> Str {
   parts.join(",")
 }
 
-## Canonical interval frame JSON, matching the TypeScript field order.
+## Canonical interval frame JSON in stored field order.
 export pure encode_interval_frame(frame: observe_model.IntervalFrame) -> Str {
   let producer = f"{{\"id\":{quote(frame.producer.id)},\"startedAtMs\":{frame.producer.startedAtMs}}}"
   let totals = f"{{\"recorded\":{frame.totals.recorded},\"failed\":{frame.totals.failed},\"invalid\":{frame.totals.invalid},\"sampledOut\":{frame.totals.sampledOut},\"eventsDropped\":{frame.totals.eventsDropped}}}"

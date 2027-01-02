@@ -1,7 +1,7 @@
 ##! Receiver runtime snapshot values and native metric payloads.
 use metrics_store
 
-## Process measurements in the Node snapshot field names.
+## Process measurements in the snapshot field names.
 export type ProcessInfo = {cpuUserUs: Int, cpuSystemUs: Int, rssBytes: Int, heapUsedBytes: Int, heapTotalBytes: Int, externalBytes: Int, arrayBuffersBytes: Int, openFds: Int?, startTimeMs: Int}
 ## Event-loop delay statistics; zero when unavailable.
 export type EventLoopInfo = {delayP50Ns: Int, delayP99Ns: Int, delayMaxNs: Int, utilization: Float}
@@ -209,7 +209,7 @@ export proc measure_process(start_time_ms: Int) -> ProcessInfo {
   ProcessInfo(cpuUserUs: cpu_user, cpuSystemUs: cpu_system, rssBytes: rss, heapUsedBytes: 0, heapTotalBytes: 0, externalBytes: 0, arrayBuffersBytes: 0, openFds: open_fds, startTimeMs: start_time_ms)
 }
 
-## File size matching Node's size(): 0 when missing, null on other errors.
+## File size: 0 when missing, null on other errors.
 export proc file_size(path: Path) -> Int? {
   match path.metadata() {
     Ok(info) => info.size

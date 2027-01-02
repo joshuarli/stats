@@ -1,5 +1,5 @@
 ##! Decode and validate STC1 host history frames for the dashboard.
-##! Mirrors the binary schema in docs/binary-history.md without Node.
+##! Mirrors the binary schema in docs/binary-history.md.
 
 ## One decoded history table with an integer time axis and numeric columns.
 export type Table = {rows: Int, times: List[Int], columns: Map[List[Float?]], complete: Bool}

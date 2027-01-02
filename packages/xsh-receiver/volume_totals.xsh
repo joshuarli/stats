@@ -1,7 +1,7 @@
 ##! Exact decimal accumulation for disk sectors and network bytes.
 use counters
 
-## Optional byte totals in Node's wire order; null means the field was absent.
+## Optional byte totals in wire order; null means the field was absent.
 export type Totals = {diskReadBytes: Str?, diskWriteBytes: Str?, netRxBytes: Str?, netTxBytes: Str?}
 ## Accumulated sectors and bytes before conversion to wire totals.
 export type Sum = {read: Str?, write: Str?, rx: Str?, tx: Str?}

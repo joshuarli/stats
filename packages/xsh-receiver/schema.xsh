@@ -208,7 +208,7 @@ proc step(db: SqliteDb, version: Int) -> Result[Unit, Error] {
   db.commit()
 }
 
-## Migrate a database through version 16, matching the Node receiver's schema_version table.
+## Migrate a database through version 16, recording it in schema_version.
 export proc migrate(db: SqliteDb) -> Result[Unit, Error] {
   let _ = db.execute(SCHEMA_VERSION)?
   let row = sqlite.rows(db, "SELECT version FROM schema_version LIMIT 1")?.require(List[VersionRow])?

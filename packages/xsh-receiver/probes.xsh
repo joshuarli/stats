@@ -152,7 +152,7 @@ pure failure_reason(error: Error) -> Str {
   }
 }
 
-## Probe one health URL and return the decision Node records.
+## Probe one health URL and return the decision to record.
 export proc probe_service(name: Str, url: Str, now_ms: Int) -> Result[ProbeResult, Error] {
   let started = time.monotonic()?
   let request = {url: url, method: "GET", redirects: 0, redirect_limit: "return", timeout: 2s, fail_status: false, max_body_bytes: 4097, truncate_body: true}

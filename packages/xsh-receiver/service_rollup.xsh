@@ -20,7 +20,7 @@ pure new_service(name: Str) -> Service {
   Service(name:, cpu: null, cpu_covered: 0, read: null, written: null, io_covered: 0, memory: 0.0, memory_count: 0)
 }
 
-## Validate service samples and add memory and interval measurements in Node order.
+## Validate service samples and add memory and interval measurements in stored order.
 export pure advance(state: State, samples: List[service_metrics.Service]?, raw: Record, delta_text: Str, delta_fields: Record, interval: Int) -> Result[State, Error] {
   fail "invalid services" if "services" in raw and samples == null
   var values = state.services
@@ -67,7 +67,7 @@ export pure advance(state: State, samples: List[service_metrics.Service]?, raw: 
   Ok(State(values))
 }
 
-## Render the optional service totals in Node's insertion and field order.
+## Render the optional service totals in stored insertion and field order.
 export pure render(state: State) -> Result[Str, Error] {
   return "" when state.services.is_empty()
   let entries: List[Str] = collect {

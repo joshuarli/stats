@@ -1,5 +1,5 @@
 ##! Helpers shared by the XSH deploy tests. They run ported scripts with scaffold
-##! binaries in a temporary tree and never run Node.
+##! binaries in a temporary tree.
 
 ## Captured outcome of one nested script run.
 export type Outcome = {code: Int, signaled: Bool, signal: Int, stdout: Str, stderr: Str}

@@ -168,7 +168,7 @@ export pure retired_page(data: Any) -> Result[List[Int?], Error] {
   }
 }
 
-## Parse the incumbent command's bounded duration syntax.
+## Parse the bounded duration syntax.
 export pure duration(value: Str) -> Result[Int, Error] {
   guard rx"^[1-9][0-9]{0,5}[smhd]$".matches(value) else {
     return Err(invalid("--max-age must be a number of seconds, minutes, hours, or days such as 90s, 30m, 2h, or 1d"))

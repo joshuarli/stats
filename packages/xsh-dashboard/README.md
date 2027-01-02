@@ -27,14 +27,13 @@ The page links `/assets/styles.css`, `/assets/app.js` and `/assets/favicon.svg`.
 - All telemetry text passes through `html.escape` in `html.xsh`.
 - No inline scripts, inline event handlers or inline style attributes are emitted, so
   the strict `default-src 'self'; style-src 'self'; script-src 'self'` policy in
-  `cloudflare/src/core/http.ts` applies without exceptions. SVG geometry carries
+  `packages/xsh-server/dispatch.xsh` applies without exceptions. SVG geometry carries
   numbers in attributes rather than style declarations.
 - Charts are downsampled on the server to at most 160 points and sparklines to at most
   80 points, preserving gaps. Every chart has an accessible summary label and a data
   table with the plotted values; crosshair values are read from that table.
 - A failed read shows its error next to sections that still rendered.
-- Times are rendered in UTC for deterministic server output. The old browser client
-  rendered them in the browser's local time zone.
+- Times are rendered in UTC for deterministic server output.
 
 ## Browser script
 

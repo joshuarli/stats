@@ -75,7 +75,7 @@ pure number_text(value: Float) -> Str {
   f"{value}"
 }
 
-## Render one host summary in Node's field order, including retirement and profile fields.
+## Render one host summary in wire field order, including retirement and profile fields.
 export proc summary(db: SqliteDb, host: Host, now_ms: Int) -> Result[Str, Error] {
   let received = host.last_received_at_ms
   let retired = host.retired_at_ms != null

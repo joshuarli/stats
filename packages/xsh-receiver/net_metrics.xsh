@@ -57,7 +57,7 @@ pure delta_row(before: Net, after: Net) -> Result[Str?, Error] {
   f"""{{"id":{id},"rxBytes":"{result[0]}","rxPackets":"{result[1]}","rxDrops":"{result[2]}","rxErrors":"{result[3]}","txBytes":"{result[4]}","txPackets":"{result[5]}"{optional},"txErrors":"{result[6]}"}}"""
 }
 
-## Return Node-compatible JSON for the matching interfaces in two samples.
+## Return canonical JSON for the matching interfaces in two samples.
 export pure compute(previous: List[Net]?, current: List[Net]?) -> Result[Str, Error] {
   return "{}" when previous == null or current == null
   fail "invalid network counter" unless valid_list(previous) and valid_list(current)

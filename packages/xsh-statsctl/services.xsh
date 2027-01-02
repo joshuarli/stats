@@ -240,7 +240,7 @@ pure trim_table_end(line: Str) -> Str {
   line[..end]
 }
 
-## Build table lines without printing, matching Node's table renderer.
+## Build table lines without printing.
 export proc table_lines(rows: List[List[Str]]) -> Result[List[Str], Error] {
   var widths = [0 for _ in rows[0]]
   for row in rows {
@@ -259,7 +259,7 @@ export proc table_lines(rows: List[List[Str]]) -> Result[List[Str], Error] {
   Ok(result)
 }
 
-## Render a table with the incumbent CLI's trailing-space handling.
+## Render a table without trailing spaces.
 export proc table(rows: List[List[Str]]) {
   var widths = [0 for _ in rows[0]]
   for row in rows {

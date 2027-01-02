@@ -47,7 +47,7 @@ proc detail(db: SqliteDb, row: Service) -> Result[Str, Error] {
 }
 
 proc deployments(db: SqliteDb, name: Str, now_ms: Int) -> Result[Str, Error] {
-  # Node uses Number arithmetic for the cutoff. Page on the complete ordering,
+  # The cutoff uses binary64 arithmetic. Page on the complete ordering,
   # not OFFSET, so each query stays bounded while retaining rowid tie order.
   let cutoff = (now_ms.float() - 2592000000.0).floor()?
   var last_time: Int? = null

@@ -148,7 +148,7 @@ export proc load(db: SqliteDb, host_id: Str, source: history_data.Source, from_m
   Ok(Volume(window: volume_totals.finish(result.sum)?, boundaryLimited: result.limited, sinceBoot: latest.totals, uptimeMs: latest.uptime))
 }
 
-## Serialize a volume in the same order and with the same omitted fields as Node.
+## Serialize a volume in wire order, omitting absent fields.
 export pure serialize(value: Volume) -> Result[Str, Error] {
   let window_text = volume_totals.serialize(value.window)?
   let boot = volume_totals.serialize(value.sinceBoot)?

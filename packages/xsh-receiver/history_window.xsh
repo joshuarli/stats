@@ -1,4 +1,4 @@
-##! Parse host history queries and choose the Node retention resolution.
+##! Parse host history queries and choose the retention resolution.
 
 ## Named host history ranges.
 export enum Range: Str { Hour = "1h", SixHours = "6h", Day = "24h", Week = "7d", Month = "30d" }
@@ -39,7 +39,7 @@ export pure select(range_text: Str?, from_text: Str?, to_text: Str?, now_ms: Int
   if from_text == null and to_text == null {
     chosen = named(range_text)
     guard chosen != null else { return null }
-    # Number arithmetic preserves Node's rounding even near its safe-integer boundary.
+    # Binary64 arithmetic keeps stored rounding near the 2^53 boundary.
     guard let tick = (now_ms.float() / RAW_STEP_MS.float()).floor() else { return null }
     let end = tick.float() * RAW_STEP_MS.float()
     guard let to_value = end.floor() else { return null }

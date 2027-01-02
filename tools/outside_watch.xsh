@@ -16,7 +16,7 @@ export type Target = {name: Str, url: Str, kind: Kind, registry: Str}
 ## The result of one watch run.
 export type Outcome = {failed: Bool, info: List[Str], failure: Str?}
 
-## A fetch that could not produce a response, carrying the error name Node would report.
+## A fetch that could not produce a response, carrying its error name.
 export error OutsideError = Fetch(message: Str)
 
 ## The production endpoints and their body checks.

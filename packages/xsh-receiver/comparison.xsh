@@ -614,7 +614,7 @@ proc source_statuses(service: Str, host_ids: List[Str], health_url: Str?, probe_
   if health_url == null {
     probe_status = SourceStatus(source: "probe", status: "unavailable", detail: "The service has no health URL.")
   } else if probe_source == "not-probed" {
-    probe_status = SourceStatus(source: "probe", status: "unavailable", detail: "This target runs no health probes; only the Node server records probe results.")
+    probe_status = SourceStatus(source: "probe", status: "unavailable", detail: "This target runs no health probes; only the server records probe results.")
   } else if probe_measured {
     probe_status = SourceStatus(source: "probe", status: "available", detail: "health URL")
   } else {

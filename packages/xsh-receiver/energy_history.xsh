@@ -11,7 +11,7 @@ pure watts(value: Str?, denominator: Float, divisor: Float) -> Float? {
   value as Float / denominator / divisor
 }
 
-## Project interval deltas into optional Node summary values.
+## Project interval deltas into optional summary values.
 export pure point(gpu: energy_metrics.Gpu?, power: energy_metrics.Power?, interval: Int) -> List[Float?] {
   var busy = null
   if gpu != null and gpu.total as Float > 0.0 { busy = gpu.active as Float / gpu.total as Float * 100.0 }

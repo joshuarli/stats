@@ -42,7 +42,7 @@ proc swap_delta(old: Memory?, new: Memory?) -> Result[Str?] {
   f"""{{"swapIn":"{swap_in}","swapOut":"{swap_out}"}}"""
 }
 
-## Compute Node-compatible delta JSON for validated samples and monotonic milliseconds.
+## Compute canonical delta JSON for validated samples and monotonic milliseconds.
 export proc compute(previous_json: Str, current_json: Str, previous_mono_ms: Int, current_mono_ms: Int) -> Result[Str, Error] {
   guard current_mono_ms > previous_mono_ms else { return """{"intervalMs":0,"disks":{},"nets":{}}""" }
   let elapsed = current_mono_ms - previous_mono_ms

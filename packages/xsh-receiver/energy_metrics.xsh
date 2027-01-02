@@ -42,7 +42,7 @@ export pure valid_power(value: Power, fields: Record) -> Bool {
   true
 }
 
-## Render GPU counters in Node's stored and delta JSON order.
+## Render GPU counters in stored and delta JSON order.
 export pure gpu_json(value: Gpu) -> Result[Str, Error] {
   fail "invalid GPU counters" unless gpu_values_valid(value)
   json.encode(value)
@@ -59,13 +59,13 @@ pure power_fields(value: Power) -> Map[Str] {
   fields
 }
 
-## Render power counters in Node's canonical stored JSON order.
+## Render power counters in canonical stored JSON order.
 export pure power_json(value: Power) -> Result[Str, Error] {
   fail "invalid power counters" unless power_values_valid(value)
   json.encode(power_fields(value))
 }
 
-## Render an interval's power counters in Node's delta JSON order.
+## Render an interval's power counters in delta JSON order.
 export pure power_delta_json(value: Power) -> Result[Str, Error] {
   fail "invalid power counters" unless power_values_valid(value)
   let fields = power_fields(value)

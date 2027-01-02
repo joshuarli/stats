@@ -53,7 +53,7 @@ export pure number_json(value: Float) -> Str {
   sign + text
 }
 
-## Add two integer counts with JavaScript's binary64 rounding, as Node stores rollup counts.
+## Add two integer counts with the binary64 rounding of stored rollup counts.
 export pure js_add(a: Int, b: Int) -> Int {
   let sum = a.float() + b.float()
   match sum.floor() {
@@ -131,7 +131,7 @@ pure gauge(value: Float, count: Int) -> Str {
   f"{{\"sum\":{sum},\"count\":{count}}}"
 }
 
-## Render PSI in Node's first-resource and first-field order.
+## Render PSI in first-resource and first-field order.
 export pure psi(state: State) -> Result[Str, Error] {
   let entries: List[Str] = collect {
     for group in state.groups {

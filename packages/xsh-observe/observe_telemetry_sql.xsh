@@ -1,4 +1,4 @@
-##! Summary and operation SQL captured from the Node observe reference.
+##! Summary and operation SQL.
 
 
 ## Combined issue count and removal floor query taking the retention cutoff and service.
