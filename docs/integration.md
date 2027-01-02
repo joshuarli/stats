@@ -26,14 +26,15 @@ operator reads. Its name is the path parameter in
   instances that should be reporting. Fewer is [insufficient coverage](#producer-coverage),
   and at least that many suppresses silence; `statsctl service create` and
   `service update` set it with `--expected-producers N`, and `none` or `null` clears it.
-- `GET /api/v1/services` and `GET /api/v1/services/:name` return
-  `{ name, hostIds, healthUrl, unit, expectedProducers?, lifecycle?, createdAtMs }` and never a token.
-  `lifecycle` appears only as `finite`. `expectedProducers` is omitted when unset, so behavior stays as before.
-  Both may also carry `latestDeployment`, the newest retained deployment
-  summary with the same `{ status: "none" | "unavailable" | "available", ... }`
-  shape. Absence means the
-  summary is not known, so render the row without a marker rather than "none
-  recorded".
+- `GET /api/v1/services` returns entries `{ name, hostIds, healthUrl, unit,
+  expectedProducers?, lifecycle?, createdAtMs, health, latestDeployment? }`, and
+  `GET /api/v1/services/:name` returns the same fields without
+  `latestDeployment`. Neither carries a token. `lifecycle` appears only as
+  `finite`. `expectedProducers` is omitted when unset. `health` is the latest
+  probe shape in section 4. `latestDeployment` is the newest retained
+  deployment summary with the `{ status: "none" | "unavailable" | "available",
+  ... }` shape; absence means the summary is not known, so render the row
+  without a marker rather than "none recorded".
 - The `service` field of an event must equal the path's service. A mismatch
   rejects the whole batch as `invalid_service`.
 - A service is not a Stats host. It may share a
@@ -100,7 +101,8 @@ software. Use the same string for both.
 
 Every continuous service registers `healthUrl`; a [finite](#finite-services) one may. It is an HTTPS URL, or HTTP on a `.ts.net`
 host or loopback address. It has no credentials or fragment and is at most
-2048 characters. Existing services without a URL report `missing`.
+2048 characters. A continuous service without a URL reports `missing`; a
+finite service without one reports `unprobed`.
 
 The endpoint accepts unauthenticated `GET` requests. It returns
 `Content-Type: application/json`, `Cache-Control: no-store`, and at most
