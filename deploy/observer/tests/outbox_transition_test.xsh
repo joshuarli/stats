@@ -22,7 +22,7 @@ proc replay(ctx: TestContext, enabled: Bool, expected: List[Any]) {
   xsh_dir.mkdir()
   let xsh = process.which("xsh")?
   let scratch = path.absolute(p".work/tmp")?.display()
-  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch}
+  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch, XSH_MODULE_PATH: "deploy/observer"}
   let events: List[Event] = [
     {condition: "health", failed: true}, {condition: "health", failed: true},
     {condition: "smolrunners", failed: true}, {condition: "smolrunners", failed: true},
@@ -114,7 +114,7 @@ test simultaneous_reuse_appends_only_once [fs, process, env, net, time, error] {
   script.write(CHILD)
   let xsh = process.which("xsh")?
   let scratch = path.absolute(p".work/tmp")?.display()
-  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch}
+  let clean_env = {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch, XSH_MODULE_PATH: "deploy/observer"}
   let first = process.spawn_duplex(process.command_argv(xsh, [xsh, script, p"--", root, p"smolrunners"], env: clean_env, env_clear: true), lifetime: 10s)?
   let second = process.spawn_duplex(process.command_argv(xsh, [xsh, script, p"--", root, p"smolrunners-worker"], env: clean_env, env_clear: true), lifetime: 10s)?
   let a = wait first?

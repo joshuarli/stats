@@ -64,7 +64,7 @@ test failed_receipt_preserves_pending [fs, process, env, net, time, error] { |ct
     [xsh, script, p"--", root]
   }
   let scratch = path.absolute(p".work/tmp")?.display()
-  let attempt = process.capture(process.command_argv(command[0], command, env: {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch}, env_clear: true, timeout: 10s))?
+  let attempt = process.capture(process.command_argv(command[0], command, env: {PATH: e"PATH", HOME: scratch, XDG_CACHE_HOME: scratch, XSH_MODULE_PATH: "deploy/observer"}, env_clear: true, timeout: 10s))?
   assert attempt.status.ok, attempt.stderr as Str
   assert receipts.read_text()? == "" and outbox.reconstruct(root)?.pending[0].id == A
   receipts.remove()
