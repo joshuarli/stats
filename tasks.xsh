@@ -238,7 +238,8 @@ proc target_lint() -> Result[Int, Error] {
     eprint f"PNG files must not be tracked; use webp\n{pngs.trim_end()}"
     return Ok(1)
   }
-  run_plain(["xsht", "check", "."], root)
+  # bench/short-lived-hosts.xsh is left out: it uses modules that the usr repository supplies.
+  run_plain(["xsht", "check", ".github", "agent", "deploy", "packages", "tools", "bench/boxes-receipts.xsh", "install.xsh", "tasks.xsh"], root)
 }
 
 proc target_local_stack() -> Result[Int, Error] {

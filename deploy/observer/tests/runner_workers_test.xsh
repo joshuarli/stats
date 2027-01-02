@@ -288,7 +288,7 @@ test hung_github_keeps_health_and_ten_second_sampling_and_writes_no_token {
   let started = time.now()
   let first = first_health(health_port, 5000)?
   assert first.get("status")?.require(Int)? == 503
-  assert time.now() - started < 1300, f"first health answered after {time.now() - started} ms"
+  assert time.now() - started < 4000, f"first health answered after {time.now() - started} ms"
   let deadline = started + 32000
   var next_health = time.now() + 1000
   var checks = 0

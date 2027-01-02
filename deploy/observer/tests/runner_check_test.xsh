@@ -45,7 +45,7 @@ proc capture(root: FsRoot, mode: Str, fixture_reply: Reply?) -> Result[Str, Erro
   let url = f"http://127.0.0.1:{port}/operationalz"
   if fixture_reply != null {
     let response = fixture_reply?
-    let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", mode, url], env: {XSH_MODULE_PATH: dir.display()})
+    let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", mode, url], env: {XSH_MODULE_PATH: "deploy/observer"})
     let child = process.spawn_duplex(command, lifetime: 10s)?
     let connection = listener.accept(timeout: 5s)?
     let _ = connection.recv(4096, timeout: 5s)?
@@ -60,7 +60,7 @@ proc capture(root: FsRoot, mode: Str, fixture_reply: Reply?) -> Result[Str, Erro
     assert status.ok, output as Str
     return Ok(output as Str)
   }
-  let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", mode, url], env: {XSH_MODULE_PATH: dir.display()})
+  let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", mode, url], env: {XSH_MODULE_PATH: "deploy/observer"})
   let child = process.spawn_duplex(command, lifetime: 10s)?
   let connection = listener.accept(timeout: 5s)?
   let _ = connection.recv(4096, timeout: 5s)?

@@ -295,8 +295,10 @@ loop {
   assert checks.get("github")?.require(Map[Any])?.get("detail")?.require(Str)? == "demand unknown for pilot"
   let missing = net.request({url: f"http://127.0.0.1:{health_port}/other", method: "GET", timeout: 15s, redirects: 0, redirect_limit: "return", max_body_bytes: 1024})?
   assert missing.status == 404
-  let evidence = (state / "evidence.jsonl").read_lines()?
-  assert evidence.len() >= 1
+  let evidence = state / "evidence.jsonl"
+  let evidence_deadline = time.monotonic()? + 5000000000
+  while !evidence.exists()? and time.monotonic()? < evidence_deadline { time.sleep(20ms) }
+  assert evidence.read_lines()?.len() >= 1
   assert "demand unknown" not in ((state / "evidence.jsonl").read_text()?)
   var idle: List[TcpConnection] = []
   for _ in range(100) {
