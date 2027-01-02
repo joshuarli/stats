@@ -1,5 +1,5 @@
 {
-  "about": "Success acknowledgments. Frames are written by the Worker's encoder (cloudflare/test/ingest/acks.test.ts) and decoded by the agent (agent/tests/conformance.rs); hex cases are hand-written malformed bodies with the agent's expected error.",
+  "about": "Success acknowledgments. Frames are written by the receiver's encoder (packages/xsh-receiver/wire.xsh) and decoded by the agent (agent/tests/conformance.rs); hex cases are hand-written malformed bodies with the agent's expected error.",
   "cases": [
     {
       "name": "all-accepted",

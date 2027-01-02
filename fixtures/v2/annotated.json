@@ -1,5 +1,5 @@
 {
-  "about": "Hand-audited byte layouts. Each segment is [hex, meaning]; the concatenation must equal frames/<batch>.stb2 (checked by agent/tests/conformance.rs) and decode to sources/<batch>.json (checked by cloudflare/test/ingest/conformance.test.ts). Varints were computed independently of both codecs.",
+  "about": "Hand-audited byte layouts. Each segment is [hex, meaning]; the concatenation must equal frames/<batch>.stb2 (checked by agent/tests/conformance.rs) and decode to sources/<batch>.json (checked by packages/xsh-receiver/conformance_test.xsh). Varints were computed independently of both codecs.",
   "vectors": [
     {
       "name": "minimal one-sample Linux CPU batch",

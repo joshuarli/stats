@@ -1,5 +1,11 @@
 ##! Validate the fixture corpus and cross-language constants.
 
+use wire
+
+type AckRejection = {seq: Str, code: wire.RejectionCode}
+type AckCounts = {accepted: Int, duplicates: Int, rejected: List[AckRejection]}
+type AckCase = {frame: Str? = null, ack: AckCounts? = null}
+
 ## Counts reported when every fixture check passes.
 export type Summary = {
   batches: Int,
@@ -16,21 +22,21 @@ export type Check = {
 
 error FixtureError = Declaration(message: Str)
 
-const ERROR_CODES_RE = rx"""(?s)export const ERROR_CODES = \[([\s\S]*?)\] as const;"""
-const FS_TYPES_RE = rx"""(?s)export const FS_TYPES = \[([^\]]+)\] as const;"""
+const FRAME_CODES = ["invalid_frame", "unknown_version", "invalid_batch"]
+const FS_TYPES_RE = rx"""(?s)export enum FilesystemType: Str \{([^}]+)\}"""
 const AGENT_FS_TYPES_RE = rx"""(?s)pub const FILESYSTEM_TYPES: \[&str; [0-9]+\] = \[([^\]]+)\];"""
-const BOUNDS_RE = rx"""(?s)export const BLOCK_BOUNDS_US = \[([^\]]+)\] as const;"""
+const BOUNDS_RE = rx"""let bounds = \[([^\]]+)\]"""
 const BOUND_RE = rx"""#define BOUND[0-9]+ ([0-9]+)ULL"""
 const QUOTED_RE = rx"""("[^"]+")"""
-const SERVER_BUCKETS_RE = rx"""export const BLOCK_BUCKETS = ([0-9]+);"""
+const SERVER_BUCKETS_RE = rx"""value\.buckets\.len\(\) != ([0-9]+)"""
 const AGENT_BUCKETS_RE = rx"""pub const BLOCK_BUCKETS: usize = ([0-9]+);"""
-const SERVER_CAP_RE = rx"""export const MAX_BODY_BYTES = ([0-9_]+);"""
+const SERVER_CAP_RE = rx"""export const MAX_BODY = ([0-9]+)"""
 const AGENT_CAP_RE = rx"""pub const MAX_BODY: usize = ([0-9_]+);"""
-const SERVER_REQUEST_TYPE_RE = rx"""INGEST_MEDIA_TYPE = "([^"]+)";"""
+const SERVER_REQUEST_TYPE_RE = rx"""media != "(application/vnd\.stats\.ingest\.[^"]+)" *\{"""
 const AGENT_REQUEST_TYPE_RE = rx"""REQUEST_MEDIA_TYPE: &str = "([^"]+)";"""
-const SERVER_ACK_TYPE_RE = rx"""ACK_MEDIA_TYPE = "([^"]+)";"""
+const SERVER_ACK_TYPE_RE = rx"""media: "(application/vnd\.stats\.ingest-ack\.[^"]+)"[,)]"""
 const AGENT_ACK_TYPE_RE = rx"""ACK_MEDIA_TYPE: &str = "([^"]+)";"""
-const SERVER_INGEST_PATH_RE = rx"""INGEST_PATH = "([^"]+)";"""
+const SERVER_INGEST_PATH_RE = rx"""path == "(/ingest/v2/batches)" *\{"""
 const AGENT_INGEST_PATH_RE = rx"""INGEST_PATH: &str = "([^"]+)";"""
 const ABSOLUTE_FRAME_RE = rx"""\.stb2$"""
 
@@ -94,15 +100,14 @@ export proc check(root: Path) -> Result[Check, Error] {
   var failures: List[Str] = []
   let fixture_dir = root / "fixtures/v2"
 
-  let error_codes = quoted_list((root / "cloudflare/src/codes.ts").read_text()?, ERROR_CODES_RE, "ERROR_CODES")?
-  let server_filesystems = quoted_list((root / "cloudflare/src/protocol.ts").read_text()?, FS_TYPES_RE, "protocol FS_TYPES")?
+  let server_filesystems = quoted_list((root / "packages/xsh-receiver/filesystem_metrics.xsh").read_text()?, FS_TYPES_RE, "FilesystemType")?
   let agent_filesystems = quoted_list((root / "agent/src/model.rs").read_text()?, AGENT_FS_TYPES_RE, "agent FILESYSTEM_TYPES")?
-  let server_bounds = number_list((root / "cloudflare/src/limits.ts").read_text()?, BOUNDS_RE, "BLOCK_BOUNDS_US")?
-  let limits_text = (root / "cloudflare/src/limits.ts").read_text()?
+  let block_text = (root / "packages/xsh-receiver/block_metrics.xsh").read_text()?
+  let server_bounds = number_list(block_text, BOUNDS_RE, "block bounds")?
+  let http_text = (root / "packages/xsh-server/http.xsh").read_text()?
+  let routes_text = (root / "packages/xsh-receiver/routes.xsh").read_text()?
   let model_text = (root / "agent/src/model.rs").read_text()?
   let wire_text = (root / "agent/src/wire.rs").read_text()?
-  let http_text = (root / "cloudflare/src/ingest/http.ts").read_text()?
-  let ack_text = (root / "cloudflare/src/ingest/ack.ts").read_text()?
   let transport_text = (root / "agent/src/transport.rs").read_text()?
 
   var probe_bounds: List[Int] = []
@@ -115,16 +120,16 @@ export proc check(root: Path) -> Result[Check, Error] {
       }
     }
   }
-  let block_buckets: Int? = if let raw = optional_capture(limits_text, SERVER_BUCKETS_RE) { raw.parse_int() ?? null } else { null }
+  let block_buckets: Int? = if let raw = optional_capture(block_text, SERVER_BUCKETS_RE) { raw.parse_int() ?? null } else { null }
   let agent_buckets: Int? = if let raw = optional_capture(model_text, AGENT_BUCKETS_RE) { raw.parse_int() ?? null } else { null }
-  let server_cap: Int? = if let raw = optional_capture(limits_text, SERVER_CAP_RE) { raw.delete("_").parse_int() ?? null } else { null }
+  let server_cap: Int? = if let raw = optional_capture(http_text, SERVER_CAP_RE) { raw.parse_int() ?? null } else { null }
   let agent_cap: Int? = if let raw = optional_capture(wire_text, AGENT_CAP_RE) { raw.delete("_").parse_int() ?? null } else { null }
 
-  let server_request = optional_capture(http_text, SERVER_REQUEST_TYPE_RE)
+  let server_request = optional_capture(routes_text, SERVER_REQUEST_TYPE_RE)
   let agent_request = optional_capture(wire_text, AGENT_REQUEST_TYPE_RE)
-  let server_ack = optional_capture(ack_text, SERVER_ACK_TYPE_RE)
+  let server_ack = optional_capture(routes_text, SERVER_ACK_TYPE_RE)
   let agent_ack = optional_capture(wire_text, AGENT_ACK_TYPE_RE)
-  let server_path = optional_capture(http_text, SERVER_INGEST_PATH_RE)
+  let server_path = optional_capture(routes_text, SERVER_INGEST_PATH_RE)
   let agent_path = optional_capture(transport_text, AGENT_INGEST_PATH_RE)
   for item in [
     {label: "request media type", server: server_request, agent: agent_request},
@@ -242,7 +247,7 @@ export proc check(root: Path) -> Result[Check, Error] {
     let name = item.get("name")?.require(Str)?
     let code = item.get("code")?.require(Str)?
     let hex_text = item.get("hex")?.require(Str)?
-    if code not in error_codes {
+    if code not in FRAME_CODES {
       failures += [f"{name}: unknown expected code {code}"]
     }
     if let cap = server_cap {
@@ -293,5 +298,16 @@ export proc check_and_report(root: Path) -> Result[Int, Error] {
       Ok(1)
     }
     Err(error) => Err(error)
+  }
+}
+
+## Encode every golden acknowledgment from its semantic source with the receiver's encoder.
+export proc write_acknowledgments(root: Path) -> Result[Unit, Error] {
+  let corpus = json.read(root / "fixtures/v2/acks.json")?.require(Map[Any])?
+  for case in corpus.get("cases")?.require(List[AckCase])? {
+    guard let counts = case.ack else { continue }
+    guard let frame = case.frame else { continue }
+    let rejected = [wire.Rejection(seq: item.seq, code: item.code) for item in counts.rejected]
+    (root / "fixtures/v2" / frame).write(wire.ack(counts.accepted, counts.duplicates, rejected)?)?
   }
 }

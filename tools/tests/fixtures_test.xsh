@@ -1,5 +1,4 @@
-##! Parity checks for the fixture corpus validator.
-##! Expected output was recorded once with Node 26.13.1 from scripts/check-fixtures.mjs at c7a90118 into tools/fixtures/check_fixtures_expected.json.
+##! The corpus validator against one valid and one broken tree.
 use fixtures
 
 test recorded_fixture_scenarios_match_the_reference {
