@@ -126,26 +126,11 @@ test repeated_options_reject_before_connecting {
   }
 }
 
-test every_reference_registry_command_is_dispatched {
-  let directory = p"../../cloudflare/src/cli/commands"
-  var names: List[Str] = []
-  let entries = fs.children(directory)? |> collect()
-  for entry in entries {
-    if !entry.name.ends_with(".ts") or entry.name == "index.ts" { continue }
-    let content = entry.path.read_text()?
-    var pending = false
-    for line in content.split("\n") {
-      if "defineCommand" in line and !line.trim().starts_with("import") { pending = true; continue }
-      if pending {
-        let marker = "name: \""
-        if let at = line.find(marker) {
-          let rest = line[at + marker.byte_len()..]
-          if let end = rest.find("\"") { names += [rest[..end]]; pending = false }
-        }
-      }
-    }
-  }
+test every_registry_command_is_dispatched_and_helped {
+  let frozen = json.read(p"tests/fixtures/registry_commands.json")?.require(Map[Any])?.get("names")?.require(List[Str])?
+  let names = [spec.name for spec in commands.all()]
   assert names.len() == 23, f"{names.len()}"
+  assert names == frozen
   let top = (invoke(["--help"])?).stdout
   let app_source = p"app.xsh".read_text()?
   for name in names {

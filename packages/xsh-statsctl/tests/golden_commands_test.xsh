@@ -2,7 +2,6 @@
 use display
 
 type Seen = {method: Str, target: Str}
-type GoldenRun = {stdout: Str, stderr: Str, code: Int}
 
 const HOST = "h_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
@@ -106,7 +105,7 @@ proc run_case(work: Path, case_value: Map[Any], deploy_token: Str, ingest_token:
 
 test recorded_command_goldens_replay {
   let cases = json.read(p"tests/goldens/commands.json")?.require(List[Map[Any]])?
-  let work = p"../../.work/tmp/golden-commands".resolve()?
+  let work = p"../../.work/tmp".resolve()? / Path("golden-commands")
   work.mkdir(parents: true)?
   work.chmod(0o700)?
   assert work.name() != "" and work.display() != ""

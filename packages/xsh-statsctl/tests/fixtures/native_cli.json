@@ -1,0 +1,421 @@
+{
+  "cases": [
+    {
+      "id": "empty_1h_false",
+      "machine": false,
+      "span": "1h",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"identities\":[],\"points\":[]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "no native rss_bytes samples from 1970-01-01T00:00:00.000Z to 1970-01-01T01:00:00.000Z\n",
+      "stderr": ""
+    },
+    {
+      "id": "empty_6h_false",
+      "machine": false,
+      "span": "6h",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"identities\":[],\"points\":[]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "no native rss_bytes samples from 1970-01-01T00:00:00.000Z to 1970-01-01T01:00:00.000Z\n",
+      "stderr": ""
+    },
+    {
+      "id": "empty_24h_false",
+      "machine": false,
+      "span": "24h",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"identities\":[],\"points\":[]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "no native rss_bytes samples from 1970-01-01T00:00:00.000Z to 1970-01-01T01:00:00.000Z\n",
+      "stderr": ""
+    },
+    {
+      "id": "empty_7d_false",
+      "machine": false,
+      "span": "7d",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"identities\":[],\"points\":[]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "no native rss_bytes samples from 1970-01-01T00:00:00.000Z to 1970-01-01T01:00:00.000Z\n",
+      "stderr": ""
+    },
+    {
+      "id": "empty_30d_false",
+      "machine": false,
+      "span": "30d",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"identities\":[],\"points\":[]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "no native rss_bytes samples from 1970-01-01T00:00:00.000Z to 1970-01-01T01:00:00.000Z\n",
+      "stderr": ""
+    },
+    {
+      "id": "series_false",
+      "machine": false,
+      "span": "1h",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":1700000000000,\"toMs\":1700003600000,\"identities\":[null,{\"release\":\"v1\",\"sourceCommit\":\"abc\",\"node\":\"v26.13.1\",\"processStartMs\":1699999999000}],\"points\":[{\"atMs\":1700000000000,\"identity\":0,\"value\":null},{\"atMs\":1700000001000,\"identity\":1,\"value\":{\"z\":1,\"a\":2}}]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "native rss_bytes from 2023-11-14T22:13:20.000Z to 2023-11-14T23:13:20.000Z, 2 sample(s), newest last\ntime                      value          release  source  node      started\n2023-11-14T22:13:20.000Z  -              -        -       -         -\n2023-11-14T22:13:21.000Z  {\"z\":1,\"a\":2}  v1       abc     v26.13.1  2023-11-14T22:13:19.000Z\n",
+      "stderr": ""
+    },
+    {
+      "id": "empty_1h_true",
+      "machine": true,
+      "span": "1h",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"identities\":[],\"points\":[]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"points\":[]}}",
+      "stderr": ""
+    },
+    {
+      "id": "empty_6h_true",
+      "machine": true,
+      "span": "6h",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"identities\":[],\"points\":[]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"points\":[]}}",
+      "stderr": ""
+    },
+    {
+      "id": "empty_24h_true",
+      "machine": true,
+      "span": "24h",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"identities\":[],\"points\":[]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"points\":[]}}",
+      "stderr": ""
+    },
+    {
+      "id": "empty_7d_true",
+      "machine": true,
+      "span": "7d",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"identities\":[],\"points\":[]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"points\":[]}}",
+      "stderr": ""
+    },
+    {
+      "id": "empty_30d_true",
+      "machine": true,
+      "span": "30d",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"identities\":[],\"points\":[]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":3600000,\"points\":[]}}",
+      "stderr": ""
+    },
+    {
+      "id": "series_true",
+      "machine": true,
+      "span": "1h",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":1700000000000,\"toMs\":1700003600000,\"identities\":[null,{\"release\":\"v1\",\"sourceCommit\":\"abc\",\"node\":\"v26.13.1\",\"processStartMs\":1699999999000}],\"points\":[{\"atMs\":1700000000000,\"identity\":0,\"value\":null},{\"atMs\":1700000001000,\"identity\":1,\"value\":{\"z\":1,\"a\":2}}]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"family\":\"rss_bytes\",\"fromMs\":1700000000000,\"toMs\":1700003600000,\"points\":[{\"atMs\":1700000000000,\"identity\":null,\"value\":null},{\"atMs\":1700000001000,\"identity\":{\"release\":\"v1\",\"sourceCommit\":\"abc\",\"node\":\"v26.13.1\",\"processStartMs\":1699999999000},\"value\":{\"z\":1,\"a\":2}}]}}",
+      "stderr": ""
+    },
+    {
+      "id": "malformed_empty_object",
+      "machine": true,
+      "span": "1h",
+      "response_code": 200,
+      "body": "{}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/native-fixture did not match the telemetry contract: invalid native series\"}}",
+      "stderr": "statsctl: /native-fixture did not match the telemetry contract: invalid native series\n"
+    },
+    {
+      "id": "malformed_null",
+      "machine": true,
+      "span": "1h",
+      "response_code": 200,
+      "body": "null",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/native-fixture did not match the telemetry contract: expected a native series object\"}}",
+      "stderr": "statsctl: /native-fixture did not match the telemetry contract: expected a native series object\n"
+    },
+    {
+      "id": "malformed_identity",
+      "machine": true,
+      "span": "1h",
+      "response_code": 200,
+      "body": "{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":1,\"identities\":[],\"points\":[{\"atMs\":0,\"identity\":0,\"value\":1}]}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"contract\",\"message\":\"/native-fixture did not match the telemetry contract: invalid native sample\"}}",
+      "stderr": "statsctl: /native-fixture did not match the telemetry contract: invalid native sample\n"
+    },
+    {
+      "id": "malformed_json",
+      "machine": true,
+      "span": "1h",
+      "response_code": 200,
+      "body": "{",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"malformed_json\",\"message\":\"/native-fixture did not return valid JSON\"}}",
+      "stderr": "statsctl: /native-fixture did not return valid JSON\n"
+    },
+    {
+      "id": "http_401",
+      "machine": true,
+      "span": "1h",
+      "response_code": 401,
+      "body": "{}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 3,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"unauthorized\",\"message\":\"/native-fixture answered 401\"}}",
+      "stderr": "statsctl: /native-fixture answered 401\n"
+    },
+    {
+      "id": "http_404",
+      "machine": true,
+      "span": "1h",
+      "response_code": 404,
+      "body": "{}",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"not_found\",\"message\":\"/native-fixture answered 404\"}}",
+      "stderr": "statsctl: /native-fixture answered 404\n"
+    },
+    {
+      "id": "over_one_mib",
+      "machine": true,
+      "span": "1h",
+      "response_code": 200,
+      "body": "",
+      "pad_count": 1048577,
+      "pad_mode": "json",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":1,\"points\":[]}}",
+      "stderr": ""
+    },
+    {
+      "id": "over_eight_mib",
+      "machine": true,
+      "span": "1h",
+      "response_code": 200,
+      "body": "",
+      "pad_count": 8388609,
+      "pad_mode": "raw",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 4,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"body_too_large\",\"message\":\"response is larger than 8388608 bytes\"}}",
+      "stderr": "statsctl: response is larger than 8388608 bytes\n"
+    }
+  ],
+  "usage_cases": [
+    {
+      "id": "native_series_--help",
+      "args": [
+        "native",
+        "series",
+        "--help"
+      ],
+      "requests": [],
+      "code": 0,
+      "stdout": "usage: statsctl native series [options]\n\nread native runtime samples with release and process identity\n\nReads one native runtime metric family over a trailing window from the authenticated Stats origin.\nEach point carries the release, source commit, Node version and process start time recorded with the sample, so two releases can be compared without guessing which process produced a value.\n\naccess: read-only\n\noptions:\n  --family FAMILY  one of cpu_user_us, cpu_system_us, rss_bytes, heap_used_bytes, heap_total_bytes, external_bytes, array_buffers_bytes, open_fds, start_time_ms, event_loop_delay_p50_ns, event_loop_delay_p99_ns, event_loop_delay_max_ns, event_loop_utilization, gc_count, gc_pause_us, active_requests, inflight_streams, response_bytes, sqlite_statements, sqlite_statement_us, sqlite_transactions, sqlite_transaction_us, sqlite_busy, sqlite_main_bytes, sqlite_wal_bytes, sqlite_retention_lateness_ms, sqlite_checkpoint_busy, sqlite_checkpoint_log, sqlite_checkpoint_checkpointed, telemetry_admitted, telemetry_sent, telemetry_dropped, telemetry_retried, telemetry_queue_high\n  --window RANGE   trailing window ending now: 1h, 6h, 24h, 7d, 30d (default 1h)\n\nglobal options:\n  --json        print one statsctl/1 JSON document on stdout, for failures too\n  --origin URL  stats origin (default: STATS_URL, else https://stats.17166969.xyz)\n  --help        print this help and exit; works offline\n\nexamples:\n  statsctl native series --family rss_bytes\n  statsctl native series --family event_loop_delay_p99_ns --window 24h --json\n\nlimitations:\n  The read path serves the last 24 hours or 8,640 samples per family, whichever ends first.\n\ncredentials:\n  Origin is --origin, else STATS_URL, else https://stats.17166969.xyz.\n  statsctl sends no credential. Stats is reachable only on the tailnet, and its gateway\n  (or tailscale serve) asserts the caller's tailnet identity. Redirects\n  are never followed.\n  `deploy mark` sends only its service deploy token.\n\nexit codes:\n  0  read succeeded, or verification improved\n  2  usage error, or a deploy marker id already recorded with different content\n  3  authentication: a login page, a redirect, 401, or 403\n  4  transport or contract failure, or a command that is not implemented\n  5  verification is pending or has insufficient data, or service check found a pending probe or marker, a silent producer, insufficient producer coverage, or an unknown incident state caused by an unproven operation\n  6  verification is unchanged or confounded\n  7  verification regressed, or service check found health down or an ongoing incident\n  8  observe rollouts found settled rollouts with changes to look at\n",
+      "stderr": ""
+    },
+    {
+      "id": "native_series_--origin_http://127.0.0.1:1_--json",
+      "args": [
+        "native",
+        "series",
+        "--origin",
+        "http://127.0.0.1:1",
+        "--json"
+      ],
+      "requests": [],
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"--family is required\"}}",
+      "stderr": "statsctl: --family is required\n"
+    },
+    {
+      "id": "native_series_--family_unknown_--origin_http://127.0.0.1:1_--json",
+      "args": [
+        "native",
+        "series",
+        "--family",
+        "unknown",
+        "--origin",
+        "http://127.0.0.1:1",
+        "--json"
+      ],
+      "requests": [],
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"unknown family unknown\"}}",
+      "stderr": "statsctl: unknown family unknown\n"
+    },
+    {
+      "id": "native_series_--family_rss_bytes_--window_2h_--origin_http://127.0.0.1:1_--json",
+      "args": [
+        "native",
+        "series",
+        "--family",
+        "rss_bytes",
+        "--window",
+        "2h",
+        "--origin",
+        "http://127.0.0.1:1",
+        "--json"
+      ],
+      "requests": [],
+      "code": 2,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"error\":{\"code\":\"usage\",\"message\":\"--window must be one of 1h, 6h, 24h, 7d, 30d\"}}",
+      "stderr": "statsctl: --window must be one of 1h, 6h, 24h, 7d, 30d\n"
+    }
+  ],
+  "families": [
+    "cpu_user_us",
+    "cpu_system_us",
+    "rss_bytes",
+    "heap_used_bytes",
+    "heap_total_bytes",
+    "external_bytes",
+    "array_buffers_bytes",
+    "open_fds",
+    "start_time_ms",
+    "event_loop_delay_p50_ns",
+    "event_loop_delay_p99_ns",
+    "event_loop_delay_max_ns",
+    "event_loop_utilization",
+    "gc_count",
+    "gc_pause_us",
+    "active_requests",
+    "inflight_streams",
+    "response_bytes",
+    "sqlite_statements",
+    "sqlite_statement_us",
+    "sqlite_transactions",
+    "sqlite_transaction_us",
+    "sqlite_busy",
+    "sqlite_main_bytes",
+    "sqlite_wal_bytes",
+    "sqlite_retention_lateness_ms",
+    "sqlite_checkpoint_busy",
+    "sqlite_checkpoint_log",
+    "sqlite_checkpoint_checkpointed",
+    "telemetry_admitted",
+    "telemetry_sent",
+    "telemetry_dropped",
+    "telemetry_retried",
+    "telemetry_queue_high"
+  ],
+  "retry_cases": [
+    {
+      "id": "retry_transient",
+      "machine": true,
+      "span": "1h",
+      "response_code": 200,
+      "body": "",
+      "pad_count": 0,
+      "pad_mode": "",
+      "requests": [
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO",
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO",
+        "/api/observe/stats-infra/metrics/native?family=rss_bytes&from=FROM&to=TO"
+      ],
+      "code": 0,
+      "stdout": "{\"schema\":\"statsctl/1\",\"command\":\"native series\",\"generatedAtMs\":0,\"origin\":\"ORIGIN\",\"project\":null,\"windows\":[],\"pricingRevision\":null,\"measurementRevision\":null,\"coverage\":null,\"units\":null,\"priced\":[],\"excluded\":[],\"warnings\":[],\"identities\":{\"deploymentIds\":[],\"versionIds\":[]},\"payload\":{\"family\":\"rss_bytes\",\"fromMs\":0,\"toMs\":1,\"points\":[]}}",
+      "stderr": ""
+    }
+  ]
+}
