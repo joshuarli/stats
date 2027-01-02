@@ -136,3 +136,106 @@ test hosts_check_timeout_returns_no_evidence [fs, net, process, error] {
   assert json.encode(json.decode(output as Str)?)? == "{\"ok\":false}"
   connection.close()
 }
+
+test transient_gateway_statuses_retry_for_hosts {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  root.write(p"child.xsh", HOST_CHILD)
+  let listener = net.listen("127.0.0.1", 0)?
+  let origin = f"http://127.0.0.1:{listener.port}"
+  let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", "alpha", "5000"], env: {XSH_MODULE_PATH: "deploy/observer", STATS_URL: origin})
+  let child = process.spawn_duplex(command, lifetime: 15s)?
+  let roster = r"""{"hosts":[{"name":"alpha","revoked":false,"lastReceivedAtMs":1,"freshness":{"state":"reporting","staleAfterMs":120000},"collection":{"sampleIntervalMs":10000}}],"retiredHosts":0}"""
+  for attempt in range(3) {
+    let connection = listener.accept(timeout: 5s)?
+    let target = request_target(connection)?
+    assert target == "/api/v1/hosts"
+    if attempt < 2 { respond(connection, "{}", 502) } else { respond(connection, roster) }
+  }
+  var output = b""
+  while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+  let status = wait child?
+  assert status.ok, output as Str
+  let actual = json.decode(output as Str)?.require(Map[Any])?
+  assert actual.get("ok")?.require(Bool)? == true
+}
+
+test transient_gateway_statuses_retry_for_incident_read {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  root.write(p"child.xsh", SERVICE_CHILD)
+  let listener = net.listen("127.0.0.1", 0)?
+  let origin = f"http://127.0.0.1:{listener.port}"
+  let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", "worker"], env: {XSH_MODULE_PATH: "deploy/observer", STATS_URL: origin})
+  let child = process.spawn_duplex(command, lifetime: 15s)?
+  let config = r"""{"name":"worker","hostIds":["h_0123456789abcdef0123456789abcdef"],"healthUrl":"https://example.invalid/health","unit":"worker.service","createdAtMs":1,"health":{"status":"ok","atMs":1000,"ms":5,"httpStatus":200,"reason":null,"checks":[]}}"""
+  let history = r"""{"projectId":"worker","worker":"worker","deployments":[{"id":"00000000-0000-4000-8000-000000000001","atMs":1000,"source":"marker","message":"release","versions":[{"id":"v1","percentage":100}],"deferred":false}],"markers":[{"deploymentId":"00000000-0000-4000-8000-000000000001","markerId":"m-v1","hostIds":[]}]}"""
+  let changes = r"""{"service":"worker","retentionMs":604800000,"limit":200,"transitions":[]}"""
+  let incident = r"""{"state":"ok","reason":"test","atMs":1000,"fromMs":0,"toMs":1000,"rule":{"lookbackMinutes":1440,"maxHistoryFrames":15000,"currentMinutes":5,"maxCurrentMinutes":30,"minEvents":20,"minFailed":10,"minBadMinutes":3,"minBaselineEvents":100,"minRise":0.1,"unprovenShare":0.5,"recoveryMinutes":15,"silentAfterMs":420000},"operations":[],"moreOperations":false,"producers":{"state":"reporting","reporting":1,"stopped":0,"silentCount":0,"expected":1,"silent":[]},"coverage":null,"gaps":[],"notDetected":"edge failures"}"""
+  var incident_calls = 0
+  for _ in range(6) {
+    let connection = listener.accept(timeout: 10s)?
+    let target = request_target(connection)?
+    if target == "/api/v1/services/worker" { respond(connection, config)
+    } else if target == "/api/v1/services/worker/deployments" { respond(connection, history)
+    } else if target == "/api/v1/services/worker/health/transitions" { respond(connection, changes)
+    } else if target == "/api/observe/worker/external/incident" {
+      incident_calls += 1
+      if incident_calls <= 2 { respond(connection, "{}", 503) } else { respond(connection, incident) }
+    } else { fail f"unexpected request {target}" }
+  }
+  assert incident_calls == 3
+  var output = b""
+  while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+  let status = wait child?
+  assert status.ok, output as Str
+  let envelope = json.decode(output as Str)?.require(Map[Any])?
+  assert "error" not in envelope
+  assert envelope.get("payload")?.require(Map[Any])?.get("incident")?.require(Map[Any])?.get("state")?.require(Str)? == "ok"
+}
+
+test retired_unexpected_json_is_a_failure_not_an_exit {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  root.write(p"child.xsh", HOST_CHILD)
+  let listener = net.listen("127.0.0.1", 0)?
+  let origin = f"http://127.0.0.1:{listener.port}"
+  let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", "alpha", "5000"], env: {XSH_MODULE_PATH: "deploy/observer", STATS_URL: origin})
+  let child = process.spawn_duplex(command, lifetime: 15s)?
+  let roster = r"""{"hosts":[],"retiredHosts":1}"""
+  let first = listener.accept(timeout: 5s)?
+  assert request_target(first)? == "/api/v1/hosts"
+  respond(first, roster)
+  let second = listener.accept(timeout: 5s)?
+  assert request_target(second)? == "/api/v1/hosts/retired?name=alpha&limit=1"
+  respond(second, "[1]")
+  var output = b""
+  while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+  let status = wait child?
+  assert status.ok, output as Str
+  let actual = json.decode(output as Str)?.require(Map[Any])?
+  assert actual.get("ok")?.require(Bool)? == false
+  let error = actual.get("result")?.require(Map[Any])?.get("error")?.require(Map[Any])?
+  assert error.get("code")?.require(Str)? == "contract"
+  let message = error.get("message")?.require(Str)?
+  assert "invalid next page" in message
+}
+
+test plain_http_is_refused_for_non_loopback_origins {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  root.write(p"child.xsh", HOST_CHILD)
+  for origin in ["http://evil.example.com", "http://127.0.0.2", "http://10.0.0.1"] {
+    let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", "alpha", "1000"], env: {XSH_MODULE_PATH: "deploy/observer", STATS_URL: origin})
+    let child = process.spawn_duplex(command, lifetime: 10s)?
+    var output = b""
+    while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+    let status = wait child?
+    assert status.ok, output as Str
+    let actual = json.decode(output as Str)?.require(Map[Any])?
+    assert actual.get("ok")?.require(Bool)? == false
+    let error = actual.get("result")?.require(Map[Any])?.get("error")?.require(Map[Any])?
+    assert error.get("code")?.require(Str)? == "usage"
+    assert error.get("message")?.require(Str)? == "origin must be https, or http on loopback or the tailnet"
+  }
+}

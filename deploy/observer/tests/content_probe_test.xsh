@@ -1,0 +1,106 @@
+use probes
+use targets
+
+# Error codes and timeout behavior were recorded once from observer.mjs
+# contentCheck under Node 26.13.1 at revision c7a90118; this test uses only XSH.
+const SERVER = r"""
+let listener = net.listen("127.0.0.1", 0)?
+print $listener.port
+io.flush_stdout()?
+loop {
+  let connection = match listener.accept(timeout: 30s) {
+    Ok(value) => value,
+    Err(_) => { break },
+  }
+  var buffer = b""
+  var head = net.parse_request_head(buffer)?
+  while head == null {
+    let part = connection.recv(4096, timeout: 2s)?
+    if part.is_empty() { break }
+    buffer = bytes.concat([buffer, part])
+    head = net.parse_request_head(buffer)?
+  }
+  guard let parsed = head else { let _ = connection.close(); continue }
+  let target = parsed.target
+  if target == "/hints" {
+    let wire = "HTTP/1.1 103 Early Hints\r\nLink: a\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+    let _ = connection.send(bytes.from_text(wire), timeout: 2s)
+  } else if target == "/drip" {
+    let _ = connection.send(bytes.from_text("HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n"), timeout: 2s)
+    for _ in range(10) {
+      time.sleep(80ms)
+      let _ = connection.send(bytes.from_text("x"), timeout: 2s)
+    }
+  } else if target == "/hang" {
+    time.sleep(5s)
+  } else if target == "/hugecl" {
+    let _ = connection.send(bytes.from_text("HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999\r\n\r\nok"), timeout: 2s)
+  } else if target == "/chunkover" {
+    let _ = connection.send(bytes.from_text("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nFFFFFFFFFFFFFFFFFFFF\r\nok"), timeout: 2s)
+  } else if target == "/short" {
+    let _ = connection.send(bytes.from_text("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nok"), timeout: 2s)
+  } else if target == "/chunktrail" {
+    let _ = connection.send(bytes.from_text("HTTP/1.1 103 Early Hints\r\nLink: a\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n2\r\nok\r\n0\r\n\r\n"), timeout: 2s)
+  } else if target == "/http-hints" {
+    let _ = connection.send(bytes.from_text("HTTP/1.1 103 Early Hints\r\nLink: a\r\n\r\nHTTP/1.1 204 No Content\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"), timeout: 2s)
+  } else if target == "/health-hints" {
+    let body = "{\"service\":\"stats\",\"status\":\"ok\",\"checks\":{}}"
+    let wire = f"HTTP/1.1 103 Early Hints\r\nLink: a\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
+    let _ = connection.send(bytes.from_text(wire), timeout: 2s)
+  }
+  let _ = connection.close()
+}
+"""
+const RESET_SERVER = r"""
+let listener = net.listen("127.0.0.1", 0)?
+print $listener.port
+io.flush_stdout()?
+loop {
+  let connection = match listener.accept(timeout: 30s) { Ok(value) => value, Err(_) => { break } }
+  let _ = connection.close()
+}
+"""
+
+proc target(path: Str, port: Int) -> Result[targets.ContentTarget, Error] {
+  Ok(targets.ContentTarget(name: "t", url: f"http://origin.test:{port}{path}", path: .Direct, resolve: "127.0.0.1", sha256: null, intervalS: null))
+}
+
+test content_failures_are_records_and_timeout_is_inactivity {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  let script = dir / "server.xsh"
+  script.write(SERVER)
+  let runtime = process.which("xsh")?
+  let server = process.spawn_duplex(process.command_argv(runtime, [runtime, script]), lifetime: 40s)?
+  defer { server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let line = server.read_stdout_line(128, timeout: 10s)? else { fail "content server did not start" }
+  let port = line as Str as Int
+  let hints = probes.content_check(target("/hints", port)?, 2s)?
+  assert hints.get("ok")?.require(Bool)? == true and hints.get("status")?.require(Int)? == 200
+  let chunk_trail = probes.content_check(target("/chunktrail", port)?, 2s)?
+  assert chunk_trail.get("ok")?.require(Bool)? == true and chunk_trail.get("bytes")?.require(Int)? == 2
+  assert probes.http_check(f"http://127.0.0.1:{port}/http-hints")?.ok == true
+  assert probes.health_check(f"http://127.0.0.1:{port}/health-hints")?.ok == true
+  let drip = probes.content_check(target("/drip", port)?, 500ms)?
+  assert drip.get("ok")?.require(Bool)? == true and drip.get("bytes")?.require(Int)? == 10
+  let short = probes.content_check(target("/short", port)?, 2s)?
+  assert short.get("ok")?.require(Bool)? == false and short.get("error")?.require(Str)? == "aborted" and short.get("bytes")?.require(Int)? == 2
+  let huge = probes.content_check(target("/hugecl", port)?, 2s)?
+  assert huge.get("ok")?.require(Bool)? == false and huge.get("error")?.require(Str)? == "HPE_INVALID_CONTENT_LENGTH"
+  let chunk = probes.content_check(target("/chunkover", port)?, 2s)?
+  assert chunk.get("ok")?.require(Bool)? == false and chunk.get("error")?.require(Str)? == "HPE_INVALID_CHUNK_SIZE"
+  let hang = probes.content_check(target("/hang", port)?, 300ms)?
+  assert hang.get("ok")?.require(Bool)? == false and hang.get("error")?.require(Str)? == "ETIMEDOUT"
+  let refused = probes.content_check(targets.ContentTarget(name: "t", url: "http://origin.test:1/x", path: .Direct, resolve: "127.0.0.1", sha256: null, intervalS: null), 500ms)?
+  assert refused.get("ok")?.require(Bool)? == false and refused.get("error")?.require(Str)? == "ECONNREFUSED"
+  let reset_root = fs.tempdir_in(p".work/tmp")?
+  let reset_dir = reset_root.host_path()?
+  let reset_script = reset_dir / "reset.xsh"
+  reset_script.write(RESET_SERVER)
+  let reset_server = process.spawn_duplex(process.command_argv(runtime, [runtime, reset_script]), lifetime: 40s)?
+  defer { reset_server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let reset_line = reset_server.read_stdout_line(128, timeout: 10s)? else { fail "reset server did not start" }
+  let reset_port = reset_line as Str as Int
+  let reset = probes.content_check(target("/x", reset_port)?, 2s)?
+  assert reset.get("ok")?.require(Bool)? == false and reset.get("error")?.require(Str)? == "ECONNRESET"
+}

@@ -64,7 +64,7 @@ pure valid_origin(url: Map[Any]) -> Bool {
   if scheme == "https" { return true }
   if scheme != "http" { return false }
   let loopback = host == "127.0.0.1" or host == "localhost" or host == "[::1]"
-  let tailnet = host.ends_with(".ts.net") or (!(host in ".") and !(host in ":") and !loopback)
+  let tailnet = host.ends_with(".ts.net") or (!("." in host) and !(":" in host) and !loopback)
   loopback or tailnet
 }
 
@@ -138,14 +138,17 @@ proc fetch_json(origin: Str, path: Str, deadline_ns: Int) -> Result[Fetch, Error
       redirects: 0, redirect_limit: "return", max_body_bytes: JSON_BODY_LIMIT, truncate_body: true}
     let answered = net.request(request)
     if time.monotonic()? >= deadline_ns { return Ok(.Expired) }
-    let retryable = match answered {
-      Ok(response) => !response.truncated and response.status in [502, 503, 504]
-      Err(NetError.Timeout) => false
-      Err(_) => true,
-    }
     if answered is Err(_) {
-      if !retryable { return Ok(.Failure("timeout", f"request exceeded {REQUEST_TIMEOUT_MS} ms")) }
-      if attempt < 2 {
+      let failure = answered
+      var retryable = false
+      var code = "network"
+      var message = "request failed before a response"
+      match failure {
+        Ok(_) => (),
+        Err(NetError.Timeout {..}) => { code = "timeout"; message = f"request exceeded {REQUEST_TIMEOUT_MS} ms" },
+        Err(_) => { retryable = true },
+      }
+      if attempt < 2 and retryable {
         let left = deadline_ns - time.monotonic()?
         if left <= 0 { return Ok(.Expired) }
         let multiplier = if attempt == 0 { 1 } else { 2 }
@@ -153,9 +156,17 @@ proc fetch_json(origin: Str, path: Str, deadline_ns: Int) -> Result[Fetch, Error
         if delay >= left { time.sleep(time.millis((left + 999999) / 1000000)) } else { time.sleep(time.millis(delay / 1000000)) }
         continue
       }
-      return Ok(.Failure("network", "request failed before a response"))
+      return Ok(.Failure(code, message))
     }
     let response = answered?
+    if response.status in [502, 503, 504] and attempt < 2 {
+      let left = deadline_ns - time.monotonic()?
+      if left <= 0 { return Ok(.Expired) }
+      let multiplier = if attempt == 0 { 1 } else { 2 }
+      let delay = (bytes.unpack_le(random.bytes(2)?, 2)? % (250 * multiplier + 1)) * 1000000
+      if delay >= left { time.sleep(time.millis((left + 999999) / 1000000)) } else { time.sleep(time.millis(delay / 1000000)) }
+      continue
+    }
     if response.truncated { return Ok(.Failure("body_too_large", f"response is larger than {JSON_BODY_LIMIT} bytes")) }
     let status = response.status
     if status >= 300 and status < 400 {
@@ -178,12 +189,12 @@ proc fetch_json(origin: Str, path: Str, deadline_ns: Int) -> Result[Fetch, Error
   Ok(.Failure("network", "request failed before a response"))
 }
 
-proc retired_lookup(origin: Str, name: Str, deadline_ns: Int) -> Result[Map[Any]?, Error] {
+proc retired_lookup(origin: Str, name: Str, deadline_ns: Int) -> Result[Any?, Error] {
   let query = encode_query(name)?
   let path = f"/api/v1/hosts/retired?name={query}&limit=1"
   let fetched = fetch_json(origin, path, deadline_ns)?
-  let result: Map[Any]? = match fetched {
-    Data(value) => value.require(Map[Any])?,
+  let result: Any? = match fetched {
+    Data(value) => value.require(Any?) ?? null,
     Failure(code, message) => failure_envelope(origin, "check hosts", code, message, time.now()),
     Expired => null,
   }
@@ -241,8 +252,10 @@ export proc check_hosts(hosts: Str, timeout = 60s) -> Result[HostsObservation, E
       let retired = retired_lookup(origin, name, deadline_ns)?
       if retired == null { return Ok(HostsObservation(ok: false, wire: {ok: false})) }
       let page = retired ?? {}
-      if "error" in page {
-        return Ok(HostsObservation(ok: false, wire: {ok: false, result: page}))
+      if let Ok(fields) = page.require(Map[Any]) {
+        if "error" in fields {
+          return Ok(HostsObservation(ok: false, wire: {ok: false, result: fields}))
+        }
       }
       let items = match module.retired_page(page) {
         Ok(value) => value.require(List[Int?])?,
