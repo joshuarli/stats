@@ -1,0 +1,245 @@
+[
+  {
+    "method": "PATCH",
+    "path": "/admin/hosts/h_11111111111111111111111111111111",
+    "status": 200,
+    "media": "application/json",
+    "body": {
+      "hostId": "h_11111111111111111111111111111111",
+      "guestOf": "h_0123456789abcdef0123456789abcdef"
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/hosts/h_11111111111111111111111111111111",
+    "status": 200,
+    "media": "application/json",
+    "body": {
+      "hostId": "h_11111111111111111111111111111111",
+      "collection": {
+        "profile": "economical",
+        "sampleIntervalMs": 60000,
+        "uploadIntervalMs": 300000,
+        "requestTimeoutMs": 10000,
+        "maxQueueSamples": 120,
+        "families": [
+          "cpu",
+          "load",
+          "mem",
+          "uptime",
+          "disks",
+          "nets",
+          "psi",
+          "filesystems",
+          "block",
+          "gpu",
+          "power",
+          "services"
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/admin/hosts/h_11111111111111111111111111111111/retire",
+    "status": 200,
+    "media": "application/json",
+    "body": {
+      "hostId": "h_11111111111111111111111111111111",
+      "name": "beta",
+      "createdAtMs": 1793499660000,
+      "revoked": true,
+      "lastReceivedAtMs": null,
+      "guestOf": "h_0123456789abcdef0123456789abcdef",
+      "online": false,
+      "collection": {
+        "profile": "economical",
+        "sampleIntervalMs": 60000,
+        "uploadIntervalMs": 300000,
+        "requestTimeoutMs": 10000,
+        "maxQueueSamples": 120,
+        "families": [
+          "cpu",
+          "load",
+          "mem",
+          "uptime",
+          "disks",
+          "nets",
+          "psi",
+          "filesystems",
+          "block",
+          "gpu",
+          "power",
+          "services"
+        ]
+      },
+      "retired": {
+        "atMs": 1793510460000,
+        "reason": "destroyed"
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/hosts/h_11111111111111111111111111111111",
+    "status": 204,
+    "media": "",
+    "body": ""
+  },
+  {
+    "method": "POST",
+    "path": "/services/web/deployments",
+    "status": 201,
+    "media": "application/json",
+    "body": {
+      "service": "web",
+      "markerId": "m2",
+      "hostIds": [
+        "h_0123456789abcdef0123456789abcdef"
+      ],
+      "deployment": {
+        "id": "a0ef2fac-9790-8e34-820d-b38b86ab1a49",
+        "atMs": 1793503260000,
+        "source": "marker",
+        "message": "second",
+        "versions": [
+          {
+            "id": "v1.1.0",
+            "percentage": 100
+          }
+        ],
+        "deferred": false
+      }
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/services/web",
+    "status": 200,
+    "media": "application/json",
+    "body": {
+      "name": "web",
+      "hostIds": [
+        "h_0123456789abcdef0123456789abcdef"
+      ],
+      "healthUrl": "https://web.example/health",
+      "unit": "web2.service",
+      "expectedProducers": 3,
+      "createdAtMs": 1793506860000
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/services/job",
+    "status": 204,
+    "media": "",
+    "body": ""
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/hosts/h_33333333333333333333333333333333/purge",
+    "status": 204,
+    "media": "",
+    "body": ""
+  },
+  {
+    "method": "GET",
+    "path": "/hosts",
+    "status": 200,
+    "media": "application/json",
+    "body": {
+      "hosts": [
+        {
+          "hostId": "h_0123456789abcdef0123456789abcdef",
+          "name": "alpha",
+          "createdAtMs": 1793496060000,
+          "revoked": false,
+          "lastReceivedAtMs": 1793510460000,
+          "online": true,
+          "collection": {
+            "profile": "persistent",
+            "sampleIntervalMs": 15000,
+            "uploadIntervalMs": 30000,
+            "requestTimeoutMs": 10000,
+            "maxQueueSamples": 16,
+            "families": [
+              "cpu",
+              "load",
+              "mem",
+              "uptime",
+              "disks",
+              "nets",
+              "psi",
+              "filesystems",
+              "block",
+              "gpu",
+              "power",
+              "services"
+            ]
+          },
+          "freshness": {
+            "state": "reporting",
+            "reason": "a sample arrived within the registered upload interval and its tolerance",
+            "staleAfterMs": 45000,
+            "offlineAfterMs": 105000
+          },
+          "observedSampleIntervalMs": 15000
+        },
+        {
+          "hostId": "h_22222222222222222222222222222222",
+          "name": "gamma",
+          "createdAtMs": 1793503260000,
+          "revoked": false,
+          "lastReceivedAtMs": null,
+          "online": false
+        }
+      ],
+      "retiredHosts": 1
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/hosts/retired",
+    "status": 200,
+    "media": "application/json",
+    "body": {
+      "hosts": [
+        {
+          "hostId": "h_11111111111111111111111111111111",
+          "name": "beta",
+          "createdAtMs": 1793499660000,
+          "revoked": true,
+          "lastReceivedAtMs": null,
+          "guestOf": "h_0123456789abcdef0123456789abcdef",
+          "online": false,
+          "collection": {
+            "profile": "economical",
+            "sampleIntervalMs": 60000,
+            "uploadIntervalMs": 300000,
+            "requestTimeoutMs": 10000,
+            "maxQueueSamples": 120,
+            "families": [
+              "cpu",
+              "load",
+              "mem",
+              "uptime",
+              "disks",
+              "nets",
+              "psi",
+              "filesystems",
+              "block",
+              "gpu",
+              "power",
+              "services"
+            ]
+          },
+          "retired": {
+            "atMs": 1793510460000,
+            "reason": "destroyed"
+          }
+        }
+      ],
+      "next": null
+    }
+  }
+]
