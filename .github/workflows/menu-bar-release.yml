@@ -29,7 +29,10 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-xsh
       - name: Build menu-bar (macOS arm64)
-        run: xsh .github/workflows/scripts/package-menu-bar.xsh
+        working-directory: menu-bar
+        run: cargo build --release --locked --bin stats-menu-bar
+      - name: Name the release asset
+        run: xsh .github/workflows/scripts/package-macos.xsh -- menu-bar stats-menu-bar
       - name: Merge into SHA256SUMS
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
