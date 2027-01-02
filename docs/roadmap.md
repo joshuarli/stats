@@ -57,6 +57,8 @@ the change:
    guest from a copy of the database.
 3. Change both service units in the IaC repository in the same window as the
    release. The release layout no longer has `cloudflare/src/node/main.mjs`.
+   A rollback to a Node release needs the old unit back first, since
+   `iac rollback` restores the release and not the unit.
 4. Move callers in other repositories from `pnpm --dir cloudflare -s statsctl`
    to `packages/xsh-statsctl/statsctl.xsh`.
 5. Get the owner's authorization for the canary, and take a backup first.
