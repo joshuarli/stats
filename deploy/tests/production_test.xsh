@@ -20,11 +20,19 @@ proc production_deploy(ctx, fail_marker: Str, fail_deploy: Str) -> ProductionRes
   let bin = directory / "bin"
   let iac_root = directory / "iac"
   let log = directory / "calls"
-  for path in [tree / "deploy/native", tree / "cloudflare/.build/assets/assets", tree / ".work/tmp", bin, iac_root / "bin"] {
+  for path in [tree / "deploy/native", tree / ".work/tmp", bin, iac_root / "bin"] {
     path.mkdir()?
   }
-  (tree / "cloudflare/.build/assets/index.html").write("index\n")?
-  (tree / "cloudflare/.build/assets/assets/app.js").write("app\n")?
+  for file in [
+    "xsht-config.ini", "packages/xsh-server/server.xsh", "packages/xsh-server/README.md", "packages/xsh-server/tests/server_test.xsh",
+    "packages/xsh-receiver/routes.xsh", "packages/xsh-receiver/routes_test.xsh", "packages/xsh-receiver/test_support.xsh",
+    "packages/xsh-receiver/fixtures/seed.sqlite", "packages/xsh-observe/observe_store.xsh", "packages/xsh-dashboard/assets/app.js",
+    "packages/xsh-dashboard/captures/hosts.json", "packages/xsh-statsctl/statsctl.xsh",
+  ] {
+    let path = tree / file
+    path.parent().mkdir()?
+    path.write("# content\n")?
+  }
   h.copy_file(p"deploy/native/deploy.xsh", tree / "deploy/native/deploy.xsh")
   log.write("")?
   h.install_stub(bin, "git", LOG_FUNCTION + r"""case "$*" in
@@ -35,14 +43,8 @@ proc production_deploy(ctx, fail_marker: Str, fail_deploy: Str) -> ProductionRes
 esac
 """)
   h.install_stub(bin, "date", LOG_FUNCTION + "printf '%s\\n' \"$STUB_DATE\"\n")
-  h.install_stub(bin, "pnpm", LOG_FUNCTION + r"""log pnpm "$@"
-case "$*" in
-  *build*)
-    mkdir -p "$STUB_ROOT/.work/tmp/node-bundle"
-    printf 'bundle\n' > "$STUB_ROOT/.work/tmp/node-bundle/main.mjs" ;;
-  *"statsctl deploy mark"*)
-    if [ -n "${STUB_FAIL_MARKER:-}" ]; then echo "simulated marker failure" >&2; exit "$STUB_FAIL_MARKER"; fi ;;
-esac
+  h.install_stub(bin, "xsh", LOG_FUNCTION + r"""log xsh "$@"
+if [ -n "${STUB_FAIL_MARKER:-}" ]; then echo "simulated marker failure" >&2; exit "$STUB_FAIL_MARKER"; fi
 """)
   h.install_stub(iac_root / "bin", "iac", LOG_FUNCTION + r"""log iac "$@"
 case "$1" in
@@ -84,14 +86,16 @@ esac
 test production_deploy_records_one_marker_after_activation { |ctx|
   let outcome = production_deploy(ctx, "", "")
   assert outcome.code == 0, outcome.stderr
-  assert outcome.packaged == ["./REVISION", "./cloudflare/.build/assets/assets/app.js", "./cloudflare/.build/assets/index.html", "./cloudflare/src/node/main.mjs"]
+  assert outcome.packaged == [
+    "./REVISION", "./packages/xsh-dashboard/assets/app.js", "./packages/xsh-observe/observe_store.xsh",
+    "./packages/xsh-receiver/routes.xsh", "./packages/xsh-server/server.xsh", "./xsht-config.ini",
+  ]
   assert outcome.stderr == ""
   assert outcome.leftovers.is_empty()
-  assert outcome.calls.len() == 4
-  assert outcome.calls[0] == "pnpm [--dir] [cloudflare] [build]"
-  assert rx"^iac \[package\] \[stats:production\] \[--tree\] .* \[--revision\] \[0123456789abcdef0123456789abcdef01234567\] \[--executable\] \[cloudflare/src/node/main\.mjs\]$".matches(outcome.calls[1])
-  assert rx"^iac \[deploy\] \[stats:production\] \[--artifact\] .* \[--yes\]$".matches(outcome.calls[2])
-  assert outcome.calls[3] == f"pnpm [--dir] [cloudflare] [-s] [statsctl] [deploy] [mark] [--service] [stats] [--version] [stats-node-0123456789ab] [--message] [iac deploy 0123456789ab] [--marker-id] [production:threadripper:2026-12-20T12:34:56Z-01234567] [--token-file] [{TOKEN_FILE}]"
+  assert outcome.calls.len() == 3
+  assert rx"^iac \[package\] \[stats:production\] \[--tree\] .* \[--revision\] \[0123456789abcdef0123456789abcdef01234567\] \[--executable\] \[packages/xsh-server/server\.xsh\]$".matches(outcome.calls[0])
+  assert rx"^iac \[deploy\] \[stats:production\] \[--artifact\] .* \[--yes\]$".matches(outcome.calls[1])
+  assert outcome.calls[2] == f"xsh [packages/xsh-statsctl/statsctl.xsh] [--] [deploy] [mark] [--service] [stats] [--version] [stats-node-0123456789ab] [--message] [iac deploy 0123456789ab] [--marker-id] [production:threadripper:2026-12-20T12:34:56Z-01234567] [--token-file] [{TOKEN_FILE}]"
 }
 
 test marker_failure_is_loud_and_keeps_activation { |ctx|
@@ -99,7 +103,7 @@ test marker_failure_is_loud_and_keeps_activation { |ctx|
   assert outcome.code == 3, outcome.stderr
   assert outcome.leftovers.is_empty()
   assert [line for line in outcome.calls if "iac [deploy] [stats:production]" in line].len() == 1
-  assert [line for line in outcome.calls if "statsctl] [deploy] [mark]" in line].len() == 1
+  assert [line for line in outcome.calls if "statsctl.xsh] [--] [deploy] [mark]" in line].len() == 1
   assert [line for line in outcome.calls if "iac [rollback]" in line].is_empty()
   assert rx"deploy: ERROR: marker for release stats-node-0123456789ab failed \(exit 3\); the healthy activation was left in place and was not rolled back".matches(outcome.stderr)
   assert rx"simulated marker failure".matches(outcome.stderr)
@@ -110,6 +114,6 @@ test failed_activation_records_no_marker { |ctx|
   assert outcome.code != 0
   assert outcome.leftovers.is_empty()
   assert [line for line in outcome.calls if "iac [deploy] [stats:production]" in line].len() == 1
-  assert [line for line in outcome.calls if "statsctl] [deploy] [mark]" in line].is_empty()
+  assert [line for line in outcome.calls if "statsctl.xsh] [--] [deploy] [mark]" in line].is_empty()
   assert rx"simulated deploy failure".matches(outcome.stderr)
 }

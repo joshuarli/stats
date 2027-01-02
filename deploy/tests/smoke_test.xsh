@@ -66,6 +66,7 @@ case "$url" in
         *.css) type='text/css; charset=utf-8' ;;
         *) type='text/javascript; charset=utf-8' ;;
       esac
+      body='served'
       status=200
     fi
     ;;
@@ -73,7 +74,7 @@ case "$url" in
     if [ "$STUB_DASHBOARD_BROKEN" = yes ]; then
       body='<html><head><script type="module" src="/assets/missing.js"></script></head></html>'
     else
-      body='<html><head><script type="module" src="/assets/index-CLFITwEE.js"></script><link rel="stylesheet" href="/assets/index-w52zXCeE.css"></head></html>'
+      body='<html><head><script type="module" src="/assets/app.js"></script><link rel="stylesheet" href="/assets/styles.css"></head></html>'
     fi
     status=200
     ;;
@@ -94,6 +95,11 @@ proc smoke_workspace(ctx, name: Str) -> SmokeWorkspace {
   }
   h.copy_file(p"deploy/deployed-smoke.xsh", tree / "deploy/deployed-smoke.xsh")
   h.copy_file(p"fixtures/v2/frames/minimal.stb2", tree / "fixtures/v2/frames/minimal.stb2")
+  for asset in ["app.js", "styles.css"] {
+    let local = tree / "packages/xsh-dashboard/assets" / asset
+    local.parent().mkdir()?
+    local.write("served")?
+  }
   h.install_stub(bin, "curl", CURL_STUB)
   h.install_stub(bin, "sleep", "exit 0\n")
   h.install_stub(bin, "date", "n=$(cat \"$STUB_STATE/clock\" 2>/dev/null || echo 0); n=$((n + 10)); echo \"$n\" > \"$STUB_STATE/clock\"; echo \"$n\"\n")
@@ -115,6 +121,21 @@ test smoke_reports_dashboard_assets_when_served { |ctx|
   assert rx"dashboard entry assets".matches(result.stdout)
   let leftovers: List[Str] = collect { for entry in fs.children(ws.tmp)? { yield entry.name } }
   assert leftovers.is_empty()
+}
+
+test smoke_fails_when_a_served_asset_differs_from_the_checkout { |ctx|
+  let ws = smoke_workspace(ctx, "smoke-stale")
+  (ws.tree / "packages/xsh-dashboard/assets/styles.css").write("newer")?
+  let env: Record = {
+    PATH: h.tool_path(ws.bin),
+    TMPDIR: ws.tmp.display(),
+    STUB_STATE: (ws.tree.parent() / "state").display(),
+    STUB_DASHBOARD_BROKEN: "",
+    STATS_URL: "https://stats.example",
+  }
+  let result = h.run_script(ctx.xsh_bin, ws.tree / "deploy/deployed-smoke.xsh", [], env, p".", b"")?
+  assert result.code == 1
+  assert "https://stats.example/assets/styles.css differs from this checkout" in result.stderr, result.stderr
 }
 
 test smoke_fails_when_entry_page_references_missing_asset { |ctx|

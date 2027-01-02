@@ -115,6 +115,26 @@ proc add_read_exec(path: Path) -> Result[Unit, Error] {
   Ok(())
 }
 
+const RELEASE_PACKAGES = ["xsh-receiver", "xsh-observe", "xsh-server", "xsh-dashboard"]
+const SERVER = "packages/xsh-server/server.xsh"
+
+pure ships(relative: Str) -> Bool {
+  let parts = relative.split("/")
+  let name = parts[parts.len() - 1]
+  !("tests" in parts or "fixtures" in parts or "captures" in parts) and !name.ends_with("_test.xsh") and name != "test_support.xsh" and !name.ends_with(".md")
+}
+
+proc copy_package(source: Path, destination: Path) -> Result[Unit, Error] {
+  for entry in fs.walk(source, gitignore: false, hidden: true, stat: true)? {
+    let relative = entry.path.relative_to(source).display()
+    if entry.kind == "file" and ships(relative) {
+      let target = destination / relative
+      target.parent().mkdir()?
+      entry.path.copy(to: target)?
+    }
+  }
+}
+
 let iac_root = env.get_or("IAC_ROOT", "")?
 var iac = ""
 if iac_root != "" {
@@ -260,11 +280,6 @@ cd (root) {
   }
   let source_commit = head_output.stdout.trim()
 
-  let build = run.status pnpm --dir cloudflare build
-  if !build.ok {
-    exit exit_code(build)
-  }
-
   let scratch_parent = root / ".work/tmp"
   scratch_parent.mkdir()?
   e"STATS_SCRATCH_PARENT" = scratch_parent.resolve()?.display()
@@ -273,26 +288,15 @@ cd (root) {
     let stage_path = stage.host_path()?
     e"STATS_SCRATCH_DIR" = stage_path.display()
     let tree = stage_path / "tree"
-    let assets = tree / "cloudflare/.build/assets"
-    (tree / "cloudflare/src/node").mkdir()?
-    assets.mkdir()?
-    let bundle = root / ".work/tmp/node-bundle/main.mjs"
-    match bundle.copy(to: tree / "cloudflare/src/node/main.mjs") {
-      Ok(_) => {}
-      Err(error) => {
-        eprint f"cp: {error.message}"
-        exit 1
-      }
-    }
-    (tree / "cloudflare/src/node/main.mjs").chmod(0o755)?
-    let _ = fs.copy_tree(root / "cloudflare/.build/assets", assets, parents: true, overwrite: true, follow_symlinks: true)?
+    for name in RELEASE_PACKAGES { copy_package(root / "packages" / name, tree / "packages" / name)? }
+    (root / "xsht-config.ini").copy(to: tree / "xsht-config.ini")?
     (tree / "REVISION").write(source_commit + "\n")?
     add_read_exec(tree)?
     for entry in fs.walk(tree, gitignore: false, hidden: true, stat: true)? {
       add_read_exec(entry.path)?
     }
     let out_dir = stage_path / "artifact"
-    let package = run.status $iac package stats:production --tree $tree --out $out_dir --revision $source_commit --executable cloudflare/src/node/main.mjs
+    let package = run.status $iac package stats:production --tree $tree --out $out_dir --revision $source_commit --executable $SERVER
     if !package.ok {
       exit exit_code(package)
     }
@@ -315,10 +319,10 @@ cd (root) {
       let home = env.get_or("HOME", "")?
       deploy_token_file = f"{home}/.config/stats/services/stats.json"
     }
-    let marker = run.status pnpm --dir cloudflare -s statsctl deploy mark --service stats --version $release --message $marker_message --marker-id $marker_id --token-file $deploy_token_file
+    let marker = run.status xsh packages/xsh-statsctl/statsctl.xsh -- deploy mark --service stats --version $release --message $marker_message --marker-id $marker_id --token-file $deploy_token_file
     let marker_status = exit_code(marker)
     if marker_status != 0 {
-      eprint f"deploy: ERROR: marker for release {release} failed (exit {marker_status}); the healthy activation was left in place and was not rolled back. Record it with: pnpm --dir cloudflare -s statsctl deploy mark --service stats --version {release} --message '{marker_message}' --marker-id {marker_id} --token-file {deploy_token_file}"
+      eprint f"deploy: ERROR: marker for release {release} failed (exit {marker_status}); the healthy activation was left in place and was not rolled back. Record it with: xsh packages/xsh-statsctl/statsctl.xsh -- deploy mark --service stats --version {release} --message '{marker_message}' --marker-id {marker_id} --token-file {deploy_token_file}"
       exit marker_status
     }
   }?

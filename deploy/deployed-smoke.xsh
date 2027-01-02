@@ -220,7 +220,7 @@ let tmp_base = if tmp_raw == "" { "/tmp" } else { tmp_raw }
 let script = module.path() ?? process.script_path()?
 let repo = script.parent().parent().resolve()?
 let frame = repo / "fixtures/v2/frames/minimal.stb2"
-let built_index = repo / "cloudflare/.build/assets/index.html"
+let dashboard_dir = repo / "packages/xsh-dashboard"
 let frame_kind = match frame.kind(follow_symlinks: true) {
   Ok(kind) => kind ?? ""
   Err(_) => ""
@@ -304,15 +304,12 @@ with work_root = tmp_root.tempdir(prefix: "stats-smoke.")? {
     dashboard = dashboard_ok(base, work, dashboard_deadline)
   }
 
-  let built_kind = match built_index.kind(follow_symlinks: true) {
-    Ok(kind) => kind ?? ""
-    Err(_) => ""
-  }
-  if built_kind == "file" {
-    let live_refs = asset_refs(work / "root")
-    let built_refs = asset_refs(built_index)
-    if live_refs != built_refs {
-      die_smoke(f"the dashboard at {base} does not reference the built assets; run make worker-bundle and redeploy")
+  for path in asset_refs(work / "root") {
+    let served = work / "asset"
+    if !request(work, null, ["-fsS", "-o", served.display(), base + path]).ok { die_smoke(f"{path}: request failed") }
+    let local = fp"{dashboard_dir.display()}{path}"
+    if !local.exists()? or served.read_bytes()? != local.read_bytes()? {
+      die_smoke(f"{base}{path} differs from this checkout; deploy it with xsh tasks.xsh -- stats-deploy")
     }
   }
 
