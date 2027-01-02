@@ -1,10 +1,10 @@
 ##! Read service details, health history, deployment markers and probe transitions.
-use transport
+use maintenance
 use service_list
+use transport
 
 type Service = {name: Str, host_ids: Str, health_url: Str?, unit: Str?, expected_producers: Int?, lifecycle: service_list.Lifecycle, created_at_ms: Int}
 type Probe = {checks: Str, status: service_list.ProbeStatus}
-type HealthRow = {status: service_list.ProbeStatus, http_status: Int?, latency_ms: Int, at_ms: Int, checks: Str, reason: Str?}
 type Marker = {row_id: Int, at_ms: Int, marker_id: Str, host_ids: Str, payload: Str}
 type Transition = {at_ms: Int, status: service_list.ProbeStatus, http_status: Int?, reason: Str?}
 type MetricRow = {metric: Str, at_ms: Int, value: Any}
@@ -15,10 +15,6 @@ enum Mode { Detail, Deployments, Transitions, Health }
 
 pure reply(status: Int, body: Str) -> transport.Response {
   transport.Response(status:, media: "application/json", body: bytes.from_text(body), retry_after_seconds: null)
-}
-
-pure encoded_json(text: Str) -> Result[Str, Error] {
-  json.encode(json.decode(text)?)
 }
 
 proc service_row(db: SqliteDb, name: Str) -> Result[Service?, Error] {
@@ -38,28 +34,14 @@ proc service_exists(db: SqliteDb, name: Str) -> Result[Bool, Error] {
   Ok(true)
 }
 
-proc health_json(db: SqliteDb, row: Service) -> Result[Str, Error] {
-  guard row.health_url != null else {
-    return Ok(if row.lifecycle == .Finite { r"""{"status":"unprobed"}""" } else { r"""{"status":"missing"}""" })
-  }
-  let found = sqlite.rows(db, "SELECT status, http_status, latency_ms, at_ms, checks, reason FROM service_probe_results WHERE service = ?", [row.name])?.require(List[HealthRow])?
-  return Ok(r"""{"status":"unprobed"}""") when found.is_empty()
-  let item = found[0]
-  let status = json.encode(item.status)?
-  let http = json.encode(item.http_status)?
-  let checks = encoded_json(item.checks)?
-  let reason = json.encode(item.reason)?
-  Ok(f"""{{"status":{status},"httpStatus":{http},"ms":{item.latency_ms},"atMs":{item.at_ms},"checks":{checks},"reason":{reason}}}""")
-}
-
 proc detail(db: SqliteDb, row: Service) -> Result[Str, Error] {
   let name = json.encode(row.name)?
-  let hosts = encoded_json(row.host_ids)?
+  let hosts = service_list.encoded_json(row.host_ids)?
   let url = json.encode(row.health_url)?
   let unit = json.encode(row.unit)?
   let expected = if let value = row.expected_producers { f",\"expectedProducers\":{value}" } else { "" }
   let lifecycle = if row.lifecycle == .Finite { ",\"lifecycle\":\"finite\"" } else { "" }
-  let probe = health_json(db, row)?
+  let probe = service_list.health(db, row.name, row.health_url, row.lifecycle)?
   Ok(f"{{\"name\":{name},\"hostIds\":{hosts},\"healthUrl\":{url},\"unit\":{unit}{expected}{lifecycle},\"createdAtMs\":{row.created_at_ms},\"health\":{probe}}}")
 }
 
@@ -107,15 +89,16 @@ proc transitions(db: SqliteDb, name: Str) -> Result[Str, Error] {
 pure query_params(target: Str) -> List[QueryParam] {
   let pieces = target.split("?")
   guard pieces.len() > 1 else { return [] }
-  var params: List[QueryParam] = []
-  for item in pieces[1..].join("?").split("&") {
+  let params: List[QueryParam] = collect {
+   for item in pieces[1..].join("?").split("&") {
     continue when item == ""
     let pair = item.split("=")
     let raw_key = pair[0]
     let raw_value = pair[1..].join("=")
     let key = raw_key.percent_decode(plus_as_space: true) ?? raw_key
     let value = raw_value.percent_decode(plus_as_space: true) ?? raw_value
-    params += [QueryParam(key:, value:)]
+    yield QueryParam(key:, value:)
+   }
   }
   params
 }
@@ -136,7 +119,7 @@ pure hex_value(text: Str, base: Int, limit: Int) -> Int? {
 # Number() conversion restricted to values that pass Number.isSafeInteger.
 pure query_number(text: Str) -> Int? {
   let trimmed = text.trim()
-  if trimmed == "" { return 0 }
+  return 0 when trimmed == ""
   if rx"\A0[xX][0-9a-fA-F]+\z".matches(trimmed) { return hex_value(trimmed[2..], 16, 9007199254740991) }
   if rx"\A0[bB][01]+\z".matches(trimmed) { return hex_value(trimmed[2..], 2, 9007199254740991) }
   if rx"\A0[oO][0-7]+\z".matches(trimmed) { return hex_value(trimmed[2..], 8, 9007199254740991) }
@@ -149,8 +132,8 @@ pure query_number(text: Str) -> Int? {
 }
 
 pure health_window(target: Str, now_ms: Int) -> Result[HealthWindow?, Error] {
-  var from_text: Str? = null
-  var to_text: Str? = null
+  var from_text = null
+  var to_text = null
   for param in query_params(target) {
     if param.key == "fromMs" {
       guard from_text == null else { return Ok(null) }
@@ -169,7 +152,7 @@ pure health_window(target: Str, now_ms: Int) -> Result[HealthWindow?, Error] {
   let hourly_boundary = now_ms - 604800000
   let from_ms = if from > oldest { from } else { oldest }
   let to_ms = if to < now_ms { to } else { now_ms }
-  if from_ms >= to_ms { return Ok(null) }
+  return Ok(null) when from_ms >= to_ms
   let hourly = from_ms < hourly_boundary
   let unit = if hourly { 3600000 } else { 300000 }
   guard let ratio = ((to_ms - from_ms).float() / 60.0 / unit.float()).ceil() else { return Ok(null) }
@@ -186,7 +169,7 @@ pure health_window(target: Str, now_ms: Int) -> Result[HealthWindow?, Error] {
 
 pure numeric(value: Any) -> Result[Float, Error] {
   if let Ok(integer) = value.require(Int) { return Ok(integer.float()) }
-  Ok(value.require(Float)?)
+  Ok(value.require()?)
 }
 
 pure number_json(value: Float) -> Result[Str, Error] {
@@ -203,10 +186,7 @@ proc health_history(db: SqliteDb, name: Str, window: HealthWindow) -> Result[Str
   let query = f"SELECT metric, {column} AS at_ms, value FROM {table} WHERE project = ? AND metric IN (?, ?) AND {column} >= ? AND {column} < ?"
   let rows = sqlite.rows(db, query, [f"service:{name}", "probe.health.up", "probe.health.ms", window.from_ms, window.to_ms])?.require(List[MetricRow])?
   let count = ((window.to_ms - window.from_ms).float() / window.step_ms.float()).ceil()?
-  var bars: List[Bar] = []
-  for index in range(count) {
-    bars += [Bar(at_ms: window.from_ms + index * window.step_ms, probes: 0, up: 0, ms_sum: 0.0, ms_count: 0)]
-  }
+  var bars: List[Bar] = [Bar(at_ms: window.from_ms + index * window.step_ms, probes: 0, up: 0, ms_sum: 0.0, ms_count: 0) for index in range(count)]
   for row in rows {
     let index = (row.at_ms - window.from_ms) / window.step_ms
     continue when index < 0 or index >= bars.len()
@@ -265,6 +245,7 @@ export proc response(database: Path, target: Str, now_ms: Int) -> Result[transpo
   with db = sqlite.open(database, mode: .ReadOnly)? {
     db.begin()
     defer { if db.in_transaction() { db.rollback() } }
+    maintenance.check(db, false)
     let result = inner(db, name, mode, target, now_ms)
     if let Ok(value) = result { value } else { reply(500, r"""{"error":{"code":"internal","message":"internal error"}}""") }
   }?

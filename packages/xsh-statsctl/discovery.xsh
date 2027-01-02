@@ -333,10 +333,7 @@ proc read_rollouts(cli: Request, requested: Str?, span: rollout.Window) -> Resul
     let history_path = f"/api/v1/projects/{project_id}/deployments"
     let result = fetch(cli.origin, history_path)?
     let data = match result { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
-    let history = match deployments.decode_history(data, project_id) {
-      Ok(value) => value
-      Err(error) => { return reject(cli, "contract", f"{history_path} did not match the telemetry contract: {error.message}", 4) }
-    }
+    let history = deployments.decode_history(data, project_id) ?? { return reject(cli, "contract", f"{history_path} did not match the telemetry contract: {.message}", 4) }
     if !history.enabled {
       warnings += [{code: "deployments_not_enabled", message: f"{service} has no deployment history, so its rollouts are not checked"}]
       continue
@@ -414,10 +411,7 @@ proc read_compare(cli: Request, project: Str, requested: Str, span: compare.Wind
     let path = resource(.Deployments(project))
     let fetched = fetch(cli.origin, path)?
     let data = match fetched { Data(value) => value, Failure(code, message, status) => { return reject(cli, code, message, status) } }
-    let history = match deployments.decode_history(data, project) {
-      Ok(value) => value
-      Err(error) => { return reject(cli, "contract", f"{path} did not match the telemetry contract: {error.message}", 4) }
-    }
+    let history = deployments.decode_history(data, project) ?? { return reject(cli, "contract", f"{path} did not match the telemetry contract: {.message}", 4) }
     let entries = history.deployments |> sort-by .id |> sort-by(desc: true) .atMs |> collect()
     if entries.is_empty() { return reject(cli, "no_deployments", f"no deployments are recorded for {project}", 4) }
     id = entries[0].id

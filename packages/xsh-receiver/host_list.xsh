@@ -1,5 +1,6 @@
 ##! Read the authenticated host roster from an already migrated database.
 use collection
+use maintenance
 use transport
 
 type Host = {host_id: Str, name: Str, created_at_ms: Int, revoked_at_ms: Int?, last_received_at_ms: Int?, last_rejected_at_ms: Int?, guest_of: Str?, collection: Str?}
@@ -94,6 +95,7 @@ export proc response(database: Path, target: Str, now_ms: Int) -> Result[transpo
   with db = sqlite.open(database, mode: .ReadOnly)? {
     defer { if db.in_transaction() { db.rollback() } }
     db.begin()
+    maintenance.check(db, false)
     let count = sqlite.rows(db, "SELECT count(*) AS n FROM hosts WHERE retired_at_ms IS NOT NULL")?.require(List[Count])?[0].n
     var last: Str? = null
     let items: List[Str] = collect {

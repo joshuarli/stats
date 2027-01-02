@@ -232,7 +232,8 @@ test accounting_transitions_match_node_across_reopen [fs, process, net, time, er
       let names = ["accept", "accept", "conflict", "reject", "old", "malformed", "accept", "accept", "accept"]
       let statuses = [200, 200, 400, 400, 400, 400, 200, 429, 429]
       let counts = [1, 2, 3, 4, 5, 5, 6, 6, 6]
-      let native_statements = [12, 4, 3, 2, 2, 0, 4, 1, 1]
+      # The initial and transaction-local maintenance checks are counted.
+      let native_statements = [14, 6, 5, 4, 4, 1, 6, 3, 3]
       let node_statements = [14, 6, 5, 4, 4, 1, 6, 3, 3]
       for i in range(names.len()) {
         let before = all_rows(native_db)?

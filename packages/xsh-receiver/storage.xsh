@@ -6,6 +6,7 @@ use disk_metrics
 use energy_metrics
 use filesystem_metrics
 use limits
+use maintenance
 use meter
 use net_metrics
 use psi_metrics
@@ -150,6 +151,7 @@ export proc ingest(database: Path, token: Str, batch: wire.Batch, received_at_ms
     db.begin(mode: .Immediate)
     defer { if db.in_transaction() { db.rollback() } }
     let host = authorize(db, token, batch.host_id, tally)?
+    maintenance.check(db, true, tally:)
     let charge = limits.check(limits.Window(window_start_ms: host.window_start_ms, window_count: host.window_count), received_at_ms)
     return Err(StorageError.RateLimited("host request rate exceeded")) when charge == null
     if batch.samples.is_empty() or batch.samples.len() > 16 { return Err(StorageError.Unsupported("unsupported batch size")) }

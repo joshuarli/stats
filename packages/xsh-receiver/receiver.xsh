@@ -6,6 +6,7 @@ use history_frame
 use history_window
 use host_details
 use host_list
+use maintenance
 use meter
 use operation
 use project_list
@@ -30,8 +31,6 @@ enum QueryError: Str {
 const HOST_TOKEN = rx"\ABearer nft_[A-Za-z0-9_-]{43}\z"
 type Handled = {response: transport.Response, work: Result[operation.Work, Error]?}
 type HostMatch = {present: Int}
-enum MaintenanceState: Str { Fenced = "fenced", Importing = "importing" }
-type MaintenanceRow = {state: MaintenanceState}
 enum ProblemCode: Str { InvalidRequest = "invalid_request", Unauthorized = "unauthorized", UnknownVersion = "unknown_version", InvalidFrame = "invalid_frame", InvalidBatch = "invalid_batch", RateLimited = "rate_limited", NotFound = "not_found", Internal = "internal", Maintenance = "maintenance", TooLarge = "too_large" }
 ## Classified ingest work or its failure, alongside response delivery.
 export type Observed = {work: Result[operation.Work, Error]?, summary: operation.Summary?, delivery: Result[Unit, Error]}
@@ -50,8 +49,20 @@ pure classify(request: transport.Request) -> IngestBody {
   Identity
 }
 
+proc check_maintenance(database: Path, write: Bool, tally: SqliteDb? = null) {
+  with db = sqlite.open(database, mode: .ReadOnly)? {
+    db.begin()
+    defer { if db.in_transaction() { db.rollback() } }
+    maintenance.check(db, write, tally:)
+  }
+}
+
 proc ingest(request: transport.Request, database: Path, now_ms: Int, tally: SqliteDb, content: IngestBody, input_bytes: Int) -> Result[Handled, Error] {
   let work: Result[operation.Work, Error] = Ok(operation.empty(input_bytes))
+  let fence = check_maintenance(database, request.method != "GET" and request.method != "HEAD", tally:)
+  if fence is Err(maintenance.Denied.Importing {..}) { return Handled(problem(503, .Maintenance, "an import is in progress", retry_after_seconds: 60)?, work:) }
+  if fence is Err(maintenance.Denied.Fenced {..}) { return Handled(problem(503, .Maintenance, "writes are paused for maintenance", retry_after_seconds: 60)?, work:) }
+  fence?
   if content == .WrongMethod { return Handled(response: problem(405, .InvalidRequest, "POST required")?, work:) }
   let header = request.authorization ?? ""
   if !HOST_TOKEN.matches(header) { return Handled(response: problem(401, .Unauthorized, "a host bearer token is required")?, work:) }
@@ -70,6 +81,8 @@ proc ingest(request: transport.Request, database: Path, now_ms: Int, tally: Sqli
     Err(_) => { return Handled(response: problem(400, .InvalidFrame, "invalid or unsupported STB2 frame")?, work:) }
   }
   let result = storage.ingest(database, header[7..], batch, now_ms, tally:)
+  if result is Err(maintenance.Denied.Importing {..}) { return Handled(problem(503, .Maintenance, "an import is in progress", retry_after_seconds: 60)?, work:) }
+  if result is Err(maintenance.Denied.Fenced {..}) { return Handled(problem(503, .Maintenance, "writes are paused for maintenance", retry_after_seconds: 60)?, work:) }
   if result is Err(storage.StorageError.Unauthorized {..}) {
     return Handled(response: problem(401, .Unauthorized, "host credential rejected")?, work:)
   }
@@ -146,13 +159,9 @@ proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int,
   if request.method == "POST" and rx"\A/api/v1/services/[A-Za-z0-9:_-]+/deployments\z".matches(path) {
     return Handled(problem(405, .InvalidRequest, "post deploy markers to /ingest/services/NAME/deployments")?, null)
   }
-  let state = with db = sqlite.open(database, mode: .ReadOnly)? {
-    sqlite.rows(db, "SELECT state FROM stats_maintenance WHERE id = 1")?.require(List[MaintenanceRow])?
-  }?
-  if !state.is_empty() and (state[0].state == .Importing or (request.method != "GET" and request.method != "HEAD")) {
-    let message = if state[0].state == .Importing { "an import is in progress" } else { "writes are paused for maintenance" }
-    return Handled(problem(503, .Maintenance, message, retry_after_seconds: 60)?, null)
-  }
+  # Check before dispatch for errors that do not read data; each protected read
+  # checks again on its own snapshot to close the maintenance race.
+  check_maintenance(database, request.method != "GET" and request.method != "HEAD")
   if request.method != "GET" and rx"\A/api/v1/services/[A-Za-z0-9:_-]+(?:/deployments)?\z".matches(path) {
     return Handled(problem(405, .InvalidRequest, "method not allowed")?, null)
   }
@@ -183,6 +192,9 @@ proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int,
   }
   let host_id = selected_host.host_id
   let hosts = with db = sqlite.open(database, mode: .ReadOnly)? {
+    db.begin()
+    defer { if db.in_transaction() { db.rollback() } }
+    maintenance.check(db, false)
     sqlite.rows(db, "SELECT 1 AS present FROM hosts WHERE host_id = ?", [host_id])?.require(List[HostMatch])?
   }?
   guard !hosts.is_empty() else { return Handled(problem(404, .NotFound, "host not found")?, null) }
@@ -229,7 +241,11 @@ export proc serve_observed(connection: TcpConnection, database: Path, gateway_se
     Handled(response: problem(400, .InvalidRequest, "invalid request framing")?, work: null)
   } else {
     let result = query(request?, database, gateway_secret, now_ms, projects)
-    if result is Err(_) {
+    if result is Err(maintenance.Denied.Importing {..}) {
+      Handled(problem(503, .Maintenance, "an import is in progress", retry_after_seconds: 60)?, null)
+    } else if result is Err(maintenance.Denied.Fenced {..}) {
+      Handled(problem(503, .Maintenance, "writes are paused for maintenance", retry_after_seconds: 60)?, null)
+    } else if result is Err(_) {
       Handled(response: problem(500, .Internal, "internal error")?, work: null)
     } else { result? }
   }

@@ -202,12 +202,12 @@ test service_detail_and_health_match_node {
       let _ = db.execute("INSERT INTO services(name,token_hash,host_ids,health_url,unit,created_at_ms,expected_producers,lifecycle) VALUES ('web','synthetic',' [\"h_1\", \"h_2\"] ','http://127.0.0.1/health','req.s',1,3,'continuous'),('finite','synthetic','[]',NULL,NULL,2,NULL,'finite')")?
       let _ = db.execute("INSERT INTO service_probe_results(service,status,http_status,latency_ms,at_ms,checks,reason) VALUES ('web','degraded',503,9,123,?, 'synthetic')", [r"""{"b":[{"status":"degraded"}],"a":null}"""])?
       let _ = db.execute("BEGIN")?
-      let bucket = (NOW / 300000) * 300000
+      let bucket = NOW / 300000 * 300000
       for i in range(13) {
         let at = bucket - i * 300000
         let _ = db.execute("INSERT INTO project_samples(project,metric,bucket_ms,value) VALUES ('service:web','probe.health.up',?,?),('service:web','probe.health.ms',?,?)", [at, if i % 3 == 0 { 0 } else { 1 }, at, i])?
       }
-      let hour = (NOW / 3600000) * 3600000
+      let hour = NOW / 3600000 * 3600000
       for i in range(12) {
         let at = hour - i * 3600000
         let _ = db.execute("INSERT INTO project_hours(project,metric,hour_ms,value) VALUES ('service:web','probe.health.up',?,?),('service:web','probe.health.ms',?,?)", [at, 1, at, 2 + i])?

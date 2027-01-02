@@ -15,7 +15,8 @@ pure history(id: Str, enabled: Bool, entries: List[Str]) -> Str {
   f"""{{"projectId":"{id}","worker":"stats","enabled":{enabled},"sync":null,"versions":[],"deployments":[{entries.join(",")}]}}"""
 }
 proc plan(node: Bool, options: List[Str], target = "") -> Result[Command, Error] {
-  let envs = if target == "" { {} } else { {STATSCTL_TARGET: target} }
+  let scratch = f"{fs.cwd()?}/../../.work/tmp"
+  let envs = {HOME: scratch, XDG_CACHE_HOME: scratch, TMPDIR: scratch, STATSCTL_TARGET: target}
   if node {
     process.command_argv(process.which("node")?, ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options], env: envs, env_clear: true)
   } else {
@@ -245,12 +246,13 @@ test unsupported_status_and_pagination_options_rejected {
 
 test interrupt_during_impact_does_not_emit_partial_report { |ctx|
   let work = test.temp_dir(ctx, name: "rollout-signal")?
+  let scratch = f"{fs.cwd()?}/../../.work/tmp"
   for signal in ["INT", "TERM"] {
     let listener = net.listen("127.0.0.1", 0)?
     let origin = f"http://127.0.0.1:{listener.port}"
     let output = work / f"{signal}.out"
     let errors = work / f"{signal}.err"
-    let command = process.command_argv(process.which("xsh")?, ["xsh", "statsctl.xsh", "--", "observe", "rollouts", "--origin", origin, "--json"], env_clear: true, stdout: output, stderr: errors)
+    let command = process.command_argv(process.which("xsh")?, ["xsh", "statsctl.xsh", "--", "observe", "rollouts", "--origin", origin, "--json"], env_clear: true, env: {HOME: scratch, XDG_CACHE_HOME: scratch}, stdout: output, stderr: errors)
     let child = spawn command ?
     var reaped = false
     defer { if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) } }

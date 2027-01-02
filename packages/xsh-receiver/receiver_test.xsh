@@ -1,5 +1,6 @@
 use fixture
 use history_window
+use maintenance
 use node_control
 use receiver
 
@@ -240,7 +241,7 @@ test gateway_reads_the_ingested_host_and_configured_projects_and_services {
     }
     let health = exchange(database, get(f"/api/v1/services/web/health?fromMs={fixture.NOW - 3600000}&toMs={fixture.NOW}"), projects)?
     assert health.head.starts_with(b"HTTP/1.1 200 ")
-    assert "\"bars\":" in (health.body as Str)
+    assert "\"bars\":" in health.body as Str
     assert exchange(database, get("/api/v1/services/web/health?fromMs=2&toMs=1"), projects)?.head.starts_with(b"HTTP/1.1 400 ")
     assert exchange(database, get("/api/v1/projects"))?.head.starts_with(b"HTTP/1.1 503 ")
     assert exchange(database, get("/api/v1/projects"), "[]")?.body == b"[]"
@@ -288,13 +289,24 @@ try {
  console.log(JSON.stringify({status:response.status,body:await response.json(),retry:response.headers.get('retry-after'),cache:response.headers.get('cache-control')}));
 } finally {db.close()}
 """
-    for phase in ["open", "importing"] {
+    for phase in ["open", "importing", "fenced_get", "fenced_put"] {
       if phase == "importing" {
         with db = sqlite.open(database, mode: .ReadWrite)? { let _ = db.execute("INSERT INTO stats_maintenance(id, state) VALUES (1, 'importing')")? }
       }
-      let method = if phase == "open" { "PUT" } else { "GET" }
-      let path = if phase == "open" { "/services/example" } else { "/hosts" }
-      let result = process.capture(process.command_argv(node, [node.display(), "--input-type=module", "-e", source, database.display(), path, method], env_clear: true))?
+      if phase == "fenced_get" {
+        # Before changing state, every read class and an invalid history query
+        # must observe the importing fence, not a stale dispatch result.
+        for route in ["/hosts", "/hosts/" + fixture.HOST + "/latest", "/hosts/" + fixture.HOST + "/system", "/hosts/" + fixture.HOST + "/history?range=bogus", "/services", "/services/example", "/projects"] {
+          let request = bytes.from_text(f"GET /api/v1{route} HTTP/1.1\r\nHost: localhost\r\nStats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n\r\n")
+          let actual = exchange(database, request)?
+          assert (actual.head as Str).starts_with("HTTP/1.1 503 "), f"{route}: {actual.head as Str} {actual.body as Str}"
+          assert "an import is in progress" in actual.body as Str
+        }
+        with db = sqlite.open(database, mode: .ReadWrite)? { let _ = db.execute("UPDATE stats_maintenance SET state = 'fenced' WHERE id = 1")? }
+      }
+      let method = if phase == "open" or phase == "fenced_put" { "PUT" } else { "GET" }
+      let path = if phase == "open" or phase == "fenced_put" { "/services/example" } else { "/hosts" }
+      let result = process.capture(process.command_argv(node, [node, "--input-type=module", "-e", source, database, path, method], env_clear: true))?
       assert result.status.ok, result.stderr as Str
       let expected = json.decode(result.stdout as Str)?.require(Map[Any])?
       let request = bytes.from_text(f"{method} /api/v1{path} HTTP/1.1\r\nHost: localhost\r\nStats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n\r\n")
@@ -302,12 +314,43 @@ try {
       let status = expected.get("status")?.require(Int)?
       assert (actual.head as Str).starts_with(f"HTTP/1.1 {status} ")
       assert json.encode(json.decode(actual.body as Str)?)? == json.encode(expected.get("body")?)?
-      if phase == "importing" {
+      if phase == "importing" or phase == "fenced_put" {
         assert expected.get("retry")?.require(Str)? == "60"
         assert expected.get("cache")?.require(Str)? == "no-store"
-        assert "Retry-After: 60\r\n" in (actual.head as Str)
-        assert "Cache-Control: no-store\r\n" in (actual.head as Str)
+        assert "Retry-After: 60\r\n" in actual.head as Str
+        assert "Cache-Control: no-store\r\n" in actual.head as Str
       }
+    }
+    let marker = bytes.from_text(f"POST /api/v1/services/example/deployments HTTP/1.1\r\nHost: localhost\r\nStats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\nContent-Length: 0\r\n\r\n")
+    assert (exchange(database, marker)?.head as Str).starts_with("HTTP/1.1 405 ")
+    let frame = fixture.oracle(.LinuxFrame, database)?
+    let before = fixture.snapshot(database)?
+    let node_result = json.decode(node_control.call(.Send, database, frame.hex())? as Str)?.require(Map[Any])?
+    let actual = exchange(database, post(frame, fixture.TOKEN, "application/vnd.stats.ingest.v2"))?
+    assert node_result.get("status")?.require(Int)? == 503
+    assert (actual.head as Str).starts_with("HTTP/1.1 503 "), f"{actual.head as Str} {actual.body as Str}"
+    assert actual.body as Str == node_result.get("text")?.require(Str)?
+    assert fixture.snapshot(database)? == before
+  }
+}
+
+
+test maintenance_checks_use_the_read_snapshot {
+  with scratch = fs.tempdir_in(p".work/tmp")? {
+    let database = fixture.setup(scratch)?
+    with reader = sqlite.open(database, mode: .ReadWrite)? {
+      let _ = reader.query("PRAGMA journal_mode=WAL")?
+      reader.begin()
+      maintenance.check(reader, false)
+      with writer = sqlite.open(database, mode: .ReadWrite)? {
+        let _ = writer.execute("INSERT INTO stats_maintenance(id, state) VALUES (1, 'importing')")?
+      }
+      # The original reader still sees its earlier snapshot.
+      maintenance.check(reader, false)
+      reader.commit()
+      reader.begin()
+      assert maintenance.check(reader, false) is Err(maintenance.Denied.Importing {..})
+      reader.rollback()
     }
   }
 }

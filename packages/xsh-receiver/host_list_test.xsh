@@ -150,7 +150,7 @@ test exclusive_writer_reports_typed_busy {
       let _ = writer.execute("BEGIN EXCLUSIVE")?
       with reader = sqlite.open(database, mode: .ReadOnly, busy_timeout: 0ms)? {
         let result = sqlite.rows(reader, "SELECT * FROM busy_test")
-        assert result is Err(SqliteError.Busy {..})
+        assert result is Err(.Busy {..})
       }
       writer.rollback()
     }

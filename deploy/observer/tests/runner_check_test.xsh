@@ -1,3 +1,6 @@
+use cycle
+use runner-check as runner_check
+
 # The incumbent checker accepts the same local HTTP fixtures as XSH.
 const NODE_ORACLE = r"""
 const [mode, url] = process.argv.slice(1);
@@ -10,6 +13,7 @@ console.log(JSON.stringify(await runnerCheck(url, demand)));
 """
 
 const CHILD = r"""
+use cycle
 use runner-check as runner_check
 
 proc stub(policy: Any, status: Map[Any]) -> Result[Map[Any], Error] {
@@ -34,9 +38,9 @@ cli main(mode: Str, url: Str) {
 
 type Reply = {status: Int, media: Str, body: Str?}
 
-proc prepare(root: FsRoot) -> Result[Unit, Error] {
+proc prepare(root: FsRoot) {
   root.write(p"runner-check.xsh", p"deploy/observer/runner-check.xsh".read_text()?)
-  for name in ["cycle.xsh", "evidence.xsh", "incident.xsh", "outbox_state.xsh"] { root.write(fp"{name}".require(RelPath)?, (p"deploy/observer" / name).read_text()?) }
+  for name in ["cycle.xsh", "evidence.xsh", "incident.xsh", "outbox_state.xsh"] { root.write(fp"{name}".require()?, (p"deploy/observer" / name).read_text()?) }
   root.write(p"child.xsh", CHILD)
 }
 
@@ -44,7 +48,7 @@ proc reply(status: Int, body: Str? = null, media = "application/json") -> Reply 
   Reply(status:, media:, body:)
 }
 
-proc report(sampled: Int, pending: Int = 0, lanes: Str = "{\"pilot\":{\"connected\":true}}", verified: Str = "true", ok: Str = "true", labels: Str = "[\"mac\"]") -> Str {
+proc report(sampled: Int, pending = 0, lanes = "{\"pilot\":{\"connected\":true}}", verified = "true", ok = "true", labels = "[\"mac\"]") -> Str {
   let template = r"""{"ok":__OK__,"policy":{"labels":__LABELS__,"lanes":[{"name":"pilot","trusted_refs":["refs/heads/main"],"trusted_repositories":["owner/repo"],"trusted_events":["push"],"trusted_workflows":["build.yml"]}]},"scheduler":{"assigned":{"pilot":0},"active":[],"max_concurrency":2,"sampled_at_ms":__SAMPLED__,"unconfirmed_removals":__PENDING__},"github_session":{"connected":true,"lanes":__LANES__},"vm_execution":{"verified":__VERIFIED__}}"""
   var text = template
   text = text.replace("__OK__", with: ok)
@@ -55,13 +59,13 @@ proc report(sampled: Int, pending: Int = 0, lanes: Str = "{\"pilot\":{\"connecte
   text.replace("__VERIFIED__", with: verified)
 }
 
-proc capture(root: FsRoot, mode: Str, reply: Reply?) -> Result[Str, Error] {
+proc capture(root: FsRoot, mode: Str, fixture_reply: Reply?) -> Result[Str, Error] {
   let dir = root.host_path()?
-  if reply == null {
+  if fixture_reply == null {
     let listener = net.listen("127.0.0.1", 0)?
     let port = listener.port
     let url = f"http://127.0.0.1:{port}/operationalz"
-    let command = process.command_argv("xsh", ["xsh", (dir / "child.xsh").display(), "--", mode, url])
+    let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", mode, url])
     let child = process.spawn_duplex(command, lifetime: 10s)?
     let connection = listener.accept(timeout: 5s)?
     let _ = connection.recv(4096, timeout: 5s)?
@@ -73,11 +77,11 @@ proc capture(root: FsRoot, mode: Str, reply: Reply?) -> Result[Str, Error] {
     assert status.ok, output as Str
     return Ok(output as Str)
   }
-  let response = reply?
+  let response = fixture_reply?
   let listener = net.listen("127.0.0.1", 0)?
   let port = listener.port
   let url = f"http://127.0.0.1:{port}/operationalz"
-  let command = process.command_argv("xsh", ["xsh", (dir / "child.xsh").display(), "--", mode, url])
+  let command = process.command_argv("xsh", ["xsh", dir / "child.xsh", "--", mode, url])
   let child = process.spawn_duplex(command, lifetime: 10s)?
   let connection = listener.accept(timeout: 5s)?
   let _ = connection.recv(4096, timeout: 5s)?
@@ -93,8 +97,8 @@ proc capture(root: FsRoot, mode: Str, reply: Reply?) -> Result[Str, Error] {
   Ok(output as Str)
 }
 
-proc capture_node(mode: Str, reply: Reply?) -> Result[Str, Error] {
-  if reply == null {
+proc capture_node(mode: Str, fixture_reply: Reply?) -> Result[Str, Error] {
+  guard fixture_reply != null else {
     let listener = net.listen("127.0.0.1", 0)?
     let port = listener.port
     let url = f"http://127.0.0.1:{port}/operationalz"
@@ -110,7 +114,7 @@ proc capture_node(mode: Str, reply: Reply?) -> Result[Str, Error] {
     assert status.ok, output as Str
     return Ok(output as Str)
   }
-  let response = reply?
+  let response = fixture_reply?
   let listener = net.listen("127.0.0.1", 0)?
   let port = listener.port
   let url = f"http://127.0.0.1:{port}/operationalz"
@@ -130,16 +134,16 @@ proc capture_node(mode: Str, reply: Reply?) -> Result[Str, Error] {
   Ok(output as Str)
 }
 
-proc compare(root: FsRoot, mode: Str, reply: Reply?) -> Result[Str, Error] {
-  let expected = capture_node(mode, reply)?
-  let actual = capture(root, mode, reply)?
+proc compare(root: FsRoot, mode: Str, fixture_reply: Reply?) -> Result[Str, Error] {
+  let expected = capture_node(mode, fixture_reply)?
+  let actual = capture(root, mode, fixture_reply)?
   assert json.encode(json.decode(actual)?)? == json.encode(json.decode(expected)?)?, f"mode {mode}: got {actual}, Node {expected}"
   Ok(actual)
 }
 
 test runner_check_matches_node_through_http {
   with root = fs.tempdir_in(p".work/tmp")? {
-    prepare(root)?
+    prepare(root)
     let now = time.now()
     let healthy = compare(root, "plain", reply(200, report(now)))?
     assert "\"ok\":true" in healthy and "\"verified\":true" in healthy
@@ -149,6 +153,10 @@ test runner_check_matches_node_through_http {
     assert stale.trim() == r"""{"ok":false,"reason":"scheduler"}"""
     let lanes = compare(root, "plain", reply(200, report(now, lanes: "{}")))? 
     assert lanes.trim() == r"""{"ok":false,"reason":"lanes"}"""
+    for mode in ["plain", "observe"] {
+      let empty_lanes = compare(root, mode, reply(200, report(now, lanes: "[]")))?
+      assert "\"reason\":\"lanes\"" in empty_lanes
+    }
     let unavailable = compare(root, "plain", reply(503, report(now)))?
     assert "\"ok\":false" in unavailable and "\"pending\":0" in unavailable
     let observed = compare(root, "observe", reply(200, report(now)))?
@@ -166,7 +174,7 @@ test runner_check_matches_node_through_http {
     let wrong_media = compare(root, "plain", reply(200, report(now), media: "text/plain"))?
     assert wrong_media.trim() == r"""{"ok":false,"reason":"controller"}"""
     let padded = report(now)
-    let padding = (" ".repeat(65537 - padded.byte_len()))?
+    let padding = " ".repeat(65537 - padded.byte_len())?
     let oversize = compare(root, "plain", reply(200, padded + padding))?
     assert oversize.trim() == r"""{"ok":false,"reason":"controller"}"""
     let future = compare(root, "plain", reply(200, report(now + 5000)))?
@@ -174,4 +182,32 @@ test runner_check_matches_node_through_http {
     let controller = compare(root, "plain", null)?
     assert controller.trim() == r"""{"ok":false,"reason":"controller"}"""
   }
+}
+
+proc unused_demand(policy: Any, status: Map[Any]) -> Result[Map[Any], Error] {
+  let _ = policy
+  let _ = status
+  Ok({queued: 0, stalled: [], warming: false})
+}
+
+test duplicate_keys_fail_closed_unlike_node {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    prepare(root)
+    let body = report(time.now()).replace("\"ok\":true", with: "\"ok\":false,\"ok\":true")
+    for mode in ["plain", "observe"] {
+      let response = reply(200, body)
+      let expected = capture_node(mode, response)?
+      let actual = capture(root, mode, response)?
+      assert "\"ok\":true" in expected
+      assert actual.trim() == r"""{"ok":false,"reason":"controller"}"""
+    }
+  }
+}
+
+test refused_runner_controller_is_reported {
+  let listener = net.listen("127.0.0.1", 0)?
+  let url = f"http://127.0.0.1:{listener.port}/operationalz"
+  listener.close()
+  assert runner_check.check(url)?.reason == cycle.Controller
+  assert runner_check.check_observed(url, unused_demand)?.reason == cycle.Controller
 }

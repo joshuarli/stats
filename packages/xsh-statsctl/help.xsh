@@ -382,11 +382,30 @@ proc parse_command(selected: Topic, arguments: List[Str], global_only = false) -
   Ok(.Run(Input(topic: selected, name:, project:, deployment:, origin:, machine:, retired:, limit:, before:, window:, host_names:, max_age:, family:, settle:, within: within_value)))
 }
 
+pure observe_usage() -> Str {
+  r"""usage: statsctl observe <subcommand> [options]
+
+subcommands:
+  observe application  total a service's application telemetry by operation, host, release, backend or outcome
+  observe deployment   show new issues and failure rates for one rollout
+  observe issues       list observed error groups
+  observe operations   total each operation's invocations, failures, CPU, wall time, SQLite rows and lag over a window
+  observe rollouts     report settled rollouts that brought new issues, regressions, or changes beyond spread
+  observe routes       rank routes by CPU with latency percentiles over a window
+  observe traces       list recent traces, slowest or failed first
+
+Run `statsctl help observe <subcommand>` for options."""
+}
+
 ## Parse supported commands and handle help before connecting.
 export proc dispatch(arguments: List[Str]) -> Result[Decision, Error] {
   if arguments.is_empty() or arguments == ["-h"] or arguments == ["--help"] or arguments == ["help"] { print (global()); return Ok(.Handled(0)) }
   if arguments[0].starts_with("-") and ("--help" in arguments or "-h" in arguments) {
     return parse_command(.Projects, ["projects", @arguments], global_only: true)
+  }
+  if arguments == ["help", "observe"] or arguments == ["observe", "--help"] or arguments == ["observe", "-h"] {
+    print (observe_usage())
+    return Ok(.Handled(0))
   }
   if !arguments.is_empty() and arguments[0] == "help" {
     let name = arguments[1..].join(" ")
@@ -395,8 +414,11 @@ export proc dispatch(arguments: List[Str]) -> Result[Decision, Error] {
     print (command_text(selected))
     return Ok(.Handled(0))
   }
-  if arguments == ["observe", "--help"] or arguments == ["observe", "-h"] { print "usage: statsctl observe rollouts [options]\n\n  rollouts  report read-only rollout findings\n\nRun `statsctl observe rollouts --help` for details."; return Ok(.Handled(0)) }
   if arguments.len() >= 2 and arguments[0] == "observe" and arguments[1] == "rollouts" { return parse_command(.ObserveRollouts, [arguments[0], @arguments[2..]]) }
+  if arguments[0] == "observe" {
+    eprint ("statsctl: observe needs a subcommand\n" + observe_usage())
+    return Ok(.Handled(2))
+  }
   if arguments.len() >= 2 and arguments[0] == "services" and arguments[1] == "usage" { return parse_command(.ServicesUsage, [arguments[0], @arguments[2..]]) }
   if arguments.len() >= 2 and arguments[0] == "service" and arguments[1] == "check" { return parse_command(.ServiceCheck, [arguments[0], @arguments[2..]]) }
   if arguments.len() >= 2 and arguments[0] == "check" and arguments[1] == "hosts" { return parse_command(.CheckHosts, [arguments[0], @arguments[2..]]) }

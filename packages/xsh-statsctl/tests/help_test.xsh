@@ -284,3 +284,13 @@ test observe_help_lists_supported_subcommand {
   assert "minimum rollout age (default: 3h)" in detail.stdout
   assert "maximum rollout age (default: 24h)" in detail.stdout
 }
+
+
+test observe_group_usage_matches_node {
+  for arguments in [["observe"], ["observe", "bogus"], ["help", "observe"], ["observe", "--help"]] {
+    let actual = run.capture --text xsh statsctl.xsh -- @arguments
+    let expected = run.capture --text node --experimental-strip-types ../../cloudflare/src/cli/statsctl.ts @arguments
+    assert actual.status.exit_code()? == expected.status.exit_code()?
+    assert actual.stdout == expected.stdout and actual.stderr == expected.stderr
+  }
+}

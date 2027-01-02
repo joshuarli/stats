@@ -48,7 +48,7 @@ proc wave(database: Path, frame: Bytes) -> Result[List[Reply], Error] {
   let worker_path = path.absolute(p"packages/xsh-receiver/contention_worker.xsh")?.display()
   let tmp = path.absolute(p".work/tmp")?.display()
   let arguments = [executable.display(), worker_path]
-  let environment = {PATH: e"PATH" ?? "", TMPDIR: tmp, XSH_MODULE_PATH: module_path,
+  let environment = {PATH: e"PATH" ?? "", TMPDIR: tmp, HOME: tmp, XDG_CACHE_HOME: tmp, XSH_MODULE_PATH: module_path,
     STATS_CONTENTION_DATABASE: database.display(), STATS_CONTENTION_PORT: f"{listener.port}"}
   let first = spawn process.command_argv(executable, arguments, env: environment, env_clear: true) ?
   var first_reaped = false

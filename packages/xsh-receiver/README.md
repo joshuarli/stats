@@ -18,6 +18,11 @@ Node retains production write authority and the resource collector stays in Rust
   hold its exclusive SQLite lock; a concurrent exclusive owner causes a busy
   failure rather than a live read. The service list includes the latest retained deployment
   and probe result. Each list reads one SQLite snapshot.
+- Authenticated gateway requests to `GET /api/v1/projects`,
+  `GET /api/v1/hosts/<id>/latest` and `GET /api/v1/hosts/<id>/system`
+  return project, latest sample and host system details respectively.
+- During importing maintenance, reads return 503 with `Retry-After: 60`;
+  fenced maintenance permits reads and denies ingest writes with 503.
 - Authenticated gateway requests to `GET /api/v1/services/<name>` return the
   service with its current probe result, `/health` returns the bounded health
   history bars, `/deployments` returns retained deployment markers and

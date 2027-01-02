@@ -232,7 +232,8 @@ test interrupted_acquisition_preserves_prior_step { |ctx|
   let script = dir / "interrupt.xsh"
   script.write(INTERRUPTED)
   let runtime = process.which("xsh")?
-  let child = process.spawn_duplex(process.command_argv(runtime, [runtime, script, "--", dir], env: {XSH_MODULE_PATH: "."}, env_clear: true), lifetime: 10s)?
+  let scratch = f"{fs.cwd()?}/.work/tmp"
+  let child = process.spawn_duplex(process.command_argv(runtime, [runtime, script, "--", dir], env: {XSH_MODULE_PATH: ".", HOME: scratch, XDG_CACHE_HOME: scratch}, env_clear: true), lifetime: 10s)?
   let line = child.read_stdout_line(128, timeout: 5s)?
   assert line == b"blocked"
   child.cancel(signal: "TERM", kill_after: 1s)

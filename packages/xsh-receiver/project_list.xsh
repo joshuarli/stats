@@ -1,4 +1,5 @@
 ##! Authenticated project registry and collector/deployment summary.
+use maintenance
 use transport
 
 type Probe = {name: Str, url: Str}
@@ -35,7 +36,7 @@ pure json_string(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] 
     if escaped { escaped = false } else if char == "\\" { escaped = true } else if char == "\"" { closed = true; break }
   }
   fail "unterminated JSON string" unless closed
-  Ok(JsonPart(text: text[start..i], next: i))
+  Ok(JsonPart(text[start..i], i))
 }
 
 # Node's JSON.parse keeps the last value of a duplicate object key, while the
@@ -45,18 +46,18 @@ pure json_value(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] {
   let i = json_space(text, start, length)
   fail "expected JSON value" if i >= length
   let char = text[i..i + 1]
-  if char == "\"" { return json_string(text, i, length) }
-  if char == "{" { return json_object(text, i, length) }
-  if char == "[" { return json_array(text, i, length) }
+  return json_string(text, i, length) when char == "\""
+  return json_object(text, i, length) when char == "{"
+  return json_array(text, i, length) when char == "["
   var end = i
   while end < length and !(text[end..end + 1] in " \t\r\n,]}") { end += 1 }
   fail "expected JSON value" if end == i
-  Ok(JsonPart(text: text[i..end], next: end))
+  Ok(JsonPart(text[i..end], end))
 }
 
 pure json_object(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] {
   var i = json_space(text, start + 1, length)
-  if i < length and text[i..i + 1] == "}" { return Ok(JsonPart(text: "{}", next: i + 1)) }
+  return Ok(JsonPart("{}", i + 1)) when i < length and text[i..i + 1] == "}"
   var entries: List[JsonEntry] = []
   while true {
     i = json_space(text, i, length)
@@ -67,16 +68,17 @@ pure json_object(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] 
     fail "expected colon" if i >= length or text[i..i + 1] != ":"
     let value = json_value(text, i + 1, length)?
     var replaced = false
-    var next_entries: List[JsonEntry] = []
-    for entry in entries {
-      if entry.key == key {
-        next_entries += [JsonEntry(key: key, value: value.text)]
-        replaced = true
-      } else {
-        next_entries += [entry]
+    let next_entries: List[JsonEntry] = collect {
+      for entry in entries {
+        if entry.key == key {
+          yield JsonEntry(key:, value: value.text)
+          replaced = true
+        } else {
+          yield entry
+        }
       }
+      yield JsonEntry(key:, value: value.text) unless replaced
     }
-    if !replaced { next_entries += [JsonEntry(key: key, value: value.text)] }
     entries = next_entries
     i = json_space(text, value.next, length)
     fail "expected comma or closing brace" if i >= length
@@ -87,16 +89,16 @@ pure json_object(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] 
     break
   }
   let parts = [json.encode(entry.key)? + ":" + entry.value for entry in entries]
-  Ok(JsonPart(text: "{" + parts.join(",") + "}", next: i))
+  Ok(JsonPart("{" + parts.join(",") + "}", i))
 }
 
 pure json_array(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] {
   var i = json_space(text, start + 1, length)
-  if i < length and text[i..i + 1] == "]" { return Ok(JsonPart(text: "[]", next: i + 1)) }
-  var items: List[Str] = []
-  while true {
+  return Ok(JsonPart("[]", i + 1)) when i < length and text[i..i + 1] == "]"
+  let items: List[Str] = collect {
+   while true {
     let item = json_value(text, i, length)?
-    items += [item.text]
+    yield item.text
     i = json_space(text, item.next, length)
     fail "expected comma or closing bracket" if i >= length
     let char = text[i..i + 1]
@@ -104,8 +106,9 @@ pure json_array(text: Str, start: Int, length: Int) -> Result[JsonPart, Error] {
     fail "expected closing bracket" unless char == "]"
     i += 1
     break
+   }
   }
-  Ok(JsonPart(text: "[" + items.join(",") + "]", next: i))
+  Ok(JsonPart("[" + items.join(",") + "]", i))
 }
 
 pure last_key_wins(text: Str) -> Result[Str, Error] {
@@ -195,12 +198,13 @@ proc listing(db: SqliteDb, projects: List[Project], now_ms: Int) -> Result[Str, 
 ## Return the inner response for an authenticated GET with explicit registry and clock.
 export proc response(database: Path, projects: Str?, now_ms: Int) -> Result[transport.Response, Error] {
   fail "unsafe project list clock" if now_ms < -9007196662740991 or now_ms > 9007199254740991
-  guard let parsed = registry(projects) else {
-    return Ok(transport.Response(status: 503, media: "application/json", body: bytes.from_text(r"""{"error":{"code":"unavailable","message":"project configuration is invalid"}}"""), retry_after_seconds: null))
-  }
   with db = sqlite.open(database, mode: .ReadOnly)? {
     defer { if db.in_transaction() { db.rollback() } }
     db.begin()
+    maintenance.check(db, false)
+    guard let parsed = registry(projects) else {
+      return Ok(transport.Response(status: 503, media: "application/json", body: bytes.from_text(r"""{"error":{"code":"unavailable","message":"project configuration is invalid"}}"""), retry_after_seconds: null))
+    }
     let result = listing(db, parsed, now_ms)
     let status = if result is Ok(_) { 200 } else { 500 }
     let body = if let Ok(value) = result { value } else { r"""{"error":{"code":"internal","message":"internal error"}}""" }

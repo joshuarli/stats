@@ -1,5 +1,6 @@
 ##! Read the latest sample or system facts after gateway authentication.
 use host_list
+use maintenance
 use transport
 
 const HOST = rx"\Ah_[0-9a-f]{32}\z"
@@ -15,6 +16,7 @@ pure answer(status: Int, body: Str) -> transport.Response {
 proc read_details(db: SqliteDb, host: Str, system: Bool) -> Result[transport.Response, Error] {
   db.begin()
   defer { if db.in_transaction() { db.rollback() } }
+  maintenance.check(db, false)
   let id = json.encode(host)?
   if system {
     let rows = sqlite.rows(db, "SELECT payload, reported_at_ms, json_valid(payload) AS valid FROM host_system WHERE host_id = ?", [host])?.require(List[SystemRow])?
@@ -62,6 +64,7 @@ export proc response(database: Path, host: Str, system: Bool) -> Result[transpor
   fail "invalid host id" unless HOST.matches(host)
   with db = sqlite.open(database, mode: .ReadOnly)? {
     let result = read_details(db, host, system)
+    if result is Err(maintenance.Denied.Importing {..}) { let _ = result? }
     if let Ok(found) = result { found } else { answer(500, r"""{"error":{"code":"internal","message":"internal error"}}""") }
   }?
 }
