@@ -1,44 +1,69 @@
 # Testing
 
-Run the narrowest target while iterating, `xsh tasks.xsh -- test` for every local suite, and `xsh tasks.xsh -- check` before release.
+Run the narrowest target while iterating, `xsh tasks.xsh -- test` for every
+local suite, and `xsh tasks.xsh -- check` before release. Every task runs as
+`xsh tasks.xsh -- TARGET`; `xsh tasks.xsh` prints the target list.
 
 | Command | Covers |
 | --- | --- |
-| `xsh tasks.xsh -- test` | Fixtures, agent, receiver, CLI, end-to-end and dashboard suites |
+| `xsh tasks.xsh -- test` | Fixtures, agent tests, and the `packages`, `deploy` and `tools/tests` suites |
 | `xsh tasks.xsh -- fixtures` | Ingest corpus manifest, size budgets and cross-file constants |
-| `xsh tasks.xsh -- agent-test` | Rust unit tests, golden-frame reproduction, annotated vectors, acknowledgment decoding, seeded prefix properties |
-| `xsh tasks.xsh -- node-e2e` | `deploy/deployed-smoke.xsh` and the real agent binary against the Node server on a scratch data directory, plus its SIGTERM drain and startup checks |
-| `pnpm --dir cloudflare test:scripts` | `deploy/` XSH scripts under stubbed `ssh`, `curl`, and `cf` with no network: SIGHUP, SIGINT, and SIGTERM run one cleanup and then re-raise the signal, so the script dies by it and a calling shell loop stops too; and a deploy reports success only on a receipt that arrives after the restart |
-| `xsh tasks.xsh -- cloudflare-test` | Typecheck and the receiver, observation core, CLI and unit suites |
-| `xsh tasks.xsh -- dashboard-test` | Dashboard build, Playwright tests (including one against the Node server), and the tracked-PNG check |
-| `xsh tasks.xsh -- lint` | Type-aware Oxlint |
-| `xsht test tools` | Ported tooling, fixture, build, supervisor and outside-watch checks |
+| `xsh tasks.xsh -- fixtures-write` | Re-encode golden frames and revalidate fixtures |
+| `xsh tasks.xsh -- agent-test` | `cargo test --all-targets` in `agent/` |
+| `xsh tasks.xsh -- agent-build` | Static Linux agent binaries (`--agent-arch ARCH`) |
+| `xsh tasks.xsh -- agent-build-macos` | The macOS release agent |
+| `xsh tasks.xsh -- packages-test` | Every package suite: `xsh-receiver`, `xsh-observe`, `xsh-server`, `xsh-dashboard`, `xsh-producer`, `xsh-statsctl`, `xsh-wire` |
+| `xsh tasks.xsh -- deploy-test` | `xsht test deploy`: deploy scripts and the observer |
+| `xsh tasks.xsh -- tools-test` | `xsht test tools/tests`: repository tools, the local stack, the outside watch, and both producers against a real receiver |
+| `xsh tasks.xsh -- lint` | `xsht check .` and rejection of tracked PNG files |
+| `xsh tasks.xsh -- check` | lint, test and the static agent build |
+| `xsh tasks.xsh -- local-stack --state DIR` | A loopback Stats server with one reporting host, for manual and end-to-end checks |
+| `xsh tasks.xsh -- smoke-deployed` | Read-only check against the deployed origin |
+| `xsh tasks.xsh -- deploy-host --key KEY` | Agent tests, static build and iac deploy for one host in `deploy/hosts.json` |
 
-`xsh tasks.xsh -- agent-test` on macOS does not compile the Linux-only readers. Run it on
-Linux before changing them.
+Package suites run with `xsht`:
+
+```sh
+xsht test packages/xsh-receiver
+xsht test packages/xsh-observe
+xsht test packages/xsh-server
+xsht test packages/xsh-dashboard
+(cd packages/xsh-statsctl && xsht test tests)
+(cd packages/xsh-wire && xsht test tests)
+(cd packages/xsh-producer && xsht test tests)
+(cd packages/stats-producer && cargo test --locked)
+xsht test deploy/observer/tests
+xsht test deploy/tests
+xsht test tools/tests
+```
+
+CI runs `xsh tasks.xsh -- test` on Linux (`.github/workflows/ci.yml`).
+`xsh tasks.xsh -- agent-test` on macOS does not compile the Linux-only readers.
+Run it on Linux before changing them.
 
 ## Where each subsystem is tested
 
-`xsh tasks.xsh -- test` runs the local suites.
-Linux CI runs `xsh tasks.xsh -- test-ci` and the dashboard browser tests without screenshot
-comparisons. The opt-in macOS dashboard workflow runs the same browser tests
-with the macOS-rendered goldens and is required for release publication.
+`xsh tasks.xsh -- test` runs the local suites. The macOS awareness workflow runs the contention examples described below.
 
 | Subsystem | Tests |
 | --- | --- |
-| Agent CLI, config and exit behavior | `agent/tests/`, `agent/src/config.rs`; installer: `cloudflare/test/scripts/installer.test.ts` |
-| statsctl flags, exit codes and outputs | `cloudflare/test/cli/` |
-| Producer APIs (TypeScript, Rust and XSH) | `cloudflare/test/producer/`, `packages/stats-producer/` tests, `packages/xsh-producer/tests/` (run by `cloudflare/test/producer/xsh-producer.test.ts`); fleet consumers: discover and tansu |
-| STB2/STA2 wire and stored history | `fixtures/v2/`, `agent/tests/conformance.rs`, `cloudflare/test/ingest/`, `cloudflare/test/binary/` |
-| Ingest, auth, health, history and observation endpoints | `cloudflare/test/api.test.ts`, `cloudflare/test/node/`, `cloudflare/test/observe/` |
-| Ongoing incident, silent producers and producer coverage | `cloudflare/test/observe/incident.test.ts` (fixtures shaped like the 2026-12-19 outage), `cloudflare/test/cli/service-check.test.ts`, `cloudflare/test/cli/verify-service.test.ts`, `cloudflare/test/node-e2e/server.test.ts` (`statsctl verify` against a running server), `deploy/observer/observer.test.mts` |
-| Collection profiles, host freshness and mixed cadences | `fixtures/collection/settings.json` (read by the agent and the receiver tests), `cloudflare/test/node/host-cadence.test.ts`, `cloudflare/test/cli/check-hosts.test.ts`, `cloudflare/test/scripts/provision.test.ts` |
-| Guests of a host | `cloudflare/test/node/host-guests.test.ts`, `cloudflare/test/ui/lifecycle.spec.ts` |
-| Host retirement, reconciliation and churn | `cloudflare/test/node/host-retirement.test.ts`, `cloudflare/test/cli/check-hosts.test.ts`, `cloudflare/test/ui/node.spec.ts` |
-| Workloads by host, release, backend, operation and outcome; host use | `cloudflare/test/observe/workloads.test.ts`, `cloudflare/test/node/host-usage.test.ts`, `cloudflare/test/cli/workloads.test.ts` (a local node with four hosts and receipts shaped like those of Boxes) |
-| Upgrade from an earlier release with unchanged reads | `cloudflare/test/node/release-upgrade.test.ts`, against a database and responses recorded from release `4ec18abadc83` in `fixtures/release-4ec18abadc83/` |
-| Config, migration and persisted state | `cloudflare/test/migration.test.ts` |
-| Dashboard behavior and assets | `cloudflare/test/ui/` |
+| Agent CLI, config and exit behavior | `agent/tests/`, `agent/src/config.rs`, `tools/tests/agent_test.xsh`; installer: `deploy/tests/install_test.xsh`, `deploy/tests/add_host_test.xsh` |
+| XSH pilot agent and its codecs | `packages/xsh-wire/tests/` (`ack_test.xsh`, `batch_test.xsh`, `config_test.xsh`, `delivery_test.xsh`, `parse_test.xsh`, `power_test.xsh`, `services_test.xsh`), `tools/tests/agent_test.xsh` on Linux against a real receiver |
+| statsctl flags, exit codes and outputs | `packages/xsh-statsctl/tests/` (`backup_test.xsh`, `check_hosts_test.xsh`, `golden_commands_test.xsh`, `help_test.xsh`, `native_command_test.xsh`, `native_series_test.xsh`, `receipt_test.xsh`, `retired_test.xsh`, `service_check_test.xsh`, `services_test.xsh`, `services_usage_test.xsh`) |
+| Producer APIs (Rust and XSH) | `packages/stats-producer/tests/producer.rs` (`cargo test` in the workspace root), `packages/xsh-producer/tests/stats_producer_test.xsh`, `tools/tests/producer_test.xsh` |
+| STB2/STA2 wire, record groups and ingest corpus | `fixtures/v2/`, `agent/tests/conformance.rs`, `packages/xsh-receiver/wire_test.xsh`, `conformance_test.xsh`, `group_mask_test.xsh`, `system_record_test.xsh`, `disk_record_test.xsh`, `memory_record_test.xsh`, `net_record_test.xsh`, `psi_record_test.xsh`, `filesystem_record_test.xsh`, `service_record_test.xsh`, `energy_record_test.xsh`, `block_record_test.xsh`, `load_record_test.xsh`, `*_metrics_test.xsh` |
+| Storage, limits, deltas and rollups | `packages/xsh-receiver/storage_test.xsh`, `limits_test.xsh`, `collection_test.xsh`, `meter_test.xsh`, `gauge_json_test.xsh`, `volume_totals_test.xsh`, `hour_test.xsh`, `energy_rollup_test.xsh`, `*_rollup_test.xsh`, `rolled_summary_test.xsh` |
+| History frames and decoding | `packages/xsh-receiver/history_frame_test.xsh`, `history_order_test.xsh`, `history_series_test.xsh`, `history_volume_test.xsh`, `history_window_test.xsh`, `block_history_test.xsh`, `disk_history_test.xsh`, `packages/xsh-dashboard/tests/history_decode_test.xsh` |
+| Ingest, auth, health, admin, services and observation endpoints | `packages/xsh-receiver/routes_behavior_test.xsh`, `routes_fixture_test.xsh`, `comparison_application_test.xsh`, `release_upgrade_test.xsh` (against a database and responses recorded from release `4ec18abadc83` in `fixtures/release-4ec18abadc83/`), `packages/xsh-server/tests/` (`server_test.xsh`, `services_test.xsh`, `storage_test.xsh`, `config_test.xsh`), `packages/xsh-observe/routes_test.xsh`, `routes_edge_test.xsh` |
+| Collection profiles and mixed cadences | `fixtures/collection/settings.json` (read by the agent and the receiver tests), `packages/xsh-receiver/collection_test.xsh`, `packages/xsh-statsctl/tests/check_hosts_test.xsh` |
+| Health probes and retention jobs | `packages/xsh-receiver/probes_jobs_test.xsh`, `packages/xsh-server/tests/schedule_test.xsh`, `packages/xsh-observe/retention_test.xsh` |
+| Runtime metrics, health and server assets | `packages/xsh-receiver/metrics_runtime_test.xsh`, `packages/xsh-server/tests/assets_test.xsh`, `packages/xsh-server/tests/measure.xsh` |
+| Observation store, grouping, frames, incident and workloads | `packages/xsh-observe/` (`codec_test.xsh`, `frames_test.xsh`, `grouping_test.xsh`, `http_test.xsh`, `incident_test.xsh`, `migration_test.xsh`, `retention_test.xsh`, `rollups_test.xsh`, `routes_test.xsh`, `routes_edge_test.xsh`, `scale_test.xsh`, `store_test.xsh`, `telemetry_test.xsh`, `workloads_test.xsh`) |
+| Dashboard rendering, formatting and goldens | `packages/xsh-dashboard/tests/` (`render_test.xsh`, `golden_test.xsh`, `escape_test.xsh`, `format_test.xsh`, `history_decode_test.xsh`) |
+| Deploy scripts, signals, rollback and smoke | `deploy/tests/` (`signals_test.xsh`, `native_test.xsh`, `production_test.xsh`, `rollback_test.xsh`, `host_deploy_test.xsh`, `restore_registrations_test.xsh`, `smoke_test.xsh`) |
+| Observer replay, checks, outbox and evidence | `deploy/observer/tests/` (`cycle_test.xsh`, `cycle_delivery_test.xsh`, `outbox_test.xsh`, `outbox_delivery_test.xsh`, `outbox_transition_test.xsh`, `runner_check_test.xsh`, `runner_health_test.xsh`, `runner_queue_test.xsh`, `hosts_check_test.xsh`, `hosts_pair_test.xsh`, `http_check_test.xsh`, `tcp_check_test.xsh`, `incident_test.xsh`, `targets_test.xsh`, `health_test.xsh`, `content_test.xsh`, `evidence_test.xsh`, `scan_test.xsh`, `scan_oracle_test.xsh`, `run_scan_test.xsh`) |
+| Tools, tasks, fixtures and outside watch | `tools/tests/` (`tasks_test.xsh`, `step_test.xsh`, `supervise_test.xsh`, `project_test.xsh`, `fixtures_test.xsh`, `agent_build_test.xsh`, `outside_watch_test.xsh`, `local.xsh`) |
+| Config, migration and persisted state | `packages/xsh-receiver/routes_fixture_test.xsh`, `release_upgrade_test.xsh`, `packages/xsh-server/tests/storage_test.xsh`, `packages/xsh-observe/migration_test.xsh` |
 | Performance | [Benchmarks](../bench/README.md) |
 
 ## Menu bar checks
@@ -122,87 +147,56 @@ shutdown failure was not established.
 ## Ingest conformance
 
 `fixtures/v2/` holds the cross-language corpus for the binary ingest format.
-`sources/*.json` holds the semantic batches in the stored sample shape, and
-`manifest.json` holds each sample's expected outcome and the size budgets. `agent/tests/conformance.rs`
-encodes every source with the agent's encoder and requires the bytes to equal
-`frames/<name>.stb2` and `.absolute.stb2`, the hand-audited segments in
-`annotated.json` to equal their golden frame, and every golden
-acknowledgment in `acks.json` (written by the receiver's encoder) to decode to
-its stated values, with the malformed acknowledgments rejected. The Node suite
-`test/ingest/` decodes every golden frame and compares the normalized samples
-with the sources, checks that delta and absolute encodings store the same
-content, rejects every frame in `malformed.json` with its code and every
-strict prefix of every golden frame, runs 20,000 seeded byte mutations, and
-checks that the frame encoder (`src/ingest/encode.ts`, used by
-tests for ad hoc batches) reproduces the agent's golden bytes. The unit
-suite posts every golden and malformed frame through the public route.
-After a deliberate format or corpus change, edit the sources and run
-`xsh tasks.xsh -- fixtures-write` to re-encode the frames; review the binary diff against `annotated.json`.
+`fixtures/v2/sources/*.json` holds the semantic batches in the stored sample shape, and
+`manifest.json` holds each sample's expected outcome and the size budgets.
+`tools/fixtures.xsh` checks the manifest, the budgets and the constants that
+`packages/xsh-receiver`, `packages/xsh-server` and `agent/` must share, and
+`xsh tasks.xsh -- fixtures` runs it. `agent/tests/conformance.rs` encodes every
+source with the agent's encoder and requires the bytes to equal
+`fixtures/v2/frames/<name>.stb2` and `.absolute.stb2`, the hand-audited segments in
+`annotated.json` to equal their golden frame, and every golden acknowledgment
+in `acks.json` to decode to its stated values, with the malformed
+acknowledgments rejected. `packages/xsh-receiver/conformance_test.xsh` decodes
+every golden frame and compares the normalized samples with the sources, checks
+that delta and absolute encodings store the same content, and rejects the
+malformed corpus with its codes. After a deliberate format or corpus change,
+edit the sources and run `xsh tasks.xsh -- fixtures-write` to re-encode the
+frames; review the binary diff against `annotated.json`. The capture test
+rejects strict prefixes and runs seeded byte mutations.
 
-## Node target tests
+## Local stack tests
 
-`pnpm --dir cloudflare run test:scripts` builds the Node bundle and stages only
-`main.mjs` and a minimal dashboard index in the deployment image's layout. The
-child can read only the staged files and its data directory, so workspace
-dependencies cannot hide missing runtime packages. It checks health, authenticated
-asset and data access, and graceful shutdown.
+`xsh tasks.xsh -- local-stack --state DIR` starts a loopback server with one
+host and one fake health endpoint (`tools/local_stack.xsh`). `tools/tests/local.xsh`
+starts and stops that stack for tests. `tools/tests/agent_test.xsh` runs the
+Rust and XSH agents and `deploy/deployed-smoke.xsh` against it on Linux;
+`tools/tests/producer_test.xsh` sends events from both producers to a real
+receiver; `tools/tests/step_test.xsh`, `supervise_test.xsh`, `project_test.xsh`
+and `tasks_test.xsh` cover the task runner and its helper scripts.
 
-`pnpm run test:node` runs the `Installation` core under Node on `node:sqlite`:
-the corpus ingest and history paths, retention, the scheduler, and the SQL
-adapter.
+## Server tests
 
-## Observability tests
+`xsht test packages/xsh-server` starts the server as a child process on
+loopback and covers config parsing, the worker pool, shutdown, storage,
+scheduling, service probes, assets and compression (`server_test.xsh`,
+`config_test.xsh`, `storage_test.xsh`, `schedule_test.xsh`, `services_test.xsh`,
+`assets_test.xsh`). `xsh packages/xsh-server/tests/measure.xsh` prints startup
+time, memory and read and ingest p50/p95. The expected bodies in `fixtures/`
+are the contract; do not regenerate them from this server.
 
-`cloudflare/test/observe/` runs the portable observation core under Node, and
-`test/observe/counts.test.ts` sums 10,000 seeded events against the counts table.
+## Observation store tests
 
-## Dashboard lifecycle and payload checks
+`xsht test packages/xsh-observe` covers the codec and interval-frame
+validation, grouping, log4/1 frames and coverage, the store, bounded retention,
+rollups, summary and telemetry reads, workloads, incident judgement and route
+edges. `scale_test.xsh` exercises large inputs. `migration_test.xsh` migrates a
+previous-release store and reads a store fixture recorded from the Node
+release; no test runs Node.
 
-These run under `xsh tasks.xsh -- dashboard-test` and use deferred routes and Playwright's
-clock, never sleeps:
+## Dashboard tests
 
-- `cloudflare/test/ui/lifecycle.spec.ts` covers subject changes, aborts, polling
-  boundaries, and refresh errors.
-- `cloudflare/test/ui/charts.spec.ts` covers chart mount, update, and teardown.
-
-`cloudflare/test/client-cache.test.ts` (`node --experimental-strip-types --test`)
-covers the conditional history cache with a stubbed `fetch`.
-
-## Screenshot goldens
-
-`cloudflare/test/ui/replay.spec.ts` serves the captures in
-`cloudflare/test/ui/captures/` with the clock frozen at the capture time. It
-compares the host summary and charts on each captured host page. Baselines live beside the spec as WebP files, and `xsh tasks.xsh -- dashboard-test` rejects tracked PNGs. The replay
-zeroes the card scroll offset, because Playwright's scroll-into-view would
-otherwise leave a card shorter than the viewport partly off-screen and
-unpainted.
-
-A one-device-pixel raster shift can fail a golden even when the content and
-layout are unchanged. Playwright pads a size mismatch before counting pixels
-but still reports the mismatch. Inspect the difference with odiff before
-refreshing a baseline:
-
-```sh
-pnpm dlx odiff-bin@latest expected.webp actual.webp --antialiasing --parsable-stdout
-```
-
-odiff prints the diff percentage. Add `--fail-on-layout` to make differing
-dimensions a separate failure. The 2026-11-02 replay failures were this case:
-a one-pixel shift gave 0.57% on the host summary and 1.14% on the charts with
-antialiasing ignored. The goldens were refreshed only after that check.
-
-After a deliberate UI change, update the affected goldens:
-
-```sh
-cd cloudflare
-pnpm exec playwright test test/ui/replay.spec.ts --update-snapshots
-```
-
-Inspect the new images before committing. Do not refresh a golden just to make
-the suite pass.
-
-Helium as the Playwright browser can reload a page once, about 1.5 seconds after
-it opens, and lose a click made before that. The reload comes from Helium's
-built-in uBlock Origin, which reloads tabs that loaded before its filters did.
-It happens mostly in the first test of a worker. A failure that leaves the page
-on its starting route is this case, not a dashboard defect.
+`xsht test packages/xsh-dashboard` covers HTML escaping, formatting, history
+decoding and rendering against the captured API fixtures and the golden HTML in
+`packages/xsh-dashboard/fixtures/golden/`. `xsh packages/xsh-dashboard/preview.xsh DIR` writes a
+browsable preview directory with frozen clocks for review. `xsh tasks.xsh --
+lint` rejects tracked PNG files.

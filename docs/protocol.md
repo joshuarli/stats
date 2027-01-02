@@ -2,10 +2,11 @@
 
 The agent and the receiver both implement this contract byte for byte.
 `fixtures/v2/` is the shared oracle: golden request frames written by the Rust
-encoder, golden acknowledgments written by the TypeScript encoder, the
+encoder, golden acknowledgments written by the receiver's encoder, the
 semantic values each frame must decode to, and malformed frames with the
-rejection each must produce. `make fixtures` checks the corpus; both test
-suites run it. Rationale and measurements are in `docs/binary-ingest.md`.
+rejection each must produce. `xsh tasks.xsh -- fixtures` checks the corpus; the
+XSH receiver suite and the agent conformance test run it. Rationale and
+measurements are in `docs/binary-ingest.md`.
 
 Version 2 is a hard break. The server accepts no other request format, the
 agent sends no other format, and nothing negotiates between them. An agent
@@ -97,15 +98,18 @@ clock. The server keeps the latest record per host and the time it arrived.
 
 A character is a Unicode scalar value. An empty string is a `str` length
 violation and rejects the frame as `invalid_frame`; the character bounds
-apply to non-empty strings and reject as `invalid_batch`. Strings contain no control characters
-(U+0000–U+001F, U+007F–U+009F). A fact the host does not expose is absent,
-never zero or empty.
+apply to non-empty strings and reject as `invalid_batch`. For these text
+fields the receiver accepts a UTF-8 byte length up to four times the tabulated
+`str` bound and then rejects a scalar count above the semantic bound as
+`invalid_batch`; a byte length above four times the bound is `invalid_frame`.
+Strings contain no control characters (U+0000–U+001F, U+007F–U+009F). A fact
+the host does not expose is absent, never zero or empty.
 
 ### Sample record
 
 | Field | Encoding |
 | --- | --- |
-| seq | varint; the agent sends `floor(monoMs / 1000)`, and the server does not check the relation (as in v1) |
+| seq | varint; the agent sends `floor(monoMs / 1000)`, and the server does not check the relation |
 | atMs | varint, epoch milliseconds |
 | monoMs | varint, monotonic milliseconds since boot |
 | present | varint group mask |
@@ -217,12 +221,10 @@ rejects the frame. Counter varints follow in this order:
 - `batteryMwSum`, `batteryReadings` (bit 4): a running sum of discharging-battery
   readings in milliwatts and their count.
 
-The source mask must match the preceding record for a delta record.
-Receivers predating CPU and battery sources reject their reserved bits.
-Deploy receivers before enabling emission from updated Linux agents.
-Existing power records retain their byte encoding. Stored raw JSON and
-rollups add optional fields. Old histories retain absent CPU and battery
-series, and binary summary history adds `power.cpuWatts` and `power.batteryWatts`.
+The source mask must match the preceding record for a delta record. Stored raw
+JSON and rollups carry optional fields; histories without CPU or battery
+series keep them absent, and binary summary history carries
+`power.cpuWatts` and `power.batteryWatts`.
 
 The Linux reader sums top-level package zones and excludes subzones.
 Duplicate package names make CPU power unavailable rather than double count. It
@@ -373,9 +375,10 @@ parameters and case), a `Content-Encoding` other than `identity` (415), a
 declared `Content-Length` above the cap (413). Inside the object: the media
 and encoding checks again, the bounded body read (413), frame decoding (400),
 the credential against the host id in the frame (`unauthorized`, 401; a
-token issued for another host is `unauthorized`), the rate limit
-(`rate_limited`, 429 with `Retry-After: 60`, six requests per host per
-minute), then each sample.
+token issued for another host is `unauthorized`), the installation maintenance
+fence (503 with `Retry-After: 60` while writes are paused or an import is in
+progress), the rate limit (`rate_limited`, 429 with `Retry-After: 60`, six
+requests per host per minute), then each sample.
 
 The canonical content compared for duplicates is the decoded, reconstructed
 sample rendered as the stored JSON: u64 values as decimal strings, load as

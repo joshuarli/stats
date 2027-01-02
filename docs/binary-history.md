@@ -11,60 +11,54 @@ codec reference, measurements, and the negative storage result.
 
 ## What is implemented
 
-- `cloudflare/src/binary/columns.ts`: a bounded, versioned numeric frame with
-  `Float64Array`, `BigUint64Array`, and byte-column views, presence bitmaps and
-  references to earlier columns. `encodeColumns` serializes typed columns;
-  `decodeColumns` validates a whole frame before exposing views.
-- `cloudflare/src/binary/history.ts`: the field schemas per history kind,
-  `HISTORY_CONTENT_TYPE`, and `openHistory`, which validates the history schema
-  (required fields, parent presence, paired fields, bundle identity) and returns
-  bounded metadata plus table views.
-- `cloudflare/src/history-frame.ts`: the server side. It reads the point
-  objects the unchanged algorithms produce into typed columns, one reader per
-  field, rounding to three decimals, and composes frames for one history or a
-  bundle. A non-finite value is absent, never zero. The Durable Object keeps the
-  columns of its last four windows and serializes them per request.
-- `cloudflare/src/cloudflare/index.ts`: `Content-Encoding` (`br`, else `gzip`) and
+- `packages/xsh-receiver/history_frame.xsh`: the frame encoder. It composes
+  the 16-byte header, the bounded JSON descriptor and the little-endian
+  columns for one host history or a bundle, and enforces the size limits.
+- `packages/xsh-receiver/history.xsh`, `history_rows.xsh`, `history_series.xsh`,
+  `history_data.xsh`, `history_volume.xsh` and the per-kind modules
+  (`disk_history.xsh`, `net_history.xsh`, `filesystem_history.xsh`,
+  `block_history.xsh`, `pressure_history.xsh`, `energy_history.xsh`,
+  `rolled_summary.xsh`): the server side. They read one SQLite snapshot into
+  typed columns, one reader per field, rounding to three decimals. A
+  non-finite value is absent, never zero.
+- `packages/xsh-dashboard/history_decode.xsh` and `metrics.xsh`: the dashboard
+  decoder. It validates the whole frame once (required fields, parent presence,
+  paired fields, bundle identity) and exposes bounded metadata plus tables; an
+  absent column is all `null`, and derived columns are memoized per table.
+- `packages/xsh-server/dispatch.xsh`: `Content-Encoding: gzip` and
   `Vary: Accept-Encoding` for history routes.
-- `cloudflare/src/client/columns.ts`, `history.ts`: the dashboard model. A
-  `Table` is a time axis plus named columns; `cells(name)` converts a column to
-  a `(number | null)[]` once and memoizes it, an absent column is all `null`,
-  and derived columns (CPU used, memory used, network faults) are memoized per
-  table. `chart-data.ts` aligns tracks (a time axis with a column) and passes
-  tracks that share a gap-free axis through without copying.
-- `cloudflare/test/support/history.ts`: test-only. `encodeHistory` is an
-  independent oracle that encodes JSON-shaped histories generically and checks
-  them field by field; `materializeHistory` and `readHistory` rebuild the
-  JSON-shaped history from a frame. Playwright mocks and replays, the preview
-  server, and `scripts/api.mjs` use them. The captured JSON files in
-  `cloudflare/test/ui/captures` remain the fixture sources.
-- `cloudflare/test/binary/storage-candidate.ts`: **benchmark-only negative
-  result**, not the proposed production store. It preserves decimal u64 strings
-  exactly and supports legacy JSON TEXT reads, but its generic object decoder
-  is slower than native JSON parsing. Keep it out of production imports.
+- `packages/xsh-receiver/history_frame_test.xsh`, `history_series_test.xsh`,
+  `history_volume_test.xsh`, `history_bounds_test.xsh`,
+  `history_order_test.xsh`, `history_window_test.xsh` and
+  `packages/xsh-dashboard/tests/history_decode_test.xsh` check the encoder,
+  the projections and the dashboard decoder against recorded frames, including
+  every captured history and a synthetic history that carries every schema
+  field.
+- The benchmark-only negative storage candidate was recorded at
+  [storage-candidate.ts](https://github.com/joshuarli/stats/blob/e2985414/cloudflare/test/binary/storage-candidate.ts).
+  It preserves decimal u64 strings exactly and supports legacy JSON TEXT reads,
+  but its generic object decoder is slower than native JSON parsing. It stays
+  out of production imports; the stored rollups are the SQLite JSON payloads
+  described in [architecture](architecture.md#storage-and-rollups).
 
 There is no rkyv, WASM, code generator, third-party runtime dependency or lossy
 Float32 conversion. The history adapter preserves existing binary64 values;
-the primitive codec supports exact u64 values as bigint, never Number.
+u64 columns carry exact values, never floats.
 
 ## Run
 
-From the repository root, with the pinned Node toolchain:
+The XSH suites exercise the codec and the dashboard decoder:
 
 ```sh
-node --experimental-strip-types --test cloudflare/test/binary/*.test.ts
-node --experimental-strip-types --expose-gc cloudflare/scripts/bench-history.mjs > .work/tmp/history-bench.json
-# --quick uses 20 rather than 100 operations per round.
-# Standalone typecheck, with the repository's installed compiler:
-pnpm --dir cloudflare exec tsrs -p binary.tsconfig.json --noEmit --fast
+xsht test packages/xsh-receiver
+xsht test packages/xsh-dashboard
 ```
 
-`binary.tsconfig.json` inherits the repository's strict options but omits
-unrelated Worker/Vite ambient types. The Node tests run in the regular
-`cloudflare` package test script and `make cloudflare-test`; the Worker tests
-(`test/history-frame.test.ts`, `test/history.test.ts`) check the server's frames
-against the oracle for every captured history and for a synthetic history that
-carries every schema field.
+The measurements below were recorded on 2026-11-02 with the Node implementation
+of the time; its codec is at
+[columns.ts](https://github.com/joshuarli/stats/blob/e2985414/cloudflare/src/binary/columns.ts)
+and its benchmark at
+[bench-history.mjs](https://github.com/joshuarli/stats/blob/e2985414/cloudflare/scripts/bench-history.mjs).
 
 ## Measured results after integration: 2026-11-02
 
@@ -177,12 +171,9 @@ padding, non-finite floats and trailing bytes are rejected. Counts and bounds
 are checked before payload views are created. Structural validation is not a
 checksum: a bit flip that produces another valid number is not detectable.
 
-`decodeColumns` returns `zeroCopy: true` only for an eight-byte-aligned buffer
-on a little-endian machine. Unaligned input is copied once and big-endian native
-hosts copy/convert numeric values; the result reports `false`. SharedArrayBuffer
-is rejected. Keep the backing ArrayBuffer alive and immutable while using views.
-Compression must be decoded before these views exist; network and SQLite copies
-are not removed by this format.
+`history_decode.xsh` validates the descriptor and the padded payload before it
+exposes any column view. Compression is decoded before those views exist;
+network and SQLite copies are not removed by this format.
 
 Host bundles requested with `volume=1` include a `volume` object in the bundle
 metadata. Its `window` and `sinceBoot` objects contain any reported
@@ -201,14 +192,12 @@ History metadata is `{format:"stats-history",node}`. Nodes distinguish a host
 summary, device series, a project metric table (one `f64` column per metric),
 collector JSON metadata, or a bundle of those; `docs/architecture.md` lists the
 shapes. Numeric point field names are schema checked
-(`cloudflare/src/binary/history.ts`); optional object presence is represented
+([history.ts](https://github.com/joshuarli/stats/blob/e2985414/cloudflare/src/binary/history.ts) and `history_decode.xsh`); optional object presence is represented
 by byte columns so `{psi:{}}` is not silently dropped. Collector text remains in
 the small metadata section. Changing existing field semantics or physical
 layout requires a new version and golden vectors.
 
-`encodeColumns` takes typed columns (`Float64Array`, `BigUint64Array`, or
-`Uint8Array` plus a validity bitmap or `null`) and copies them into the frame;
-it does not inspect cells, so a caller must supply finite values, zero in
-absent slots, and a zero-padded bitmap. `decodeColumns` rejects anything else.
-Columns that share one values array are written once and referenced. Encoding
-requires a little-endian host.
+`history_frame.xsh` writes each column from typed values with a validity bitmap
+where it is nullable, and a caller supplies finite values with zero in absent
+slots. Columns that share one axis are written once and referenced. Decoding a
+frame with nonzero padding, non-finite numbers or trailing bytes is rejected.

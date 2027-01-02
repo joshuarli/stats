@@ -2,7 +2,7 @@
 
 This record describes recovery of the retired OpenOrange deployment. Use
 [production operations](operations.md#production-in-the-threadripper-guest)
-for the Node writer and [the roadmap](roadmap.md) for open recovery work.
+for the receiver state and [the roadmap](roadmap.md) for open recovery work.
 
 ## Execution record
 
@@ -27,11 +27,14 @@ guest imported all 853,605 rows. It served recent receipts for all five
 real hosts and passed a new canary ingest, history read, and duplicate
 replay. Keep the archive owner-only.
 
-To capture another point while this standby is authoritative, run
-`deploy/orange/recovery/capture-standby.sh NAME` from the workstation with
-`STANDBY_SSH_CONFIG`, `STATS_ROLLOUT`, `STATS_CHECK_HOSTS` and
-`STATSCTL` set. It runs `capture-engine.sh` on the guest under the shared
-rollout lease (operation `engine-capture`, 900 s bound), so a capture cannot
+To capture another point while this standby is authoritative, the workstation
+ran
+[capture-standby.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/capture-standby.sh)
+with `STANDBY_SSH_CONFIG`, `STATS_ROLLOUT`, `STATS_CHECK_HOSTS` and
+`STATSCTL` set. It ran
+[capture-engine.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/capture-engine.sh)
+on the guest under the shared rollout lease (operation `engine-capture`, 900 s
+bound), so a capture cannot
 overlap a rollout or another leased mutation. The guest script records which
 of `native-stats`, `stats-infra-collector` and the Engine are running in
 `/var/lib/live-stats/.capture-intent`, stops the app and collector before the
@@ -71,9 +74,12 @@ unset, the Engine sized them from free disk at each start, and a start with
 too little free space left a log it could not write to: the STA-135
 registration failure ([record](../bench/results/2026-11-22-engine-degradation/README.md)).
 With declared sizes, an Engine that no longer fits refuses to start. To apply
-a changed declaration, run `deploy/orange/recovery/apply-engine-config.sh
-NAME` with the capture's variables plus `STUFF_ROOT`. Under the lease
-(operation `engine-config`), `engine-config.sh` records the previous
+a changed declaration,
+[apply-engine-config.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/apply-engine-config.sh)
+ran with the capture's variables plus `STUFF_ROOT`. Under the lease
+(operation `engine-config`),
+[engine-config.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/engine-config.sh)
+records the previous
 configuration and the running services in `/var/lib/live-stats/.config-intent`,
 writes the new file only while the Engine is stopped, and refuses unless the
 Engine logs the declared capacities. On failure it restores the previous file
@@ -82,8 +88,9 @@ The receipt `~/.local/state/openorange/engine-config/NAME.json` is `applied`
 only when the functional check passed within 120 s and `standby-engine
 inspect` shows no drift. On 2026-11-22 it took 18 s.
 
-To prove a capture restores, recreate the writer on a disposable guest with
-`deploy/orange/recovery/guest/recreate.sh NAME CAPTURE_DIR`
+To prove a capture restores, the writer was recreated on a disposable guest
+with
+[recreate.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/guest/recreate.sh)
 ([record](../bench/results/2026-11-22-guest-recreation/README.md)). On
 Threadripper, set `GUEST_ROOT` to tmpfs and `GUEST_CGROUP` to a cgroup with an
 `io.max` limit: the recreation writes about 12 GB, and writes to the shared
@@ -112,7 +119,9 @@ For failback, include the direct producer path in the admission fence.
 Stop `oo-stats-direct-proxy` and `oo-stats-direct-tunnel` before activating
 a new authority or releasing `172.29.80.20` to a local app. Verify each
 producer against the new authority before reopening that path. The relay
-run files are in `deploy/orange/recovery/`. Its image is the pinned
+run files are in the
+[recovery directory](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/).
+Its image is the pinned
 binary used by Lisa's ingress. The host trust, key, and socket paths
 refer to this specific standby.
 
@@ -128,13 +137,10 @@ deploy marker route. The regression exercises the hosts API and the marker
 route and verifies that genuine request errors still return
 HTTP 400. The fix is staged in source for the next application rollout.
 
-Run the external capability probe from a tailnet host with the same
-access as the operator.
-
-```sh
-node deploy/orange/recovery/check-capabilities.mts lisa,threadripper,sentry,tim,m1-max
-```
-
+The external capability probe was run from a tailnet host with the same
+access as the operator
+([check-capabilities.mts](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/recovery/check-capabilities.mts)
+with `lisa,threadripper,sentry,tim,m1-max`).
 It reads Stats receipts and Agentctl hosts, verifies a Cargo download
 against its sparse-index checksum, and fetches the published Discover
 search index. The JSON report marks a dated Discover snapshot as
@@ -603,15 +609,10 @@ and it reported Rivet 3.1.1. The static versitygw v1.11.0 binary from the
 pinned store image had SHA-256
 `e7e173e1297abf444302383f8d00bb5936d648f294a7095f4c27922c466fee05`.
 
-To reproduce the build from a committed checkout, use the pinned Node and
-pnpm and generate a fresh context. `app/` holds the two Workers and the
+The build context was generated from a committed checkout with
+[build-context.sh](https://github.com/joshuarli/stats/blob/e2985414/deploy/orange/build-context.sh)
+and the pinned Node and pnpm toolchain. `app/` holds the two Workers and the
 dashboard. `orange/` holds the locked runtime installation inputs.
-
-```sh
-make work-ready node-ready
-bundle=$(mktemp -d "$PWD/.work/tmp/native-stats.XXXXXX")
-TMPDIR="$PWD/.work/tmp" sh deploy/orange/build-context.sh "$bundle" "$(git rev-parse --short=12 HEAD)"
-```
 
 On the isolated VM, create the Engine's log and object directories before
 starting it. Create each log with its service user's ownership before
