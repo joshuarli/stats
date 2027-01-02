@@ -7,14 +7,18 @@ and serves the loopback runner health port. `deploy.xsh` stages a release with
 every XSH module it needs (including the `packages/xsh-statsctl` check logic)
 and deploys it through IaC.
 
-The host unit is owned by another repository, and its service unit must run
-`observer.xsh` with `xsh` and `openssl` on the host `PATH`, landing together
-with this release. `xsh` executes the staged `observer.xsh` through its
-`#!/usr/bin/env xsh` interpreter line; `openssl` signs GitHub App RS256
-installation tokens when `--runner-apps` is used. `deploy.xsh` checks that
-both tools are locally on `PATH` and that `observer.xsh` keeps that
-interpreter line before it publishes, without contacting the host. The unit
-must run:
+The host unit is owned by another repository. Its IaC change lands together
+with this release and covers the unit's command, its `start_pre` file check
+and its `pgrep` probe: the command runs
+`/opt/stats-observer/current/observer.xsh`, the `start_pre` check tests that
+file instead of `observer.mjs` and also checks for `xsh` and `openssl` on the
+host, and `pgrep` matches `observer.xsh`. `xsh` executes the staged
+`observer.xsh` through its `#!/usr/bin/env xsh` interpreter line; `openssl`
+signs GitHub App RS256 installation tokens when `--runner-apps` is used.
+`deploy.xsh` also keeps that interpreter line check and refuses to publish
+while an IaC checkout's `inventory/workloads/stats.toml` still references
+`/opt/stats-observer/current/observer.mjs`, without contacting the host. The
+unit must run:
 
 ```text
 command="/opt/stats-observer/current/observer.xsh"

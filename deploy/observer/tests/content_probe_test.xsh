@@ -28,9 +28,34 @@ loop {
   } else if target == "/drip" {
     let _ = connection.send(bytes.from_text("HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n"), timeout: 2s)
     for _ in range(10) {
-      time.sleep(80ms)
+      time.sleep(50ms)
       let _ = connection.send(bytes.from_text("x"), timeout: 2s)
     }
+  } else if target == "/driphead" {
+    let wire = bytes.from_text("HTTP/1.1 200 OK\r\nA: b\r\n\r\n")
+    for index in range(20) {
+      let _ = connection.send(wire[index..index + 1], timeout: 2s)
+      time.sleep(25ms)
+    }
+  } else if target == "/drip1xx" {
+    for _ in range(10) {
+      let _ = connection.send(bytes.from_text("HTTP/1.1 100 Continue\r\n\r\n"), timeout: 2s)
+      time.sleep(50ms)
+    }
+  } else if target == "/dripchunk" {
+    let _ = connection.send(bytes.from_text("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"), timeout: 2s)
+    for _ in range(10) {
+      time.sleep(50ms)
+      let _ = connection.send(bytes.from_text("1\r\nx\r\n"), timeout: 2s)
+    }
+  } else if target == "/tiny" {
+    let _ = connection.send(bytes.from_text("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"), timeout: 2s)
+    let part = "1\r\nx\r\n".repeat(20000)?
+    let data = bytes.from_text(part)
+    for _ in range(50) {
+      let _ = connection.send(data, timeout: 5s)
+    }
+    let _ = connection.send(bytes.from_text("0\r\n\r\n"), timeout: 2s)
   } else if target == "/hang" {
     time.sleep(5s)
   } else if target == "/hugecl" {
@@ -65,7 +90,7 @@ proc target(path: Str, port: Int) -> Result[targets.ContentTarget, Error] {
   Ok(targets.ContentTarget(name: "t", url: f"http://origin.test:{port}{path}", path: .Direct, resolve: "127.0.0.1", sha256: null, intervalS: null))
 }
 
-test content_failures_are_records_and_timeout_is_inactivity {
+test content_failures_are_records_and_timeout_is_total_deadline {
   let root = fs.tempdir_in(p".work/tmp")?
   let dir = root.host_path()?
   let script = dir / "server.xsh"
@@ -81,12 +106,22 @@ test content_failures_are_records_and_timeout_is_inactivity {
   assert chunk_trail.get("ok")?.require(Bool)? == true and chunk_trail.get("bytes")?.require(Int)? == 2
   assert probes.http_check(f"http://127.0.0.1:{port}/http-hints")?.ok == true
   assert probes.health_check(f"http://127.0.0.1:{port}/health-hints")?.ok == true
-  let drip = probes.content_check(target("/drip", port)?, 500ms)?
-  assert drip.get("ok")?.require(Bool)? == true and drip.get("bytes")?.require(Int)? == 10
+  let drip = probes.content_check(target("/drip", port)?, 400ms)?
+  assert drip.get("ok")?.require(Bool)? == false and drip.get("error")?.require(Str)? == "ETIMEDOUT"
+  assert drip.get("status")?.require(Int)? == 200 and drip.get("ttfbMs")?.require(Int)? >= 0
+  assert drip.get("bytes")?.require(Int)? >= 0
+  for route in ["/driphead", "/drip1xx", "/dripchunk"] {
+    let started = time.monotonic()?
+    let result = probes.content_check(target(route, port)?, 400ms)?
+    let elapsed = (time.monotonic()? - started) / 1000000
+    assert result.get("ok")?.require(Bool)? == false and result.get("error")?.require(Str)? == "ETIMEDOUT", route
+    assert elapsed >= 300 and elapsed <= 1500, f"{route} took {elapsed} ms"
+  }
   let short = probes.content_check(target("/short", port)?, 2s)?
   assert short.get("ok")?.require(Bool)? == false and short.get("error")?.require(Str)? == "aborted" and short.get("bytes")?.require(Int)? == 2
   let huge = probes.content_check(target("/hugecl", port)?, 2s)?
   assert huge.get("ok")?.require(Bool)? == false and huge.get("error")?.require(Str)? == "HPE_INVALID_CONTENT_LENGTH"
+  assert huge.get("status")?.require(Int)? == 200 and huge.get("bytes")?.require(Int)? == 0
   let chunk = probes.content_check(target("/chunkover", port)?, 2s)?
   assert chunk.get("ok")?.require(Bool)? == false and chunk.get("error")?.require(Str)? == "HPE_INVALID_CHUNK_SIZE"
   let hang = probes.content_check(target("/hang", port)?, 300ms)?
@@ -103,6 +138,24 @@ test content_failures_are_records_and_timeout_is_inactivity {
   let reset_port = reset_line as Str as Int
   let reset = probes.content_check(target("/x", reset_port)?, 2s)?
   assert reset.get("ok")?.require(Bool)? == false and reset.get("error")?.require(Str)? == "ECONNRESET"
+}
+
+test one_megabyte_of_one_byte_chunks_completes_promptly {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  let script = dir / "server.xsh"
+  script.write(SERVER)
+  let runtime = process.which("xsh")?
+  let server = process.spawn_duplex(process.command_argv(runtime, [runtime, script]), lifetime: 60s)?
+  defer { server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let line = server.read_stdout_line(128, timeout: 10s)? else { fail "content server did not start" }
+  let port = line as Str as Int
+  let started = time.monotonic()?
+  let result = probes.content_check(target("/tiny", port)?, 30s)?
+  let elapsed = (time.monotonic()? - started) / 1000000
+  assert result.get("ok")?.require(Bool)? == true, json.encode(result)?
+  assert result.get("bytes")?.require(Int)? == 1000000
+  assert elapsed < 10000, f"one-byte chunks took {elapsed} ms"
 }
 
 const SLOW_SERVER = r"""
@@ -152,8 +205,8 @@ test content_results_are_written_and_scheduled_as_each_target_finishes {
   guard let fast_line = fast_server.read_stdout_line(128, timeout: 10s)? else { fail "fast server did not start" }
   let fast_port = fast_line as Str as Int
   let targets_file = dir / "targets.json"
-  let slow_target = f"{{\"name\":\"slow\",\"path\":\"direct\",\"resolve\":\"127.0.0.1\",\"url\":\"http://origin.test:{slow_port}/slow\"}}"
-  let fast_target = f"{{\"name\":\"fast\",\"path\":\"direct\",\"resolve\":\"127.0.0.1\",\"url\":\"http://origin.test:{fast_port}/fast\",\"intervalS\":1}}"
+  let slow_target = f"{{\"name\":\"slow\",\"path\":\"direct\",\"resolve\":\"127.0.0.1\",\"url\":\"http://origin.test:{slow_port}/slow\",\"intervalS\":0.2}}"
+  let fast_target = f"{{\"name\":\"fast\",\"path\":\"direct\",\"resolve\":\"127.0.0.1\",\"url\":\"http://origin.test:{fast_port}/fast\",\"intervalS\":0.2}}"
   targets_file.write(f"[{slow_target},{fast_target}]")
   let state = dir / "state"
   let candidate = dir / "candidate"
@@ -174,28 +227,30 @@ test content_results_are_written_and_scheduled_as_each_target_finishes {
   let observer = process.spawn_duplex(command, lifetime: 30s)?
   defer { observer.cancel(signal: "TERM", kill_after: 1s) }
   let started = time.now()
-  while time.now() - started < 1000 {
-    if (state / "content.jsonl").exists()? { break }
+  while time.now() - started < 3000 {
+    if (state / "content.jsonl").exists()? {
+      let text = (state / "content.jsonl").read_text()?
+      if "\"condition\":\"fast\"" in text { break }
+    }
     time.sleep(25ms)
   }
-  time.sleep(100ms)
   let early_text = if (state / "content.jsonl").exists()? { (state / "content.jsonl").read_text()? } else { "" }
   assert early_text != ""
   assert "\"condition\":\"fast\"" in early_text
   assert "\"condition\":\"slow\"" not in early_text
-  while time.now() - started < 2200 {
+  while time.now() - started < 4500 {
     let count = if fast_log.exists()? {
       let lines = fast_log.read_lines()?
       lines.len()
     } else { 0 }
-    if count >= 2 { break }
+    if count >= 5 { break }
     time.sleep(25ms)
   }
   let fast_count = if fast_log.exists()? {
     let lines = fast_log.read_lines()?
     lines.len()
   } else { 0 }
-  assert fast_count >= 2, f"fast target was only checked {fast_count} times by 2.2s"
+  assert fast_count >= 5, f"fast target was only checked {fast_count} times by 4.5s"
 }
 
 const TLS_GARBAGE_SERVER = r"""
@@ -253,4 +308,8 @@ test tls_garbage_and_oversize_body_are_failure_records {
   let big_result = probes.content_check(big_target, 20s)?
   assert big_result.get("ok")?.require(Bool)? == false
   assert big_result.get("error")?.require(Str)? == "ERR_BODY_TOO_LARGE"
+  assert big_result.get("status")?.require(Int)? == 200
+  assert big_result.get("ttfbMs")?.require(Int)? >= 0
+  assert big_result.get("bytes")?.require(Int)? > 262144
+  assert big_result.get("bytes")?.require(Int)? <= 16777216
 }

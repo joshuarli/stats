@@ -13,8 +13,8 @@ export type ScanStatus = {key: Str, lane_name: Str, next_ms: Int, has_result: Bo
 ## Queue demand computed from published scan statuses.
 export type SnapshotOutcome = {sample: Map[Any], waiting: Map[Int], lane_order: List[Str]}
 ## One lane scan result and its updated in-memory token cache.
-export type ActionsOutcome = {state: ActionsState, jobs: List[Map[Any]]}
-type ActionPage = {rows: List[Map[Any]], state: ActionsState}
+export type ActionsOutcome = {state: ActionsState, jobs: List[Map[Any]]?}
+type ActionPage = {ok: Bool, rows: List[Map[Any]], state: ActionsState}
 type Token = {owner: Str, token: Str, until: Int}
 type Header = {name: Str, value: Str}
 type Check = {status: Str, detail: Str}
@@ -314,8 +314,11 @@ export proc actions_read(state: ActionsState, repo: Str, path: Str, timeout: Dur
   let repositories = as_str_list(member(app, "repositories"))?
   guard repo in repositories else { fail "unconfigured repository" }
   let token_result = owner_token(state.base, state.tokens, owner, app)?
-  let value = github_request(state.base, f"repos/{repo}/actions/{path}", token_result.token, "GET", null, timeout)?
-  Ok(ActionRead(state: ActionsState(config: state.config, base: state.base, tokens: token_result.tokens), value: value))
+  let updated = ActionsState(config: state.config, base: state.base, tokens: token_result.tokens)
+  match github_request(state.base, f"repos/{repo}/actions/{path}", token_result.token, "GET", null, timeout) {
+    Ok(value) => Ok(ActionRead(state: updated, value: value)),
+    Err(_) => Ok(ActionRead(state: updated, value: null)),
+  }
 }
 
 pure safe_id(value: Int) -> Bool {
@@ -368,135 +371,144 @@ proc list_rows(read: Reader, state: ActionsState, repo: Str, path: Str, key: Str
   var current = state
   for page in range(1, 10001) {
     let left = deadline - time.monotonic()?
-    if left <= 0 { fail f"timeout reading {key}" }
+    if left <= 0 { return Ok(ActionPage(ok: false, rows: [], state: current)) }
     let remaining = time.millis((left + 999999) / 1000000)
     let suffix = if page == 1 { "" } else { f"&page={page}" }
     let outcome = match read(current, repo, path + suffix, remaining) {
       Ok(value) => value,
-      Err(_) => { fail f"incomplete {key}" },
+      Err(_) => { return Ok(ActionPage(ok: false, rows: [], state: current)) },
     }
     current = outcome.state
     let fields = match outcome.value.require(Map[Any]) {
       Ok(value) => value,
-      Err(_) => { fail f"incomplete {key}" },
+      Err(_) => { return Ok(ActionPage(ok: false, rows: [], state: current)) },
     }
     let raw_total_value = member(fields, "total_count")
-    guard raw_total_value != null else { fail f"incomplete {key}" }
+    guard raw_total_value != null else { return Ok(ActionPage(ok: false, rows: [], state: current)) }
     let raw_total = match raw_total_value.require(Int) {
       Ok(value) => value,
-      Err(_) => { fail f"incomplete {key}" },
+      Err(_) => { return Ok(ActionPage(ok: false, rows: [], state: current)) },
     }
     if total == null { total = raw_total }
-    if !safe_id(raw_total) or raw_total < 0 or raw_total != (total ?? -1) { fail f"incomplete {key}" }
+    if !safe_id(raw_total) or raw_total < 0 or raw_total != (total ?? -1) { return Ok(ActionPage(ok: false, rows: [], state: current)) }
     let values_value = member(fields, key)
-    guard values_value != null else { fail f"incomplete {key}" }
+    guard values_value != null else { return Ok(ActionPage(ok: false, rows: [], state: current)) }
     let values = match values_value.require(List[Any]) {
       Ok(value) => value,
-      Err(_) => { fail f"incomplete {key}" },
+      Err(_) => { return Ok(ActionPage(ok: false, rows: [], state: current)) },
     }
     for entry in values {
       let row = match entry.require(Map[Any]) {
         Ok(value) => value,
-        Err(_) => { fail f"incomplete {key}" },
+        Err(_) => { return Ok(ActionPage(ok: false, rows: [], state: current)) },
       }
       let id_value = member(row, "id")
-      guard id_value != null else { fail f"invalid {key}" }
+      guard id_value != null else { return Ok(ActionPage(ok: false, rows: [], state: current)) }
       let ident = match id_value.require(Int) {
         Ok(value) => value,
-        Err(_) => { fail f"invalid {key}" },
+        Err(_) => { return Ok(ActionPage(ok: false, rows: [], state: current)) },
       }
       let row_key = f"{ident}"
-      if !safe_id(ident) or row_key in rows { fail f"invalid {key}" }
+      if !safe_id(ident) or row_key in rows { return Ok(ActionPage(ok: false, rows: [], state: current)) }
       rows[row_key] = row
       keys += [row_key]
     }
     if keys.len() == (total ?? 0) {
       var output: List[Map[Any]] = []
       for row_key in keys { output += [rows[row_key]?] }
-      return Ok({rows: output, state: current})
+      return Ok(ActionPage(ok: true, rows: output, state: current))
     }
-    if keys.len() > (total ?? 0) or values.len() != 100 { fail f"incomplete {key}" }
+    if keys.len() > (total ?? 0) or values.len() != 100 { return Ok(ActionPage(ok: false, rows: [], state: current)) }
   }
-  fail f"incomplete {key}"
+  Ok(ActionPage(ok: false, rows: [], state: current))
 }
 
+proc scan_error(message: Str) -> Result[Unit, Error] { fail message }
 ## Read pending queue demand for one trusted lane through the supplied page reader.
 export proc queued_jobs(lane: Map[Any], labels: List[Str], initial: ActionsState, read: Reader) [fs, net, process, time, error] -> Result[ActionsOutcome, Error] {
   let deadline = time.monotonic()? + 15000000000
-  let lane_name = as_str(member(lane, "name"))? ?? ""
-  let repositories = as_str_list(member(lane, "trusted_repositories"))?
-  let workflows = as_str_list(member(lane, "trusted_workflows"))?
-  let refs = as_str_list(member(lane, "trusted_refs"))?
-  let events = as_str_list(member(lane, "trusted_events"))?
-  var pending: List[Map[Any]] = []
-  var positions: Map[Int] = {}
-  var branch = ""
-  if refs.len() == 1 and refs[0].starts_with("refs/heads/") {
-    branch = "&branch=" + encode_branch(refs[0][11..])?
-  }
   var state = initial
-  for repo in repositories {
-    for status in ["queued", "in_progress"] {
-      let path = f"runs?status={status}{branch}&per_page=100"
-      let run_page = list_rows(read, state, repo, path, "workflow_runs", deadline)?
-      state = run_page.state
-      for run_row in run_page.rows {
-        let event = as_str(member(run_row, "event"))? ?? ""
-        let workflow = as_str(member(run_row, "path"))? ?? ""
-        if !(event in events) or !(workflow in workflows) { continue }
-        if !refs.is_empty() {
-          let branch_name = as_str(member(run_row, "head_branch"))? ?? ""
-          if !(f"refs/heads/{branch_name}" in refs) { continue }
-        }
-        let run_id_value = member(run_row, "id")
-        guard run_id_value != null else { fail "invalid runs" }
-        let run_id = match run_id_value.require(Int) {
-          Ok(value) => value,
-          Err(_) => { fail "invalid runs" },
-        }
-        let job_page = list_rows(read, state, repo, f"runs/{run_id}/jobs?per_page=100", "jobs", deadline)?
-        state = job_page.state
-        for job in job_page.rows {
-          let job_status = as_str(member(job, "status"))? ?? ""
-          if job_status != "queued" { continue }
-          let job_labels_value = member(job, "labels")
-          guard job_labels_value != null else { fail "invalid job labels" }
-          let job_labels = match job_labels_value.require(List[Str]) {
+  let scan = try {
+    let lane_name = as_str(member(lane, "name"))? ?? ""
+    let repositories = as_str_list(member(lane, "trusted_repositories"))?
+    let workflows = as_str_list(member(lane, "trusted_workflows"))?
+    let refs = as_str_list(member(lane, "trusted_refs"))?
+    let events = as_str_list(member(lane, "trusted_events"))?
+    var pending: List[Map[Any]] = []
+    var positions: Map[Int] = {}
+    var branch = ""
+    if refs.len() == 1 and refs[0].starts_with("refs/heads/") {
+      branch = "&branch=" + encode_branch(refs[0][11..])?
+    }
+    for repo in repositories {
+      for status in ["queued", "in_progress"] {
+        let path = f"runs?status={status}{branch}&per_page=100"
+        let run_page = list_rows(read, state, repo, path, "workflow_runs", deadline)?
+        state = run_page.state
+        if !run_page.ok { return Ok(ActionsOutcome(state: state, jobs: null)) }
+        for run_row in run_page.rows {
+          let event = as_str(member(run_row, "event"))? ?? ""
+          let workflow = as_str(member(run_row, "path"))? ?? ""
+          if !(event in events) or !(workflow in workflows) { continue }
+          if !refs.is_empty() {
+            let branch_name = as_str(member(run_row, "head_branch"))? ?? ""
+            if !(f"refs/heads/{branch_name}" in refs) { continue }
+          }
+          let run_id_value = member(run_row, "id")
+          if run_id_value == null { let _ = scan_error("invalid runs")? }
+          let run_id = match run_id_value.require(Int) {
             Ok(value) => value,
-            Err(_) => { fail "invalid job labels" },
+            Err(_) => { let _ = scan_error("invalid runs")?; 0 },
           }
-          if job_labels.len() != labels.len() { continue }
-          var matches = true
-          for label in labels {
-            if !(label in job_labels) { matches = false }
-          }
-          if !matches { continue }
-          let created_value = member(job, "created_at")
-          guard created_value != null else { fail "invalid job" }
-          let created = match created_value.require(Str) {
-            Ok(value) => value,
-            Err(_) => { fail "invalid job" },
-          }
-          if !(valid_job_date(created)?) { fail "invalid job" }
-          let job_id_value = member(job, "id")
-          guard job_id_value != null else { fail "invalid job" }
-          let job_id = match job_id_value.require(Int) {
-            Ok(value) => value,
-            Err(_) => { fail "invalid job" },
-          }
-          let record: Map[Any] = {lane: lane_name, id: job_id, created: created}
-          let job_key = f"{job_id}"
-          if job_key in positions {
-            pending[positions[job_key]?] = record
-          } else {
-            positions[job_key] = pending.len()
-            pending += [record]
+          let job_page = list_rows(read, state, repo, f"runs/{run_id}/jobs?per_page=100", "jobs", deadline)?
+          state = job_page.state
+          if !job_page.ok { return Ok(ActionsOutcome(state: state, jobs: null)) }
+          for job in job_page.rows {
+            let job_status = as_str(member(job, "status"))? ?? ""
+            if job_status != "queued" { continue }
+            let job_labels_value = member(job, "labels")
+            if job_labels_value == null { let _ = scan_error("invalid job labels")? }
+            let job_labels = match job_labels_value.require(List[Str]) {
+              Ok(value) => value,
+              Err(_) => { let _ = scan_error("invalid job labels")?; [] },
+            }
+            if job_labels.len() != labels.len() { continue }
+            var matches = true
+            for label in labels {
+              if !(label in job_labels) { matches = false }
+            }
+            if !matches { continue }
+            let created_value = member(job, "created_at")
+            if created_value == null { let _ = scan_error("invalid job")? }
+            let created = match created_value.require(Str) {
+              Ok(value) => value,
+              Err(_) => { let _ = scan_error("invalid job")?; "" },
+            }
+            if !(valid_job_date(created)?) { let _ = scan_error("invalid job")? }
+            let job_id_value = member(job, "id")
+            if job_id_value == null { let _ = scan_error("invalid job")? }
+            let job_id = match job_id_value.require(Int) {
+              Ok(value) => value,
+              Err(_) => { let _ = scan_error("invalid job")?; 0 },
+            }
+            let record: Map[Any] = {lane: lane_name, id: job_id, created: created}
+            let job_key = f"{job_id}"
+            if job_key in positions {
+              pending[positions[job_key]?] = record
+            } else {
+              positions[job_key] = pending.len()
+              pending += [record]
+            }
           }
         }
       }
     }
+    pending
   }
-  Ok(ActionsOutcome(state: state, jobs: pending))
+  match scan {
+    Ok(jobs) => Ok(ActionsOutcome(state: state, jobs: jobs)),
+    Err(_) => Ok(ActionsOutcome(state: state, jobs: null)),
+  }
 }
 
 ## Validate the active lane list and its labels from a runner policy document.

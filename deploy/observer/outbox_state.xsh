@@ -83,6 +83,9 @@ proc read_state(dir: Path) -> Result[Reconstruction, Error] {
 
 ## Reconstruct a snapshot without writing journals or exposing invalid input in errors.
 export proc reconstruct(dir: Path) -> Result[Snapshot, Error] {
+  if !(dir.exists(follow_symlinks: false)?) { return Ok(read_state(dir)?.snapshot) }
+  let lock = fs.lock(dir, shared: true)?
+  defer fs.unlock(lock)
   Ok(read_state(dir)?.snapshot)
 }
 

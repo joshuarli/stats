@@ -168,10 +168,13 @@ pure scan_state(key: Str, name: Str, next_ms: Int, has_result: Bool, jobs: List[
 test queued_jobs_rejects_incomplete_pages [fs, process, time, net, error] {
   let lane = map_of(r"""{"name":"pilot","trusted_repositories":["owner/pilot"],"trusted_workflows":["build.yml"],"trusted_refs":["refs/heads/main"],"trusted_events":["push"]}""")?
   let initial = runners.actions_new({}, base: "http://stub.invalid")
-  assert runners.queued_jobs(lane, ["mac"], initial, missing_page) is Err(_)
-  assert runners.queued_jobs(lane, ["mac"], initial, failing_read) is Err(_)
+  let incomplete = runners.queued_jobs(lane, ["mac"], initial, missing_page)?
+  assert incomplete.jobs == null
+  let failed = runners.queued_jobs(lane, ["mac"], initial, failing_read)?
+  assert failed.jobs == null
   let accepted = runners.queued_jobs(lane, ["mac"], initial, read_queue)?
-  assert accepted.jobs.len() == 1 and accepted.jobs[0].get("id")?.require(Int)? == 21
+  let accepted_jobs = accepted.jobs ?? []
+  assert accepted_jobs.len() == 1 and accepted_jobs[0].get("id")?.require(Int)? == 21
 }
 
 test queue_snapshot_warms_tracks_stalls_and_unknown_lanes [fs, process, time, net, error] {
@@ -377,4 +380,71 @@ test actions_reader_rejects_malformed_grant_and_renews [fs, process, net, time, 
   assert result.get("value")?.require(Map[Any])?.get("total_count")?.require(Int)? == 0
   assert result.get("state")?.require(Int)? == 1
   assert !("Bearer" in output as Str)
+}
+
+const FAILING_GITHUB_SERVER = r"""
+let log_path = fp"{args[0]}"
+let listener = net.listen("127.0.0.1", 0)?
+print $listener.port
+io.flush_stdout()?
+loop {
+  let connection = match listener.accept(timeout: 2s) { Ok(value) => value, Err(_) => { break } }
+  var buffer = b""
+  var head = net.parse_request_head(buffer)?
+  while head == null {
+    let part = connection.recv(4096, timeout: 5s)?
+    if part.is_empty() { break }
+    buffer = bytes.concat([buffer, part])
+    head = net.parse_request_head(buffer)?
+  }
+  guard let parsed = head else { let _ = connection.close(); continue }
+  let target = parsed.target
+  let previous = if log_path.exists()? { log_path.read_text()? } else { "" }
+  log_path.write(previous + parsed.method + " " + target + "\n")
+  if target.starts_with("/app/installations/") {
+    let body = "{\"token\":\"test\",\"permissions\":{\"actions\":\"read\"},\"expires_at\":\"2099-01-01T00:00:00.000Z\"}"
+    let wire = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
+    let _ = connection.send(bytes.from_text(wire), timeout: 2s)
+  } else {
+    let _ = connection.send(bytes.from_text("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), timeout: 2s)
+  }
+  let _ = connection.close()
+}
+"""
+
+test five_failing_scans_keep_one_github_token [fs, process, net, time, error] {
+  let openssl = process.which("openssl")?
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  let key = dir / "app.pem"
+  let generated = process.capture(process.command_argv(openssl, [openssl, "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", key.display()]))?
+  assert generated.status.ok
+  let log = dir / "github.log"
+  let script = dir / "server.xsh"
+  script.write(FAILING_GITHUB_SERVER)
+  let runtime = process.which("xsh")?
+  let server = process.spawn_duplex(process.command_argv(runtime, [runtime, script, log]), lifetime: 30s)?
+  defer { server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let port_line = server.read_stdout_line(128, timeout: 10s)? else { fail "github server did not start" }
+  let base = f"http://127.0.0.1:{port_line as Str as Int}"
+  let config: Map[Any] = {owner: {client: "test", installation: 1, key: key.display(), repositories: ["owner/project"]}}
+  let lane = map_of(r"""{"name":"pilot","trusted_repositories":["owner/project"],"trusted_workflows":["build.yml"],"trusted_refs":["refs/heads/main"],"trusted_events":["push"]}""")?
+  var state = runners.actions_new(config, base: base)
+  var scans_ok = true
+  for _ in range(5) {
+    match runners.queued_jobs(lane, ["mac"], state, runners.actions_read) {
+      Ok(value) => {
+        state = value.state
+        let jobs: List[Map[Any]]? = value.jobs
+        if jobs != null { scans_ok = false }
+      },
+      Err(_) => { scans_ok = false },
+    }
+  }
+  assert scans_ok, "failing scans did not return null jobs and state"
+  assert state.tokens.len() == 1
+  assert log.exists()?
+  let requests = log.read_text()?.split("\n")
+  let posts = [line for line in requests if line.starts_with("POST ")].len()
+  assert posts == 1, f"minted {posts} tokens across five failing scans"
 }

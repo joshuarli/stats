@@ -29,13 +29,14 @@ if iac_info.kind != "file" or !iac_info.executable {
   eprint "Set IAC_ROOT to an IaC checkout with bin/iac, or put iac on PATH."
   exit 1
 }
-if process.which("xsh") is Err(_) {
-  eprint "xsh must be on PATH to deploy the observer."
-  exit 1
-}
-if process.which("openssl") is Err(_) {
-  eprint "openssl must be on PATH to deploy the observer."
-  exit 1
+if iac_root != "" {
+  let workload = fp"{iac_root}/inventory/workloads/stats.toml"
+  if workload.exists()? {
+    if "/opt/stats-observer/current/observer.mjs" in workload.read_text()? {
+      eprint f"Update {workload.display()} before deploying: the stats-observer unit command must run /opt/stats-observer/current/observer.xsh, its start_pre file check must test observer.xsh instead of observer.mjs, and its pgrep probe must match observer.xsh; start_pre must also check for xsh and openssl on the host."
+      exit 1
+    }
+  }
 }
 
 let script = match process.script_path() {

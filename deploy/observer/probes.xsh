@@ -44,6 +44,12 @@ proc started_ns() -> Int {
   }
 }
 
+proc remaining_timeout(deadline_ns: Int) -> Result[Duration, ProbeError] {
+  let left = deadline_ns - started_ns()
+  if left <= 0 { return Err(ProbeError.Failed(code: "ETIMEDOUT")) }
+  Ok(time.millis((left + 999999) / 1000000))
+}
+
 proc elapsed_ms(start_ns: Int) -> Int {
   let now = started_ns()
   let delta = if now > start_ns { now - start_ns } else { 0 }
@@ -70,7 +76,11 @@ export proc tcp_check(host: Str, port: Int, timeout = 10s) -> Result[OkReply, Er
   Ok(OkReply(ok: true))
 }
 
-proc recv_some(connection: TcpConnection, max_bytes: Int, timeout: Duration) -> Result[Bytes, ProbeError] {
+proc recv_some(connection: TcpConnection, max_bytes: Int, deadline_ns: Int) -> Result[Bytes, ProbeError] {
+  let timeout = match remaining_timeout(deadline_ns) {
+    Ok(value) => value,
+    Err(problem) => { return Err(problem) },
+  }
   match connection.recv(max_bytes, timeout: timeout) {
     Ok(value) => Ok(value),
     Err(NetError.Timeout {..}) => Err(ProbeError.Failed(code: "ETIMEDOUT")),
@@ -90,7 +100,7 @@ pure parse_status(token: Str) -> Result[Int, ProbeError] {
   }
 }
 
-proc read_head(connection: TcpConnection, timeout: Duration) -> Result[HeadReply, ProbeError] {
+proc read_head(connection: TcpConnection, deadline_ns: Int) -> Result[HeadReply, ProbeError] {
   var buffer = b""
   loop {
     if let end = buffer.find(b"\r\n\r\n") {
@@ -119,7 +129,7 @@ proc read_head(connection: TcpConnection, timeout: Duration) -> Result[HeadReply
       return Ok(HeadReply(status: status, headers: headers, rest: rest))
     }
     if buffer.len() > MAX_HEAD { return Err(ProbeError.Failed(code: "HPE_HEADER_OVERFLOW")) }
-    let part = match recv_some(connection, 8192, timeout) {
+    let part = match recv_some(connection, 8192, deadline_ns) {
       Ok(value) => value,
       Err(problem) => { return Err(problem) },
     }
@@ -178,11 +188,6 @@ proc request_failure(target: targets.ContentTarget, started: Int, code: Str) -> 
   Ok(row)
 }
 
-proc failure_row(path: Str, started: Int, code: Str) -> Map[Any] {
-  let row: Map[Any] = {path: path, ms: elapsed_ms(started), ok: false, error: code}
-  row
-}
-
 proc content_failure(path: Str, started: Int, status: Int, ttfb_ms: Int, bytes: Int, code: Str) -> Map[Any] {
   let row: Map[Any] = {path: path, ms: elapsed_ms(started), ok: false, status: status, ttfbMs: ttfb_ms, bytes: bytes, error: code}
   row
@@ -194,7 +199,7 @@ proc write_chunk(handle: FsFile, offset: Int, chunk: Bytes) -> Result[Int, Error
   Ok(offset + chunk.len())
 }
 
-proc content_check_inner(target: targets.ContentTarget, timeout: Duration, started: Int) -> Result[Map[Any], Error] {
+proc content_check_inner(target: targets.ContentTarget, deadline_ns: Int, started: Int) -> Result[Map[Any], Error] {
   let path_out = path_spelling(target.path)
   let parsed = match net.parse_url(target.url) {
     Ok(value) => value,
@@ -206,21 +211,33 @@ proc content_check_inner(target: targets.ContentTarget, timeout: Duration, start
   let path = parsed.path
   let query = parsed.query
   let target_path = if query == null { path } else { path + "?" + (query ?? "") }
-  let connected = net.connect(target.resolve, port, timeout: timeout)
+  let connect_timeout = match remaining_timeout(deadline_ns) {
+    Ok(value) => value,
+    Err(problem) => { return request_failure(target, started, probe_code(problem)) },
+  }
+  let connected = net.connect(target.resolve, port, timeout: connect_timeout)
   if let Err(problem) = connected { return request_failure(target, started, net_error_name(problem)) }
   let connection = connected?
   defer { let _ = connection.close() }
   if scheme == "https" {
-    let secured = connection.tls_connect(host, timeout: timeout)
+    let tls_timeout = match remaining_timeout(deadline_ns) {
+      Ok(value) => value,
+      Err(problem) => { return request_failure(target, started, probe_code(problem)) },
+    }
+    let secured = connection.tls_connect(host, timeout: tls_timeout)
     if let Err(problem) = secured { return request_failure(target, started, net_error_name(problem)) }
     secured?
   }
   let default_port = if scheme == "https" { 443 } else { 80 }
   let authority = if port == default_port { host } else { f"{host}:{port}" }
   let request = f"GET {target_path} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: stats-observer\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
-  let sent = connection.send(bytes.from_text(request), timeout: timeout)
+  let send_timeout = match remaining_timeout(deadline_ns) {
+    Ok(value) => value,
+    Err(problem) => { return request_failure(target, started, probe_code(problem)) },
+  }
+  let sent = connection.send(bytes.from_text(request), timeout: send_timeout)
   if let Err(problem) = sent { return request_failure(target, started, net_error_name(problem)) }
-  let head = match read_head(connection, timeout) {
+  let head = match read_head(connection, deadline_ns) {
     Ok(value) => value,
     Err(problem) => { return request_failure(target, started, probe_code(problem)) },
   }
@@ -234,7 +251,7 @@ proc content_check_inner(target: targets.ContentTarget, timeout: Duration, start
   if content_length_text != null {
     let parsed_length = match parse_content_length(content_length_text ?? "") {
       Ok(value) => value,
-      Err(problem) => { return request_failure(target, started, probe_code(problem)) },
+      Err(problem) => { return Ok(content_failure(path_out, started, status, ttfb, 0, probe_code(problem))) },
     }
     expected = parsed_length
   }
@@ -248,26 +265,51 @@ proc content_check_inner(target: targets.ContentTarget, timeout: Duration, start
       var aborted = false
       if chunked {
         var done = false
+        var pos = 0
+        var pending_parts: List[Bytes] = []
+        var pending_total = 0
         while !done and request_error == null and !aborted {
-          while buffer.find(b"\r\n") == null and request_error == null and !aborted {
-            if buffer.len() > MAX_HEAD { request_error = "HPE_INVALID_CHUNK_SIZE"; break }
-            match recv_some(connection, 65536, timeout) {
-              Ok(part) => { if part.is_empty() { aborted = true } else { buffer = bytes.concat([buffer, part]) } },
+          var line_end = buffer.find(b"\r\n", start: pos)
+          while line_end == null and request_error == null and !aborted {
+            if buffer.len() - pos > MAX_HEAD { request_error = "HPE_INVALID_CHUNK_SIZE"; break }
+            match recv_some(connection, 65536, deadline_ns) {
+              Ok(part) => {
+                if part.is_empty() { aborted = true } else {
+                  if pos > 0 {
+                    buffer = buffer.slice(offset: pos, length: buffer.len() - pos)
+                    pos = 0
+                  }
+                  buffer = bytes.concat([buffer, part])
+                }
+              },
               Err(problem) => { request_error = probe_code(problem) },
             }
+            line_end = buffer.find(b"\r\n", start: pos)
           }
           if request_error != null or aborted { break }
-          let line_end = buffer.find(b"\r\n") ?? 0
-          let size = match parse_chunk_size(buffer[..line_end]) {
+          guard let end = line_end else { break }
+          let size = match parse_chunk_size(buffer.slice(offset: pos, length: end - pos)) {
             Ok(value) => value,
             Err(problem) => { request_error = probe_code(problem); break },
           }
-          buffer = buffer[line_end + 2..]
+          pos = end + 2
           if size == 0 {
-            while buffer.find(b"\r\n\r\n") == null and !buffer.starts_with(b"\r\n") and request_error == null and !aborted {
-              if buffer.len() > MAX_HEAD { request_error = "HPE_INVALID_CHUNK_SIZE"; break }
-              match recv_some(connection, 65536, timeout) {
-                Ok(part) => { if part.is_empty() { aborted = true } else { buffer = bytes.concat([buffer, part]) } },
+            var trailer_found = false
+            while !trailer_found and request_error == null and !aborted {
+              let crlfcrlf = buffer.find(b"\r\n\r\n", start: pos)
+              let immediate = if buffer.len() >= pos + 2 { buffer.slice(offset: pos, length: 2) == b"\r\n" } else { false }
+              if crlfcrlf != null or immediate { trailer_found = true; break }
+              if buffer.len() - pos > MAX_HEAD { request_error = "HPE_INVALID_CHUNK_SIZE"; break }
+              match recv_some(connection, 65536, deadline_ns) {
+                Ok(part) => {
+                  if part.is_empty() { aborted = true } else {
+                    if pos > 0 {
+                      buffer = buffer.slice(offset: pos, length: buffer.len() - pos)
+                      pos = 0
+                    }
+                    buffer = bytes.concat([buffer, part])
+                  }
+                },
                 Err(problem) => { request_error = probe_code(problem) },
               }
             }
@@ -276,41 +318,67 @@ proc content_check_inner(target: targets.ContentTarget, timeout: Duration, start
           }
           var left = size
           while left > 0 and request_error == null and !aborted {
-            if buffer.is_empty() {
-              match recv_some(connection, 65536, timeout) {
+            if pos >= buffer.len() {
+              buffer = b""
+              pos = 0
+              match recv_some(connection, 65536, deadline_ns) {
                 Ok(part) => { if part.is_empty() { aborted = true } else { buffer = part } },
                 Err(problem) => { request_error = probe_code(problem) },
               }
               if request_error != null or aborted { break }
             }
-            let take = if buffer.len() < left { buffer.len() } else { left }
-            if bytes_read > BODY_CAP - take { request_error = "ERR_BODY_TOO_LARGE"; break }
-            match write_chunk(handle, bytes_read, buffer[..take]) {
-              Ok(next) => bytes_read = next,
-              Err(_) => { request_error = "EIO"; break },
+            let available = buffer.len() - pos
+            let take = if available < left { available } else { left }
+            if bytes_read + pending_total > BODY_CAP - take { request_error = "ERR_BODY_TOO_LARGE"; break }
+            pending_parts += [buffer.slice(offset: pos, length: take)]
+            pending_total += take
+            if pending_total >= 65536 {
+              let combined = bytes.concat(pending_parts)
+              match write_chunk(handle, bytes_read, combined) {
+                Ok(next) => {
+                  bytes_read = next
+                  pending_parts = []
+                  pending_total = 0
+                },
+                Err(_) => { request_error = "EIO"; break },
+              }
             }
-            buffer = buffer[take..]
+            pos += take
             left -= take
           }
           if request_error != null or aborted { break }
-          while buffer.len() < 2 and request_error == null and !aborted {
-            match recv_some(connection, 2 - buffer.len(), timeout) {
+          var have_crlf = buffer.len() >= pos + 2
+          while !have_crlf and request_error == null and !aborted {
+            if pos > 0 {
+              buffer = buffer.slice(offset: pos, length: buffer.len() - pos)
+              pos = 0
+            }
+            let remaining = 2 - (buffer.len() - pos)
+            match recv_some(connection, remaining, deadline_ns) {
               Ok(part) => { if part.is_empty() { aborted = true } else { buffer = bytes.concat([buffer, part]) } },
               Err(problem) => { request_error = probe_code(problem) },
             }
+            have_crlf = buffer.len() >= pos + 2
           }
           if request_error != null or aborted { break }
-          if buffer[..2] != b"\r\n" {
+          if buffer.slice(offset: pos, length: 2) != b"\r\n" {
             request_error = "HPE_INVALID_CHUNK_SIZE"
             break
           }
-          buffer = buffer[2..]
+          pos += 2
+        }
+        if !pending_parts.is_empty() {
+          let combined = bytes.concat(pending_parts)
+          match write_chunk(handle, bytes_read, combined) {
+            Ok(next) => bytes_read = next,
+            Err(_) => { if request_error == null { request_error = "EIO" } },
+          }
         }
       } else if expected != null {
         let length = expected ?? 0
         while bytes_read < length and request_error == null and !aborted {
           if buffer.is_empty() {
-            match recv_some(connection, 65536, timeout) {
+            match recv_some(connection, 65536, deadline_ns) {
               Ok(part) => { if part.is_empty() { aborted = true } else { buffer = part } },
               Err(problem) => { request_error = probe_code(problem) },
             }
@@ -336,14 +404,14 @@ proc content_check_inner(target: targets.ContentTarget, timeout: Duration, start
             }
             buffer = b""
           }
-          match recv_some(connection, 65536, timeout) {
+          match recv_some(connection, 65536, deadline_ns) {
             Ok(part) => { if part.is_empty() { break } else { buffer = part } },
             Err(problem) => { request_error = probe_code(problem) },
           }
         }
       }
       if request_error != null {
-        failure_row(path_out, started, request_error ?? "ECONNRESET")
+        content_failure(path_out, started, status, ttfb, bytes_read, request_error ?? "ECONNRESET")
       } else if aborted {
         content_failure(path_out, started, status, ttfb, bytes_read, "aborted")
       } else {
@@ -364,7 +432,8 @@ proc content_check_inner(target: targets.ContentTarget, timeout: Duration, start
 ## Probe one content target at its pinned IPv4 address, hashing the complete body.
 export proc content_check(target: targets.ContentTarget, timeout = CONTENT_TIMEOUT) -> Result[Map[Any], Error] {
   let started = started_ns()
-  match content_check_inner(target, timeout, started) {
+  let deadline_ns = started + (timeout / 1ms) * 1000000
+  match content_check_inner(target, deadline_ns, started) {
     Ok(row) => Ok(row),
     Err(_) => request_failure(target, started, "EIO"),
   }

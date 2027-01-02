@@ -44,18 +44,15 @@ proc verify(scenario: Scenario, expected: Reference, strict_utc = false) -> Resu
   let outcome = runners.queued_jobs(lane, ["mac", "arm"], initial, page_reader)
   if strict_utc {
     assert expected.ok and expected.jobs.len() == 1
-    match outcome {
-      Ok(_) => { fail "non-UTC job date was accepted" },
-      Err(_) => (),
-    }
+    let value = outcome?
+    assert value.jobs == null
   } else if expected.ok {
     let value = outcome?
-    assert json.decode(json.encode(value.jobs)?)? == json.decode(json.encode(expected.jobs)?)?
+    let jobs = value.jobs ?? []
+    assert json.decode(json.encode(jobs)?)? == json.decode(json.encode(expected.jobs)?)?
   } else {
-    match outcome {
-      Ok(_) => { fail "invalid pages were accepted" },
-      Err(_) => (),
-    }
+    let value = outcome?
+    assert value.jobs == null
   }
   Ok(())
 }

@@ -27,7 +27,7 @@ loop {
   let previous = if log_path.exists()? { log_path.read_text()? } else { "" }
   log_path.write(previous + target + "\n")
   var body = "{}"
-  if target == "/api/v1/hosts" { body = hosts_body } else if target == "/health" { body = health_body } else if target == "/api/v1/services/stuff" { body = config_body } else if target == "/api/v1/services/stuff/deployments" { body = history_body } else if target == "/api/v1/services/stuff/health/transitions" { body = changes_body } else if target == "/api/observe/stuff/external/incident" { body = incident_body } else if target == "/large" { body = "x".repeat(300000)? } else if target == "/small" or target == "/custom" { body = "ok" } else if target == "/health-runners" { body = "{}" }
+  if target == "/api/v1/hosts" { body = hosts_body } else if target == "/health" { body = health_body } else if target == "/api/v1/services/stuff" { body = config_body } else if target == "/api/v1/services/stuff/deployments" { body = history_body } else if target == "/api/v1/services/stuff/health/transitions" { body = changes_body } else if target == "/api/observe/stuff/external/incident" { body = incident_body } else if target == "/large" { body = "x".repeat(300000)? } else if target == "/overcap" { body = "x".repeat(16777217)? } else if target == "/small" or target == "/custom" { body = "ok" } else if target == "/health-runners" { body = "{}" }
   let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
   let _ = connection.send(bytes.from_text(response), timeout: 10s)
   let _ = connection.close()
@@ -131,6 +131,51 @@ test content_scheduling_slows_large_and_respects_intervals [fs, process, env, ne
   assert [line for line in lines if line == "/small"].len() >= 3
   assert [line for line in lines if line == "/large"].len() == 1
   assert [line for line in lines if line == "/custom"].len() == 1
+  observer.cancel(signal: "TERM", kill_after: 1s)
+}
+
+test content_over_cap_counts_as_large_and_is_not_refetched [fs, process, env, net, time, error] { |ctx|
+  let root = fs.tempdir_in(p".work/tmp")?
+  let dir = root.host_path()?
+  let server_script = dir / "server.xsh"
+  server_script.write(SERVER)
+  let log = dir / "requests.log"
+  let runtime = process.which("xsh")?
+  let server = process.spawn_duplex(process.command_argv(runtime, [runtime, server_script, log]), lifetime: 60s)?
+  defer { server.cancel(signal: "TERM", kill_after: 1s) }
+  guard let port_line = server.read_stdout_line(128, timeout: 20s)? else { fail "server did not start" }
+  let port = port_line as Str as Int
+  let origin = f"http://127.0.0.1:{port}"
+  let state = dir / "state"
+  let candidate = dir / "candidate"
+  candidate.mkdir()
+  let targets = dir / "targets.json"
+  targets.write(f"[{{\"name\":\"overcap\",\"path\":\"direct\",\"resolve\":\"127.0.0.1\",\"url\":\"http://origin.test:{port}/overcap\"}}]")
+  let command = process.command_argv(runtime, [runtime, p"deploy/observer/observer.xsh", "--state-dir", state, "--candidate-dir", candidate,
+    "--hosts", "alpha", "--health", f"{origin}/health", "--interval-s", "60", "--content-file", targets, "--content-interval-s", "0.2"],
+    env: {STATS_URL: origin})
+  let observer = process.spawn_duplex(command, lifetime: 60s)?
+  defer { observer.cancel(signal: "TERM", kill_after: 1s) }
+  let started = time.now()
+  var done = false
+  while time.now() - started < 15000 and !done {
+    time.sleep(25ms)
+    let file = state / "content.jsonl"
+    if file.exists()? and "\"condition\":\"overcap\"" in file.read_text()? { done = true }
+  }
+  assert done, "over-cap content check did not finish"
+  let lines = (state / "content.jsonl").read_lines()?
+  let row = json.decode(lines[lines.len() - 1])?.require(Map[Any])?
+  assert row.get("ok")?.require(Bool)? == false
+  assert row.get("error")?.require(Str)? == "ERR_BODY_TOO_LARGE"
+  assert row.get("status")?.require(Int)? == 200
+  assert row.get("ttfbMs")?.require(Int)? >= 0
+  assert row.get("bytes")?.require(Int)? > 262144
+  assert row.get("bytes")?.require(Int)? <= 16777216
+  time.sleep(1500ms)
+  let request_log = log.read_text()?
+  let fetches = [line for line in request_log.split("\n") if line == "/overcap"].len()
+  assert fetches == 1, f"over-cap target fetched {fetches} times"
   observer.cancel(signal: "TERM", kill_after: 1s)
 }
 
@@ -253,6 +298,16 @@ loop {
   let evidence = (state / "evidence.jsonl").read_lines()?
   assert evidence.len() >= 1
   assert "demand unknown" not in ((state / "evidence.jsonl").read_text()?)
+  var idle: List[TcpConnection] = []
+  for _ in range(100) {
+    idle += [net.connect("127.0.0.1", health_port, timeout: 2s)?]
+  }
+  let health_started = time.monotonic()?
+  let quick = net.request({url: url, method: "GET", timeout: 3s, redirects: 0, redirect_limit: "return", max_body_bytes: 65536})?
+  let health_elapsed = (time.monotonic()? - health_started) / 1000000
+  assert quick.status == 200
+  assert health_elapsed < 1000, f"health took {health_elapsed} ms with 100 idle connections"
+  for connection in idle { let _ = connection.close() }
   observer.cancel(signal: "TERM", kill_after: 1s)
 }
 
