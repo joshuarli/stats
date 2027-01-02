@@ -137,7 +137,7 @@
       const tip = chart.querySelector(".chart-tip");
       const crosshair = chart.querySelector(".chart-crosshair");
       const zoomRect = chart.querySelector(".chart-zoom");
-      if (!(plot instanceof HTMLElement) || !(svg instanceof SVGElement) || !(table instanceof HTMLElement)) continue;
+      if (!plot || !svg || !table || !tip || !crosshair || !zoomRect) continue;
       const rows = Array.from(table.querySelectorAll("tbody tr")).map((row) => ({
         at: Number(row.getAttribute("data-at")), time: row.querySelector("th")?.textContent ?? "",
         cells: Array.from(row.querySelectorAll("td")).map((cell) => ({ value: cell.getAttribute("data-null") === "true" ? null : cell.textContent ?? "", empty: cell.getAttribute("data-null") === "true" })),
@@ -163,36 +163,32 @@
         const row = rows[index];
         const frac = (row.at - from) / span;
         const viewX = Math.min(1, Math.max(0, frac)) * PLOT_WIDTH;
-        if (crosshair instanceof SVGElement) {
-          crosshair.classList.add("active");
-          crosshair.setAttribute("x1", String(viewX));
-          crosshair.setAttribute("x2", String(viewX));
+        crosshair.classList.add("active");
+        crosshair.setAttribute("x1", String(viewX));
+        crosshair.setAttribute("x2", String(viewX));
+        tip.replaceChildren();
+        const heading = document.createElement("b");
+        heading.textContent = row.time;
+        tip.appendChild(heading);
+        for (let i = 0; i < labels.length; i += 1) {
+          const cell = row.cells[i];
+          if (cell === undefined || cell.empty) continue;
+          const line = document.createElement("div");
+          const swatch = document.createElement("i");
+          swatch.className = colors[i] ?? "";
+          const name = document.createElement("span");
+          name.textContent = labels[i];
+          const amount = document.createElement("em");
+          amount.textContent = cell.value;
+          line.append(swatch, name, amount);
+          tip.appendChild(line);
         }
-        if (tip instanceof HTMLElement) {
-          tip.replaceChildren();
-          const heading = document.createElement("b");
-          heading.textContent = row.time;
-          tip.appendChild(heading);
-          for (let i = 0; i < labels.length; i += 1) {
-            const cell = row.cells[i];
-            if (cell === undefined || cell.empty) continue;
-            const line = document.createElement("div");
-            const swatch = document.createElement("i");
-            swatch.className = colors[i] ?? "";
-            const name = document.createElement("span");
-            name.textContent = labels[i];
-            const amount = document.createElement("em");
-            amount.textContent = cell.value;
-            line.append(swatch, name, amount);
-            tip.appendChild(line);
-          }
-          tip.hidden = false;
-          tip.classList.toggle("left", clientX !== undefined && clientX < plot.getBoundingClientRect().left + plot.getBoundingClientRect().width * 0.55);
-        }
+        tip.hidden = false;
+        tip.classList.toggle("left", clientX !== undefined && clientX < plot.getBoundingClientRect().left + plot.getBoundingClientRect().width * 0.55);
       };
       const hide = () => {
-        if (crosshair instanceof SVGElement) crosshair.classList.remove("active");
-        if (tip instanceof HTMLElement) tip.hidden = true;
+        crosshair.classList.remove("active");
+        tip.hidden = true;
       };
       const nearest = (time) => {
         let best = 0, distance = Infinity;
@@ -202,17 +198,12 @@
       plot.addEventListener("pointermove", (event) => {
         if (dragging !== null) {
           const { viewX } = plotTime(event.clientX);
-          const x1 = Math.min(dragging.viewX, viewX);
-          const width = Math.abs(viewX - dragging.viewX);
-          if (zoomRect instanceof SVGElement) {
-            zoomRect.classList.add("active");
-            zoomRect.setAttribute("x", String(x1));
-            zoomRect.setAttribute("width", String(width));
-          }
+          zoomRect.classList.add("active");
+          zoomRect.setAttribute("x", String(Math.min(dragging.viewX, viewX)));
+          zoomRect.setAttribute("width", String(Math.abs(viewX - dragging.viewX)));
           return;
         }
-        const point = plotTime(event.clientX);
-        showAt(nearest(point.time), event.clientX);
+        showAt(nearest(plotTime(event.clientX).time), event.clientX);
       });
       plot.addEventListener("pointerleave", () => { if (dragging === null) hide(); });
       plot.addEventListener("pointerdown", (event) => {
@@ -224,7 +215,7 @@
         if (dragging === null) return;
         const start = dragging;
         dragging = null;
-        if (zoomRect instanceof SVGElement) zoomRect.classList.remove("active");
+        zoomRect.classList.remove("active");
         const point = plotTime(event.clientX);
         if (Math.abs(event.clientX - start.x) < 8) {
           showAt(nearest(start.time), event.clientX);
@@ -240,7 +231,7 @@
       });
       plot.addEventListener("pointercancel", () => {
         dragging = null;
-        if (zoomRect instanceof SVGElement) zoomRect.classList.remove("active");
+        zoomRect.classList.remove("active");
       });
       plot.addEventListener("keydown", (event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -254,15 +245,22 @@
     }
   };
 
+  const issueFeedback = (state, text) => {
+    const feedback = document.querySelector("[data-issue-feedback]");
+    if (!(feedback instanceof HTMLElement)) return null;
+    feedback.hidden = false;
+    feedback.dataset.state = state;
+    feedback.setAttribute("role", state === "failed" ? "alert" : "status");
+    feedback.textContent = text;
+    return feedback;
+  };
+
   document.addEventListener("click", async (event) => {
     const target = event.target instanceof Element ? event.target : null;
     if (target === null) return;
-    const themeButton = target.closest('[data-action="theme"]');
-    if (themeButton !== null) { applyTheme(document.documentElement.classList.contains("theme-dark") ? "light" : "dark"); return; }
-    const liveButton = target.closest('[data-action="live"]');
-    if (liveButton !== null) { live = !live; write(STORE_LIVE, live ? "on" : "off"); syncLiveButtons(); if (live && !hasZoom()) void refresh(); return; }
-    const refreshButton = target.closest('[data-action="refresh"]');
-    if (refreshButton !== null) { void refresh(); return; }
+    if (target.closest('[data-action="theme"]') !== null) { applyTheme(document.documentElement.classList.contains("theme-dark") ? "light" : "dark"); return; }
+    if (target.closest('[data-action="live"]') !== null) { live = !live; write(STORE_LIVE, live ? "on" : "off"); syncLiveButtons(); if (live && !hasZoom()) void refresh(); return; }
+    if (target.closest('[data-action="refresh"]') !== null) { void refresh(); return; }
     const issueButton = target.closest("[data-issue-action]");
     if (issueButton === null) return;
     event.preventDefault();
@@ -271,15 +269,8 @@
     const nextState = issueButton.getAttribute("data-next-state") ?? "resolved";
     if (issueButton.disabled) return;
     issueButton.disabled = true;
-    const feedback = document.querySelector("[data-issue-feedback]");
-    const pending = nextState === "resolved" ? "Resolving issue…" : "Reopening issue…";
     const done = nextState === "resolved" ? "Issue resolved." : "Issue reopened.";
-    if (feedback instanceof HTMLElement) {
-      feedback.hidden = false;
-      feedback.dataset.state = "pending";
-      feedback.setAttribute("role", "status");
-      feedback.textContent = pending;
-    }
+    issueFeedback("pending", nextState === "resolved" ? "Resolving issue…" : "Reopening issue…");
     try {
       const response = await fetch(`/api/observe/${encodeURIComponent(service)}/issues/${fingerprint}/state`, {
         method: "POST",
@@ -288,26 +279,11 @@
         body: JSON.stringify({ state: nextState }),
       });
       if (!response.ok) throw new Error(`Could not mark the issue ${nextState} (${response.status})`);
-      if (feedback instanceof HTMLElement) {
-        feedback.dataset.state = "succeeded";
-        feedback.textContent = done;
-      }
+      issueFeedback("succeeded", done);
       await refresh();
-      const nextFeedback = document.querySelector("[data-issue-feedback]");
-      if (nextFeedback instanceof HTMLElement) {
-        nextFeedback.hidden = false;
-        nextFeedback.dataset.state = "succeeded";
-        nextFeedback.setAttribute("role", "status");
-        nextFeedback.textContent = done;
-        nextFeedback.focus({ preventScroll: true });
-      }
+      issueFeedback("succeeded", done)?.focus({ preventScroll: true });
     } catch (error) {
-      if (feedback instanceof HTMLElement) {
-        feedback.hidden = false;
-        feedback.dataset.state = "failed";
-        feedback.setAttribute("role", "alert");
-        feedback.textContent = error instanceof Error && error.message.length > 0 ? error.message : "Could not change the issue";
-      }
+      issueFeedback("failed", error instanceof Error && error.message.length > 0 ? error.message : "Could not change the issue");
     } finally {
       if (issueButton.isConnected) issueButton.disabled = false;
     }
@@ -315,10 +291,9 @@
 
   syncLiveButtons();
   initCharts();
-  window.setInterval(() => {
+  const refreshWhenDue = () => {
     if (document.visibilityState === "visible" && live && !hasZoom() && Date.now() - lastRefresh >= REFRESH_MS) void refresh();
-  }, 1000);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && live && !hasZoom() && Date.now() - lastRefresh >= REFRESH_MS) void refresh();
-  });
+  };
+  window.setInterval(refreshWhenDue, 1000);
+  document.addEventListener("visibilitychange", refreshWhenDue);
 })();
