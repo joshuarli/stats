@@ -14,7 +14,7 @@ const SPARK_W = 160
 const SPARK_H = 40
 
 type LimitLevel = {value: Float, tone: Str}
-type Point2 = {x: Float, y: Float}
+type AreaPath = {area: Str, path: Str}
 
 pure chart_x(time: Int, from_ms: Int, to_ms: Int, plot_w: Float) -> Float {
   let span = if to_ms <= from_ms { 1.0 } else { (to_ms - from_ms).float() }
@@ -33,6 +33,7 @@ export enum Format { Percent, Count, ByteSize, Rate, PerSecond, Watts, Microseco
 
 ## Format a chart value according to its unit.
 export pure format_value(kind: Format, value: Float?) -> Str {
+  if value == null { return format.ONE }
   match kind {
     Percent => format.percent(value)
     Count => format.count(value)
@@ -43,7 +44,7 @@ export pure format_value(kind: Format, value: Float?) -> Str {
     Microseconds => format.microseconds(value)
     Milliseconds => format.milliseconds(value)
     Elapsed => format.elapsed(value)
-    Cores => if let found = value { cores_value(found) + " cores" } else { format.ONE }
+    Cores => cores_value(value ?? 0.0) + " cores"
   }
 }
 
@@ -79,20 +80,6 @@ pure nice_ceiling(value: Float) -> Float {
   pick * magnitude
 }
 
-pure bucket_extreme(values: List[Float?], start: Int, end: Int) -> Float? {
-  var any_present = false
-  var any_null = false
-  var best: Float? = null
-  for i in range(start, end) {
-    if let value = values[i] {
-      any_present = true
-      if best == null or value.abs() > (best ?? value).abs() { best = value }
-    } else { any_null = true }
-  }
-  if !any_present or any_null { return null }
-  best
-}
-
 type SampledColumns = {times: List[Int], columns: List[List[Float?]]}
 
 pure downsample_columns(times: List[Int], columns: List[List[Float?]], max_points: Int) -> SampledColumns {
@@ -102,17 +89,39 @@ pure downsample_columns(times: List[Int], columns: List[List[Float?]], max_point
   }
   let stride = (count + max_points - 1) / max_points
   var out_times: List[Int] = []
+  var tstart = 0
+  while tstart < count {
+    let tend = if tstart + stride > count { count } else { tstart + stride }
+    out_times += [times[tend - 1]]
+    tstart = tend
+  }
   var out_columns: List[List[Float?]] = []
-  for _ in columns { out_columns += [[]] }
-  var start = 0
-  while start < count {
-    let end = if start + stride > count { count } else { start + stride }
-    out_times += [times[end - 1]]
-    for c in range(columns.len()) {
-      let values = columns[c]
-      out_columns[c] += [bucket_extreme(values, start, end)]
+  for column in columns {
+    var out: List[Float?] = []
+    var start = 0
+    while start < count {
+      let end = if start + stride > count { count } else { start + stride }
+      let first_raw = column[start]
+      if first_raw == null {
+        out += [null]
+        start = end
+        continue
+      }
+      let first_value = first_raw ?? 0.0
+      var best = first_value
+      var best_abs = first_value.abs()
+      var all_present = true
+      for i in range(start + 1, end) {
+        let raw = column[i]
+        if raw == null { all_present = false; break }
+        let value = raw ?? 0.0
+        let magnitude = value.abs()
+        if magnitude > best_abs { best = value; best_abs = magnitude }
+      }
+      out += [if all_present { best } else { null }]
+      start = end
     }
-    start = end
+    out_columns += [out]
   }
   SampledColumns(times: out_times, columns: out_columns)
 }
@@ -147,80 +156,65 @@ export pure build_chart(key: Str, label: Str, raw: List[RawSeries], step_ms: Int
   ChartSpec(key:, label:, aria: f"{label}; latest {latest}", times: final_times, series:, format: format_kind, limits:, min:, max:, area:, time_axis:, show_stats:, events:, from_ms:, to_ms:, min_zoom_ms:)
 }
 
-pure path_for(times: List[Int], values: List[Float?], from_ms: Int, to_ms: Int, low: Float, high: Float, mirrored: Bool, join_gaps: Bool) -> Str {
-  let plot_w = (CHART_W - PLOT_LEFT - PLOT_RIGHT).float()
-  let plot_h = (CHART_H - PLOT_TOP - PLOT_BOTTOM).float()
+pure axis_xs(times: List[Int], from_ms: Int, to_ms: Int, plot_w: Float) -> List[Str] {
   let span_x = if to_ms <= from_ms { 1.0 } else { (to_ms - from_ms).float() }
-  let span_y = if high <= low { 1.0 } else { high - low }
-  var segments: List[List[Str]] = []
-  var current: List[Str] = []
-  var last_point = ""
-  for i in range(times.len()) {
-    if let raw_value = values[i] {
-      let value = if mirrored { -raw_value } else { raw_value }
-      let frac = ((times[i] - from_ms).float() / span_x)
-      let clamped = if frac < 0.0 { 0.0 } else if frac > 1.0 { 1.0 } else { frac }
-      let x = PLOT_LEFT.float() + clamped * plot_w
-      let y_frac = if span_y == 0.0 { 0.5 } else { (value - low) / span_y }
-      let y = PLOT_TOP.float() + (1.0 - y_frac) * plot_h
-      let point = f"{coord(x)},{coord(y)}"
-      if current.is_empty() {
-        current += ["M" + point]
-      } else if join_gaps {
-        current += ["L" + point]
-      } else {
-        current += ["L" + point]
-      }
-      last_point = point
-    } else if !current.is_empty() {
-      segments += [current]
-      current = []
-      if join_gaps and last_point != "" { current += ["M" + last_point] }
-    }
+  var xs: List[Str] = []
+  for time in times {
+    let frac = ((time - from_ms).float() / span_x)
+    let clamped = if frac < 0.0 { 0.0 } else if frac > 1.0 { 1.0 } else { frac }
+    xs += [coord(PLOT_LEFT.float() + clamped * plot_w)]
   }
-  if !current.is_empty() { segments += [current] }
-  var paths: List[Str] = []
-  for segment in segments { paths += [segment.join(" ")] }
-  paths.join(" ")
+  xs
 }
 
-pure area_for(times: List[Int], values: List[Float?], from_ms: Int, to_ms: Int, low: Float, high: Float, mirrored: Bool, join_gaps: Bool) -> Str {
-  let plot_w = (CHART_W - PLOT_LEFT - PLOT_RIGHT).float()
+pure series_path(xs: List[Str], values: List[Float?], low: Float, high: Float, mirrored: Bool, join_gaps: Bool, fill_area: Bool) -> AreaPath {
   let plot_h = (CHART_H - PLOT_TOP - PLOT_BOTTOM).float()
-  let span_x = if to_ms <= from_ms { 1.0 } else { (to_ms - from_ms).float() }
   let span_y = if high <= low { 1.0 } else { high - low }
-  let baseline_y = if mirrored {
-    let zero_frac = (0.0 - low) / span_y
-    PLOT_TOP.float() + (1.0 - zero_frac) * plot_h
-  } else { (PLOT_TOP + CHART_H - PLOT_BOTTOM).float() }
-  let baseline = coord(baseline_y)
-  var paths: List[Str] = []
-  var points: List[Str] = []
+  var baseline = ""
+  if fill_area {
+    let baseline_y = if mirrored {
+      let zero_frac = (0.0 - low) / span_y
+      PLOT_TOP.float() + (1.0 - zero_frac) * plot_h
+    } else { (PLOT_TOP + CHART_H - PLOT_BOTTOM).float() }
+    baseline = coord(baseline_y)
+  }
+  var line_paths: List[Str] = []
+  var line_parts: List[Str] = []
+  var last_point = ""
+  var area_paths: List[Str] = []
+  var area_points: List[Str] = []
   var first_x = ""
   var last_x = ""
-  for i in range(times.len()) {
+  for i in range(values.len()) {
     if let raw_value = values[i] {
       let value = if mirrored { -raw_value } else { raw_value }
-      let frac = ((times[i] - from_ms).float() / span_x)
-      let clamped = if frac < 0.0 { 0.0 } else if frac > 1.0 { 1.0 } else { frac }
-      let x = PLOT_LEFT.float() + clamped * plot_w
       let y_frac = if span_y == 0.0 { 0.5 } else { (value - low) / span_y }
       let y = PLOT_TOP.float() + (1.0 - y_frac) * plot_h
-      let point = f"{coord(x)},{coord(y)}"
-      if points.is_empty() { first_x = coord(x) }
-      last_x = coord(x)
-      points += [point]
-    } else if !points.is_empty() {
-      if !join_gaps {
-        paths += [f"M{first_x},{baseline} L" + points.join(" L") + f" L{last_x},{baseline} Z"]
-        points = []
+      let point = xs[i] + "," + coord(y)
+      if line_parts.is_empty() { line_parts += ["M" + point] } else { line_parts += ["L" + point] }
+      last_point = point
+      if fill_area {
+        if area_points.is_empty() { first_x = xs[i] }
+        last_x = xs[i]
+        area_points += [point]
+      }
+    } else {
+      if !line_parts.is_empty() {
+        line_paths += [line_parts.join(" ")]
+        line_parts = []
+        if join_gaps and last_point != "" { line_parts += ["M" + last_point] }
+      }
+      if fill_area and !area_points.is_empty() and !join_gaps {
+        area_paths += [f"M{first_x},{baseline} L" + area_points.join(" L") + f" L{last_x},{baseline} Z"]
+        area_points = []
       }
     }
   }
-  if !points.is_empty() {
-    paths += [f"M{first_x},{baseline} L" + points.join(" L") + f" L{last_x},{baseline} Z"]
+  if !line_parts.is_empty() { line_paths += [line_parts.join(" ")] }
+  if fill_area and !area_points.is_empty() {
+    area_paths += [f"M{first_x},{baseline} L" + area_points.join(" L") + f" L{last_x},{baseline} Z"]
   }
-  paths.join(" ")
+  AreaPath(area: area_paths.join(" "), path: line_paths.join(" "))
 }
 
 pure health_mark_html(health: Str?) -> Str {
@@ -252,18 +246,25 @@ export pure render_chart(spec: ChartSpec) -> Str {
   var low_value = 0.0
   var high_value = 0.0
   for series in spec.series {
+    var present: List[Float] = []
     for raw in series.values {
-      if let value = raw {
-        has_data = true
-        let drawn = if series.mirror { -value } else { value }
-        if !low_seen {
-          low_value = drawn
-          high_value = drawn
-          low_seen = true
-        } else {
-          if drawn < low_value { low_value = drawn }
-          if drawn > high_value { high_value = drawn }
-        }
+      if raw != null {
+        let value = raw ?? 0.0
+        present += [if series.mirror { -value } else { value }]
+      }
+    }
+    if !present.is_empty() {
+      has_data = true
+      let ordered = present |> sort()
+      let series_low = ordered[0]
+      let series_high = ordered[-1]
+      if !low_seen {
+        low_value = series_low
+        high_value = series_high
+        low_seen = true
+      } else {
+        if series_low < low_value { low_value = series_low }
+        if series_high > high_value { high_value = series_high }
       }
     }
   }
@@ -306,13 +307,13 @@ export pure render_chart(spec: ChartSpec) -> Str {
   for tick in ticks {
     let label_value = if mirrored { tick.abs() } else { tick }
     let tick_y = chart_y(tick, low, high, plot_h)
-    out += [f"<text class=\"chart-y-label\" x=\"{coord(left_s - 6.0)}\" y=\"{coord(tick_y + 3.0)}\" text-anchor=\"end\">{html.escape(format_value(spec.format, label_value))}</text>"]
+    out += [f"<text class=\"chart-y-label\" x=\"{coord(left_s - 6.0)}\" y=\"{coord(tick_y + 3.0)}\" text-anchor=\"end\">{format_value(spec.format, label_value)}</text>"]
   }
   if spec.time_axis {
     for i in range(5) {
       let time = spec.from_ms + (spec.to_ms - spec.from_ms) * i / 4
       let x = chart_x(time, spec.from_ms, spec.to_ms, plot_w)
-      out += [f"<text class=\"chart-x-label\" x=\"{coord(x)}\" y=\"{coord(bottom_s + 14.0)}\" text-anchor=\"middle\">{html.escape(format.axis_time(time, span_x))}</text>"]
+      out += [f"<text class=\"chart-x-label\" x=\"{coord(x)}\" y=\"{coord(bottom_s + 14.0)}\" text-anchor=\"middle\">{format.axis_time(time, span_x)}</text>"]
     }
   }
   if let limits = spec.limits {
@@ -340,7 +341,7 @@ export pure render_chart(spec: ChartSpec) -> Str {
       let y = chart_y(value, low, high, plot_h)
       if y >= top_s and y <= bottom_s {
         out += [f"<line class=\"chart-limit limit-{tone}\" x1=\"{coord(left_s)}\" y1=\"{coord(y)}\" x2=\"{coord(right_s)}\" y2=\"{coord(y)}\"></line>"]
-        out += [f"<text class=\"chart-limit-label limit-{tone}\" x=\"{coord(right_s - 4.0)}\" y=\"{coord(y - 4.0)}\" text-anchor=\"end\">{html.escape(format_value(spec.format, value))}</text>"]
+        out += [f"<text class=\"chart-limit-label limit-{tone}\" x=\"{coord(right_s - 4.0)}\" y=\"{coord(y - 4.0)}\" text-anchor=\"end\">{format_value(spec.format, value)}</text>"]
       }
     }
   }
@@ -350,19 +351,17 @@ export pure render_chart(spec: ChartSpec) -> Str {
     out += [f"<line class=\"chart-event\" x1=\"{coord(x)}\" y1=\"{coord(top_s)}\" x2=\"{coord(x)}\" y2=\"{coord(bottom_s)}\"></line>"]
     out += [f"<text class=\"chart-event-label\" x=\"{coord(x + 3.0)}\" y=\"{coord(top_s + 11.0)}\">{html.escape(event.label)}</text>"]
   }
+  let xs = axis_xs(spec.times, spec.from_ms, spec.to_ms, plot_w)
   for idx in range(spec.series.len()) {
     let series = spec.series[idx]
     let fill_area = spec.area and (idx == 0 or series.mirror)
-    if fill_area {
-      let area_d = area_for(spec.times, series.values, spec.from_ms, spec.to_ms, low, high, series.mirror, series.join_gaps)
-      if area_d != "" {
-        out += [f"<path class=\"chart-area viz-{html.escape(series.color)}\" d=\"{html.escape(area_d)}\"></path>"]
-      }
+    let shapes = series_path(xs, series.values, low, high, series.mirror, series.join_gaps, fill_area)
+    if fill_area and shapes.area != "" {
+      out += [f"<path class=\"chart-area viz-{html.escape(series.color)}\" d=\"{html.escape(shapes.area)}\"></path>"]
     }
-    let line_d = path_for(spec.times, series.values, spec.from_ms, spec.to_ms, low, high, series.mirror, series.join_gaps)
-    if line_d != "" {
+    if shapes.path != "" {
       let dashed = if series.dashed { " dashed" } else { "" }
-      out += [f"<path class=\"chart-line viz-{html.escape(series.color)}{dashed}\" d=\"{html.escape(line_d)}\"></path>"]
+      out += [f"<path class=\"chart-line viz-{html.escape(series.color)}{dashed}\" d=\"{html.escape(shapes.path)}\"></path>"]
     }
   }
   out += [f"<line class=\"chart-crosshair\" x1=\"{coord(left_s)}\" y1=\"{coord(top_s)}\" x2=\"{coord(left_s)}\" y2=\"{coord(bottom_s)}\"></line>"]
@@ -381,7 +380,7 @@ export pure render_chart(spec: ChartSpec) -> Str {
       let health = if series.scored { format.health_of(latest, spec.limits) } else { null }
       let dashed = if series.dashed { " dashed" } else { "" }
       let mark = if series.scored { health_mark_html(health) } else { "" }
-      out += [f"<span class=\"inline-key\"><span class=\"legend-swatch viz-{html.escape(series.color)}{dashed}\"></span><span>{html.escape(series.label)}</span><b>{html.escape(format_value(spec.format, latest))}</b>{mark}</span>"]
+      out += [f"<span class=\"inline-key\"><span class=\"legend-swatch viz-{html.escape(series.color)}{dashed}\"></span><span>{html.escape(series.label)}</span><b>{format_value(spec.format, latest)}</b>{mark}</span>"]
     }
     out += ["</div>"]
     if spec.show_stats {
@@ -394,7 +393,7 @@ export pure render_chart(spec: ChartSpec) -> Str {
         let avg_text = if let found = stats { format_value(spec.format, found.avg) } else { format.ONE }
         let max_text = if let found = stats { format_value(spec.format, found.max) } else { format.ONE }
         let last_text = if let found = stats { format_value(spec.format, found.last) } else { format.ONE }
-        out += [f"<tr><td><span class=\"legend-swatch viz-{html.escape(series.color)}{dashed}\"></span></td><td>{html.escape(series.label)}</td><td>{html.escape(min_text)}</td><td>{html.escape(avg_text)}</td><td>{html.escape(max_text)}</td><td>{html.escape(last_text)}</td></tr>"]
+        out += [f"<tr><td><span class=\"legend-swatch viz-{html.escape(series.color)}{dashed}\"></span></td><td>{html.escape(series.label)}</td><td>{min_text}</td><td>{avg_text}</td><td>{max_text}</td><td>{last_text}</td></tr>"]
       }
       out += ["</tbody></table>"]
     }
@@ -408,10 +407,10 @@ export pure render_chart(spec: ChartSpec) -> Str {
   out += ["</tr></thead><tbody>"]
   for row in range(spec.times.len()) {
     let time = spec.times[row]
-    out += [f"<tr data-at=\"{time}\"><th scope=\"row\">{html.escape(format.axis_time(time, span_x))}</th>"]
+    out += [f"<tr data-at=\"{time}\"><th scope=\"row\">{format.axis_time(time, span_x)}</th>"]
     for series in spec.series {
       if let value = series.values[row] {
-        out += [f"<td>{html.escape(format_value(spec.format, value))}</td>"]
+        out += [f"<td>{format_value(spec.format, value)}</td>"]
       } else {
         out += ["<td data-null=\"true\">—</td>"]
       }
@@ -421,19 +420,6 @@ export pure render_chart(spec: ChartSpec) -> Str {
   out += ["</tbody></table></div></details>"]
   out += ["</div>"]
   out.join("\n")
-}
-
-pure spark_x(times: List[Int]?, from_ms: Int?, to_ms: Int?, timed: Bool,index: Int, count: Int) -> Float? {
-  if !timed {
-    if count <= 1 { return 0.0 }
-    return index.float() / (count - 1).float() * SPARK_W.float()
-  }
-  guard let values = times else { return null }
-  guard let start = from_ms else { return null }
-  guard let finish = to_ms else { return null }
-  let time = values[index]
-  let frac = (time - start).float() / (finish - start).float()
-  if frac < 0.0 { 0.0 } else if frac > 1.0 { SPARK_W.float() } else { frac * SPARK_W.float() }
 }
 
 ## Render a sparkline SVG.
@@ -451,7 +437,24 @@ export pure render_sparkline(spec: SparkSpec) -> Str {
     let length = track.values.len()
     while start < length {
       let end = if start + stride > length { length } else { start + stride }
-      out += [bucket_extreme(track.values, start, end)]
+      let first_raw = track.values[start]
+      if first_raw == null {
+        out += [null]
+        start = end
+        continue
+      }
+      let first_value = first_raw ?? 0.0
+      var best = first_value
+      var best_abs = first_value.abs()
+      var all_present = true
+      for i in range(start + 1, end) {
+        let raw = track.values[i]
+        if raw == null { all_present = false; break }
+        let value = raw ?? 0.0
+        let magnitude = value.abs()
+        if magnitude > best_abs { best = value; best_abs = magnitude }
+      }
+      out += [if all_present { best } else { null }]
       start = end
     }
     sampled_tracks += [SparkTrack(values: out, class: track.class, mirror: track.mirror)]
@@ -486,6 +489,26 @@ pure render_sparkline_core(spec: SparkSpec) -> Str {
   let to_value = if spec.window != null { (spec.window ?? metrics.Zoom(fromMs: 0, toMs: 0)).toMs } else if spec.times != null and !(spec.times ?? []).is_empty() { (spec.times ?? [])[-1] } else { null }
   let timed = spec.times != null and from_value != null and to_value != null and (to_value ?? 0) > (from_value ?? 0)
   let mirrored = spec.tracks |> any { .mirror }
+  var xs: List[Float?] = []
+  if timed {
+    let times = spec.times ?? []
+    let start = from_value ?? 0
+    let finish = to_value ?? 1
+    let span_x = (finish - start).float()
+    for i in range(count) {
+      if i >= times.len() {
+        xs += [null]
+        continue
+      }
+      let frac = (times[i] - start).float() / span_x
+      xs += [if frac < 0.0 { 0.0 } else if frac > 1.0 { SPARK_W.float() } else { frac * SPARK_W.float() }]
+    }
+  } else {
+    let denom = if count <= 1 { 1.0 } else { (count - 1).float() }
+    for i in range(count) {
+      xs += [if count <= 1 { 0.0 } else { i.float() / denom * SPARK_W.float() }]
+    }
+  }
   var present_first: Float? = null
   var present_last: Float? = null
   var seen_value = false
@@ -494,8 +517,7 @@ pure render_sparkline_core(spec: SparkSpec) -> Str {
   for track in spec.tracks {
     for i in range(track.values.len()) {
       if let raw = track.values[i] {
-        let x = spark_x(spec.times, from_value, to_value, timed, i, count)
-        guard let point_x = x else { continue }
+        guard let point_x = xs[i] else { continue }
         if present_first == null or point_x < (present_first ?? point_x) { present_first = point_x }
         if present_last == null or point_x > (present_last ?? point_x) { present_last = point_x }
         let drawn = if track.mirror { -raw } else { raw }
@@ -516,6 +538,7 @@ pure render_sparkline_core(spec: SparkSpec) -> Str {
   if high <= low { high = low + 1.0 }
   let span = high - low
   let baseline_y = if mirrored { 36.0 - ((0.0 - low) / span) * 30.0 } else { 40.0 }
+  let baseline_text = coord(baseline_y)
   var out: List[Str] = []
   out += [f"<svg class=\"sparkline{health_class}{extra}\" viewBox=\"0 0 160 40\" role=\"img\" aria-label=\"{aria}\" preserveAspectRatio=\"none\">"]
   if !seen_value {
@@ -533,46 +556,57 @@ pure render_sparkline_core(spec: SparkSpec) -> Str {
   var track_paths: List[Str] = []
   var track_areas: List[Str] = []
   var dot_x: Float? = null
-  var dot_y: Float? = null
+  var dot_x_text = ""
+  var dot_y_text = ""
   for t_index in range(spec.tracks.len()) {
     let track = spec.tracks[t_index]
-    var segments: List[List[Point2]] = []
-    var current: List[Point2] = []
+    let make_area = t_index == 0 or track.mirror
+    var line_segments: List[Str] = []
+    var area_segments: List[Str] = []
+    var line_parts: List[Str] = []
+    var area_parts: List[Str] = []
+    var segment_last_x = ""
     for i in range(track.values.len()) {
       if let raw = track.values[i] {
-        let maybe_x = spark_x(spec.times, from_value, to_value, timed, i, count)
-        guard let point_x = maybe_x else { continue }
+        guard let point_x = xs[i] else { continue }
         let drawn = if track.mirror { -raw } else { raw }
         let point_y = 36.0 - ((drawn - low) / span) * 30.0
-        current += [Point2(x: point_x, y: point_y)]
-        if t_index == 0 and (dot_x == null or point_x >= (dot_x ?? point_x)) { dot_x = point_x; dot_y = point_y }
-      } else if !current.is_empty() {
-        segments += [current]
-        current = []
+        let x_text = coord(point_x)
+        let point = x_text + "," + coord(point_y)
+        if line_parts.is_empty() {
+          line_parts += ["M" + point]
+          if make_area {
+            area_parts += ["M" + x_text + "," + baseline_text, "L" + point]
+          }
+        } else {
+          line_parts += ["L" + point]
+          if make_area { area_parts += ["L" + point] }
+        }
+        if make_area { segment_last_x = x_text }
+        if t_index == 0 and (dot_x == null or point_x >= (dot_x ?? point_x)) {
+          dot_x = point_x
+          dot_x_text = x_text
+          dot_y_text = coord(point_y)
+        }
+      } else if !line_parts.is_empty() {
+        line_segments += [line_parts.join(" ")]
+        line_parts = []
+        if make_area {
+          area_parts += ["L" + segment_last_x + "," + baseline_text + " Z"]
+          area_segments += [area_parts.join(" ")]
+          area_parts = []
+        }
       }
     }
-    if !current.is_empty() { segments += [current] }
-    var paths: List[Str] = []
-    var areas: List[Str] = []
-    for segment in segments {
-      var line_parts: List[Str] = []
-      for p in range(segment.len()) {
-        let point = segment[p]
-        let command = if p == 0 { "M" } else { "L" }
-        line_parts += [command + coord(point.x) + "," + coord(point.y)]
-      }
-      paths += [line_parts.join(" ")]
-      if t_index == 0 or track.mirror {
-        let first = segment[0]
-        let last = segment[segment.len() - 1]
-        var area_parts: List[Str] = [f"M{coord(first.x)},{coord(baseline_y)}"]
-        for point in segment { area_parts += ["L" + coord(point.x) + "," + coord(point.y)] }
-        area_parts += [f"L{coord(last.x)},{coord(baseline_y)} Z"]
-        areas += [area_parts.join(" ")]
+    if !line_parts.is_empty() {
+      line_segments += [line_parts.join(" ")]
+      if make_area {
+        area_parts += ["L" + segment_last_x + "," + baseline_text + " Z"]
+        area_segments += [area_parts.join(" ")]
       }
     }
-    track_paths += [paths.join(" ")]
-    track_areas += [areas.join(" ")]
+    track_paths += [line_segments.join(" ")]
+    track_areas += [area_segments.join(" ")]
   }
   for t_index in range(spec.tracks.len()) {
     if track_areas[t_index] != "" {
@@ -586,10 +620,8 @@ pure render_sparkline_core(spec: SparkSpec) -> Str {
       out += [f"<path class=\"spark-line{track_class}\" d=\"{html.escape(track_paths[t_index])}\"></path>"]
     }
   }
-  if let cx = dot_x {
-    if let cy = dot_y {
-      out += [f"<circle class=\"spark-dot\" cx=\"{coord(cx)}\" cy=\"{coord(cy)}\" r=\"2.2\"></circle>"]
-    }
+  if dot_x != null {
+    out += [f"<circle class=\"spark-dot\" cx=\"{dot_x_text}\" cy=\"{dot_y_text}\" r=\"2.2\"></circle>"]
   }
   out += ["</svg>"]
   out.join("")

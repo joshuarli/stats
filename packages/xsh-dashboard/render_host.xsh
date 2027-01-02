@@ -8,11 +8,14 @@ use metrics
 use model
 use render_common
 use routes
+use service_data
 
 type MonitorCell = {id: Str, label: Str, anchor: Str, state: Str?, value: Float?, detail: Str, reported: Bool, format: charts.Format, limits: format.Limits?}
 type MonitorSpec = {id: Str, label: Str, anchor: Str, limits: format.Limits?, tracks: List[metrics.Track], step_ms: Int, kind: charts.Format}
 type ServiceResourceRow = {name: Str, points: List[model.ResourcePoint], cpu_now: Float?, cpu_mean: Float?, cpu_peak: Float?, memory_now: Float?, io_mean: Float?}
 type RawSeries = charts.RawSeries
+type NetDerived = {drops: List[Float?], errors: List[Float?], faults: List[Float?]}
+type NetworkAnalysis = {derived: Map[NetDerived], total_rx: metrics.Track, total_tx: metrics.Track, total_rx_packets: metrics.Track, total_tx_packets: metrics.Track, drops_track: metrics.Track, errors_track: metrics.Track, fault_track: metrics.Track}
 
 ## History target URL for a host page.
 export pure history_target(host_id: Str, params: List[routes.QueryParam]) -> Str {
@@ -67,21 +70,12 @@ pure panel_label(text: Str) -> Str {
   f"<p class=\"panel-label\">{html.escape(text)}</p>"
 }
 
-pure range_peak_text(values: List[Float?], kind: charts.Format) -> Str {
-  var low = 0.0
-  var high = 0.0
-  var seen = false
-  for value in values {
-    if let found = value {
-      if !seen { low = found; high = found; seen = true } else {
-        if found < low { low = found }
-        if found > high { high = found }
-      }
-    }
-  }
-  if !seen { return "unavailable" }
-  if low == high { return "steady" }
-  "peak " + charts.format_value(kind, high)
+pure range_peak_text(low: Float?, high: Float?, kind: charts.Format) -> Str {
+  if low == null or high == null { return "unavailable" }
+  let low_value = low ?? 0.0
+  let high_value = high ?? 0.0
+  if low_value == high_value { return "steady" }
+  "peak " + charts.format_value(kind, high_value)
 }
 
 pure pressure_panel(label: Str, group: Str, window: Str, summary: history_decode.History, events: List[charts.ChartEvent], zoom: metrics.Zoom?, frame_from: Int, frame_to: Int, min_zoom: Int, current_range: Str) -> Str {
@@ -110,7 +104,33 @@ pure gauge_html(value: Float?, limits: format.Limits, health: Str?, kind: charts
   f"<svg class=\"gauge\" viewBox=\"0 0 100 6\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><title>{html.escape(title)}</title><rect class=\"gauge-zone gauge-elevated\" x=\"{elev_x.format(precision: 2)}\" y=\"0\" width=\"{elev_w.format(precision: 2)}\" height=\"6\"></rect><rect class=\"gauge-zone gauge-critical\" x=\"{crit_x.format(precision: 2)}\" y=\"0\" width=\"{(100.0 - crit_x).format(precision: 2)}\" height=\"6\"></rect><line class=\"gauge-mark{mark_class}\" x1=\"{share.format(precision: 2)}\" y1=\"0\" x2=\"{share.format(precision: 2)}\" y2=\"6\"></line></svg>"
 }
 
-pure build_monitors(summary: history_decode.History, disks: history_decode.History, nets: history_decode.History, filesystems: history_decode.History, zoom: metrics.Zoom?, psi_choice: Str) -> List[MonitorCell] {
+pure analyze_network(nets: history_decode.History) -> NetworkAnalysis {
+  var rx_tracks: List[metrics.Track] = []
+  var tx_tracks: List[metrics.Track] = []
+  var rx_packet_tracks: List[metrics.Track] = []
+  var tx_packet_tracks: List[metrics.Track] = []
+  var drop_tracks: List[metrics.Track] = []
+  var error_tracks: List[metrics.Track] = []
+  var fault_tracks: List[metrics.Track] = []
+  var derived: Map[NetDerived] = {}
+  var complete = true
+  for entry in nets.series {
+    if !entry.table.complete { complete = false }
+    let times = entry.table.times
+    rx_tracks += [track(times, metrics.cells(entry.table, "rxBytesPerSec"))]
+    tx_tracks += [track(times, metrics.cells(entry.table, "txBytesPerSec"))]
+    rx_packet_tracks += [track(times, metrics.cells(entry.table, "rxPacketsPerSec"))]
+    tx_packet_tracks += [track(times, metrics.cells(entry.table, "txPacketsPerSec"))]
+    let rates = metrics.net_rates(entry.table, complete)
+    drop_tracks += [track(times, rates.drops)]
+    error_tracks += [track(times, rates.errors)]
+    fault_tracks += [track(times, rates.faults)]
+    derived[entry.id] = NetDerived(drops: rates.drops, errors: rates.errors, faults: rates.faults)
+  }
+  NetworkAnalysis(derived:, total_rx: metrics.sum_tracks(rx_tracks, complete), total_tx: metrics.sum_tracks(tx_tracks, complete), total_rx_packets: metrics.sum_tracks(rx_packet_tracks, complete), total_tx_packets: metrics.sum_tracks(tx_packet_tracks, complete), drops_track: metrics.sum_tracks(drop_tracks, complete), errors_track: metrics.sum_tracks(error_tracks, complete), fault_track: metrics.sum_tracks(fault_tracks, complete))
+}
+
+pure build_monitors(summary: history_decode.History, disks: history_decode.History, nets: history_decode.History, filesystems: history_decode.History, network: NetworkAnalysis, zoom: metrics.Zoom?, psi_choice: Str) -> List[MonitorCell] {
   let table = summary.table
   let times = table.times
   let step = summary.stepMs
@@ -133,9 +153,7 @@ pure build_monitors(summary: history_decode.History, disks: history_decode.Histo
   for series in disks.series { disk_busy_tracks += [track(series.table.times, metrics.cells(series.table, "busyPct"))] }
   var fs_tracks: List[metrics.Track] = []
   for series in filesystems.series { fs_tracks += [track(series.table.times, metrics.used_share(series.table))] }
-  var fault_tracks: List[metrics.Track] = []
-  for series in nets.series { fault_tracks += [track(series.table.times, metrics.net_faults(series.table))] }
-  let fault_sum = [metrics.sum_tracks(fault_tracks)]
+  let fault_sum = [network.fault_track]
   let pressure_reported = metrics.reported_track(pressure_tracks)
   let specs: List[MonitorSpec] = [
     {id: "cpu", label: "CPU", anchor: "cpu", limits: format.LIMITS_CPU, tracks: cpu_tracks, step_ms: step, kind: .Percent},
@@ -151,11 +169,15 @@ pure build_monitors(summary: history_decode.History, disks: history_decode.Histo
   var cells: List[MonitorCell] = []
   for spec in specs {
     let windowed = metrics.window_tracks(spec.tracks, zoom)
-    let aligned = metrics.worst_track(windowed, spec.step_ms)
-    let state = metrics.monitor_state(windowed, spec.limits, spec.step_ms)
-    let value = metrics.last_value(aligned.values)
+    let aligned = metrics.align_tracks(windowed, spec.step_ms)
+    let summary = metrics.worst_summary(aligned)
+    let state = if spec.limits == null or (spec.limits ?? format.LIMITS_CPU).direction == "above" {
+      format.health_of(summary.last, spec.limits)
+    } else {
+      metrics.monitor_state_aligned(aligned, spec.limits)
+    }
     let reported = metrics.reported_track(spec.tracks)
-    cells += [MonitorCell(id: spec.id, label: spec.label, anchor: spec.anchor, state:, value:, detail: range_peak_text(aligned.values, spec.kind), reported:, format: spec.kind, limits: spec.limits)]
+    cells += [MonitorCell(id: spec.id, label: spec.label, anchor: spec.anchor, state:, value: summary.last, detail: range_peak_text(summary.low, summary.high, spec.kind), reported:, format: spec.kind, limits: spec.limits)]
   }
   cells
 }
@@ -258,32 +280,10 @@ pure spark_for(label: Str, times: List[Int], values: List[Float?], window: metri
 }
 
 pure top_series(series: List[history_decode.Series], field: Str) -> List[history_decode.Series] {
-  var ranked = series
-  let n = ranked.len()
-  for i in range(n) {
-    for j in range(0, n - i - 1) {
-      let left_peak = metrics.peak_of(metrics.cells(ranked[j].table, field)) ?? -1.0
-      let right_peak = metrics.peak_of(metrics.cells(ranked[j + 1].table, field)) ?? -1.0
-      if right_peak > left_peak {
-        let temp = ranked[j]
-        ranked[j] = ranked[j + 1]
-        ranked[j + 1] = temp
-      }
-    }
-  }
-  var top: List[history_decode.Series] = []
-  for i in range(ranked.len()) { if i < 4 { top += [ranked[i]] } }
-  let m = top.len()
-  for i in range(m) {
-    for j in range(0, m - i - 1) {
-      if top[j].id > top[j + 1].id {
-        let temp = top[j]
-        top[j] = top[j + 1]
-        top[j + 1] = temp
-      }
-    }
-  }
-  top
+  series
+    |> sort-by(desc: true) { |entry| metrics.peak_of(metrics.cells(entry.table, field)) ?? -1.0 }
+    |> take(4)
+    |> sort-by { |entry| entry.id }
 }
 
 pure active_series(series: List[history_decode.Series], step_ms: Int) -> List[history_decode.Series] {
@@ -327,22 +327,11 @@ pure filesystems_widget(filesystems: history_decode.History, events: List[charts
     charted_series += [raw(entry.id, colors[i % 4], track(entry.table.times, metrics.used_share(entry.table)))]
   }
   let chart = chart_html("Filesystem usage", charted_series, filesystems.stepMs, .Percent, format.LIMITS_FILESYSTEM, 0.0, 100.0, false, true, false, events, zoom, frame_from, frame_to, min_zoom)
-  var rows = active
-  let n = rows.len()
-  for i in range(n) {
-    for j in range(0, n - i - 1) {
-      let lv = metrics.last_cell(metrics.used_share(rows[j].table)) ?? -1.0
-      let rv = metrics.last_cell(metrics.used_share(rows[j + 1].table)) ?? -1.0
-      if rv > lv {
-        let temp = rows[j]
-        rows[j] = rows[j + 1]
-        rows[j + 1] = temp
-      }
-    }
-  }
+  let rows = active |> sort-by(desc: true) { |entry| metrics.last_cell(metrics.used_share(entry.table)) ?? -1.0 }
+  let charted_ids = [entry.id for entry in charted]
   var body: List[Str] = [chart, "<div class=\"table-scroll flush-table\"><table class=\"data-table compact\" aria-label=\"Filesystem capacity\"><thead><tr><th scope=\"col\"></th><th scope=\"col\">Mount</th><th scope=\"col\">Capacity</th></tr></thead><tbody>"]
   for entry in rows {
-    let swatch = if entry.id in [charted[i].id for i in range(charted.len())] { "legend-swatch" } else { "legend-swatch unplotted" }
+    let swatch = if entry.id in charted_ids { "legend-swatch" } else { "legend-swatch unplotted" }
     let total = metrics.last_value(metrics.cells(entry.table, "total"))
     let available = metrics.last_value(metrics.cells(entry.table, "available"))
     let share = metrics.last_value(metrics.used_share(entry.table))
@@ -355,63 +344,24 @@ pure filesystems_widget(filesystems: history_decode.History, events: List[charts
   render_common.widget("filesystems", "Filesystems", "", "", body.join(""))
 }
 
-pure network_widget(nets: history_decode.History, meta: Str, params: List[routes.QueryParam], host_path: Str, events: List[charts.ChartEvent], zoom: metrics.Zoom?, frame_from: Int, frame_to: Int, min_zoom: Int) -> Str {
+pure network_widget(nets: history_decode.History, analysis: NetworkAnalysis, meta: Str, params: List[routes.QueryParam], host_path: Str, events: List[charts.ChartEvent], zoom: metrics.Zoom?, frame_from: Int, frame_to: Int, min_zoom: Int) -> Str {
   if nets.series.is_empty() {
     return render_common.widget("network", "Network", meta, "", render_common.empty_state("No network series in this range.", "", ""))
   }
   let active = active_series(nets.series, nets.stepMs)
-  let total_rx = metrics.sum_tracks(series_tracks(nets.series, "rxBytesPerSec"))
-  let total_tx = metrics.sum_tracks(series_tracks(nets.series, "txBytesPerSec"))
-  let total_rx_packets = metrics.sum_tracks(series_tracks(nets.series, "rxPacketsPerSec"))
-  let total_tx_packets = metrics.sum_tracks(series_tracks(nets.series, "txPacketsPerSec"))
-  var drop_tracks: List[metrics.Track] = []
-  var error_tracks: List[metrics.Track] = []
-  for entry in nets.series {
-    drop_tracks += [track(entry.table.times, metrics.net_drops(entry.table))]
-    error_tracks += [track(entry.table.times, metrics.net_errors(entry.table))]
-  }
-  let drops_track = metrics.sum_tracks(drop_tracks)
-  let errors_track = metrics.sum_tracks(error_tracks)
   var parts: List[Str] = []
-  parts += [chart_html("Network throughput", [raw("receive", "blue", total_rx), raw("transmit", "aqua", total_tx, mirror: true)], nets.stepMs, .Rate, null, null, null, true, false, false, events, zoom, frame_from, frame_to, min_zoom)]
+  parts += [chart_html("Network throughput", [raw("receive", "blue", analysis.total_rx), raw("transmit", "aqua", analysis.total_tx, mirror: true)], nets.stepMs, .Rate, null, null, null, true, false, false, events, zoom, frame_from, frame_to, min_zoom)]
   parts += [panel_label("Packets per second")]
-  parts += [chart_html("Network packets", [raw("receive", "blue", total_rx_packets), raw("transmit", "aqua", total_tx_packets, mirror: true)], nets.stepMs, .PerSecond, null, null, null, true, false, false, events, zoom, frame_from, frame_to, min_zoom)]
+  parts += [chart_html("Network packets", [raw("receive", "blue", analysis.total_rx_packets), raw("transmit", "aqua", analysis.total_tx_packets, mirror: true)], nets.stepMs, .PerSecond, null, null, null, true, false, false, events, zoom, frame_from, frame_to, min_zoom)]
   parts += [panel_label("Drops and errors per second")]
-  parts += [chart_html("Network drops and errors", [raw("drops", "serious", drops_track), raw("errors", "critical", errors_track)], nets.stepMs, .PerSecond, format.LIMITS_NET_FAULTS, 0.0, null, false, true, false, events, zoom, frame_from, frame_to, min_zoom)]
+  parts += [chart_html("Network drops and errors", [raw("drops", "serious", analysis.drops_track), raw("errors", "critical", analysis.errors_track)], nets.stepMs, .PerSecond, format.LIMITS_NET_FAULTS, 0.0, null, false, true, false, events, zoom, frame_from, frame_to, min_zoom)]
   let show_all = (routes.param(params, "nets") ?? "") == "all"
-  var ordered = active
-  let n = ordered.len()
-  for i in range(n) {
-    for j in range(0, n - i - 1) {
-      if ordered[j].id > ordered[j + 1].id {
-        let temp = ordered[j]
-        ordered[j] = ordered[j + 1]
-        ordered[j + 1] = temp
-      }
-    }
-  }
+  let ordered = active |> sort-by { |entry| entry.id }
   var visible = ordered
   if !show_all and ordered.len() > 8 {
-    var ranked = ordered
-    let m = ranked.len()
-    for i in range(m) {
-      for j in range(0, m - i - 1) {
-        let left = ranked[j]
-        let right = ranked[j + 1]
-        let left_fault = [v for v in metrics.net_faults(left.table) if v != null and (v ?? 0.0) > 0.0].is_empty() == false
-        let right_fault = [v for v in metrics.net_faults(right.table) if v != null and (v ?? 0.0) > 0.0].is_empty() == false
-        let left_peak = peak_traffic(left)
-        let right_peak = peak_traffic(right)
-        let left_better = (if left_fault != right_fault { left_fault } else { left_peak > right_peak })
-        if !left_better {
-          let temp = ranked[j]
-          ranked[j] = ranked[j + 1]
-          ranked[j + 1] = temp
-        }
-      }
-    }
-    var kept: List[Str] = []
-    for i in range(ranked.len()) { if i < 8 { kept += [ranked[i].id] } }
+    let ranked = ordered
+      |> sort-by(desc: true) { |entry| {a: net_has_faults(entry, analysis.derived), b: peak_traffic(entry), c: entry.id} }
+    let kept = ranked |> take(8) |> map { |entry| entry.id }
     visible = [entry for entry in ordered if entry.id in kept]
   }
   var table: List[Str] = ["<div class=\"flush-table\"><div class=\"table-scroll\"><table class=\"data-table compact\" aria-label=\"Network activity\"><thead><tr><th scope=\"col\">Interface</th><th scope=\"col\">In</th><th scope=\"col\">Out</th><th scope=\"col\">Drops</th><th scope=\"col\">Errors</th><th scope=\"col\">Trend</th></tr></thead><tbody>"]
@@ -419,8 +369,9 @@ pure network_widget(nets: history_decode.History, meta: Str, params: List[routes
     let row = current_row(entry.table, zoom)
     let rx = cell_at(entry.table, "rxBytesPerSec", row)
     let tx = cell_at(entry.table, "txBytesPerSec", row)
-    let drops_all = metrics.net_drops(entry.table)
-    let errors_all = metrics.net_errors(entry.table)
+    let info = analysis.derived.get(entry.id) ?? NetDerived(drops: [], errors: [], faults: [])
+    let drops_all = info.drops
+    let errors_all = info.errors
     let drops = if row != null and (row ?? 0) < drops_all.len() { drops_all[row ?? 0] } else { null }
     let errors = if row != null and (row ?? 0) < errors_all.len() { errors_all[row ?? 0] } else { null }
     let drop_text = if row == null or drops == null { "unavailable" } else { format.per_second(drops) }
@@ -463,6 +414,14 @@ pure peak_traffic(entry: history_decode.Series) -> Float {
     if value > peak { peak = value }
   }
   peak
+}
+
+pure net_has_faults(entry: history_decode.Series, derived: Map[NetDerived]) -> Bool {
+  let info = derived.get(entry.id) ?? NetDerived(drops: [], errors: [], faults: [])
+  for value in info.faults {
+    if value != null and (value ?? 0.0) > 0.0 { return true }
+  }
+  false
 }
 
 pure latency_series(devices: List[history_decode.Series], field: Str) -> List[charts.RawSeries] {
@@ -677,60 +636,17 @@ pure block_completions_widget(block: history_decode.History, events: List[charts
 type ResourceRow = {name: Str, points_cpu: Float?, cpu_now: Float?, cpu_mean: Float?, cpu_peak: Float?, memory_now: Float?, io_mean: Float?}
 type ResourcePoint = {atMs: Int, cpuCores: Float?, memoryBytes: Float?, ioBytesPerSec: Float?}
 
-pure latest_level(points: List[model.ResourcePoint], field: Str) -> Float? {
-  var index = points.len() - 1
-  while index >= 0 {
-    let value = match field { "cpu" => points[index].cpuCores, "mem" => points[index].memoryBytes, else => points[index].ioBytesPerSec }
-    if value != null { return value }
-    index = index - 1
-  }
-  null
-}
-
-pure mean_level(points: List[model.ResourcePoint], field: Str) -> Float? {
-  var total = 0.0
-  var count = 0
-  for point in points {
-    let value = match field { "cpu" => point.cpuCores, "mem" => point.memoryBytes, else => point.ioBytesPerSec }
-    if let found = value { total = total + found; count = count + 1 }
-  }
-  if count == 0 { return null }
-  total / count.float()
-}
-
-pure peak_level(points: List[model.ResourcePoint], field: Str) -> Float? {
-  var peak: Float? = null
-  for point in points {
-    let value = match field { "cpu" => point.cpuCores, "mem" => point.memoryBytes, else => point.ioBytesPerSec }
-    if let found = value {
-      if peak == null or found > (peak ?? found) { peak = found }
-    }
-  }
-  peak
-}
-
 pure host_services_widget(resources: model.HostServiceResources, services: List[model.Service], params: List[routes.QueryParam]) -> Str {
   if resources.services.is_empty() { return "" }
   var rows: List[ServiceResourceRow] = []
   for service in resources.services {
-    let row = ServiceResourceRow(name: service.name, points: service.points, cpu_now: latest_level(service.points, "cpu"), cpu_mean: mean_level(service.points, "cpu"), cpu_peak: peak_level(service.points, "cpu"), memory_now: latest_level(service.points, "mem"), io_mean: mean_level(service.points, "io"))
+    let row = ServiceResourceRow(name: service.name, points: service.points, cpu_now: service_data.latest_level(service.points, "cpu"), cpu_mean: service_data.mean_level(service.points, "cpu"), cpu_peak: service_data.peak_level(service.points, "cpu"), memory_now: service_data.latest_level(service.points, "mem"), io_mean: service_data.mean_level(service.points, "io"))
     rows += [row]
   }
-  let n = rows.len()
-  for i in range(n) {
-    for j in range(0, n - i - 1) {
-      let left = rows[j].cpu_mean ?? -1.0
-      let right = rows[j + 1].cpu_mean ?? -1.0
-      if right > left {
-        let temp = rows[j]
-        rows[j] = rows[j + 1]
-        rows[j + 1] = temp
-      }
-    }
-  }
+  let sorted_rows = rows |> sort-by(desc: true) { |row| row.cpu_mean ?? -1.0 }
   let registered = [service.name for service in services]
   var table: List[Str] = ["<div class=\"table-scroll\" role=\"region\" aria-label=\"Service resource table\"><table class=\"data-table compact\" aria-label=\"Service resources\"><thead><tr><th scope=\"col\">Service</th><th scope=\"col\" class=\"numeric\">CPU now</th><th scope=\"col\" class=\"numeric\">CPU mean</th><th scope=\"col\" class=\"numeric\">CPU peak</th><th scope=\"col\" class=\"numeric\">Memory</th><th scope=\"col\" class=\"numeric\">Disk I/O mean</th></tr></thead><tbody>"]
-  for row in rows {
+  for row in sorted_rows {
     let label = html.escape(row.name)
     let name_html = if row.name in registered {
       let href = routes.build_url("/service/" + row.name, routes.time_params(params))
@@ -913,7 +829,8 @@ export pure render_host(target: Str, host_id: Str, params: List[routes.QueryPara
     return Ok(render_common.html_page(200, render_common.page_shell(title_name, "hosts", target, content, now_ms)))
   }
   let host_path = "/host/" + host_id
-  let monitors = build_monitors(summary, disks, nets, filesystems, zoom, psi_window(params))
+  let network_analysis = analyze_network(nets)
+  let monitors = build_monitors(summary, disks, nets, filesystems, network_analysis, zoom, psi_window(params))
   content += [status_strip_html(monitors, range, params, host_path, zoom, frame_from, frame_to)]
   let partial_cells = metrics.cells(table, "partial")
   if partial_cells |> any { |value| value != null and (value ?? 0.0) == 1.0 } {
@@ -942,7 +859,7 @@ export pure render_host(target: Str, host_id: Str, params: List[routes.QueryPara
   if reports_power { chart_parts += [power_widget(summary, events, zoom, frame_from, frame_to, min_zoom)] }
   chart_parts += [filesystems_widget(filesystems, events, zoom, frame_from, frame_to, min_zoom)]
   let net_meta = moved_meta(volume, "netRxBytes", "in", "netTxBytes", "out")
-  chart_parts += [network_widget(nets, net_meta, params, host_path, events, zoom, frame_from, frame_to, min_zoom)]
+  chart_parts += [network_widget(nets, network_analysis, net_meta, params, host_path, events, zoom, frame_from, frame_to, min_zoom)]
   let disk_meta = moved_meta(volume, "diskReadBytes", "read", "diskWriteBytes", "written")
   chart_parts += [disk_widget(disks, summary, disk_meta, events, zoom, frame_from, frame_to, min_zoom, psi_window(params), range)]
   let reports_block = block.series |> any { |entry| entry.table.rows > 0 }

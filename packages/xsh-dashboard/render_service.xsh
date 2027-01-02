@@ -47,31 +47,9 @@ export pure occurrences_target(service: Str, fingerprint: Str) -> Str {
   f"/api/observe/{service}/issues/{fingerprint}/occurrences?limit=100"
 }
 
-pure newest_window_start(summary: model.ApplicationSummary, capacity: Int) -> Int {
-  var ordered = summary.buckets
-  let n = ordered.len()
-  for i in range(n) {
-    for j in range(0, n - i - 1) {
-      if ordered[j].atMs < ordered[j + 1].atMs {
-        let temp = ordered[j]
-        ordered[j] = ordered[j + 1]
-        ordered[j + 1] = temp
-      }
-    }
-  }
-  var start = if ordered.is_empty() { summary.fromMs } else { ordered[0].atMs }
-  var events = 0
-  for bucket in ordered {
-    events = events + bucket.events
-    if events > capacity { return start }
-    start = bucket.atMs
-  }
-  summary.fromMs
-}
-
 ## Events target URL computed from a summary window.
 export pure events_target(service: Str, summary: model.ApplicationSummary) -> Str {
-  let from = newest_window_start(summary, 5000)
+  let from = service_data.newest_window_start(summary, 5000)
   f"/api/observe/{service}/external?from={from}&to={summary.toMs}&limit=5000&frames=0"
 }
 
@@ -405,33 +383,18 @@ pure results_by_operation_html(events: List[AppView], params: List[routes.QueryP
   var rows: List[OperationRow] = []
   for key in order {
     let items = groups.get(key)?
-    var times: List[Float] = [event.durationMs.float() for event in items]
-    let n = times.len()
-    for i in range(n) {
-      for j in range(0, n - i - 1) {
-        if times[j] > times[j + 1] { let t = times[j]; times[j] = times[j + 1]; times[j + 1] = t }
-      }
-    }
+    let times = [event.durationMs.float() for event in items] |> sort()
     let median = quantile(times, 0.5)
     let p95 = quantile(times, 0.95)
     let failed = [event for event in items if event.failed].len()
     let shares = event_shares(items)
     rows += [OperationRow(operation: key, items:, count: items.len(), failed:, median:, p95:, shares:)]
   }
-  let m = rows.len()
-  for i in range(m) {
-    for j in range(0, m - i - 1) {
-      let left = rows[j]
-      let right = rows[j + 1]
-      if right.count > left.count or (right.count == left.count and left.operation > right.operation) {
-        let temp = rows[j]
-        rows[j] = rows[j + 1]
-        rows[j + 1] = temp
-      }
-    }
-  }
+  let sorted_rows = rows
+    |> sort-by { |row| row.operation }
+    |> sort-by(desc: true) { |row| row.count }
   var body: List[Str] = []
-  for row in rows {
+  for row in sorted_rows {
     let op_href = routes.build_url(f"/service/{service}", routes.set_param(params, "operation", row.operation))
     let failed_html = if row.failed == 0 { "<td class=\"numeric cell-note\">0</td>" } else { f"<td class=\"numeric text-critical\">{format.count(row.failed.float())} ({html.escape(format.percent(row.failed.float() / row.count.float() * 100.0))})</td>" }
     body += [f"<tr><td><a class=\"operation-name\" href=\"{html.escape(op_href)}\">{html.escape(operation_label(row.operation))}</a></td><td>{render_services.result_bar_html(row.shares)}</td><td class=\"numeric\">{format.count(row.count.float())}</td>{failed_html}<td class=\"numeric\">{html.escape(format.elapsed(row.median))}</td><td class=\"numeric\">{html.escape(format.elapsed(row.p95))}</td></tr>"]
@@ -904,38 +867,6 @@ pure service_work_html(comparison: model.ServiceComparison?, app_detail: Str?, w
   render_common.widget("service-work", "Application work", "", "", body.join(""))
 }
 
-pure latest_level(points: List[model.ResourcePoint], field: Str) -> Float? {
-  var index = points.len() - 1
-  while index >= 0 {
-    let value = match field { "cpu" => points[index].cpuCores, "mem" => points[index].memoryBytes, else => points[index].ioBytesPerSec }
-    if value != null { return value }
-    index = index - 1
-  }
-  null
-}
-
-pure mean_level(points: List[model.ResourcePoint], field: Str) -> Float? {
-  var total = 0.0
-  var count = 0
-  for point in points {
-    let value = match field { "cpu" => point.cpuCores, "mem" => point.memoryBytes, else => point.ioBytesPerSec }
-    if let found = value { total = total + found; count = count + 1 }
-  }
-  if count == 0 { return null }
-  total / count.float()
-}
-
-pure peak_level(points: List[model.ResourcePoint], field: Str) -> Float? {
-  var peak: Float? = null
-  for point in points {
-    let value = match field { "cpu" => point.cpuCores, "mem" => point.memoryBytes, else => point.ioBytesPerSec }
-    if let found = value {
-      if peak == null or found > (peak ?? found) { peak = found }
-    }
-  }
-  peak
-}
-
 pure render_resources_section(service: model.Service, params: List[routes.QueryParam], now_ms: Int, responses: Map[model.ApiResponse]) -> Result[Str, Error] {
   let name = service.name
   let range = routes.range_of(params)
@@ -986,7 +917,7 @@ pure render_resources_section(service: model.Service, params: List[routes.QueryP
             for item in resources.services {
               if item.name != name { continue }
               let host_name = if host_id in host_names { host_names.get(host_id) ?? host_id } else { host_id }
-              rows += [ResourceHostRow(host_id:, name: host_name, points: item.points, cpu_now: latest_level(item.points, "cpu"), cpu_mean: mean_level(item.points, "cpu"), cpu_peak: peak_level(item.points, "cpu"), memory_now: latest_level(item.points, "mem"), io_mean: mean_level(item.points, "io"), step_ms: resources.stepMs)]
+              rows += [ResourceHostRow(host_id:, name: host_name, points: item.points, cpu_now: service_data.latest_level(item.points, "cpu"), cpu_mean: service_data.mean_level(item.points, "cpu"), cpu_peak: service_data.peak_level(item.points, "cpu"), memory_now: service_data.latest_level(item.points, "mem"), io_mean: service_data.mean_level(item.points, "io"), step_ms: resources.stepMs)]
             }
           }
           Err(failure) => { if resource_error == null { resource_error = failure.message } }
@@ -1000,20 +931,9 @@ pure render_resources_section(service: model.Service, params: List[routes.QueryP
     parts += [render_common.notice("warn", message)]
   }
   if !rows.is_empty() {
-    let n = rows.len()
-    for i in range(n) {
-      for j in range(0, n - i - 1) {
-        let left = rows[j].cpu_mean ?? -1.0
-        let right = rows[j + 1].cpu_mean ?? -1.0
-        if right > left {
-          let temp = rows[j]
-          rows[j] = rows[j + 1]
-          rows[j + 1] = temp
-        }
-      }
-    }
+    let sorted_rows = rows |> sort-by(desc: true) { |row| row.cpu_mean ?? -1.0 }
     var table_rows: List[Str] = []
-    for row in rows {
+    for row in sorted_rows {
       let cpu_now = html.escape(charts.cores_value(row.cpu_now ?? -1.0))
       let cpu_mean = html.escape(charts.cores_value(row.cpu_mean ?? -1.0))
       let cpu_peak = html.escape(charts.cores_value(row.cpu_peak ?? -1.0))
@@ -1029,7 +949,7 @@ pure render_resources_section(service: model.Service, params: List[routes.QueryP
     var cpu_series: List[charts.RawSeries] = []
     var memory_series: List[charts.RawSeries] = []
     var io_series: List[charts.RawSeries] = []
-    for row in rows {
+    for row in sorted_rows {
       let times = [point.atMs for point in row.points]
       let cpu_values = [point.cpuCores for point in row.points]
       let mem_values = [point.memoryBytes for point in row.points]
@@ -1040,7 +960,7 @@ pure render_resources_section(service: model.Service, params: List[routes.QueryP
       memory_series += [charts.RawSeries(label: row.name, color:, track: metrics.Track(times:, values: mem_values), scored: true, dashed: false, mirror: false, join_gaps: false)]
       io_series += [charts.RawSeries(label: row.name, color:, track: metrics.Track(times:, values: io_values), scored: true, dashed: false, mirror: false, join_gaps: false)]
     }
-    let step_ms = rows[0].step_ms
+    let step_ms = sorted_rows[0].step_ms
     let cpu_chart = charts.render_chart(charts.build_chart("CPU by service", "CPU cores used per service", cpu_series, step_ms, .Cores, null, 0.0, null, false, true, false, [], zoom, resource_from, resource_to, min_zoom))
     let mem_chart = charts.render_chart(charts.build_chart("Memory by service", "Memory in use per service", memory_series, step_ms, .ByteSize, null, 0.0, null, false, true, false, [], zoom, resource_from, resource_to, min_zoom))
     let io_chart = charts.render_chart(charts.build_chart("Disk I/O per service", "Disk I/O per service", io_series, step_ms, .Rate, null, 0.0, null, false, true, false, [], zoom, resource_from, resource_to, min_zoom))
@@ -1193,11 +1113,6 @@ pure short_version(value: Str?) -> Str {
   if text.count_chars() > 12 { text[..8] } else { text }
 }
 
-pure version_name(value: Str?) -> Str {
-  guard let text = value else { return "unknown" }
-  if text.count_chars() > 12 { text[..8] } else { text }
-}
-
 pure frame_in_app(file: Str) -> Bool {
   !rx"\A(?:node:|cloudflare:|internal[/:]|native\b|<anonymous>$)".matches(file)
 }
@@ -1234,7 +1149,7 @@ pure issue_item_html(issue: model.IssueSummary, selected: Bool, params: List[rou
   var parts: List[Str] = [f"<a role=\"option\" class=\"issue-item\" href=\"{html.escape(href)}\" aria-selected=\"{aria_selected}\"><span class=\"issue-item-head\"><b>{html.escape(issue.name)}</b>"]
   if let operation = issue.operation { parts += [f"<span class=\"op-tag\">{html.escape(operation)}</span>"] }
   parts += [f"<span class=\"issue-count\">{format.count(issue.occurrences.float())}</span></span><span class=\"issue-frame mono\">{html.escape(frame)}</span><span class=\"issue-when\">last {html.escape(format.age(issue.lastAtMs, now_ms))} · first {html.escape(format.age(issue.firstAtMs, now_ms))}"]
-  if let version = issue.firstVersion { parts += [f" · since <span class=\"version-tag\">{html.escape(version_name(version))}</span>"] }
+  if let version = issue.firstVersion { parts += [f" · since <span class=\"version-tag\">{html.escape(short_version(version))}</span>"] }
   parts += ["</span></a>"]
   parts.join("")
 }
@@ -1300,7 +1215,7 @@ pure render_errors_section(service: model.Service, params: List[routes.QueryPara
     let v_params = routes.set_param(routes.set_param(params, "introduced", next_value), "issue", null)
     let href = routes.build_url(f"/service/{name}", v_params)
     let pressed = if current_introduced == version { "true" } else { "false" }
-    let label = "Introduced in " + version_name(version)
+    let label = "Introduced in " + short_version(version)
     version_links += [f"<a class=\"chip\" href=\"{html.escape(href)}\" aria-pressed=\"{pressed}\">{html.escape(label)}</a>"]
   }
   let version_links_html = version_links.join("")

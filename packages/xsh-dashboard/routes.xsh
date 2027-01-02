@@ -19,17 +19,18 @@ pure hex_byte(byte: Int) -> Str {
 ## Percent-encode one query component.
 export pure url_encode(text: Str) -> Str {
   let data = bytes.from_text(text)
-  var out = ""
+  var pieces: List[Str] = []
+  var run_start = 0
   for i in range(data.len()) {
     let byte = data.byte_at(i) ?? 0
-    if (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or (byte >= 48 and byte <= 57) or byte == 45 or byte == 46 or byte == 95 or byte == 126 {
-      let piece = bytes.from_ints([byte]) ?? b""
-      out = out + (piece.utf8() ?? "")
-    } else {
-      out = out + "%" + hex_byte(byte)
-    }
+    let allowed = (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or (byte >= 48 and byte <= 57) or byte == 45 or byte == 46 or byte == 95 or byte == 126
+    if allowed { continue }
+    if i > run_start { pieces += [data[run_start..i].utf8() ?? ""] }
+    pieces += ["%" + hex_byte(byte)]
+    run_start = i + 1
   }
-  out
+  if run_start < data.len() { pieces += [data[run_start..].utf8() ?? ""] }
+  pieces.join("")
 }
 
 ## Parse a page target into path and ordered query parameters.

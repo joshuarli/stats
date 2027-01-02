@@ -3,6 +3,7 @@ use format
 use model
 use pages
 use routes
+use service_data
 
 const HOST_CAPTURES = ["lisa", "m1-max", "sentry", "threadripper"]
 const RANGE_KEYS = ["1h", "6h", "24h"]
@@ -10,11 +11,6 @@ const RANGE_KEYS = ["1h", "6h", "24h"]
 pure package_dir() -> Path {
   let here = module.path()?.parent() ?? p"packages/xsh-dashboard"
   here
-}
-
-pure repo_root() -> Path {
-  let pkg = package_dir()
-  pkg.parent().parent()
 }
 
 pure json_answer(body: Str) -> model.ApiResponse {
@@ -37,23 +33,21 @@ proc read_json_file(path: Path) -> Result[model.ApiResponse, Error] {
 
 ## Frozen clock of a capture directory.
 export proc now_for(capture_name: Str) -> Result[Int, Error] {
-  let root = repo_root()
   if capture_name == "services" {
     let text = fp"{package_dir()}/fixtures/services/capture.json".read_text()?
     let value = json.decode(text)?.require(Map[Any])?
     let raw = value.get("nowMs")?
     return Ok(raw.require(Int)?)
   }
-  let text = fp"{root}/cloudflare/test/ui/captures/{capture_name}/capture.json".read_text()?
+  let text = fp"{package_dir()}/captures/{capture_name}/capture.json".read_text()?
   let value = json.decode(text)?.require(Map[Any])?
   let raw = value.get("capturedAtMs")?
   Ok(raw.require(Int)?)
 }
 
 proc capture_name_for_host(host_id: Str, fallback: Str) -> Result[Str, Error] {
-  let root = repo_root()
   for name in HOST_CAPTURES {
-    let path = fp"{root}/cloudflare/test/ui/captures/{name}/capture.json"
+    let path = fp"{package_dir()}/captures/{name}/capture.json"
     if !(path.exists() ?? false) { continue }
     let value = json.decode(path.read_text()?)?.require(Map[Any])?
     match value.get("hostId") {
@@ -87,28 +81,6 @@ pure host_services_empty(host_id: Str, from_ms: Int, to_ms: Int) -> model.ApiRes
   json_page(body)
 }
 
-pure newest_start(summary: model.ApplicationSummary, capacity: Int) -> Int {
-  var ordered = summary.buckets
-  let n = ordered.len()
-  for i in range(n) {
-    for j in range(0, n - i - 1) {
-      if ordered[j].atMs < ordered[j + 1].atMs {
-        let temp = ordered[j]
-        ordered[j] = ordered[j + 1]
-        ordered[j + 1] = temp
-      }
-    }
-  }
-  var start = if ordered.is_empty() { summary.fromMs } else { ordered[0].atMs }
-  var events = 0
-  for bucket in ordered {
-    events = events + bucket.events
-    if events > capacity { return start }
-    start = bucket.atMs
-  }
-  summary.fromMs
-}
-
 proc events_fixture(name: Str, from_ms: Int, to_ms: Int) -> Result[model.ApiResponse, Error] {
   let dir = fp"{package_dir()}/fixtures/services"
   for key in RANGE_KEYS {
@@ -117,7 +89,7 @@ proc events_fixture(name: Str, from_ms: Int, to_ms: Int) -> Result[model.ApiResp
     let response = read_json_file(summary_path)?
     match model.read_application_summary(response) {
       Ok(summary) => {
-        if summary.toMs == to_ms and newest_start(summary, 5000) == from_ms {
+        if summary.toMs == to_ms and service_data.newest_window_start(summary, 5000) == from_ms {
           return read_json_file(fp"{dir}/events-{name}-{key}.json")
         }
       }
@@ -133,9 +105,8 @@ export proc response_for_target(capture_name: Str, target: Str, now_ms: Int) -> 
   let parsed = routes.parse_target(target)?
   let path = parsed.path
   let params = parsed.params
-  let root = repo_root()
   let pkg = package_dir()
-  let captures = fp"{root}/cloudflare/test/ui/captures"
+  let captures = fp"{pkg}/captures"
   let service_dir = fp"{pkg}/fixtures/services"
   if path == "/api/v1/hosts" {
     if capture_name == "services" { return read_json_file(fp"{service_dir}/hosts.json") }
@@ -181,7 +152,7 @@ export proc response_for_target(capture_name: Str, target: Str, now_ms: Int) -> 
         let existing = read_json_file(path_file)?
         let body = existing.body.utf8() ?? ""
         if body.find("\"hostId\":\"") != null {
-          let decoded = json.decode(body)?.require(Map[Any])? 
+          let decoded = json.decode(body)?.require(Map[Any])?
           let recorded = (decoded.get("hostId") ?? null).require(Str) ?? ""
           if recorded == host_id { return Ok(existing) }
         }

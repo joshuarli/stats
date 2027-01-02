@@ -2,7 +2,7 @@
 ##! Mirrors the binary schema in docs/binary-history.md without Node.
 
 ## One decoded history table with an integer time axis and numeric columns.
-export type Table = {rows: Int, times: List[Int], columns: Map[List[Float?]]}
+export type Table = {rows: Int, times: List[Int], columns: Map[List[Float?]], complete: Bool}
 ## One device series in a device history family.
 export type Series = {id: Str, name: Str?, table: Table}
 ## One decoded history family from a frame or bundle.
@@ -79,7 +79,7 @@ const PAIRED_FIELDS: List[List[Str]] = [
 
 ## An empty table used where a summary or device table does not exist.
 export pure empty_table() -> Table {
-  Table(rows: 0, times: [], columns: {})
+  Table(rows: 0, times: [], columns: {}, complete: true)
 }
 
 pure exact_keys(map: Record, allowed: List[Str], what: Str) -> Result[Unit, Error] {
@@ -186,11 +186,10 @@ pure decode_payload(frame: Bytes, tables: List[DescriptorTable], start: Int) -> 
         columns += [reused]
         continue
       }
-      var present: List[Bool] = []
+      var mask: List[Int] = []
       if column.nullable {
         let mask_len = (table.rows + 7) / 8
         if cursor + mask_len > frame.len() { fail "history frame is truncated" }
-        var mask: List[Int] = []
         for i in range(mask_len) { mask += [frame.byte_at(cursor + i) ?? 0] }
         cursor = cursor + mask_len
         let bitmap_pad = (8 - mask_len % 8) % 8
@@ -200,32 +199,46 @@ pure decode_payload(frame: Bytes, tables: List[DescriptorTable], start: Int) -> 
         if table.rows % 8 != 0 and mask_len > 0 {
           if mask[mask_len - 1].word_shr(table.rows % 8) != 0 { fail "unused validity bits are set" }
         }
-        for row in range(table.rows) {
-          let byte = mask[row / 8]
-          present += [byte.bit_and(1.word_shl(row % 8)) != 0]
-        }
-      } else {
-        for _ in range(table.rows) { present += [true] }
       }
       let width = if column.type == "f64" { 8 } else { 1 }
       let value_size = table.rows * width
       if cursor + value_size > frame.len() { fail "history frame is truncated" }
       var values: List[Float?] = []
-      for row in range(table.rows) {
-        if column.type == "f64" {
-          let found = bytes.unpack_float(frame, cursor + row * 8, "binary64", "little")?
-          if found != found or found.abs() > 1.7976931348623157e308 { fail "non-finite history value" }
-          if present[row] { values += [found] } else {
-            if found != 0.0 { fail "absent value slot is not zero" }
-            values += [null]
+      if column.type == "f64" {
+        if column.nullable {
+          var offset = cursor
+          for row in range(table.rows) {
+            let found = bytes.unpack_float(frame, offset, "binary64", "little")?
+            if found != found or found > 1.7976931348623157e308 or found < -1.7976931348623157e308 { fail "non-finite history value" }
+            let set = mask[row / 8].bit_and(1.word_shl(row % 8)) != 0
+            if set { values += [found] } else {
+              if found != 0.0 { fail "absent value slot is not zero" }
+              values += [null]
+            }
+            offset = offset + 8
           }
         } else {
-          let found = (frame.byte_at(cursor + row) ?? 0).float()
-          if present[row] { values += [found] } else {
+          var offset = cursor
+          for _ in range(table.rows) {
+            let found = bytes.unpack_float(frame, offset, "binary64", "little")?
+            if found != found or found > 1.7976931348623157e308 or found < -1.7976931348623157e308 { fail "non-finite history value" }
+            values += [found]
+            offset = offset + 8
+          }
+        }
+      } else if column.nullable {
+        var offset = cursor
+        for row in range(table.rows) {
+          let found = (frame.byte_at(offset) ?? 0).float()
+          let set = mask[row / 8].bit_and(1.word_shl(row % 8)) != 0
+          if set { values += [found] } else {
             if found != 0.0 { fail "absent value slot is not zero" }
             values += [null]
           }
+          offset = offset + 1
         }
+      } else {
+        values = [(frame.byte_at(cursor + row) ?? 0).float() for row in range(table.rows)]
       }
       cursor = cursor + value_size
       let value_pad = (8 - value_size % 8) % 8
@@ -243,14 +256,13 @@ pure decode_payload(frame: Bytes, tables: List[DescriptorTable], start: Int) -> 
   Ok(decoded_tables)
 }
 
-pure row_present(column: ColumnData, row: Int) -> Bool {
-  column.values[row] != null
-}
-
 pure subset(left: ColumnData, right: ColumnData?, rows: Int) -> Result[Unit, Error] {
   guard let other = right else { fail "missing dependent point field" }
+  if !other.hasBitmap { return Ok(()) }
+  let values = left.values
+  let others = other.values
   for row in range(rows) {
-    if row_present(left, row) and !row_present(other, row) { fail "inconsistent point presence" }
+    if values[row] != null and others[row] == null { fail "inconsistent point presence" }
   }
   Ok(())
 }
@@ -278,32 +290,32 @@ pure required_fields(kind: Str) -> Result[List[Str], Error] {
 }
 
 pure last_dot(name: Str) -> Int {
-  var found = -1
-  let count = name.count_chars()
-  for i in range(count) {
-    if name[i..i + 1] == "." { found = i }
+  var last = name.find(".") ?? -1
+  var next = name.find(".", last + 1)
+  while next != null {
+    last = next ?? last
+    next = name.find(".", last + 1)
   }
-  found
+  last
 }
 
 pure validate_table(kind: Str, raw: DecodedTable) -> Result[Table, Error] {
   let schema = schema_of(kind)?
   let required = required_fields(kind)?
   var by_name: Map[ColumnData] = {}
-  for i in range(raw.columns.len()) {
-    let column = raw.columns[i]
+  var complete = true
+  for column in raw.columns {
     guard let field = schema.get(column.name) else { fail "unknown point field" }
     let expected_type = if field == "number" { "f64" } else { "u8" }
     if column.type != expected_type { fail "invalid point column" }
+    if column.hasBitmap { complete = false }
     by_name[column.name] = column
   }
-  var names: List[Str] = []
-  for i in range(raw.columns.len()) {
-    let column = raw.columns[i]
-    names += [column.name]
+  var times: List[Int] = []
+  for column in raw.columns {
     let field = schema.get(column.name)?
-    let dot = last_dot(column.name)
-    if dot >= 0 {
+    if "." in column.name {
+      let dot = last_dot(column.name)
       let parent = column.name[..dot]
       guard let parent_column = by_name.get(parent) ?? null else { fail "missing dependent point field" }
       subset(column, parent_column, raw.rows)?
@@ -315,17 +327,40 @@ pure validate_table(kind: Str, raw: DecodedTable) -> Result[Table, Error] {
         subset(column, child_column, raw.rows)?
       }
     }
-    let numeric_only = field == "number" and column.name != "atMs"
-    if !numeric_only {
-      for row in range(raw.rows) {
-        guard let value = column.values[row] else { continue }
-        if column.name == "atMs" {
-          let rounded = value.round()?
-          if rounded.float() != value or rounded < 0 or rounded > SAFE_INTEGER { fail "invalid timestamp" }
-        } else if field == "object" {
-          if value != 1.0 { fail "invalid presence value" }
-        } else if field == "boolean" {
-          if value != 0.0 and value != 1.0 { fail "invalid boolean value" }
+    if column.name == "atMs" {
+      if column.hasBitmap {
+        for value in column.values {
+          guard let found = value else { continue }
+          let rounded = found.round()?
+          if rounded.float() != found or rounded < 0 or rounded > SAFE_INTEGER { fail "invalid timestamp" }
+        }
+      } else {
+        for value in column.values {
+          let found = value ?? 0.0
+          let rounded = found.round()?
+          if rounded.float() != found or rounded < 0 or rounded > SAFE_INTEGER { fail "invalid timestamp" }
+          times += [rounded]
+        }
+      }
+    } else if field == "object" {
+      if column.hasBitmap {
+        for value in column.values {
+          if let found = value { if found != 1.0 { fail "invalid presence value" } }
+        }
+      } else {
+        for value in column.values {
+          if (value ?? 0.0) != 1.0 { fail "invalid presence value" }
+        }
+      }
+    } else if field == "boolean" {
+      if column.hasBitmap {
+        for value in column.values {
+          if let found = value { if found != 0.0 and found != 1.0 { fail "invalid boolean value" } }
+        }
+      } else {
+        for value in column.values {
+          let found = value ?? 0.0
+          if found != 0.0 and found != 1.0 { fail "invalid boolean value" }
         }
       }
     }
@@ -337,6 +372,7 @@ pure validate_table(kind: Str, raw: DecodedTable) -> Result[Table, Error] {
     for field in pair {
       guard let column = by_name.get(field) ?? null else { fail "missing paired point field" }
       for other in pair {
+        if other == field { continue }
         let other_column = by_name.get(other) ?? null
         subset(column, other_column, raw.rows)?
       }
@@ -348,19 +384,11 @@ pure validate_table(kind: Str, raw: DecodedTable) -> Result[Table, Error] {
       if column.hasBitmap { fail "missing required point field" }
     }
   }
-  var times: List[Int] = []
   var columns: Map[List[Float?]] = {}
-  for name in names {
-    let column = by_name.get(name)?
-    if name == "atMs" {
-      for row in range(raw.rows) {
-        guard let value = column.values[row] else { fail "missing timestamp" }
-        times += [(value.round()?)]
-      }
-    }
-    columns[name] = column.values
+  for column in raw.columns {
+    columns[column.name] = column.values
   }
-  Ok(Table(rows: raw.rows, times:, columns:))
+  Ok(Table(rows: raw.rows, times:, columns:, complete:))
 }
 
 pure parse_window(metadata: Record, kind: Str, host_id: Str) -> Result[WindowFields, Error] {

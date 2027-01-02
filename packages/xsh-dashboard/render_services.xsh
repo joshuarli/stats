@@ -26,17 +26,7 @@ export pure service_health_target(name: Str, params: List[routes.QueryParam], no
 
 ## Targets loaded once the service list is known.
 export pure services_round2_targets(services: List[model.Service], params: List[routes.QueryParam], now_ms: Int) -> List[Str] {
-  var names: List[Str] = [service.name for service in services]
-  let n = names.len()
-  for i in range(n) {
-    for j in range(0, n - i - 1) {
-      if names[j] > names[j + 1] {
-        let temp = names[j]
-        names[j] = names[j + 1]
-        names[j + 1] = temp
-      }
-    }
-  }
+  let names = [service.name for service in services] |> sort()
   var targets: List[Str] = []
   for name in names { targets += [service_summary_target(name, params, now_ms)] }
   for name in names {
@@ -128,6 +118,11 @@ export pure result_bar_html(shares: List[service_data.ResultShare]) -> Str {
 }
 
 type ServiceEntry = {service: model.Service, data: model.ApplicationSummary?, work: service_data.WorkOverview?, state: service_data.ServiceState, health: model.ServiceHealthHistory?, health_error: Str?}
+
+pure service_entry_events(entry: ServiceEntry) -> Int {
+  if let work = entry.work { return work.events }
+  0
+}
 
 pure summary_count(values: List[Float?]) -> Float? {
   var total: Float? = null
@@ -253,17 +248,7 @@ export pure render_services(target: Str, params: List[routes.QueryParam], now_ms
     return Ok(render_common.html_page(200, render_common.page_shell("Services", "services", target, body, now_ms)))
   }
   let services = match list_result { Ok(found) => found, Err(_) => [] }
-  var sorted_services = services
-  let n = sorted_services.len()
-  for i in range(n) {
-    for j in range(0, n - i - 1) {
-      if sorted_services[j].name > sorted_services[j + 1].name {
-        let temp = sorted_services[j]
-        sorted_services[j] = sorted_services[j + 1]
-        sorted_services[j + 1] = temp
-      }
-    }
-  }
+  let sorted_services = services |> sort-by { |service| service.name }
   var entries: List[ServiceEntry] = []
   var work_error: Str? = null
   for service in sorted_services {
@@ -291,21 +276,10 @@ export pure render_services(target: Str, params: List[routes.QueryParam], now_ms
     }
     entries += [ServiceEntry(service:, data:, work:, state: service_data.service_state(service, work), health: history, health_error:)]
   }
-  let m = entries.len()
-  for i in range(m) {
-    for j in range(0, m - i - 1) {
-      let left = entries[j]
-      let right = entries[j + 1]
-      let left_events = if left.work != null { (left.work ?? service_data.WorkOverview(http: false, events: 0, count: 0, failures: 0, mean_ms: null, max_ms: null, traffic: metrics.Track(times: [], values: []), failure_track: metrics.Track(times: [], values: []), mean_track: metrics.Track(times: [], values: []))).events } else { 0 }
-      let right_events = if right.work != null { (right.work ?? service_data.WorkOverview(http: false, events: 0, count: 0, failures: 0, mean_ms: null, max_ms: null, traffic: metrics.Track(times: [], values: []), failure_track: metrics.Track(times: [], values: []), mean_track: metrics.Track(times: [], values: []))).events } else { 0 }
-      let swap = if left.state.rank != right.state.rank { left.state.rank > right.state.rank } else if left_events != right_events { left_events < right_events } else { left.service.name > right.service.name }
-      if swap {
-        let temp = entries[j]
-        entries[j] = entries[j + 1]
-        entries[j + 1] = temp
-      }
-    }
-  }
+  let sorted_entries = entries
+    |> sort-by { |entry| entry.service.name }
+    |> sort-by(desc: true) { |entry| service_entry_events(entry) }
+    |> sort-by { |entry| entry.state.rank }
   var content: List[Str] = [render_common.page_header("Services", "", "", "")]
   if work_error != null {
     let message = work_error ?? ""
@@ -314,9 +288,9 @@ export pure render_services(target: Str, params: List[routes.QueryParam], now_ms
   if services.is_empty() {
     content += [render_common.widget("", "Services", "", "", render_common.empty_state("No services are configured.", "Create one with statsctl service create; see docs/operations.md.", ""))]
   } else {
-    content += [services_strip_html(entries)]
+    content += [services_strip_html(sorted_entries)]
     var rows: List[Str] = []
-    for entry in entries { rows += [service_row_html(entry, params, now_ms, responses)] }
+    for entry in sorted_entries { rows += [service_row_html(entry, params, now_ms, responses)] }
     let row_html = rows.join("")
     let body = f"<div class=\"table-scroll trend-table services-trends\" role=\"region\" aria-label=\"Services table\"><table class=\"data-table\" aria-label=\"Services\"><thead><tr><th>Service</th><th>Health check</th><th>Work</th><th>Results</th><th>Time</th><th>Deployed</th></tr></thead><tbody>{row_html}</tbody></table></div>"
     content += [render_common.widget("", "Services", "", "flush", body)]

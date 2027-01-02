@@ -7,6 +7,7 @@ export const ONE = "—"
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 ## Time ranges accepted by the dashboard.
 export const RANGES = ["1h", "6h", "24h", "7d", "30d"]
+const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"]
 ## Human labels for the time ranges.
 export const RANGE_LABELS: Map[Str] = {"1h": "Past 1 hour", "6h": "Past 6 hours", "24h": "Past 24 hours", "7d": "Past 7 days", "30d": "Past 30 days"}
 ## Duration of each time range in milliseconds.
@@ -49,27 +50,49 @@ export pure pad_left(text: Str, width: Int, fill: Str) -> Str {
 
 ## Format an integer as two decimal digits.
 export pure pad2(value: Int) -> Str {
-  pad_left(f"{value}", 2, "0")
+  if value >= 0 and value < 10 { return "0" + f"{value}" }
+  f"{value}"
 }
 
 ## Insert thousands separators into a decimal integer string.
 export pure group_integer(text: Str) -> Str {
   let length = text.count_chars()
   if length <= 3 { return text }
-  var out = ""
-  for i in range(length) {
-    if i > 0 and (length - i) % 3 == 0 { out = out + "," }
-    out = out + text[i..i + 1]
+  var parts: List[Str] = []
+  let first = length % 3
+  var index = 0
+  if first > 0 {
+    parts += [text[..first]]
+    index = first
   }
-  return out
+  while index < length {
+    parts += [text[index..index + 3]]
+    index = index + 3
+  }
+  parts.join(",")
 }
 
 ## Round to a fixed number of decimals and trim trailing fractional zeroes.
 export pure fixed_round(value: Float, digits: Int) -> Str {
   let negative = value < 0.0
+  let magnitude = value.abs()
+  if digits <= 0 {
+    let scaled = (magnitude + 0.5).floor() ?? 0
+    let out = if scaled < 1000 { f"{scaled}" } else { group_integer(f"{scaled}") }
+    if negative and scaled != 0 { return "-" + out }
+    return out
+  }
+  if digits == 1 {
+    let scaled = (magnitude * 10.0 + 0.5).floor() ?? 0
+    let whole = scaled / 10
+    let frac = scaled % 10
+    var out = if whole < 1000 { f"{whole}" } else { group_integer(f"{whole}") }
+    if frac != 0 { out = out + "." + f"{frac}" }
+    if negative and scaled != 0 { return "-" + out }
+    return out
+  }
   var scale = 1
   for _ in range(digits) { scale = scale * 10 }
-  let magnitude = value.abs()
   let scaled = (magnitude * scale.float() + 0.5).floor() ?? 0
   let whole = scaled / scale
   let frac = scaled % scale
@@ -92,7 +115,7 @@ export pure number_text(value: Float?, digits: Int = 1) -> Str {
 
 ## Format a percentage with at most one fraction digit.
 export pure percent(value: Float?) -> Str {
-  if let found = value { return number_text(found) + "%" }
+  if let found = value { return fixed_round(found, 1) + "%" }
   ONE
 }
 
@@ -108,14 +131,13 @@ export pure percent_used(total: Float?, available: Float?) -> Float? {
 ## Format bytes with binary units.
 export pure bytes_text(value: Float?) -> Str {
   guard let found = value else { return ONE }
-  let units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"]
   var scaled = found
   var unit = 0
-  while scaled.abs() >= 1024.0 and unit < units.len() - 1 {
+  while scaled.abs() >= 1024.0 and unit < BYTE_UNITS.len() - 1 {
     scaled = scaled / 1024.0
     unit = unit + 1
   }
-  f"{number_text(scaled)} {units[unit]}"
+  f"{fixed_round(scaled, 1)} {BYTE_UNITS[unit]}"
 }
 
 ## Format a byte rate per second.
@@ -126,7 +148,8 @@ export pure rate(value: Float?) -> Str {
 
 ## Format a count with at most one fraction digit.
 export pure count(value: Float?) -> Str {
-  number_text(value)
+  guard let found = value else { return ONE }
+  fixed_round(found, 1)
 }
 
 ## Format a per-second count.
@@ -258,10 +281,16 @@ export pure clock(ms: Int?) -> Str {
 
 ## Format an axis tick for a span of milliseconds.
 export pure axis_time(ms: Int, span_ms: Int) -> Str {
-  let c = civil_from_ms(ms)
-  let seconds = if span_ms <= 900000 { ":" + pad2(c.second) } else { "" }
-  let time = f"{pad2(c.hour)}:{pad2(c.minute)}{seconds}"
+  let day_ms = 86400000
+  var rem = ms % day_ms
+  if rem < 0 { rem = rem + day_ms }
+  let hour = rem / 3600000
+  let minute = (rem % 3600000) / 60000
+  let second = (rem % 60000) / 1000
+  let seconds = if span_ms <= 900000 { ":" + pad2(second) } else { "" }
+  let time = f"{pad2(hour)}:{pad2(minute)}{seconds}"
   if span_ms <= 129600000 { return time }
+  let c = civil_from_ms(ms)
   f"{month_name(c.month)} {c.day} {time}"
 }
 

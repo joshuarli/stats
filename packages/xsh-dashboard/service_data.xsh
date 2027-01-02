@@ -151,21 +151,57 @@ export pure event_result_shares(events: List[EventResult]) -> List[ResultShare] 
   }
   var shares: List[ResultShare] = []
   for key in order { shares += [found.get(key)?] }
-  let n = shares.len()
-  for i in range(n) {
-    for j in range(0, n - i - 1) {
-      let left = shares[j]
-      let right = shares[j + 1]
-      let li = tone_rank(left.tone)
-      let ri = tone_rank(right.tone)
-      if ri < li or (ri == li and right.count > left.count) {
-        let temp = shares[j]
-        shares[j] = shares[j + 1]
-        shares[j + 1] = temp
-      }
+  shares
+    |> sort-by(desc: true) { |share| share.count }
+    |> sort-by { |share| tone_rank(share.tone) }
+}
+
+## Latest start of a window with at most capacity events, newest buckets first.
+export pure newest_window_start(summary: model.ApplicationSummary, capacity: Int) -> Int {
+  let ordered = summary.buckets |> sort-by(desc: true) { |bucket| bucket.atMs }
+  var start = if ordered.is_empty() { summary.fromMs } else { ordered[0].atMs }
+  var events = 0
+  for bucket in ordered {
+    events = events + bucket.events
+    if events > capacity { return start }
+    start = bucket.atMs
+  }
+  summary.fromMs
+}
+
+## Latest reported level for one resource field.
+export pure latest_level(points: List[model.ResourcePoint], field: Str) -> Float? {
+  var index = points.len() - 1
+  while index >= 0 {
+    let value = match field { "cpu" => points[index].cpuCores, "mem" => points[index].memoryBytes, else => points[index].ioBytesPerSec }
+    if value != null { return value }
+    index = index - 1
+  }
+  null
+}
+
+## Mean level for one resource field.
+export pure mean_level(points: List[model.ResourcePoint], field: Str) -> Float? {
+  var total = 0.0
+  var count = 0
+  for point in points {
+    let value = match field { "cpu" => point.cpuCores, "mem" => point.memoryBytes, else => point.ioBytesPerSec }
+    if let found = value { total = total + found; count = count + 1 }
+  }
+  if count == 0 { return null }
+  total / count.float()
+}
+
+## Peak level for one resource field.
+export pure peak_level(points: List[model.ResourcePoint], field: Str) -> Float? {
+  var peak: Float? = null
+  for point in points {
+    let value = match field { "cpu" => point.cpuCores, "mem" => point.memoryBytes, else => point.ioBytesPerSec }
+    if let found = value {
+      if peak == null or found > (peak ?? found) { peak = found }
     }
   }
-  shares
+  peak
 }
 
 ## Health bar state class.
