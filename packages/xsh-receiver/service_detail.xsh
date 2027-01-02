@@ -1,11 +1,12 @@
 ##! Read service details, health history, deployment markers and probe transitions.
 use transport
+use service_list
 
-type Service = {name: Str, host_ids: Str, health_url: Str?, unit: Str?, expected_producers: Int?, lifecycle: Str, created_at_ms: Int}
-type Probe = {checks: Str}
-type HealthRow = {status: Str, http_status: Int?, latency_ms: Int, at_ms: Int, checks: Str, reason: Str?}
+type Service = {name: Str, host_ids: Str, health_url: Str?, unit: Str?, expected_producers: Int?, lifecycle: service_list.Lifecycle, created_at_ms: Int}
+type Probe = {checks: Str, status: service_list.ProbeStatus}
+type HealthRow = {status: service_list.ProbeStatus, http_status: Int?, latency_ms: Int, at_ms: Int, checks: Str, reason: Str?}
 type Marker = {row_id: Int, at_ms: Int, marker_id: Str, host_ids: Str, payload: Str}
-type Transition = {at_ms: Int, status: Str, http_status: Int?, reason: Str?}
+type Transition = {at_ms: Int, status: service_list.ProbeStatus, http_status: Int?, reason: Str?}
 type MetricRow = {metric: Str, at_ms: Int, value: Any}
 type QueryParam = {key: Str, value: Str}
 type HealthWindow = {from_ms: Int, to_ms: Int, step_ms: Int, hourly: Bool}
@@ -31,7 +32,7 @@ proc service_exists(db: SqliteDb, name: Str) -> Result[Bool, Error] {
   # readService parses these before any route checks the query.
   let _ = json.decode(row.host_ids)?
   if row.health_url != null {
-    let probes = sqlite.rows(db, "SELECT checks FROM service_probe_results WHERE service = ?", [name])?.require(List[Probe])?
+    let probes = sqlite.rows(db, "SELECT checks, status FROM service_probe_results WHERE service = ?", [name])?.require(List[Probe])?
     if !probes.is_empty() { let _ = json.decode(probes[0].checks)? }
   }
   Ok(true)
@@ -39,7 +40,7 @@ proc service_exists(db: SqliteDb, name: Str) -> Result[Bool, Error] {
 
 proc health_json(db: SqliteDb, row: Service) -> Result[Str, Error] {
   guard row.health_url != null else {
-    return Ok(if row.lifecycle == "finite" { r"""{"status":"unprobed"}""" } else { r"""{"status":"missing"}""" })
+    return Ok(if row.lifecycle == .Finite { r"""{"status":"unprobed"}""" } else { r"""{"status":"missing"}""" })
   }
   let found = sqlite.rows(db, "SELECT status, http_status, latency_ms, at_ms, checks, reason FROM service_probe_results WHERE service = ?", [row.name])?.require(List[HealthRow])?
   return Ok(r"""{"status":"unprobed"}""") when found.is_empty()
@@ -57,7 +58,7 @@ proc detail(db: SqliteDb, row: Service) -> Result[Str, Error] {
   let url = json.encode(row.health_url)?
   let unit = json.encode(row.unit)?
   let expected = if let value = row.expected_producers { f",\"expectedProducers\":{value}" } else { "" }
-  let lifecycle = if row.lifecycle == "finite" { ",\"lifecycle\":\"finite\"" } else { "" }
+  let lifecycle = if row.lifecycle == .Finite { ",\"lifecycle\":\"finite\"" } else { "" }
   let probe = health_json(db, row)?
   Ok(f"{{\"name\":{name},\"hostIds\":{hosts},\"healthUrl\":{url},\"unit\":{unit}{expected}{lifecycle},\"createdAtMs\":{row.created_at_ms},\"health\":{probe}}}")
 }

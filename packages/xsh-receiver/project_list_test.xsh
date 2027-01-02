@@ -3,7 +3,6 @@ use project_list
 use transport
 
 const NOW = 1793510460000
-const NODE = p"/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node"
 const ONE = r"""{"id":"alpha","name":"Alpha","worker":"worker_1","workerBilling":"cpu-only","buckets":[],"durableObjectNamespaces":[],"d1Databases":[],"probes":[]}"""
 type Reference = {status: Int, media: Str?, body: Any}
 
@@ -21,8 +20,8 @@ try {
   process.stdout.write(JSON.stringify({status: response.status, media: response.headers.get('content-type'), body: await response.json()}));
 } finally { db.close(); }
 """
-  let argv = [NODE.display(), "--input-type=module", "-e", source, database.display(), projects, f"{now_ms}"]
-  let output = process.capture(process.command_argv(NODE, argv, env_clear: true, timeout: 30s))?
+  let argv = [process.which("node")?.display(), "--input-type=module", "-e", source, database.display(), projects, f"{now_ms}"]
+  let output = process.capture(process.command_argv(process.which("node")?, argv, env_clear: true, timeout: 30s))?
   fail f"oracle failed: {output.stderr.decode_lossy()}" unless output.status.ok
   json.decode(output.stdout as Str)?.require()
 }

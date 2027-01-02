@@ -1,6 +1,9 @@
 ##! Offline rollout finding calculation and presentation; no transport or dispatch.
 use display
 
+## Default minimum and maximum rollout age.
+export const DEFAULT_WINDOW = {settle: "3h", within: "24h"}
+
 ## Observed services accepted by the reference rollout command.
 export pure observed_services() -> List[Str] {
   ["stats", "usr-memories", "nanoshop-storied", "nanoshop-fieldhouse", "nanoshop-tidewater", "discover", "discover-preview"]
@@ -11,15 +14,32 @@ export type Window = {settle: Str, within: Str, startedFromMs: Int, startedToMs:
 ## Count supplied by the caller after selecting due deployments.
 export type Checked = {service: Str, rollouts: Int}
 ## A finding suitable for the statsctl/1 payload.
-export type Finding = {rolloutId: Str, service: Str, atMs: Int, versions: List[Map[Any]], changes: List[Map[Any]], drillIn: List[Str]}
+export type Finding = {rolloutId: Str, service: Str, atMs: Int, versions: List[VersionLabel], changes: List[Change], drillIn: List[Str]}
 ## An expired report is not a finding; the caller emits the expiry warning.
 export type ImpactResult = {expired: Bool, finding: Finding?}
 ## The payload and envelope fields; the caller owns warnings and the envelope.
 export type ResultData = {payload: Map[Any], windows: List[Map[Any]], identities: Map[Any], text: List[Str], exit: Int}
 
+## A version label in the output.
+export type VersionLabel = {id: Str, label: Str?}
+## The source stage for a route measurement.
+export enum Stage: Str { Worker = "worker", Object = "object" }
+## Issue change category.
+export enum IssueKind: Str { NewIssue = "new-issue", Regression = "regression" }
+## A changed issue.
+export type IssueChange = {kind: IssueKind, fingerprint: Str, name: Str, operation: Str?, frame: Str?, occurrences: Int}
+## Failure-rate side of a comparison.
+export type RateSide = {requests: Int, failed: Int, rate: Float}
+## A significant failure-rate comparison.
+export type RateChange = {before: RateSide, after: RateSide, change: Float, twoStdErr: Float}
+## A significant CPU comparison.
+export type CpuChange = {stage: Stage, route: Str, beforeMs: Float, afterMs: Float, changeMs: Float, twoStdErrMs: Float, beforeRequests: Int, afterRequests: Int}
+## A finding change, one of the Node output shapes.
+export enum Change { Issue(IssueChange), Rate(RateChange), Cpu(CpuChange) }
+enum ImpactState: Str { Measured = "measured", Expired = "expired" }
 type Version = {version: Str, label: Str?, introduced: Bool, requests: Int, failed: Int}
 type RouteVersion = {version: Str, requests: Int, mean: Float?, stderr: Float?}
-type Route = {stage: Str, label: Str, versions: List[RouteVersion]}
+type Route = {stage: Stage, label: Str, versions: List[RouteVersion]}
 type Side = {requests: Int, mean: Float, stderr: Float?}
 
 pure duration(value: Str) -> Result[Int, Error] {
@@ -89,8 +109,7 @@ pure version(raw: Any) -> Result[Version, Error] {
 }
 pure parse_route(raw: Any) -> Result[Route, Error] {
   let row = obj(raw)?
-  let stage = text(row.get("stage")?, 32)?
-  fail "invalid route stage" if stage not in ["worker", "object"]
+  let stage = row.get("stage")?.require(Stage)?
   let versions: List[RouteVersion] = collect {
     for value in list(row.get("versions")?, 8)? {
       let item = obj(value)?
@@ -101,12 +120,12 @@ pure parse_route(raw: Any) -> Result[Route, Error] {
   }
   Ok(Route(stage:, label: text(row.get("label")?, 128)?, versions:))
 }
-pure issues(raw: Any, kind: Str) -> Result[List[Map[Any]], Error] {
-  let result: List[Map[Any]] = collect {
+pure issues(raw: Any, kind: IssueKind) -> Result[List[Change], Error] {
+  let result: List[Change] = collect {
     for value in list(raw, 50)? {
       let row = obj(value)?
       let _ = integer(row.get("firstAtMs")?, 9007199254740991)?
-      yield {kind: kind, fingerprint: text(row.get("fingerprint")?, 64)?, name: text(row.get("name")?, 128)?, operation: optional_text(row, "operation", 64)?, frame: optional_text(row, "frame", 1024)?, occurrences: integer(row.get("occurrences")?, 9007199254740991)?}
+      yield .Issue(IssueChange(kind:, fingerprint: text(row.get("fingerprint")?, 64)?, name: text(row.get("name")?, 128)?, operation: optional_text(row, "operation", 64)?, frame: optional_text(row, "frame", 1024)?, occurrences: integer(row.get("occurrences")?, 9007199254740991)?))
     }
   }
   Ok(result)
@@ -126,7 +145,7 @@ pure side(route: Route, introduced: List[Str], after: Bool) -> Side? {
   let stderr = if complete { (variance / (requests.float() * requests.float())).sqrt() } else { null }
   Side(requests:, mean: total / requests.float(), stderr:)
 }
-pure changes(versions: List[Version], routes: List[Route], introduced: List[Str], new_issues: List[Map[Any]], regressions: List[Map[Any]]) -> List[Map[Any]] {
+pure changes(versions: List[Version], routes: List[Route], introduced: List[Str], new_issues: List[Change], regressions: List[Change]) -> List[Change] {
   var result = new_issues + regressions
   var before_requests = 0
   var after_requests = 0
@@ -141,7 +160,7 @@ pure changes(versions: List[Version], routes: List[Route], introduced: List[Str]
     let spread = 2.0 * (before * (1.0 - before) / before_requests.float() + after * (1.0 - after) / after_requests.float()).sqrt()
     let change = after - before
     if change.abs() > spread {
-      result += [{kind: "failure-rate", before: {requests: before_requests, failed: before_failed, rate: before}, after: {requests: after_requests, failed: after_failed, rate: after}, change: change, twoStdErr: spread}]
+      result += [.Rate(RateChange(before: RateSide(requests: before_requests, failed: before_failed, rate: before), after: RateSide(requests: after_requests, failed: after_failed, rate: after), change:, twoStdErr: spread))]
     }
   }
   for item in routes {
@@ -151,7 +170,7 @@ pure changes(versions: List[Version], routes: List[Route], introduced: List[Str]
     let spread = 2.0 * (before.stderr * before.stderr + after.stderr * after.stderr).sqrt()
     let change = after.mean - before.mean
     if change.abs() > spread {
-      result += [{kind: "cpu", stage: item.stage, route: item.label, beforeMs: before.mean, afterMs: after.mean, changeMs: change, twoStdErrMs: spread, beforeRequests: before.requests, afterRequests: after.requests}]
+      result += [.Cpu(CpuChange(stage: item.stage, route: item.label, beforeMs: before.mean, afterMs: after.mean, changeMs: change, twoStdErrMs: spread, beforeRequests: before.requests, afterRequests: after.requests))]
     }
   }
   result
@@ -168,12 +187,11 @@ export pure finding(data: Any, service: Str, rollout_id: Str) -> Result[ImpactRe
   let at = integer(row.get("atMs")?, 8640000000000000)?
   let _ = optional_text(row, "previousRolloutId", 64)?
   let _ = integer(row.get("baselineMs")?, 9007199254740991)?
-  let state = text(row.get("state")?, 16)?
-  fail "invalid impact state" if state not in ["measured", "expired"]
+  let state = row.get("state")?.require(ImpactState)?
   let introduced: List[Str] = collect { for value in list(row.get("introduced")?, 4)? { yield text(value, 64)? } }
   for id in introduced { fail "unsafe version id" unless rx"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$".matches(id) }
-  let new_issues = issues(row.get("newIssues")?, "new-issue")?
-  let regressions = issues(row.get("regressions")?, "regression")?
+  let new_issues = issues(row.get("newIssues")?, .NewIssue)?
+  let regressions = issues(row.get("regressions")?, .Regression)?
   let versions: List[Version] = collect { for value in list(row.get("versions")?, 8)? { yield version(value)? } }
   let routes: List[Route] = collect { for value in list(row.get("routes")?, 20)? { yield parse_route(value)? } }
   if "sampling" in row {
@@ -183,10 +201,10 @@ export pure finding(data: Any, service: Str, rollout_id: Str) -> Result[ImpactRe
     let _ = integer(sample.get("kept")?, 9007199254740991)?
     let _ = integer(sample.get("observed")?, 9007199254740991)?
   }
-  return Ok(ImpactResult(true, null)) when state == "expired"
+  return Ok(ImpactResult(true, null)) when state == .Expired
   let calculated = changes(versions, routes, introduced, new_issues, regressions)
   return Ok(ImpactResult(false, null)) when calculated.is_empty()
-  let labels: List[Map[Any]] = [{id: item.version, label: item.label} for item in versions if item.introduced]
+  let labels: List[VersionLabel] = [VersionLabel(id: item.version, label: item.label) for item in versions if item.introduced]
   var drill = [f"statsctl observe deployment --project {service} --deployment {rollout_id} --json"]
   drill += [f"statsctl observe issues --project {service} --introduced-in {id} --json" for id in introduced]
   Ok(ImpactResult(false, Finding(rolloutId: rollout_id, service:, atMs: at, versions: labels, changes: calculated, drillIn: drill)))
@@ -194,43 +212,36 @@ export pure finding(data: Any, service: Str, rollout_id: Str) -> Result[ImpactRe
 
 pure fixed(n: Float) -> Result[Str, Error] { display.fixed(n, 2) }
 pure signed(n: Float) -> Result[Str, Error] { Ok((if n >= 0.0 { "+" } else { "" }) + fixed(n)?) }
-pure decimal(value: Any) -> Result[Float, Error] {
-  if let Ok(n) = value.require(Int) { return Ok(n.float()) }
-  value.require()
+pure change_wire(change: Change) -> Map[Any] {
+  match change {
+    Issue(value) => {kind: value.kind, fingerprint: value.fingerprint, name: value.name, operation: value.operation, frame: value.frame, occurrences: value.occurrences}
+    Rate(value) => {kind: "failure-rate", before: value.before, after: value.after, change: value.change, twoStdErr: value.twoStdErr}
+    Cpu(value) => {kind: "cpu", stage: value.stage, route: value.route, beforeMs: value.beforeMs, afterMs: value.afterMs, changeMs: value.changeMs, twoStdErrMs: value.twoStdErrMs, beforeRequests: value.beforeRequests, afterRequests: value.afterRequests}
+  }
 }
-pure change_text(change: Map[Any]) -> Result[Str, Error] {
-  let kind = change.get("kind")?.require(Str)?
-  if kind in ["new-issue", "regression"] {
-    let label = if kind == "new-issue" { "new issue" } else { "regression" }
-    let name = change.get("name")?.require(Str)?
-    let operation = change.get("operation")?.require(Str?)?
-    let frame = change.get("frame")?.require(Str?)?
-    let occurrences = change.get("occurrences")?.require(Int)?
-    let op_text = if let op = operation { f" [{op}]" } else { "" }
-    let frame_text = if let value = frame { f" {value}" } else { "" }
-    return Ok(f"{label}: {name}{op_text}{frame_text} ({occurrences} occurrences)")
+pure change_text(change: Change) -> Result[Str, Error] {
+  match change {
+    Issue(value) => {
+      let label = if value.kind == .NewIssue { "new issue" } else { "regression" }
+      let op_text = if let op = value.operation { f" [{op}]" } else { "" }
+      let frame_text = if let frame = value.frame { f" {frame}" } else { "" }
+      Ok(f"{label}: {value.name}{op_text}{frame_text} ({value.occurrences} occurrences)")
+    }
+    Cpu(value) => {
+      let before = fixed(value.beforeMs)?
+      let after = fixed(value.afterMs)?
+      let diff = signed(value.changeMs)?
+      let spread = fixed(value.twoStdErrMs)?
+      Ok(f"cpu {value.stage} {value.route}: {before} -> {after} ms ({diff}, spread +-{spread}; {value.beforeRequests} -> {value.afterRequests} calls)")
+    }
+    Rate(value) => {
+      let b = fixed(value.before.rate * 100.0)?
+      let a = fixed(value.after.rate * 100.0)?
+      let diff = signed(value.change * 100.0)?
+      let spread = fixed(value.twoStdErr * 100.0)?
+      Ok(f"failure rate: {b}% of {value.before.requests} -> {a}% of {value.after.requests} ({diff} points, spread +-{spread})")
+    }
   }
-  if kind == "cpu" {
-    let stage = change.get("stage")?.require(Str)?
-    let route = change.get("route")?.require(Str)?
-    let before = decimal(change.get("beforeMs")?)? |> fixed(_)?
-    let after = decimal(change.get("afterMs")?)? |> fixed(_)?
-    let diff = decimal(change.get("changeMs")?)? |> signed(_)?
-    let spread = decimal(change.get("twoStdErrMs")?)? |> fixed(_)?
-    let before_count = change.get("beforeRequests")?.require(Int)?
-    let after_count = change.get("afterRequests")?.require(Int)?
-    return Ok(f"cpu {stage} {route}: {before} -> {after} ms ({diff}, spread +-{spread}; {before_count} -> {after_count} calls)")
-  }
-  fail "invalid change kind" if kind != "failure-rate"
-  let before = obj(change.get("before")?)?
-  let after = obj(change.get("after")?)?
-  let b = fixed(decimal(before.get("rate")?)? * 100.0)?
-  let a = fixed(decimal(after.get("rate")?)? * 100.0)?
-  let br = before.get("requests")?.require(Int)?
-  let ar = after.get("requests")?.require(Int)?
-  let diff = signed(decimal(change.get("change")?)? * 100.0)?
-  let spread = fixed(decimal(change.get("twoStdErr")?)? * 100.0)?
-  Ok(f"failure rate: {b}% of {br} -> {a}% of {ar} ({diff} points, spread +-{spread})")
 }
 proc time_text(ms: Int) -> Result[Str, Error] {
   let rendered = display.timestamp(ms)?
@@ -257,14 +268,15 @@ export proc render(window: Window, checked: List[Checked], findings: List[Findin
     fail "invalid finding size" if item.atMs < 0 or item.atMs > 8640000000000000 or item.versions.len() > 8 or item.changes.len() > 121 or item.drillIn.len() > 5
     for command in item.drillIn { fail "invalid drill in" if display.width(command) > 512 }
     for entry in item.versions {
-      let id = text(entry.get("id")?, 64)?
+      let id = entry.id
+      fail "rollout string too long" if display.width(id) > 64
       if id not in ids { ids += [id] }
     }
   }
   var lines = [f"observe rollouts started [{time_text(window.startedFromMs)?}, {time_text(window.startedToMs)?}) (within {window.within}, settled {window.settle}): {total} checked, {findings.len()} with findings"]
   if findings.is_empty() { lines += ["nothing to report"] }
   for item in findings {
-    let labels: List[Str] = collect { for v in item.versions { yield v.get("label")?.require(Str?)? ?? v.get("id")?.require(Str)? } }
+    let labels: List[Str] = collect { for v in item.versions { yield v.label ?? v.id } }
     let versions = labels.join(", ")
     let suffix = if versions == "" { "" } else { f" ({versions})" }
     lines += ["", f"{item.service} rollout {item.rolloutId} at {time_text(item.atMs)?}{suffix}"]
@@ -272,5 +284,6 @@ export proc render(window: Window, checked: List[Checked], findings: List[Findin
     if item.changes.len() > 50 { let omitted = item.changes.len() - 50; lines += [f"  {omitted} more changes omitted; use --json"] }
     for command in item.drillIn { lines += ["  drill in  " + command] }
   }
-  Ok(ResultData(payload: {settle: window.settle, within: window.within, startedFromMs: window.startedFromMs, startedToMs: window.startedToMs, checked: checked, findings: findings}, windows: [{fromMs: window.startedFromMs, toMs: window.startedToMs}], identities: {deploymentIds: rollout_ids, versionIds: ids}, text: lines, exit: if findings.is_empty() { 0 } else { 8 }))
+  let wire_findings: List[Map[Any]] = [{rolloutId: item.rolloutId, service: item.service, atMs: item.atMs, versions: item.versions, changes: [change_wire(change) for change in item.changes], drillIn: item.drillIn} for item in findings]
+  Ok(ResultData(payload: {settle: window.settle, within: window.within, startedFromMs: window.startedFromMs, startedToMs: window.startedToMs, checked: checked, findings: wire_findings}, windows: [{fromMs: window.startedFromMs, toMs: window.startedToMs}], identities: {deploymentIds: rollout_ids, versionIds: ids}, text: lines, exit: if findings.is_empty() { 0 } else { 8 }))
 }

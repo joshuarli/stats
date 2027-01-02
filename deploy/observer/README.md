@@ -42,7 +42,9 @@ duplicate JSON keys, files over 4 MiB, more than 2,000 pages or more than
 and 65,536-byte body cap, validates the same policy, scheduler, GitHub session
 and VM fields as Node, and optionally merges queue demand from a callback.
 Transport, content-type, policy validation and callback failures become the
-controller unavailable result. Its differential test uses loopback HTTP
+controller unavailable result, except cancellation, which propagates. The
+returned record exposes its Node-compatible sparse JSON as `wire`. Its
+differential test uses loopback HTTP
 fixtures for the Node `runnerCheck` control.
 
 `incident.xsh` validates service names and interprets a captured incident

@@ -1,7 +1,11 @@
 ##! Validate a runner health document and merge optional queue demand, as Node's runnerCheck does.
 
+use cycle
+
 ## Validated runner observation fields before demand is merged.
-export type RunnerStatus = {ok: Bool, verified: Bool, disconnected: List[Str], pending: Int?, active: Int?, capacity: Int?, reason: Str?}
+export type RunnerStatus = {ok: Bool, verified: Bool, disconnected: List[Str], pending: Int?, active: Int?, capacity: Int?, reason: cycle.RunnerReason?}
+## Validated status and its sparse Node-compatible JSON representation.
+export type Check = {ok: Bool, reason: cycle.RunnerReason?, wire: Map[Any]}
 type Loaded = {status: Int, body: Any}
 
 # Optional property lookup at the foreign JSON boundary, matching JavaScript.
@@ -153,7 +157,7 @@ export pure interpret(body: Any, status_code: Int, now_ms: Int, require_observe_
     }
   }
   let lanes_ok = lane_matches(github_lanes, names)
-  let reason: Str? = if !lanes_ok { "lanes" } else if !valid { "scheduler" } else { null }
+  let reason: cycle.RunnerReason? = if !lanes_ok { .Lanes } else if !valid { .Scheduler } else { null }
   let vm = member(root, "vm_execution")
   guard vm != null else { fail "missing vm execution" }
   let verified = exact_true(member(vm, "verified"))
@@ -177,7 +181,10 @@ pure status_map(status: RunnerStatus, include_reason: Bool) -> Map[Any] {
   result
 }
 
-proc controller_map() -> Map[Any] { {ok: false, reason: "controller"} }
+pure controller() -> Check {
+  let reason: cycle.RunnerReason = .Controller
+  Check(ok: false, reason:, wire: {ok: false, reason})
+}
 
 proc load(url: Str) -> Result[Loaded, Error] {
   let response = net.request({
@@ -198,30 +205,42 @@ proc load(url: Str) -> Result[Loaded, Error] {
 }
 
 ## Fetch and validate a runner health URL without queue demand.
-export proc check(url: Str) -> Result[Map[Any], Error] {
+export proc check(url: Str) -> Result[Check, Error] {
   let data = match load(url) {
     Ok(value) => value
-    Err(_) => { return Ok(controller_map()) }
+    Err(problem) => {
+      return Err(problem) when problem is Canceled
+      return Ok(controller())
+    }
   }
   let interpreted = interpret(data.body, data.status, time.now(), false)
   let status = match interpreted {
     Ok(value) => value
-    Err(_) => { return Ok(controller_map()) }
+    Err(problem) => {
+      return Err(problem) when problem is Canceled
+      return Ok(controller())
+    }
   }
-  if let reason = status.reason { return Ok({ok: false, reason}) }
-  Ok(status_map(status, false))
+  if let reason = status.reason { return Ok(Check(ok: false, reason:, wire: {ok: false, reason})) }
+  Ok(Check(ok: status.ok, reason: status.reason, wire: status_map(status, false)))
 }
 
 ## Fetch and validate a runner health URL, then merge demand from the callback.
-export proc check_observed(url: Str, observe: proc(policy: Any, status: Map[Any]) -> Result[Map[Any], Error]) -> Result[Map[Any], Error] {
+export proc check_observed(url: Str, observe: proc(policy: Any, status: Map[Any]) -> Result[Map[Any], Error]) -> Result[Check, Error] {
   let data = match load(url) {
     Ok(value) => value
-    Err(_) => { return Ok(controller_map()) }
+    Err(problem) => {
+      return Err(problem) when problem is Canceled
+      return Ok(controller())
+    }
   }
   let interpreted = interpret(data.body, data.status, time.now(), true)
   let status = match interpreted {
     Ok(value) => value
-    Err(_) => { return Ok(controller_map()) }
+    Err(problem) => {
+      return Err(problem) when problem is Canceled
+      return Ok(controller())
+    }
   }
   let fields = status_map(status, true)
   let root = data.body.require(Map[Any])?
@@ -230,11 +249,17 @@ export proc check_observed(url: Str, observe: proc(policy: Any, status: Map[Any]
   let callback_status = fields.set("assigned", assigned)
   let demand = match observe(member(root, "policy") ?? null, callback_status) {
     Ok(value) => value
-    Err(_) => { return Ok(controller_map()) }
+    Err(problem) => {
+      return Err(problem) when problem is Canceled
+      return Ok(controller())
+    }
   }
   let stalled = match as_list(member(demand, "stalled")) {
     Ok(value) => value
-    Err(_) => { return Ok(controller_map()) }
+    Err(problem) => {
+      return Err(problem) when problem is Canceled
+      return Ok(controller())
+    }
   }
   var merged = fields
   for {key: key, value: value} in demand { merged = merged.set(key, value) }
@@ -242,5 +267,5 @@ export proc check_observed(url: Str, observe: proc(policy: Any, status: Map[Any]
   let demand_queued = member(demand, "queued")
   let warming = status.ok and demand_warming and stalled.is_empty()
   let ok = status.ok and demand_queued != null and stalled.is_empty()
-  Ok(merged.set("warming", warming).set("ok", ok))
+  Ok(Check(ok:, reason: status.reason, wire: merged.set("warming", warming).set("ok", ok)))
 }

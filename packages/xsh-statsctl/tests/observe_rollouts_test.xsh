@@ -14,12 +14,12 @@ pure impact(id: Str, at: Int, expired: Bool) -> Str {
 pure history(id: Str, enabled: Bool, entries: List[Str]) -> Str {
   f"""{{"projectId":"{id}","worker":"stats","enabled":{enabled},"sync":null,"versions":[],"deployments":[{entries.join(",")}]}}"""
 }
-pure plan(node: Bool, options: List[Str], target = "") -> Command {
+proc plan(node: Bool, options: List[Str], target = "") -> Result[Command, Error] {
   let envs = if target == "" { {} } else { {STATSCTL_TARGET: target} }
   if node {
-    process.command_argv("/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node", ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options], env: envs, env_clear: true)
+    process.command_argv(process.which("node")?, ["node", "--experimental-strip-types", "../../cloudflare/src/cli/statsctl.ts", @options], env: envs, env_clear: true)
   } else {
-    process.command_argv("/home/josh/repos/stats/.work/tmp/xsh-6b34db54/xsh", ["xsh", "statsctl.xsh", "--", @options], env: envs, env_clear: true)
+    process.command_argv(process.which("xsh")?, ["xsh", "statsctl.xsh", "--", @options], env: envs, env_clear: true)
   }
 }
 proc read_head(connection: TcpConnection) -> Result[Str, Error] {
@@ -67,7 +67,7 @@ test cli_rollouts_match_node_with_disabled_expired_and_findings {
   let options = ["observe", "rollouts", "--origin", origin, "--json"]
   let outputs: List[Map[Any]] = collect {
     for node in [false, true] {
-      let child = process.spawn_duplex(plan(node, options), lifetime: 20s)?
+      let child = process.spawn_duplex(plan(node, options)?, lifetime: 20s)?
       let paths = ["/api/v1/projects", "/api/v1/projects/a-discover/deployments", "/api/v1/projects/z-stats/deployments", f"/api/observe/stats/rollouts/{a}/impact", f"/api/observe/stats/rollouts/{b}/impact"]
       let bodies = [projects, history("a-discover", false, []), history("z-stats", true, entries), impact(a, at, false), impact(b, at, true)]
       for i in range(paths.len()) {
@@ -91,7 +91,7 @@ test cli_empty_text_and_auth_failures_match_node {
     let results: List[Output] = collect {
       for node in [false, true] {
         let options = ["observe", "rollouts", "--origin", origin, @if code == 200 { [] } else { ["--json"] }]
-        let child = process.spawn_duplex(plan(node, options), lifetime: 10s)?
+        let child = process.spawn_duplex(plan(node, options)?, lifetime: 10s)?
         let connection = listener.accept(timeout: 5s)?
         assert read_head(connection)? == "/api/v1/projects"
         reply(connection, if code == 200 { "[]" } else { "{}" }, code)
@@ -113,7 +113,7 @@ test cli_empty_text_and_auth_failures_match_node {
 test help_dispatch_options_and_target_errors {
   let origin = "http://127.0.0.1:1"
   for node in [false, true] {
-    let help = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--help"]), lifetime: 10s)?
+    let help = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--help"])?, lifetime: 10s)?
     let rendered = finish(help)?
     assert rendered.exit == 0 and "usage: statsctl observe rollouts" in rendered.stdout
     assert "--settle" in rendered.stdout and "--within" in rendered.stdout and "access: read-only" in rendered.stdout
@@ -123,7 +123,7 @@ test help_dispatch_options_and_target_errors {
     let outputs: List[Output] = collect {
       for node in [false, true] {
         let options = ["observe", "rollouts", "--origin", origin, "--json", @flags]
-        let child = process.spawn_duplex(plan(node, options), lifetime: 10s)?
+        let child = process.spawn_duplex(plan(node, options)?, lifetime: 10s)?
         yield finish(child)?
       }
     }
@@ -136,7 +136,7 @@ test help_dispatch_options_and_target_errors {
   for target in ["node", "bad"] {
     let outputs: List[Output] = collect {
       for node in [false, true] {
-        let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--json"], target), lifetime: 10s)?
+        let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--json"], target)?, lifetime: 10s)?
         yield finish(child)?
       }
     }
@@ -153,7 +153,7 @@ test project_filter_and_absence_match_node {
   for selected in ["stats", "discover"] {
     let outputs: List[Output] = collect {
       for node in [false, true] {
-        let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--project", selected, "--json"]), lifetime: 10s)?
+        let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--project", selected, "--json"])?, lifetime: 10s)?
         let connection = listener.accept(timeout: 5s)?
         assert read_head(connection)? == "/api/v1/projects"
         reply(connection, "[" + project("stats", "stats") + "]")
@@ -187,7 +187,7 @@ test impact_failure_and_contract_fail_closed {
   for code in [200, 401, 404] {
     let results: List[Output] = collect {
       for node in [false, true] {
-        let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--json"]), lifetime: 10s)?
+        let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--json"])?, lifetime: 10s)?
         let paths = ["/api/v1/projects", "/api/v1/projects/stats/deployments", f"/api/observe/stats/rollouts/{id}/impact"]
         let bodies = ["[" + project("stats", "stats") + "]", history("stats", true, [deployment(id, at)]), if code == 200 { impact(id, at, false).replace("\"state\":\"measured\"", with: "\"state\":\"unknown\"") } else { "{}" }]
         for i in range(paths.len()) {
@@ -213,7 +213,7 @@ test transient_retry_and_body_limit {
   for oversized in [false, true] {
     let outputs: List[Output] = collect {
       for node in [false, true] {
-        let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--json"]), lifetime: 20s)?
+        let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--json"])?, lifetime: 20s)?
         let attempts = if oversized { 1 } else { 3 }
         for i in range(attempts) {
           let connection = listener.accept(timeout: 5s)?
@@ -236,7 +236,7 @@ test transient_retry_and_body_limit {
 test unsupported_status_and_pagination_options_rejected {
   for flag in ["--status", "--before", "--limit"] {
     for node in [false, true] {
-      let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", "http://127.0.0.1:1", flag, "x"]), lifetime: 10s)?
+      let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", "http://127.0.0.1:1", flag, "x"])?, lifetime: 10s)?
       let output = finish(child)?
       assert output.exit == 2 and "Unknown option" in output.stderr
     }
@@ -250,7 +250,7 @@ test interrupt_during_impact_does_not_emit_partial_report { |ctx|
     let origin = f"http://127.0.0.1:{listener.port}"
     let output = work / f"{signal}.out"
     let errors = work / f"{signal}.err"
-    let command = process.command_argv("/home/josh/repos/stats/.work/tmp/xsh-6b34db54/xsh", ["xsh", "statsctl.xsh", "--", "observe", "rollouts", "--origin", origin, "--json"], env_clear: true, stdout: output, stderr: errors)
+    let command = process.command_argv(process.which("xsh")?, ["xsh", "statsctl.xsh", "--", "observe", "rollouts", "--origin", origin, "--json"], env_clear: true, stdout: output, stderr: errors)
     let child = spawn command ?
     var reaped = false
     defer { if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) } }
@@ -301,7 +301,7 @@ test rollout_history_caps {
   for count in [1000, 1001] {
     let outputs: List[Output] = collect {
       for node in [false, true] {
-        let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--json"]), lifetime: 50s)?
+        let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin, "--json"])?, lifetime: 50s)?
         let first = listener.accept(timeout: 5s)?
         assert read_head(first)? == "/api/v1/projects"
         reply(first, "[" + project("stats", "stats") + "]")
@@ -323,7 +323,7 @@ test finding_text_and_warnings_match_node {
   let at = time.now() - 5 * 3600000
   let results: List[Output] = collect {
     for node in [false, true] {
-      let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin]), lifetime: 10s)?
+      let child = process.spawn_duplex(plan(node, ["observe", "rollouts", "--origin", origin])?, lifetime: 10s)?
       let paths = ["/api/v1/projects", "/api/v1/projects/a/deployments", "/api/v1/projects/b/deployments", f"/api/observe/stats/rollouts/{id}/impact"]
       let bodies = ["[" + project("a", "discover") + "," + project("b", "stats") + "]", history("a", false, []), history("b", true, [deployment(id, at)]), impact(id, at, false)]
       for i in range(paths.len()) {
@@ -351,7 +351,7 @@ test total_impact_bound_stops_before_next_batch {
     }
   }
   let entries = [deployment(id, at) for id in ids]
-  let child = process.spawn_duplex(plan(false, ["observe", "rollouts", "--origin", origin, "--json"]), lifetime: 90s)?
+  let child = process.spawn_duplex(plan(false, ["observe", "rollouts", "--origin", origin, "--json"])?, lifetime: 90s)?
   let first = listener.accept(timeout: 5s)?
   assert read_head(first)? == "/api/v1/projects"
   reply(first, "[" + project("a", "stats") + "," + project("b", "discover") + "]")
@@ -376,7 +376,7 @@ test total_impact_bound_stops_before_next_batch {
 test unsafe_project_id_fails_before_history_request {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
-  let child = process.spawn_duplex(plan(false, ["observe", "rollouts", "--origin", origin, "--json"]), lifetime: 10s)?
+  let child = process.spawn_duplex(plan(false, ["observe", "rollouts", "--origin", origin, "--json"])?, lifetime: 10s)?
   let connection = listener.accept(timeout: 5s)?
   assert read_head(connection)? == "/api/v1/projects"
   reply(connection, "[" + project("../escape", "stats") + "]")
@@ -390,7 +390,7 @@ test existing_project_dispatch_remains_available {
   let origin = f"http://127.0.0.1:{listener.port}"
   let outputs: List[Output] = collect {
     for node in [false, true] {
-      let child = process.spawn_duplex(plan(node, ["projects", "--origin", origin, "--json"]), lifetime: 10s)?
+      let child = process.spawn_duplex(plan(node, ["projects", "--origin", origin, "--json"])?, lifetime: 10s)?
       let connection = listener.accept(timeout: 5s)?
       assert read_head(connection)? == "/api/v1/projects"
       reply(connection, "[" + project("stats", "stats") + "]")

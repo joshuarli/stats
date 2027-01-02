@@ -13,7 +13,7 @@ proc setup(root: FsRoot, seed = false) -> Result[Path, Error] {
   node_control.prepare_token(dir)
   let database = dir / "host.db"
   with file = fs.open_file(database, create: true, exclusive: true)? { database.chmod(0o600) }
-  let node = p"/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node"
+  let node = process.which("node")?
   let source = r"""
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -48,7 +48,7 @@ try {
 proc compare(database: Path, host: Str, system: Bool) {
   node_control.validate(database)
   let output = database.parent() / "host-details-oracle.json"
-  let node = p"/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node"
+  let node = process.which("node")?
   let action = if system { "system" } else { "latest" }
   let target = f"/api/v1/hosts/{host}/{action}?ignored=1"
   let argv = [node.display(), "packages/xsh-receiver/oracle/host_list.mts", database.display(), target, f"{fixture.NOW}"]

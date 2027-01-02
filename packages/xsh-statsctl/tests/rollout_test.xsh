@@ -17,7 +17,8 @@ const history = {projectId:'stats',worker:'stats',enabled:true,sync:null,version
 const context = {option:()=>undefined,now:()=>1700018000000,http:{getJson:async (path,decode)=>({kind:'ok',value:decode(path==='/api/v1/projects'?[project]:path.endsWith('/deployments')?history:body)})}};
 try {const {result,text}=await observeRolloutsCommand.execute(context); console.log(JSON.stringify({ok:true,payload:result.payload,windows:result.windows,identities:result.identities,text,exit:result.exit}));} catch {console.log(JSON.stringify({ok:false}));}
 """
-  let output = run.text env -i /opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node --experimental-strip-types --input-type=module -e $script $body
+  let node = process.which("node")?
+  let output = run.text env -i $node --experimental-strip-types --input-type=module -e $script $body
   Ok(json.decode(output)?.require()?)
 }
 
@@ -31,7 +32,8 @@ proc pair(body: Str) {
   let got = json.encode(actual)?
   let want = json.encode(expected)?
   let compare = "const assert=require('node:assert/strict'); assert.deepStrictEqual(JSON.parse(process.argv[1]),JSON.parse(process.argv[2]));"
-  run env -i /opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node -e $compare $got $want
+  let node = process.which("node")?
+  run env -i $node -e $compare $got $want
 }
 
 test oracle_findings_and_text {

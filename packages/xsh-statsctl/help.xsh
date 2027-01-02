@@ -46,8 +46,8 @@ pure local(value: Topic) -> List[Option] {
     ]
     ObserveRollouts => [
       {key: .Project, flag: "--project", alias: null, kind: .Value("SERVICE"), description: "one observed service: " + rollout.observed_services().join(", ") + " (default: every observed service with deployment history)"},
-      {key: .Settle, flag: "--settle", alias: null, kind: .Value("SPAN"), description: "minimum rollout age (default: 3h)"},
-      {key: .Within, flag: "--within", alias: null, kind: .Value("SPAN"), description: "maximum rollout age (default: 24h)"},
+      {key: .Settle, flag: "--settle", alias: null, kind: .Value("SPAN"), description: f"minimum rollout age (default: {rollout.DEFAULT_WINDOW.settle})"},
+      {key: .Within, flag: "--within", alias: null, kind: .Value("SPAN"), description: f"maximum rollout age (default: {rollout.DEFAULT_WINDOW.within})"},
     ]
     Projects | Services => []
   }
@@ -395,6 +395,7 @@ export proc dispatch(arguments: List[Str]) -> Result[Decision, Error] {
     print (command_text(selected))
     return Ok(.Handled(0))
   }
+  if arguments == ["observe", "--help"] or arguments == ["observe", "-h"] { print "usage: statsctl observe rollouts [options]\n\n  rollouts  report read-only rollout findings\n\nRun `statsctl observe rollouts --help` for details."; return Ok(.Handled(0)) }
   if arguments.len() >= 2 and arguments[0] == "observe" and arguments[1] == "rollouts" { return parse_command(.ObserveRollouts, [arguments[0], @arguments[2..]]) }
   if arguments.len() >= 2 and arguments[0] == "services" and arguments[1] == "usage" { return parse_command(.ServicesUsage, [arguments[0], @arguments[2..]]) }
   if arguments.len() >= 2 and arguments[0] == "service" and arguments[1] == "check" { return parse_command(.ServiceCheck, [arguments[0], @arguments[2..]]) }

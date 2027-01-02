@@ -2,14 +2,13 @@ use service_detail
 use transport
 
 const NOW = 1793510460000
-const NODE = p"/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node"
 const SETUP = "packages/xsh-receiver/oracle/service_list.mts"
 type Reference = {status: Int, media: Str, body: Any}
 type History = {deployments: List[Any], markers: List[Any]}
 type Transitions = {service: Str, retentionMs: Int, limit: Int, transitions: List[Any]}
 
 proc node(argv: List[Str]) -> Result[Str, Error] {
-  let output = process.capture(process.command_argv(NODE, argv, env_clear: true, timeout: 30s))?
+  let output = process.capture(process.command_argv(process.which("node")?, argv, env_clear: true, timeout: 30s))?
   fail f"Node oracle failed: {output.stderr as Str}" unless output.status.ok
   output.stdout as Str
 }
@@ -17,7 +16,7 @@ proc node(argv: List[Str]) -> Result[Str, Error] {
 proc setup(root: FsRoot) -> Result[Path, Error] {
   let database = root.host_path()? / "services.db"
   with file = fs.open_file(database, create: true, exclusive: true)? { database.chmod(0o600) }
-  let _ = node([NODE.display(), SETUP, "setup", database.display(), f"{NOW}", ""])?
+  let _ = node([process.which("node")?.display(), SETUP, "setup", database.display(), f"{NOW}", ""])?
   database
 }
 
@@ -35,7 +34,7 @@ try {
  process.stdout.write(JSON.stringify({status:response.status,media:response.headers.get('content-type'),body:await response.json()}));
 } finally { db.close(); }
 """
-  let result = node([NODE.display(), "--input-type=module", "-e", script, database.display(), target, f"{now_ms}"])?
+  let result = node([process.which("node")?.display(), "--input-type=module", "-e", script, database.display(), target, f"{now_ms}"])?
   json.decode(result)?.require()
 }
 

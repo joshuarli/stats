@@ -1,8 +1,12 @@
 ##! Inner service listing for an already migrated receiver database.
 use transport
 
-type Row = {name: Str, host_ids: Str, health_url: Str?, unit: Str?, expected_producers: Int?, lifecycle: Str, created_at_ms: Int, payload: Str?}
-type HealthRow = {status: Str, http_status: Int?, latency_ms: Int, at_ms: Int, checks: Str, reason: Str?}
+## Persisted service lifecycle.
+export enum Lifecycle: Str { Continuous = "continuous", Finite = "finite" }
+## Persisted probe result state.
+export enum ProbeStatus: Str { Up = "ok", Degraded = "degraded", Down = "down" }
+type Row = {name: Str, host_ids: Str, health_url: Str?, unit: Str?, expected_producers: Int?, lifecycle: Lifecycle, created_at_ms: Int, payload: Str?}
+type HealthRow = {status: ProbeStatus, http_status: Int?, latency_ms: Int, at_ms: Int, checks: Str, reason: Str?}
 
 pure encoded_json(text: Str) -> Result[Str, Error] {
   json.encode(json.decode(text)?)
@@ -10,7 +14,7 @@ pure encoded_json(text: Str) -> Result[Str, Error] {
 
 proc health(db: SqliteDb, row: Row) -> Result[Str, Error] {
   guard row.health_url != null else {
-    return Ok(if row.lifecycle == "finite" { r"""{"status":"unprobed"}""" } else { r"""{"status":"missing"}""" })
+    return Ok(if row.lifecycle == .Finite { r"""{"status":"unprobed"}""" } else { r"""{"status":"missing"}""" })
   }
   let found = sqlite.rows(db, "SELECT status, http_status, latency_ms, at_ms, checks, reason FROM service_probe_results WHERE service = ?", [row.name])?.require(List[HealthRow])?
   return Ok(r"""{"status":"unprobed"}""") when found.is_empty()
@@ -28,7 +32,7 @@ proc render(db: SqliteDb, row: Row, fallback: Bool) -> Result[Str, Error] {
   let url = json.encode(row.health_url)?
   let unit = json.encode(row.unit)?
   let expected = if let value = row.expected_producers { f""",\"expectedProducers\":{value}""" } else { "" }
-  let lifecycle = if row.lifecycle == "finite" { ",\"lifecycle\":\"finite\"" } else { "" }
+  let lifecycle = if row.lifecycle == .Finite { ",\"lifecycle\":\"finite\"" } else { "" }
   let probe = health(db, row)?
   let deployment = if fallback { r"""{"status":"unavailable"}""" } else if let payload = row.payload {
     if let Ok(value) = encoded_json(payload) { f"""{{"status":"available","deployment":{value},"versions":[]}}""" } else { r"""{"status":"unavailable"}""" }

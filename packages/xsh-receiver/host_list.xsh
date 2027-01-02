@@ -9,7 +9,8 @@ type Elapsed = {elapsed_ms: Int}
 export type Settings = {sampleIntervalMs: Int, uploadIntervalMs: Int, requestTimeoutMs: Int, maxQueueSamples: Int, families: List[Str], profile: Str}
 ## Age thresholds for a collection profile, including fractional milliseconds.
 export type Limits = {staleAfterMs: Float, offlineAfterMs: Float}
-type Freshness = {state: Str, reason: Str, staleAfterMs: Float, offlineAfterMs: Float}
+enum FreshnessState: Str { Unknown = "unknown", Awaiting = "awaiting-first-observation", Reporting = "reporting", Stale = "stale", Offline = "offline" }
+type Freshness = {state: FreshnessState, reason: Str, staleAfterMs: Float, offlineAfterMs: Float}
 
 ## Compute the same upload tolerance for roster and latest sample responses.
 export pure freshness_limits(settings: Settings) -> Limits {
@@ -35,14 +36,14 @@ pure freshness(settings: Settings, host: Host, now_ms: Int) -> Freshness {
   let {staleAfterMs: stale, offlineAfterMs: offline, ..} = limits
   let {last_received_at_ms: received, last_rejected_at_ms: rejected, ..} = host
   let refused = rejected != null and (received == null or rejected > received) and now_ms.float() - rejected.float() <= stale
-  var state = "unknown"
+  var state: FreshnessState = .Unknown
   var reason = "the credential is revoked, so the host cannot report"
   if host.revoked_at_ms == null {
     if received == null {
       if refused {
         reason = "the host uploads, but every sample of its newest upload was refused; compare its clock with the receiver's"
       } else {
-        state = "awaiting-first-observation"
+        state = .Awaiting
         reason = "no sample has been accepted from this host"
       }
     } else {
@@ -50,15 +51,15 @@ pure freshness(settings: Settings, host: Host, now_ms: Int) -> Freshness {
       if age < -stale {
         reason = "the last receipt is later than the receiver's clock"
       } else if age <= stale {
-        state = "reporting"
+        state = .Reporting
         reason = "a sample arrived within the registered upload interval and its tolerance"
       } else if refused {
         reason = "the host uploads, but every sample of its newest upload was refused; compare its clock with the receiver's"
       } else if age <= offline {
-        state = "stale"
+        state = .Stale
         reason = "an upload is overdue"
       } else {
-        state = "offline"
+        state = .Offline
         reason = "at least three uploads are overdue"
       }
     }
@@ -79,7 +80,7 @@ proc summary(db: SqliteDb, host: Host, now_ms: Int) -> Result[Str, Error] {
     let elapsed = sqlite.rows(db, "SELECT elapsed_ms FROM samples WHERE host_id = ? ORDER BY at_ms DESC LIMIT 5", [host.host_id])?.require(List[Elapsed])?
     let intervals = [row.elapsed_ms for row in elapsed if row.elapsed_ms > 0] |> sort()
     let median = if intervals.is_empty() { null } else { intervals[intervals.len() / 2] }
-    fields += f",\"online\":{json.encode(fresh.state == "reporting")?},\"collection\":{json.encode(value)?},\"freshness\":{json.encode(fresh)?},\"observedSampleIntervalMs\":{json.encode(median)?}"
+    fields += f",\"online\":{json.encode(fresh.state == .Reporting)?},\"collection\":{json.encode(value)?},\"freshness\":{json.encode(fresh)?},\"observedSampleIntervalMs\":{json.encode(median)?}"
   } else {
     fields += f",\"online\":{json.encode(online)?}"
   }
@@ -94,8 +95,15 @@ export proc response(database: Path, target: Str, now_ms: Int) -> Result[transpo
     defer { if db.in_transaction() { db.rollback() } }
     db.begin()
     let count = sqlite.rows(db, "SELECT count(*) AS n FROM hosts WHERE retired_at_ms IS NOT NULL")?.require(List[Count])?[0].n
-    let hosts = sqlite.rows(db, "SELECT host_id, name, created_at_ms, revoked_at_ms, last_received_at_ms, last_rejected_at_ms, guest_of, collection FROM hosts WHERE retired_at_ms IS NULL ORDER BY host_id")?.require(List[Host])?
-    let items = collect { for host in hosts { yield summary(db, host, now_ms)? } }
+    var last: Str? = null
+    let items: List[Str] = collect {
+      while true {
+        let hosts = sqlite.rows(db, "SELECT host_id, name, created_at_ms, revoked_at_ms, last_received_at_ms, last_rejected_at_ms, guest_of, collection FROM hosts WHERE retired_at_ms IS NULL AND (? IS NULL OR host_id > ?) ORDER BY host_id LIMIT 128", [last, last])?.require(List[Host])?
+        for host in hosts { yield summary(db, host, now_ms)? }
+        break when hosts.len() < 128
+        last = hosts[-1].host_id
+      }
+    }
     db.commit()
     let retired = if count == 0 { "" } else { f",\"retiredHosts\":{count}" }
     let body = f"{{\"hosts\":[{items.join(",")}]{retired}}}"

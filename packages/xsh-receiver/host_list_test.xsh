@@ -13,7 +13,7 @@ proc setup(root: FsRoot, seed = false) -> Result[Path, Error] {
   node_control.prepare_token(dir)
   let database = dir / "host.db"
   with file = fs.open_file(database, create: true, exclusive: true)? { database.chmod(0o600) }
-  let node = p"/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node"
+  let node = process.which("node")?
   let source = r"""
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -48,7 +48,7 @@ try {
 proc compare(database: Path, target: Str, now: Int) {
   node_control.validate(database)
   let output = database.parent() / "host-list-oracle.json"
-  let node = p"/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node"
+  let node = process.which("node")?
   let script = "packages/xsh-receiver/oracle/host_list.mts"
   let argv = [node.display(), script, database.display(), target, f"{now}"]
   let plan = process.command_argv(node, argv, env_clear: true, stdout: output, timeout: 10s)
@@ -126,5 +126,33 @@ test invalid_inputs_and_missing_database_fail_closed {
     assert !missing.exists()?
     with db = sqlite.open(database, mode: .ReadWrite)? { execute(db, "UPDATE hosts SET collection = '{bad'") }
     assert host_list.response(database, "/api/v1/hosts", fixture.NOW) is Err(_)
+  }
+}
+
+
+test roster_crosses_page_boundary {
+  with scratch = fs.tempdir_in(p".work/tmp")? {
+    let database = setup(scratch)?
+    with db = sqlite.open(database, mode: .ReadWrite)? {
+      for i in range(260) {
+        let _ = db.execute("INSERT INTO hosts (host_id, name, token_hash, created_at_ms) VALUES (?, ?, ?, ?)", [f"synthetic-{i}", "paged", f"hash-{i}", 1])?
+      }
+    }
+    compare(database, "/api/v1/hosts", 1793510460000)
+  }
+}
+
+test exclusive_writer_reports_typed_busy {
+  with scratch = fs.tempdir_in(p".work/tmp")? {
+    let database = scratch.host_path()? / "busy.db"
+    with writer = sqlite.open(database)? {
+      let _ = writer.execute("CREATE TABLE busy_test (value INTEGER)")?
+      let _ = writer.execute("BEGIN EXCLUSIVE")?
+      with reader = sqlite.open(database, mode: .ReadOnly, busy_timeout: 0ms)? {
+        let result = sqlite.rows(reader, "SELECT * FROM busy_test")
+        assert result is Err(SqliteError.Busy {..})
+      }
+      writer.rollback()
+    }
   }
 }

@@ -28,7 +28,7 @@ cli main(mode: Str, url: Str) {
   } else {
     runner_check.check(url)?
   }
-  print (json.encode(result)?)
+  print (json.encode(result.wire)?)
 }
 """
 
@@ -36,6 +36,7 @@ type Reply = {status: Int, media: Str, body: Str?}
 
 proc prepare(root: FsRoot) -> Result[Unit, Error] {
   root.write(p"runner-check.xsh", p"deploy/observer/runner-check.xsh".read_text()?)
+  for name in ["cycle.xsh", "evidence.xsh", "incident.xsh", "outbox_state.xsh"] { root.write(fp"{name}".require(RelPath)?, (p"deploy/observer" / name).read_text()?) }
   root.write(p"child.xsh", CHILD)
 }
 

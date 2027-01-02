@@ -30,7 +30,9 @@ enum QueryError: Str {
 const HOST_TOKEN = rx"\ABearer nft_[A-Za-z0-9_-]{43}\z"
 type Handled = {response: transport.Response, work: Result[operation.Work, Error]?}
 type HostMatch = {present: Int}
-enum ProblemCode: Str { InvalidRequest = "invalid_request", Unauthorized = "unauthorized", UnknownVersion = "unknown_version", InvalidFrame = "invalid_frame", InvalidBatch = "invalid_batch", RateLimited = "rate_limited", NotFound = "not_found", Internal = "internal", TooLarge = "too_large" }
+enum MaintenanceState: Str { Fenced = "fenced", Importing = "importing" }
+type MaintenanceRow = {state: MaintenanceState}
+enum ProblemCode: Str { InvalidRequest = "invalid_request", Unauthorized = "unauthorized", UnknownVersion = "unknown_version", InvalidFrame = "invalid_frame", InvalidBatch = "invalid_batch", RateLimited = "rate_limited", NotFound = "not_found", Internal = "internal", Maintenance = "maintenance", TooLarge = "too_large" }
 ## Classified ingest work or its failure, alongside response delivery.
 export type Observed = {work: Result[operation.Work, Error]?, summary: operation.Summary?, delivery: Result[Unit, Error]}
 
@@ -139,8 +141,22 @@ proc query(request: transport.Request, database: Path, secret: Str, now_ms: Int,
   guard gateway.authorized(request, secret) else {
     return Handled(response: problem(401, .Unauthorized, "gateway identity is required")?, work: null)
   }
+  let path = request.target.split("?")[0]
+  # Public marker writes are rejected before the installation is called.
+  if request.method == "POST" and rx"\A/api/v1/services/[A-Za-z0-9:_-]+/deployments\z".matches(path) {
+    return Handled(problem(405, .InvalidRequest, "post deploy markers to /ingest/services/NAME/deployments")?, null)
+  }
+  let state = with db = sqlite.open(database, mode: .ReadOnly)? {
+    sqlite.rows(db, "SELECT state FROM stats_maintenance WHERE id = 1")?.require(List[MaintenanceRow])?
+  }?
+  if !state.is_empty() and (state[0].state == .Importing or (request.method != "GET" and request.method != "HEAD")) {
+    let message = if state[0].state == .Importing { "an import is in progress" } else { "writes are paused for maintenance" }
+    return Handled(problem(503, .Maintenance, message, retry_after_seconds: 60)?, null)
+  }
+  if request.method != "GET" and rx"\A/api/v1/services/[A-Za-z0-9:_-]+(?:/deployments)?\z".matches(path) {
+    return Handled(problem(405, .InvalidRequest, "method not allowed")?, null)
+  }
   if request.method == "GET" {
-    let path = request.target.split("?")[0]
     if path == "/api/v1/hosts" {
       return Handled(host_list.response(database, request.target, now_ms)?, null)
     }

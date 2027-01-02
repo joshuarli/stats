@@ -2,7 +2,8 @@
 use transport
 
 type Probe = {name: Str, url: Str}
-type Project = {id: Str, name: Str, worker: Str, workerBilling: Str, buckets: List[Str], durableObjectNamespaces: List[Str], d1Databases: List[Str], probes: List[Probe]}
+enum WorkerBilling: Str { RequestsAndCpu = "requests-and-cpu", CpuOnly = "cpu-only" }
+type Project = {id: Str, name: Str, worker: Str, workerBilling: WorkerBilling, buckets: List[Str], durableObjectNamespaces: List[Str], d1Databases: List[Str], probes: List[Probe]}
 type JsonPart = {text: Str, next: Int}
 type JsonEntry = {key: Str, value: Str}
 type Run = {at_ms: Int, ok: Int, detail: Str}
@@ -128,7 +129,6 @@ pure registry(text: Str?) -> Result[List[Project], Error] {
     }
     fail "invalid project name" if units == 0 or units > 64 or project.name.trim() != project.name
     fail "invalid worker" unless WORKER.matches(project.worker)
-    fail "invalid billing" unless project.workerBilling in ["requests-and-cpu", "cpu-only"]
     fail "too many resources" if project.buckets.len() > 8 or project.durableObjectNamespaces.len() > 8 or project.d1Databases.len() > 8 or project.probes.len() > 8
     var buckets = []
     for value in project.buckets {

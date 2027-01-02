@@ -2,15 +2,14 @@ use service_list
 use transport
 
 const NOW = 1793510460000
-const NODE = p"/opt/stats-observer/node-v26.13.1-linux-x64-musl/bin/node"
 const ORACLE = "packages/xsh-receiver/oracle/service_list.mts"
 type Reference = {status: Int, media: Str, body: Any}
 type Service = {name: Str, hostIds: List[Str], latestDeployment: Any, health: Any}
 type Body = {services: List[Service]}
 
 proc oracle(action: Str, database: Path, query = "") -> Result[Str, Error] {
-  let argv = [NODE.display(), ORACLE, action, database.display(), f"{NOW}", query]
-  let output = process.capture(process.command_argv(NODE, argv, env_clear: true, timeout: 30s))?
+  let argv = [process.which("node")?.display(), ORACLE, action, database.display(), f"{NOW}", query]
+  let output = process.capture(process.command_argv(process.which("node")?, argv, env_clear: true, timeout: 30s))?
   fail "Node service oracle failed" unless output.status.ok
   output.stdout as Str
 }
@@ -147,5 +146,24 @@ test ordered_service_pages_and_fallback {
     let restored = json.decode(fallback.body as Str)?.require(Body)?.services
     assert [row.name for row in restored] == (names |> sort())
     assert json.encode(restored[128].latestDeployment)? == r"""{"status":"unavailable"}"""
+  }
+}
+
+
+test unknown_stored_states_fail_closed {
+  with root = fs.tempdir_in(p".work/tmp")? {
+    let database = setup(root)?
+    with db = sqlite.open(database, mode: .ReadWrite)? {
+      let _ = db.execute("INSERT INTO services(name,token_hash,host_ids,health_url,unit,created_at_ms,lifecycle) VALUES ('web','synthetic','[]','http://127.0.0.1/health',NULL,1,'continuous')")?
+      let _ = db.execute("PRAGMA ignore_check_constraints = ON")?
+      let _ = db.execute("UPDATE services SET lifecycle = 'unknown'")?
+    }
+    assert service_list.response(database, "/api/v1/services", NOW)?.status == 500
+    with db = sqlite.open(database, mode: .ReadWrite)? {
+      let _ = db.execute("PRAGMA ignore_check_constraints = ON")?
+      let _ = db.execute("UPDATE services SET lifecycle = 'continuous'")?
+      let _ = db.execute("INSERT INTO service_probe_results(service,status,http_status,latency_ms,at_ms,checks,reason) VALUES ('web','unknown',200,0,1,'[]',NULL)")?
+    }
+    assert service_list.response(database, "/api/v1/services", NOW)?.status == 500
   }
 }

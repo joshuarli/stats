@@ -270,3 +270,44 @@ test unauthorized_and_invalid_requests_leave_database_untouched {
     assert fixture.snapshot(database)? == before
   }
 }
+
+
+test maintenance_and_service_method_match_node {
+  with scratch = fs.tempdir_in(p".work/tmp")? {
+    let database = fixture.setup(scratch)?
+    let node = process.which("node")?
+    let source = r"""
+import { DatabaseSync } from 'node:sqlite';
+import { InstallationCore } from './cloudflare/src/core/installation/installation.ts';
+import { nodeSqlScopes } from './cloudflare/src/node/sql.ts';
+const [file, path, method] = process.argv.slice(1);
+const db = new DatabaseSync(file);
+try {
+ const core = new InstallationCore({sql:nodeSqlScopes(db),clock:{now:()=>1793510460000},scheduler:{pending:async()=>null,at:async()=>{}},operations:{invocation:()=>{},operation:()=>{}},probesServices:false},{projects:()=> '[]',deploymentsEnabled:()=>false});
+ const response = await core.fetch(new Request('http://127.0.0.1' + path, {method}));
+ console.log(JSON.stringify({status:response.status,body:await response.json(),retry:response.headers.get('retry-after'),cache:response.headers.get('cache-control')}));
+} finally {db.close()}
+"""
+    for phase in ["open", "importing"] {
+      if phase == "importing" {
+        with db = sqlite.open(database, mode: .ReadWrite)? { let _ = db.execute("INSERT INTO stats_maintenance(id, state) VALUES (1, 'importing')")? }
+      }
+      let method = if phase == "open" { "PUT" } else { "GET" }
+      let path = if phase == "open" { "/services/example" } else { "/hosts" }
+      let result = process.capture(process.command_argv(node, [node.display(), "--input-type=module", "-e", source, database.display(), path, method], env_clear: true))?
+      assert result.status.ok, result.stderr as Str
+      let expected = json.decode(result.stdout as Str)?.require(Map[Any])?
+      let request = bytes.from_text(f"{method} /api/v1{path} HTTP/1.1\r\nHost: localhost\r\nStats-Gateway-Secret: {GATEWAY}\r\nStats-Tailnet-Identity: user:synthetic\r\n\r\n")
+      let actual = exchange(database, request)?
+      let status = expected.get("status")?.require(Int)?
+      assert (actual.head as Str).starts_with(f"HTTP/1.1 {status} ")
+      assert json.encode(json.decode(actual.body as Str)?)? == json.encode(expected.get("body")?)?
+      if phase == "importing" {
+        assert expected.get("retry")?.require(Str)? == "60"
+        assert expected.get("cache")?.require(Str)? == "no-store"
+        assert "Retry-After: 60\r\n" in (actual.head as Str)
+        assert "Cache-Control: no-store\r\n" in (actual.head as Str)
+      }
+    }
+  }
+}

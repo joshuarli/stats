@@ -48,15 +48,15 @@ if let .Run(input) = decision {
   }
   if input.topic is .ObserveRollouts {
     if let Ok(target) = e"STATSCTL_TARGET" {
-      if target != "" and target not in ["orange", "node"] { exit discovery.rollout_error(origin, machine, "usage", f"STATSCTL_TARGET must be orange or node, not {target}")? }
-      if target == "node" { exit discovery.rollout_error(origin, machine, "unsupported_on_target", f"observe rollouts is not available on the node target {origin}")? }
+      guard let selected_target = (if target == "" { "orange" } else { target }).require(StatsTarget) else { exit discovery.rollout_error(origin, machine, "usage", f"STATSCTL_TARGET must be orange or node, not {target}")? }
+      if selected_target == .Node { exit discovery.rollout_error(origin, machine, "unsupported_on_target", f"observe rollouts is not available on the node target {origin}")? }
     }
     let observed = rollout.observed_services()
     if let selected = project {
       if selected not in observed { exit discovery.rollout_error(origin, machine, "not_observed", f"only {observed.join(", ")} are observed, not {selected}")? }
     }
-    let settle = input.settle ?? "3h"
-    let within_value = input.within ?? "24h"
+    let settle = input.settle ?? rollout.DEFAULT_WINDOW.settle
+    let within_value = input.within ?? rollout.DEFAULT_WINDOW.within
     for option in [{name: "settle", value: settle}, {name: "within", value: within_value}] {
       guard rx"^[1-9][0-9]{0,3}[mhd]$".matches(option.value) else {
         exit discovery.rollout_error(origin, machine, "usage", f"--{option.name} must be a number of minutes, hours, or days such as 90m, 3h, or 2d")?

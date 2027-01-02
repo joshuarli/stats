@@ -14,7 +14,9 @@ Node retains production write authority and the resource collector stays in Rust
   acknowledgement. Wide counters retain their exact integer values.
 - Authenticated gateway requests to `GET /api/v1/hosts` and
   `GET /api/v1/services` return JSON. The host list includes freshness and
-  observed cadence. The service list includes the latest retained deployment
+  observed cadence. These reads require database access while Node does not
+  hold its exclusive SQLite lock; a concurrent exclusive owner causes a busy
+  failure rather than a live read. The service list includes the latest retained deployment
   and probe result. Each list reads one SQLite snapshot.
 - Authenticated gateway requests to `GET /api/v1/services/<name>` return the
   service with its current probe result, `/health` returns the bounded health
