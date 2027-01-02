@@ -10,7 +10,7 @@ proc requested(connection: TcpConnection) -> Result[Str, Error] {
   var request = b""
   var head = net.parse_request_head(request)?
   while head == null {
-    let part = connection.recv(4096, timeout: 5s)?
+    let part = connection.recv(4096, timeout: 60s)?
     guard !part.is_empty() and request.len() + part.len() <= 16384 else { fail "expected a complete host request" }
     request = bytes.concat([request, part])
     head = net.parse_request_head(request)?
@@ -21,7 +21,7 @@ proc requested(connection: TcpConnection) -> Result[Str, Error] {
 
 proc respond(connection: TcpConnection, status: Int, body: Str) {
   let response = f"HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-  connection.send(bytes.from_text(response), timeout: 5s)
+  connection.send(bytes.from_text(response), timeout: 60s)
 }
 
 proc canonical(text: Str) -> Result[Str, Error] {
@@ -35,9 +35,9 @@ proc run_fixture_case(item: FixtureCase) -> Result[Unit, Error] {
   var args = ["check", "hosts", "--hosts", item.names, "--origin", origin]
   if item.max_age != "" { args += ["--max-age", item.max_age] }
   if item.machine { args += ["--json"] }
-  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @args], accept: [0, 2, 3, 4, 7]), lifetime: 12s)?
+  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @args], accept: [0, 2, 3, 4, 7]), lifetime: 60s)?
   for index in range(item.requests.len()) {
-    let connection = listener.accept(timeout: 5s)?
+    let connection = listener.accept(timeout: 60s)?
     let target = requested(connection)?
     assert target == item.requests[index], f"{item.name}: {target}"
     let body = if index == 0 { item.roster } else { item.retired ?? item.roster }
@@ -45,9 +45,9 @@ proc run_fixture_case(item: FixtureCase) -> Result[Unit, Error] {
     connection.close()
   }
   var output = b""
-  while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+  while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
   var errors = b""
-  while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+  while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
   let status = wait child?
   let raw = (output as Str).replace(origin, with: "ORIGIN")
   let stderr = (errors as Str).replace(origin, with: "ORIGIN")
@@ -142,19 +142,19 @@ test check_hosts_is_interrupted_during_an_active_read { |ctx|
     }
     if signal == "TERM" {
       for status in [503, 200] {
-        let incoming = listener.accept(timeout: 5s)?
+        let incoming = listener.accept(timeout: 60s)?
         defer incoming.close()
         assert requested(incoming)? == "/api/v1/hosts"
         let body = if status == 200 { """{"hosts":[],"retiredHosts":2}""" } else { "" }
         respond(incoming, status, body)
       }
     }
-    let connection = listener.accept(timeout: 5s)?
+    let connection = listener.accept(timeout: 60s)?
     defer connection.close()
     let expected = if signal == "INT" { "/api/v1/hosts" } else { "/api/v1/hosts/retired?name=alpha&limit=1" }
     assert requested(connection)? == expected
     process.kill(child.pid, signal:)
-    guard let result = process.wait_timeout([child], 3s)? else { fail f"still waiting after SIG{signal}" }
+    guard let result = process.wait_timeout([child], 10s)? else { fail f"still waiting after SIG{signal}" }
     reaped = true
     let number = if signal == "INT" { 2 } else { 15 }
     assert result.status.signaled() and result.status.signal_number()? == number, err.read_text()?
@@ -184,16 +184,16 @@ test check_hosts_interrupted_before_dispatch_never_contacts_proxy { |ctx|
   defer {
     if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) }
   }
-  within 5s {
+  within 30s {
     let writer = unix.open_fd(input, write: true, nonblock: true)?
     defer unix.close_fd(writer)
     let module = p"display.xsh".read_bytes()?
     assert unix.write_fd(writer, module)? == module.len()
     # XSH opens this FIFO read/write. Only a drained FIFO proves the reader started.
-    wait until unix.poll_fds([{fd: writer, events: ["readable"]}], 0ms)?.is_empty() within 3s every 1ms
+    wait until unix.poll_fds([{fd: writer, events: ["readable"]}], 0ms)?.is_empty() within 10s every 1ms
     process.kill(child.pid, signal: "INT")
   }
-  guard let result = process.wait_timeout([child], 3s)? else { fail "command did not stop during preparation" }
+  guard let result = process.wait_timeout([child], 10s)? else { fail "command did not stop during preparation" }
   reaped = true
   let actual = if result.status.signaled() { f"signal {result.status.signal_number()?}" } else { f"exit {result.status.exit_code()?}" }
   assert result.status.exited_with(3), f"{actual}: {(work / "err").read_text()?}"

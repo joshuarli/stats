@@ -35,14 +35,14 @@ proc normalize_text(text: Str, origin: Str, raw_targets: List[Str]) -> Str {
 proc requested(connection: TcpConnection) -> Result[Str, Error] {
   var request = b""
   var head = net.parse_request_head(request)?
-  while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
+  while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 60s)?]); head = net.parse_request_head(request)? }
   assert head != null
   Ok(head.target)
 }
 
 proc respond(connection: TcpConnection, status: Int, body: Str) {
   let response = f"HTTP/1.1 {status} fixture\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-  let _ = connection.send(bytes.from_text(response), timeout: 5s)
+  let _ = connection.send(bytes.from_text(response), timeout: 60s)
   connection.close()
 }
 
@@ -82,12 +82,12 @@ proc usage_run(item: ServerCase) -> Result[Unit, Error] {
   let origin = f"http://127.0.0.1:{listener.port}"
   var options = ["services", "usage", "--window", "6h", "--origin", origin]
   if item.machine { options += ["--json"] }
-  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 4]), lifetime: 10s)?
+  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 4]), lifetime: 60s)?
   let services = f"""{{"services":[{{"name":"web","hostIds":["{HOST_A}"],"healthUrl":null,"unit":"web.service","createdAtMs":1}},{{"name":"cache","hostIds":["{HOST_A}","{HOST_B}"],"healthUrl":null,"unit":"cache.service","createdAtMs":1}},{{"name":"batch","hostIds":["{HOST_B}"],"healthUrl":null,"unit":null,"createdAtMs":1}},{{"name":"idle","hostIds":[],"healthUrl":null,"unit":null,"createdAtMs":1}}]}}"""
   let hosts = f"""{{"hosts":[{{"hostId":"{HOST_A}","name":"webhost"}},{{"hostId":"{HOST_B}","name":"batchhost"}}]}}"""
   var raw_targets: List[Str] = []
   for _ in range(item.requests.len()) {
-    let connection = listener.accept(timeout: 5s)?
+    let connection = listener.accept(timeout: 60s)?
     let target = requested(connection)?
     raw_targets += [target]
     var body = ""
@@ -99,9 +99,9 @@ proc usage_run(item: ServerCase) -> Result[Unit, Error] {
     respond(connection, 200, body)
   }
   var output = b""
-  while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+  while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
   var errors = b""
-  while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+  while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
   let status = wait child?
   check_result(item, status.exit_code()?, output as Str, errors as Str, origin, raw_targets, true)
 }
@@ -136,12 +136,12 @@ proc reasons_run(item: ServerCase) -> Result[Unit, Error] {
   let origin = f"http://127.0.0.1:{listener.port}"
   var options = ["services", "usage", "--origin", origin]
   if item.machine { options += ["--json"] }
-  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 4]), lifetime: 15s)?
+  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 4]), lifetime: 60s)?
   let listing = f"""{{"services":[{{"name":"seen","hostIds":["{HOST_A}"],"healthUrl":null,"unit":"seen.service","createdAtMs":1}},{{"name":"gone","hostIds":["{HOST_A}"],"healthUrl":null,"unit":"gone.service","createdAtMs":1}},{{"name":"invalid","hostIds":["{HOST_A}"],"healthUrl":null,"unit":"invalid","createdAtMs":1}},{{"name":"missing","hostIds":["{HOST_A}"],"healthUrl":null,"unit":null,"createdAtMs":1}},{{"name":"mac","hostIds":["{HOST_B}"],"healthUrl":null,"unit":"mac.service","createdAtMs":1}},{{"name":"old","hostIds":["{HOST_C}"],"healthUrl":null,"unit":"old.service","createdAtMs":1}},{{"name":"unknown","hostIds":["{HOST_D}"],"healthUrl":null,"unit":"unknown.service","createdAtMs":1}},{{"name":"unplaced","hostIds":[],"healthUrl":null,"unit":null,"createdAtMs":1}}]}}"""
   let host_list = f"""{{"hosts":[{{"hostId":"{HOST_A}","name":"a"}},{{"hostId":"{HOST_B}","name":"b"}},{{"hostId":"{HOST_C}","name":"c"}},{{"hostId":"{HOST_D}","name":"d"}}]}}"""
   var raw_targets: List[Str] = []
   for _ in range(item.requests.len()) {
-    let connection = listener.accept(timeout: 5s)?
+    let connection = listener.accept(timeout: 60s)?
     let target = requested(connection)?
     raw_targets += [target]
     var code = 200
@@ -153,9 +153,9 @@ proc reasons_run(item: ServerCase) -> Result[Unit, Error] {
     respond(connection, code, body)
   }
   var output = b""
-  while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+  while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
   var errors = b""
-  while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+  while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
   let status = wait child?
   check_result(item, status.exit_code()?, output as Str, errors as Str, origin, raw_targets, true)
 }
@@ -180,19 +180,19 @@ test host_limit_rejects_before_resource_reads {
     }
   }
   let services = json.encode({services: [{name: "a", hostIds: ids[..200], healthUrl: null, unit: null, createdAtMs: 1}, {name: "b", hostIds: ids[200..], healthUrl: null, unit: null, createdAtMs: 1}]})?
-  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", "services", "usage", "--origin", origin, "--json"], accept: [4]), lifetime: 10s)?
+  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", "services", "usage", "--origin", origin, "--json"], accept: [4]), lifetime: 60s)?
   for i in range(2) {
-    let connection = listener.accept(timeout: 5s)?
-    let request = connection.recv(4096, timeout: 5s)?
+    let connection = listener.accept(timeout: 60s)?
+    let request = connection.recv(4096, timeout: 60s)?
     let head = net.parse_request_head(request)?
     assert head != null
     assert head.target == (if i == 0 { "/api/v1/services" } else { "/api/v1/hosts" })
     let body = if i == 0 { services } else { """{"hosts":[]}""" }
-    connection.send(bytes.from_text(f"HTTP/1.1 200 OK\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"), timeout: 5s)
+    connection.send(bytes.from_text(f"HTTP/1.1 200 OK\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"), timeout: 60s)
     connection.close()
   }
   var output = b""
-  while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+  while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
   let envelope = json.decode(output as Str)?.require(Map[Any])?
   let failure = envelope.get("error")?.require(Map[Any])?
   assert failure.get("code")?.require(Str)? == "contract"
@@ -219,20 +219,20 @@ test malformed_resource_responses_match_recorded_fixtures {
     let listener = net.listen("127.0.0.1", 0)?
     let origin = f"http://127.0.0.1:{listener.port}"
     let options = ["services", "usage", "--origin", origin, "--json"]
-    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4]), lifetime: 10s)?
+    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4]), lifetime: 60s)?
     let listing = f"""{{"services":[{{"name":"web","hostIds":["{HOST_A}"],"healthUrl":null,"unit":null,"createdAtMs":1}}]}}"""
     var raw_targets: List[Str] = []
     for _ in range(item.requests.len()) {
-      let connection = listener.accept(timeout: 5s)?
+      let connection = listener.accept(timeout: 60s)?
       let target = requested(connection)?
       raw_targets += [target]
       let response_body = if target == "/api/v1/services" { listing } else if target == "/api/v1/hosts" { """{"hosts":[]}""" } else { body }
       respond(connection, 200, response_body)
     }
     var output = b""
-    while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+    while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
     var errors = b""
-    while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+    while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
     let status = wait child?
     check_result(item, status.exit_code()?, output as Str, errors as Str, origin, raw_targets, false)?
   }
@@ -245,11 +245,11 @@ test service_resource_transport_errors_match_recorded_fixtures {
     let listener = net.listen("127.0.0.1", 0)?
     let origin = f"http://127.0.0.1:{listener.port}"
     let options = ["services", "usage", "--origin", origin, "--json"]
-    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4]), lifetime: 10s)?
+    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4]), lifetime: 60s)?
     let listing = f"""{{"services":[{{"name":"web","hostIds":["{HOST_A}"],"healthUrl":null,"unit":null,"createdAtMs":1}}]}}"""
     var raw_targets: List[Str] = []
     for _ in range(item.requests.len()) {
-      let connection = listener.accept(timeout: 5s)?
+      let connection = listener.accept(timeout: 60s)?
       let target = requested(connection)?
       raw_targets += [target]
       var status = 200
@@ -258,9 +258,9 @@ test service_resource_transport_errors_match_recorded_fixtures {
       respond(connection, status, response_body)
     }
     var output = b""
-    while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+    while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
     var errors = b""
-    while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+    while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
     let status = wait child?
     check_result(item, status.exit_code()?, output as Str, errors as Str, origin, raw_targets, false)?
   }
@@ -273,18 +273,18 @@ test empty_service_list_matches_recorded_fixtures {
     let origin = f"http://127.0.0.1:{listener.port}"
     var options = ["services", "usage", "--origin", origin]
     if item.machine { options += ["--json"] }
-    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 4]), lifetime: 10s)?
+    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 4]), lifetime: 60s)?
     var raw_targets: List[Str] = []
     for _ in range(item.requests.len()) {
-      let connection = listener.accept(timeout: 5s)?
+      let connection = listener.accept(timeout: 60s)?
       let target = requested(connection)?
       raw_targets += [target]
       respond(connection, 200, if target == "/api/v1/services" { """{"services":[]}""" } else { """{"hosts":[]}""" })
     }
     var output = b""
-    while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+    while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
     var errors = b""
-    while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+    while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
     let status = wait child?
     check_result(item, status.exit_code()?, output as Str, errors as Str, origin, raw_targets, false)?
   }

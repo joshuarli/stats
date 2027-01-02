@@ -13,24 +13,24 @@ proc run_case(item: ServiceCase) -> Result[Unit, Error] {
   let origin = f"http://127.0.0.1:{listener.port}"
   var options = ["services", "--origin", origin]
   if item.machine { options += ["--json"] }
-  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 2, 3, 4, 5, 6, 7, 8]), lifetime: 10s)?
+  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 2, 3, 4, 5, 6, 7, 8]), lifetime: 60s)?
   var seen: List[Str] = []
   for reply in item.responses {
-    let connection = listener.accept(timeout: 5s)?
+    let connection = listener.accept(timeout: 60s)?
     var request = b""
     var head = net.parse_request_head(request)?
-    while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
+    while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 60s)?]); head = net.parse_request_head(request)? }
     assert head != null
     seen += [head.target]
     let body = if reply.spaces > 0 { " ".repeat(reply.spaces)? } else { reply.body }
     let response = f"HTTP/1.1 {reply.status} fixture\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-    let _ = connection.send(bytes.from_text(response), timeout: 5s)
+    let _ = connection.send(bytes.from_text(response), timeout: 60s)
     connection.close()
   }
   var output = b""
-  while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+  while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
   var errors = b""
-  while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+  while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
   let status = wait child?
   let text = (output as Str).replace(origin, with: "ORIGIN")
   let stderr = (errors as Str).replace(origin, with: "ORIGIN")

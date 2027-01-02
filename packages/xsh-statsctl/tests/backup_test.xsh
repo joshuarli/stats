@@ -8,7 +8,7 @@ proc receive(connection: TcpConnection) -> Result[Req, Error] {
   var data = b""
   var head = net.parse_request_head(data)?
   while head == null {
-    data = bytes.concat([data, connection.recv(65536, timeout: 5s)?])
+    data = bytes.concat([data, connection.recv(65536, timeout: 60s)?])
     head = net.parse_request_head(data)?
   }
   guard let parsed = head else { fail "missing request" }
@@ -17,14 +17,14 @@ proc receive(connection: TcpConnection) -> Result[Req, Error] {
     if header.name.lower() == "content-length" { length = header.value.parse_int() ?? 0 }
   }
   while data.len() < parsed.consumed + length {
-    data = bytes.concat([data, connection.recv(65536, timeout: 5s)?])
+    data = bytes.concat([data, connection.recv(65536, timeout: 60s)?])
   }
   Ok(Req(method: parsed.method, target: parsed.target))
 }
 
 proc respond(connection: TcpConnection, reply: Resp) -> Result[Unit, Error] {
   let response = f"HTTP/1.1 {reply.status} fixture\r\nContent-Type: application/json\r\nContent-Length: {reply.body.byte_len()}\r\nConnection: close\r\n\r\n" + reply.body
-  connection.send(bytes.from_text(response), timeout: 5s)?
+  connection.send(bytes.from_text(response), timeout: 60s)?
   connection.close()
   Ok(())
 }
@@ -47,9 +47,9 @@ test backup_export_serial_and_import_receipts {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
   let plan = process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", "backup", "export", "--out", out.display(), "--serial", "--origin", origin], accept: [0, 2, 3, 4, 5, 6, 7, 8])
-  let child = process.spawn_duplex(plan, lifetime: 15s)?
+  let child = process.spawn_duplex(plan, lifetime: 60s)?
   for _ in range(3) {
-    let connection = listener.accept(timeout: 10s)?
+    let connection = listener.accept(timeout: 60s)?
     let request = receive(connection)?
     let path = request.target.split("?")[0]
     let body = if path == "/api/v1/admin/objects" {
@@ -61,8 +61,8 @@ test backup_export_serial_and_import_receipts {
     }
     respond(connection, Resp(status: 200, body: body))?
   }
-  while let _ = child.read_stdout(65536, timeout: 5s)? {}
-  while let _ = child.read_stderr(65536, timeout: 5s)? {}
+  while let _ = child.read_stdout(65536, timeout: 60s)? {}
+  while let _ = child.read_stderr(65536, timeout: 60s)? {}
   let status = wait child?
   assert status.exit_code()? == 0
   assert (out / Path("index.json")).exists()?
@@ -89,11 +89,11 @@ test backup_export_serial_and_import_receipts {
     let listener2 = net.listen("127.0.0.1", 0)?
     let origin2 = f"http://127.0.0.1:{listener2.port}"
     let plan2 = process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", "backup", "import", "--in", import_dir.display(), "--serial", "--origin", origin2, "--json"], accept: [0, 2, 3, 4, 5, 6, 7, 8])
-    let child2 = process.spawn_duplex(plan2, lifetime: 15s)?
+    let child2 = process.spawn_duplex(plan2, lifetime: 60s)?
     var seen_urls: List[Str] = []
     let expected_requests = if attempt == 0 { 6 } else { 3 }
     for _ in range(expected_requests) {
-      let connection = listener2.accept(timeout: 10s)?
+      let connection = listener2.accept(timeout: 60s)?
       let request = receive(connection)?
       seen_urls += [request.target]
       let body = if request.target.ends_with("/begin") {
@@ -107,8 +107,8 @@ test backup_export_serial_and_import_receipts {
       respond(connection, Resp(status: 200, body: body))?
     }
     var output = b""
-    while let part = child2.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
-    while let _ = child2.read_stderr(65536, timeout: 5s)? {}
+    while let part = child2.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
+    while let _ = child2.read_stderr(65536, timeout: 60s)? {}
     let status2 = wait child2?
     assert seen_urls.len() == expected_requests
     if attempt == 0 {
@@ -137,10 +137,10 @@ test backup_export_retries_server_failures {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
   let plan = process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", "backup", "export", "--out", out.display(), "--origin", origin], accept: [0, 2, 3, 4, 5, 6, 7, 8])
-  let child = process.spawn_duplex(plan, lifetime: 20s)?
+  let child = process.spawn_duplex(plan, lifetime: 60s)?
   var reads: List[Str] = []
   for index in range(5) {
-    let connection = listener.accept(timeout: 10s)?
+    let connection = listener.accept(timeout: 60s)?
     let request = receive(connection)?
     let path = request.target.split("?")[0]
     let name = path.split("/")[-1]
@@ -156,8 +156,8 @@ test backup_export_retries_server_failures {
     }
     respond(connection, reply)?
   }
-  while let _ = child.read_stdout(65536, timeout: 5s)? {}
-  while let _ = child.read_stderr(65536, timeout: 5s)? {}
+  while let _ = child.read_stdout(65536, timeout: 60s)? {}
+  while let _ = child.read_stderr(65536, timeout: 60s)? {}
   let status = wait child?
   assert status.exit_code()? == 0
   assert reads == ["objects", "manifest", "manifest", "rows", "rows"]

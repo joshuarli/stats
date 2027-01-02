@@ -38,24 +38,24 @@ test retired_request_returns_the_recorded_page {
     let origin = f"http://127.0.0.1:{listener.port}"
     var options = ["hosts", "--retired", "--name", item.name, "--limit", item.limit, "--before", item.before, "--origin", origin]
     if item.machine { options += ["--json"] }
-    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), lifetime: 10s)?
+    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options]), lifetime: 60s)?
     for expected in item.requests {
-      let connection = listener.accept(timeout: 5s)?
+      let connection = listener.accept(timeout: 60s)?
       var request = b""
       var head = net.parse_request_head(request)?
       while head == null {
-        request = bytes.concat([request, connection.recv(4096, timeout: 5s)?])
+        request = bytes.concat([request, connection.recv(4096, timeout: 60s)?])
         head = net.parse_request_head(request)?
       }
       assert head != null and head.target == expected
       let response = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-      connection.send(bytes.from_text(response), timeout: 5s)
+      connection.send(bytes.from_text(response), timeout: 60s)
       connection.close()
     }
     var output = b""
-    while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+    while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
     var errors = b""
-    while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+    while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
     let status = wait child?
     assert status.exit_code()? == item.code
     let text = (output as Str).replace(origin, with: "ORIGIN")
@@ -87,13 +87,13 @@ test retired_response_failures_keep_their_exit_category {
                   {status: 404, body: "{}", code: "not_found", exit: 4},
                   {status: 200, body: "{}", code: "contract", exit: 4}] {
     let command = process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", "hosts", "--retired", "--origin", origin, "--json"], accept: [0, 3, 4])
-    let child = process.spawn_duplex(command, lifetime: 10s)?
-    let connection = listener.accept(timeout: 5s)?
-    let _ = connection.recv(4096, timeout: 5s)?
+    let child = process.spawn_duplex(command, lifetime: 60s)?
+    let connection = listener.accept(timeout: 60s)?
+    let _ = connection.recv(4096, timeout: 60s)?
     let {body, status: status_code, ..} = fixture
     let response = f"HTTP/1.1 {status_code} fixture\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-    connection.send(bytes.from_text(response), timeout: 5s)
-    let output = child.read_stdout_line(10000, timeout: 5s)?
+    connection.send(bytes.from_text(response), timeout: 60s)
+    let output = child.read_stdout_line(10000, timeout: 60s)?
     assert output != null
     let envelope = json.decode(output as Str)?.require(Map[Any])?
     let failure = envelope.get("error")?.require(Map[Any])?

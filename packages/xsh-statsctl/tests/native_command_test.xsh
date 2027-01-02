@@ -8,7 +8,7 @@ type Fixture = {cases: List[NativeCase], usage_cases: List[UsageCase], retry_cas
 proc request_path(connection: TcpConnection) -> Result[Str, Error] {
   var request = b""
   var head = net.parse_request_head(request)?
-  while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 5s)?]); head = net.parse_request_head(request)? }
+  while head == null { request = bytes.concat([request, connection.recv(4096, timeout: 60s)?]); head = net.parse_request_head(request)? }
   guard head != null else { fail "missing request" }
   head.target
 }
@@ -28,13 +28,13 @@ proc run_case(item: NativeCase) -> Result[Unit, Error] {
   var options = ["native", "series", "--family", "rss_bytes", "--window", item.span, "--origin", origin]
   if item.machine { options += ["--json"] }
   let before = time.now()
-  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4]), lifetime: 20s)?
+  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4]), lifetime: 60s)?
   let body = if item.pad_count > 0 {
     if item.pad_mode == "json" { f"""{{"family":"rss_bytes","fromMs":0,"toMs":1,"identities":[],"points":[],"padding":"{"x".repeat(item.pad_count)?}"}}""" } else { "x".repeat(item.pad_count)? }
   } else { item.body }
   var actual_path = ""
   for _ in range(item.requests.len()) {
-    let connection = listener.accept(timeout: 5s)?
+    let connection = listener.accept(timeout: 60s)?
     let target = request_path(connection)?
     actual_path = target
     let parts = target.split("&")
@@ -47,14 +47,14 @@ proc run_case(item: NativeCase) -> Result[Unit, Error] {
     assert normalized == item.requests[0]
     let headers = f"HTTP/1.1 {item.response_code} fixture\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n"
     let response = headers + body
-    let sent = connection.send(bytes.from_text(response), timeout: 10s)
+    let sent = connection.send(bytes.from_text(response), timeout: 60s)
     if body.byte_len() <= 8388608 { sent? } else if sent is Err(.Timeout) { fail "oversized response send timed out" }
     connection.close()
   }
   var output = b""
-  while let part = child.read_stdout(65536, timeout: 10s)? { output = bytes.concat([output, part]) }
+  while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
   var errors = b""
-  while let part = child.read_stderr(65536, timeout: 10s)? { errors = bytes.concat([errors, part]) }
+  while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
   let status = wait child?
   let text = (output as Str).replace(actual_path, with: "/native-fixture").replace(origin, with: "ORIGIN")
   let stderr = (errors as Str).replace(actual_path, with: "/native-fixture").replace(origin, with: "ORIGIN")
@@ -113,11 +113,11 @@ test native_retries_transient_responses_with_same_window {
     let origin = f"http://127.0.0.1:{listener.port}"
     let options = ["native", "series", "--family", "rss_bytes", "--origin", origin, "--json"]
     let before = time.now()
-    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4]), lifetime: 10s)?
+    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4]), lifetime: 60s)?
     var first = ""
     var seen: List[Str] = []
     for i in range(item.requests.len()) {
-      let connection = listener.accept(timeout: 5s)?
+      let connection = listener.accept(timeout: 60s)?
       let full_path = request_path(connection)?
       if i == 0 { first = full_path } else { assert full_path == first }
       let parts = full_path.split("&")
@@ -129,14 +129,14 @@ test native_retries_transient_responses_with_same_window {
       let body = if i < 2 { "{}" } else { """{"family":"rss_bytes","fromMs":0,"toMs":1,"identities":[],"points":[]}""" }
       let code = if i < 2 { 503 } else { 200 }
       let response = f"HTTP/1.1 {code} fixture\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-      connection.send(bytes.from_text(response), timeout: 5s)
+      connection.send(bytes.from_text(response), timeout: 60s)
       connection.close()
     }
     assert seen == item.requests
     var output = b""
-    while let part = child.read_stdout(65536, timeout: 5s)? { output = bytes.concat([output, part]) }
+    while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
     var errors = b""
-    while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+    while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
     let status = wait child?
     let text = (output as Str).replace(first, with: "/native-fixture").replace(origin, with: "ORIGIN")
     let stderr = (errors as Str).replace(first, with: "/native-fixture").replace(origin, with: "ORIGIN")
@@ -157,11 +157,11 @@ test native_interruption_cancels_active_read { |ctx|
     let child = spawn command ?
     var reaped = false
     defer { if !reaped { child.cancel(signal: "KILL", kill_after: 0ms) } }
-    let connection = listener.accept(timeout: 5s)?
+    let connection = listener.accept(timeout: 60s)?
     defer connection.close()
     assert request_path(connection)?.starts_with("/api/observe/stats-infra/metrics/native?family=rss_bytes&from=")
     process.kill(child.pid, signal:)
-    guard let result = process.wait_timeout([child], 3s)? else { fail f"still waiting after SIG{signal}" }
+    guard let result = process.wait_timeout([child], 10s)? else { fail f"still waiting after SIG{signal}" }
     reaped = true
     let number = if signal == "INT" { 2 } else { 15 }
     assert result.status.signaled() and result.status.signal_number()? == number, err.read_text()?

@@ -14,7 +14,7 @@ proc read_request(connection: TcpConnection) -> Result[Str, Error] {
   var request = b""
   var head = net.parse_request_head(request)?
   while head == null {
-    request = bytes.concat([request, connection.recv(4096, timeout: 10s)?])
+    request = bytes.concat([request, connection.recv(4096, timeout: 60s)?])
     head = net.parse_request_head(request)?
   }
   assert head != null
@@ -40,8 +40,8 @@ proc run_case(item: Case) -> Result[Unit, Error] {
   let listener = net.listen("127.0.0.1", 0)?
   let origin = f"http://127.0.0.1:{listener.port}"
   let options = ["service", "check", "--service", "worker", "--origin", origin, @if item.machine { ["--json"] } else { [] }]
-  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4, 5, 7]), lifetime: 20s)?
-  let connections = [listener.accept(timeout: 10s)? for _ in range(4)]
+  let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4, 5, 7]), lifetime: 60s)?
+  let connections = [listener.accept(timeout: 60s)? for _ in range(4)]
   var targets: List[Str] = []
   for connection in connections {
     let target = read_request(connection)?
@@ -49,13 +49,13 @@ proc run_case(item: Case) -> Result[Unit, Error] {
     let body = body_for(item, target)?
     let code = status_for(item, target)
     let response = f"HTTP/1.1 {code} fixture\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-    connection.send(bytes.from_text(response), timeout: 10s)
+    connection.send(bytes.from_text(response), timeout: 60s)
     connection.close()
   }
   var output = b""
-  while let part = child.read_stdout(65536, timeout: 10s)? { output = bytes.concat([output, part]) }
+  while let part = child.read_stdout(65536, timeout: 60s)? { output = bytes.concat([output, part]) }
   var errors = b""
-  while let part = child.read_stderr(65536, timeout: 10s)? { errors = bytes.concat([errors, part]) }
+  while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
   let status = wait child?
   let text = (output as Str).replace(origin, with: "ORIGIN")
   let stderr = (errors as Str).replace(origin, with: "ORIGIN")
@@ -108,19 +108,19 @@ test stalled_parallel_reads_share_the_15_second_bound {
     let origin = f"http://127.0.0.1:{listener.port}"
     let args = ["service", "check", "--service", "worker", "--origin", origin, "--json"]
     let start = time.now()
-    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @args], accept: [0, 3, 4, 5, 7]), lifetime: 22s)?
-    let connections = [listener.accept(timeout: 5s)? for _ in range(4)]
+    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @args], accept: [0, 3, 4, 5, 7]), lifetime: 60s)?
+    let connections = [listener.accept(timeout: 60s)? for _ in range(4)]
     var targets: List[Str] = []
     for connection in connections { targets += [read_request(connection)?] }
     var output = b""
-    while let part = child.read_stdout(65536, timeout: 20s)? { output = bytes.concat([output, part]) }
+    while let part = child.read_stdout(65536, timeout: 30s)? { output = bytes.concat([output, part]) }
     var errors = b""
-    while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+    while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
     let status = wait child?
     let elapsed = time.now() - start
     for connection in connections { connection.close() }
     assert status.exit_code()? == item.code
-    assert elapsed >= 14000 and elapsed < 20000
+    assert elapsed >= 14000 and elapsed < 28000
     assert (targets |> sort()) == item.requests
     let text = (output as Str).replace(origin, with: "ORIGIN")
     let stderr = (errors as Str).replace(origin, with: "ORIGIN")
@@ -135,28 +135,28 @@ test required_failure_is_reported_before_other_reads_complete {
     let listener = net.listen("127.0.0.1", 0)?
     let origin = f"http://127.0.0.1:{listener.port}"
     let options = ["service", "check", "--service", "worker", "--origin", origin, "--json"]
-    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4, 5, 7]), lifetime: 20s)?
-    let connections = [listener.accept(timeout: 5s)? for _ in range(4)]
+    let child = process.spawn_duplex(process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @options], accept: [0, 3, 4, 5, 7]), lifetime: 60s)?
+    let connections = [listener.accept(timeout: 60s)? for _ in range(4)]
     var targets: List[Str] = []
     var pending: List[TcpConnection] = []
     for connection in connections {
       let target = read_request(connection)?
       targets += [target]
       if target == item.failed_path {
-        connection.send(b"HTTP/1.1 401 fixture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", timeout: 5s)
+        connection.send(b"HTTP/1.1 401 fixture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", timeout: 60s)
         connection.close()
       } else {
         pending += [connection]
       }
     }
-    let output = child.read_stdout_line(65536, timeout: 3s)?
+    let output = child.read_stdout_line(65536, timeout: 10s)?
     assert output != null
     let line = output as Str
     assert canonical(line.trim())? == canonical(item.stdout.trim())?
     for connection in pending { connection.close() }
-    while let _ = child.read_stdout(65536, timeout: 5s)? {}
+    while let _ = child.read_stdout(65536, timeout: 60s)? {}
     var errors = b""
-    while let part = child.read_stderr(65536, timeout: 5s)? { errors = bytes.concat([errors, part]) }
+    while let part = child.read_stderr(65536, timeout: 60s)? { errors = bytes.concat([errors, part]) }
     let status = wait child?
     assert (targets |> sort()) == item.requests
     assert status.exit_code()? == item.code

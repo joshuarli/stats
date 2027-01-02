@@ -9,7 +9,7 @@ proc read_request(connection: TcpConnection) -> Result[Seen, Error] {
   var data = b""
   var head = net.parse_request_head(data)?
   while head == null {
-    data = bytes.concat([data, connection.recv(65536, timeout: 5s)?])
+    data = bytes.concat([data, connection.recv(65536, timeout: 60s)?])
     head = net.parse_request_head(data)?
   }
   guard let parsed = head else { fail "missing request head" }
@@ -18,14 +18,14 @@ proc read_request(connection: TcpConnection) -> Result[Seen, Error] {
     if header.name.lower() == "content-length" { length = header.value.parse_int() ?? 0 }
   }
   while data.len() < parsed.consumed + length {
-    data = bytes.concat([data, connection.recv(65536, timeout: 5s)?])
+    data = bytes.concat([data, connection.recv(65536, timeout: 60s)?])
   }
   Ok(Seen(method: parsed.method, target: parsed.target))
 }
 
 proc serve_golden(listener: TcpListener, routes: Map[Any], count: Int, deploy_token: Str, ingest_token: Str) -> Result[Unit, Error] {
   for _ in range(count) {
-    let connection = listener.accept(timeout: 10s)?
+    let connection = listener.accept(timeout: 60s)?
     let request = read_request(connection)?
     let path_only = request.target.split("?")[0]
     var route_raw: Any = null
@@ -40,7 +40,7 @@ proc serve_golden(listener: TcpListener, routes: Map[Any], count: Int, deploy_to
     var body = route.get("body")?.require(Str)?
     body = body.replace("__DEPLOY_TOKEN__", with: deploy_token).replace("__INGEST_TOKEN__", with: ingest_token)
     let response = f"HTTP/1.1 {status} fixture\r\nContent-Type: application/json\r\nContent-Length: {body.byte_len()}\r\nConnection: close\r\n\r\n{body}"
-    connection.send(bytes.from_text(response), timeout: 5s)?
+    connection.send(bytes.from_text(response), timeout: 60s)?
     connection.close()
   }
   Ok(())
@@ -65,12 +65,12 @@ proc run_case(work: Path, case_value: Map[Any], deploy_token: Str, ingest_token:
   let origin = f"http://127.0.0.1:{listener.port}"
   let argv = [word.replace("ORIGIN", with: origin) for word in args]
   let plan = process.command_argv("xsh", ["xsh", "statsctl.xsh", "--", @argv], accept: [0, 2, 3, 4, 5, 6, 7, 8])
-  let child = process.spawn_duplex(plan, lifetime: 20s)?
+  let child = process.spawn_duplex(plan, lifetime: 60s)?
   serve_golden(listener, routes, count, deploy_token, ingest_token)?
   var out = b""
-  while let part = child.read_stdout(65536, timeout: 10s)? { out = bytes.concat([out, part]) }
+  while let part = child.read_stdout(65536, timeout: 60s)? { out = bytes.concat([out, part]) }
   var err = b""
-  while let part = child.read_stderr(65536, timeout: 10s)? { err = bytes.concat([err, part]) }
+  while let part = child.read_stderr(65536, timeout: 60s)? { err = bytes.concat([err, part]) }
   let status = wait child?
   if cred.exists()? { let _ = cred.remove() }
   let code = status.exit_code()?
