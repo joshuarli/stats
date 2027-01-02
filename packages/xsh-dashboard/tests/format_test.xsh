@@ -47,7 +47,6 @@ test reference_numbers_match_format_helpers {
   for item in cases.dates {
     let actual = match item.label {
       "dateTime" => format.date_time(MS)
-      "clock" => format.clock(MS)
       "axis-1h" => format.axis_time(MS, 3600000)
       "axis-24h" => format.axis_time(MS, 86400000)
       else => format.axis_time(MS, 604800000)

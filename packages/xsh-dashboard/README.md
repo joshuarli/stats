@@ -57,9 +57,12 @@ xsht check packages/xsh-dashboard
 xsht test packages/xsh-dashboard
 ```
 
-`preview.xsh` writes a browsable directory tree for the parent review, with assets
-copied beside the pages and the harness clocks frozen:
+`preview.xsh` writes a browsable directory tree with assets copied beside the pages and
+the harness clocks frozen:
 
 ```sh
 xsh packages/xsh-dashboard/preview.xsh .work/tmp/preview
 ```
+
+After an intended change, look at the preview, then copy its pages over the files of the
+same route in `fixtures/golden/`.

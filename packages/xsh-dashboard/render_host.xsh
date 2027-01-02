@@ -101,7 +101,7 @@ pure gauge_html(value: Float?, limits: format.Limits, health: Str?, kind: charts
   let elev_w = if crit_x > elev_x { crit_x - elev_x } else { 0.0 }
   let mark_class = if health == "elevated" or health == "critical" { " health-" + (health ?? "") } else { "" }
   let title = f"elevated at {charts.format_value(kind, limits.elevated)} · critical at {charts.format_value(kind, limits.critical)}"
-  f"<svg class=\"gauge\" viewBox=\"0 0 100 6\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><title>{html.escape(title)}</title><rect class=\"gauge-zone gauge-elevated\" x=\"{elev_x.format(precision: 2)}\" y=\"0\" width=\"{elev_w.format(precision: 2)}\" height=\"6\"></rect><rect class=\"gauge-zone gauge-critical\" x=\"{crit_x.format(precision: 2)}\" y=\"0\" width=\"{(100.0 - crit_x).format(precision: 2)}\" height=\"6\"></rect><line class=\"gauge-mark{mark_class}\" x1=\"{share.format(precision: 2)}\" y1=\"0\" x2=\"{share.format(precision: 2)}\" y2=\"6\"></line></svg>"
+  f"<svg class=\"gauge\" viewBox=\"0 0 100 6\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><title>{html.escape(title)}</title><rect class=\"gauge-zone\" x=\"0\" y=\"0\" width=\"{elev_x.format(precision: 2)}\" height=\"6\"></rect><rect class=\"gauge-zone gauge-elevated\" x=\"{elev_x.format(precision: 2)}\" y=\"0\" width=\"{elev_w.format(precision: 2)}\" height=\"6\"></rect><rect class=\"gauge-zone gauge-critical\" x=\"{crit_x.format(precision: 2)}\" y=\"0\" width=\"{(100.0 - crit_x).format(precision: 2)}\" height=\"6\"></rect><line class=\"gauge-mark{mark_class}\" x1=\"{share.format(precision: 2)}\" y1=\"0\" x2=\"{share.format(precision: 2)}\" y2=\"6\"></line></svg>"
 }
 
 pure analyze_network(nets: history_decode.History) -> NetworkAnalysis {
@@ -220,7 +220,7 @@ pure status_strip_html(cells: List[MonitorCell], range: Str, params: List[routes
     parts += [f"<div class=\"strip-cell strip-absent\"><span class=\"tile-label\">No data in this range</span><span class=\"strip-absent-links\">{joined}</span>{range_link}</div>"]
   }
   let all_parts = parts.join("")
-  f"<section class=\"status-strip dense compact cols-{columns}\" aria-label=\"Host summary\">{all_parts}</section>"
+  f"<section class=\"status-strip dense cols-{columns}\" aria-label=\"Host summary\">{all_parts}</section>"
 }
 
 pure decimal_bytes(text: Str?) -> Str {
@@ -322,16 +322,17 @@ pure filesystems_widget(filesystems: history_decode.History, events: List[charts
   let charted = top_series(active, "usedShare")
   var charted_series: List[charts.RawSeries] = []
   let colors = ["blue", "aqua", "violet", "magenta"]
+  var swatches: Map[Str] = {}
   for i in range(charted.len()) {
     let entry = charted[i]
+    swatches[entry.id] = f"legend-swatch viz-{colors[i % 4]}"
     charted_series += [raw(entry.id, colors[i % 4], track(entry.table.times, metrics.used_share(entry.table)))]
   }
   let chart = chart_html("Filesystem usage", charted_series, filesystems.stepMs, .Percent, format.LIMITS_FILESYSTEM, 0.0, 100.0, false, true, false, events, zoom, frame_from, frame_to, min_zoom)
   let rows = active |> sort-by(desc: true) { |entry| metrics.last_cell(metrics.used_share(entry.table)) ?? -1.0 }
-  let charted_ids = [entry.id for entry in charted]
-  var body: List[Str] = [chart, "<div class=\"table-scroll flush-table\"><table class=\"data-table compact\" aria-label=\"Filesystem capacity\"><thead><tr><th scope=\"col\"></th><th scope=\"col\">Mount</th><th scope=\"col\">Capacity</th></tr></thead><tbody>"]
+  var body: List[Str] = ["<div class=\"chart-columns\"><div>", chart, "</div><div class=\"table-scroll\"><table class=\"data-table compact\" aria-label=\"Filesystem capacity\"><thead><tr><th scope=\"col\"></th><th scope=\"col\">Mount</th><th scope=\"col\">Capacity</th></tr></thead><tbody>"]
   for entry in rows {
-    let swatch = if entry.id in charted_ids { "legend-swatch" } else { "legend-swatch unplotted" }
+    let swatch = swatches.get(entry.id) ?? "legend-swatch unplotted"
     let total = metrics.last_value(metrics.cells(entry.table, "total"))
     let available = metrics.last_value(metrics.cells(entry.table, "available"))
     let share = metrics.last_value(metrics.used_share(entry.table))
@@ -340,7 +341,7 @@ pure filesystems_widget(filesystems: history_decode.History, events: List[charts
     let mark = render_common.health_mark(health, false, true)
     body += [f"<tr><td><span class=\"{swatch}\" aria-hidden=\"true\"></span></td><td><span class=\"device-name\">{html.escape(entry.id)}</span></td><td><div class=\"capacity-with-state\">{capacity}{mark}</div></td></tr>"]
   }
-  body += ["</tbody></table></div>"]
+  body += ["</tbody></table></div></div>"]
   render_common.widget("filesystems", "Filesystems", "", "", body.join(""))
 }
 
@@ -349,12 +350,12 @@ pure network_widget(nets: history_decode.History, analysis: NetworkAnalysis, met
     return render_common.widget("network", "Network", meta, "", render_common.empty_state("No network series in this range.", "", ""))
   }
   let active = active_series(nets.series, nets.stepMs)
-  var parts: List[Str] = []
+  var parts: List[Str] = ["<div class=\"chart-columns\"><div>"]
   parts += [chart_html("Network throughput", [raw("receive", "blue", analysis.total_rx), raw("transmit", "aqua", analysis.total_tx, mirror: true)], nets.stepMs, .Rate, null, null, null, true, false, false, events, zoom, frame_from, frame_to, min_zoom)]
   parts += [panel_label("Packets per second")]
-  parts += [chart_html("Network packets", [raw("receive", "blue", analysis.total_rx_packets), raw("transmit", "aqua", analysis.total_tx_packets, mirror: true)], nets.stepMs, .PerSecond, null, null, null, true, false, false, events, zoom, frame_from, frame_to, min_zoom)]
-  parts += [panel_label("Drops and errors per second")]
-  parts += [chart_html("Network drops and errors", [raw("drops", "serious", analysis.drops_track), raw("errors", "critical", analysis.errors_track)], nets.stepMs, .PerSecond, format.LIMITS_NET_FAULTS, 0.0, null, false, true, false, events, zoom, frame_from, frame_to, min_zoom)]
+  parts += [chart_html("Network packets", [raw("receive", "blue", analysis.total_rx_packets), raw("transmit", "aqua", analysis.total_tx_packets, mirror: true)], nets.stepMs, .PerSecond, null, null, null, true, true, false, events, zoom, frame_from, frame_to, min_zoom)]
+  parts += ["</div><div>", panel_label("Drops and errors per second")]
+  parts += [chart_html("Network drops and errors", [raw("drops", "serious", analysis.drops_track), raw("errors", "critical", analysis.errors_track)], nets.stepMs, .PerSecond, format.LIMITS_NET_FAULTS, 0.0, null, false, true, false, events, zoom, frame_from, frame_to, min_zoom), "</div></div>"]
   let show_all = (routes.param(params, "nets") ?? "") == "all"
   let ordered = active |> sort-by { |entry| entry.id }
   var visible = ordered
@@ -445,16 +446,18 @@ pure disk_widget(disks: history_decode.History, summary: history_decode.History,
   let reports_queue = [entry for entry in disks.series if metrics.has(entry.table, "queueDepth")].is_empty() == false
   let reports_latency_table = reports_read or reports_write
   let reports_pressure = metrics.has(summary.table, "psi.io")
+  let has_devices = reports_read or reports_write or reports_queue or reports_busy or reports_pressure
   let total_read = metrics.sum_tracks(series_tracks(disks.series, "readBytesPerSec"))
   let total_write = metrics.sum_tracks(series_tracks(disks.series, "writeBytesPerSec"))
   let total_reads = metrics.sum_tracks(series_tracks(disks.series, "readsPerSec"))
   let total_writes = metrics.sum_tracks(series_tracks(disks.series, "writesPerSec"))
   var parts: List[Str] = []
   if !reports_busy { parts += [render_common.notice("info", "This host does not report disk busy time, so the busy panel is hidden.")] }
+  parts += [if has_devices { "<div class=\"chart-columns\"><div>" } else { "<div><div>" }]
   parts += [chart_html("Disk throughput", [raw("read", "blue", total_read), raw("write", "aqua", total_write, mirror: true)], disks.stepMs, .Rate, null, null, null, true, false, false, events, zoom, frame_from, frame_to, min_zoom)]
   parts += [panel_label("Operations per second")]
-  let ops_axis = !(reports_read or reports_write or reports_queue or reports_busy or reports_pressure)
-  parts += [chart_html("Disk operations", [raw("reads", "blue", total_reads), raw("writes", "aqua", total_writes, mirror: true)], disks.stepMs, .PerSecond, null, null, null, true, ops_axis, false, events, zoom, frame_from, frame_to, min_zoom)]
+  parts += [chart_html("Disk operations", [raw("reads", "blue", total_reads), raw("writes", "aqua", total_writes, mirror: true)], disks.stepMs, .PerSecond, null, null, null, true, true, false, events, zoom, frame_from, frame_to, min_zoom)]
+  if has_devices { parts += ["</div><div>"] }
   let latency_devices = top_series(disks.series, "writeLatencyMs")
   let colors = ["blue", "aqua", "violet", "magenta"]
   if reports_read {
@@ -482,6 +485,7 @@ pure disk_widget(disks: history_decode.History, summary: history_decode.History,
   if reports_pressure {
     parts += [pressure_panel("I/O pressure", "io", psi_choice, summary, events, zoom, frame_from, frame_to, min_zoom, current_range)]
   }
+  parts += ["</div></div>"]
   var table: List[Str] = ["<div class=\"table-scroll flush-table\"><table class=\"data-table compact\" aria-label=\"Disk activity\"><thead><tr><th scope=\"col\">Device</th><th scope=\"col\">Read</th><th scope=\"col\">Write</th><th scope=\"col\">IOPS read / write</th>"]
   if reports_latency_table { table += ["<th scope=\"col\">Latency read / write</th>"] }
   if reports_queue { table += ["<th scope=\"col\">Queue</th>"] }
@@ -680,7 +684,7 @@ pure host_services_widget(resources: model.HostServiceResources, services: List[
 pure compute_events(summary: history_decode.History) -> List[charts.ChartEvent] {
   let table = summary.table
   let reboots = metrics.reboot_times(table.times, metrics.cells(table, "uptimeMs"))
-  [charts.ChartEvent(atMs: at, label: "↻ reboot") for at in reboots]
+  [charts.ChartEvent(atMs: at, label: "reboot") for at in reboots]
 }
 
 ## Render the host detail page.
@@ -794,7 +798,7 @@ export pure render_host(target: Str, host_id: Str, params: List[routes.QueryPara
   var content: List[Str] = [render_common.page_header(title_name, mark, title_extra_parts.join(""), "")]
   if host.retiredAtMs != null {
     let retired_reason = host.retiredReason ?? ""
-    let retired_text = f"Retired {format.date_time(host.retiredAtMs)}: {retired_reason}. Its history stays here until it expires."
+    let retired_text = f"Retired {format.moment(host.retiredAtMs)}: {retired_reason}. Its history stays here until it expires."
     content += [render_common.notice("info", retired_text)]
   }
   if hosts_error != null {

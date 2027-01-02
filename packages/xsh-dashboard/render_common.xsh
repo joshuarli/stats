@@ -122,7 +122,7 @@ export pure timebar(path: Str, params: List[routes.QueryParam], now_ms: Int, zoo
     pan += [f"<span class=\"icon-button is-disabled\" aria-hidden=\"true\">{icon("chevronRight", 13)}</span>"]
   }
   let window_html = if let window = zoom {
-    f"<span>{html.escape(format.date_time(window.fromMs))}</span>{icon("arrowRight", 12)}<span>{html.escape(format.date_time(window.toMs))}</span><em>{html.escape(format.duration_short(window.toMs - window.fromMs))}</em>"
+    f"{time_html(window.fromMs)}{icon("arrowRight", 12)}{time_html(window.toMs)}<em>{html.escape(format.duration_short(window.toMs - window.fromMs))}</em>"
   } else {
     html.escape(format.RANGE_LABELS.get(current_range) ?? current_range)
   }
@@ -175,6 +175,11 @@ export pure page_shell(title: Str, active: Str, target: Str, content: List[Str],
   out.join("\n") + "\n"
 }
 
+## A moment that the browser rewrites in the reader's time zone.
+export pure time_html(ms: Int) -> Str {
+  f"<time data-ms=\"{ms}\">{html.escape(format.date_time(ms))}</time>"
+}
+
 ## One headline summary cell.
 export type SummaryCell = {label: Str, value: Str, detail: Str, health: Str?, trend: Str, href: Str?}
 
@@ -192,7 +197,7 @@ export pure summary_strip(label: Str, cells: List[SummaryCell]) -> Str {
       parts += [f"<div class=\"{classes} strip-still\">{body}</div>"]
     }
   }
-  f"<section class=\"status-strip dense\" aria-label=\"{html.escape(label)}\">{parts.join("")}</section>"
+  f"<section class=\"status-strip dense cols-{cells.len()}\" aria-label=\"{html.escape(label)}\">{parts.join("")}</section>"
 }
 
 ## Render an HTML page response.

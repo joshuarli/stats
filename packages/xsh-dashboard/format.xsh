@@ -263,20 +263,11 @@ export pure date_time(ms: Int?) -> Str {
   f"{month_name(c.month)} {c.day}, {pad2(c.hour)}:{pad2(c.minute)}:{pad2(c.second)}"
 }
 
-## Format a calendar moment including the year.
+## Format a UTC calendar moment including the year.
 export pure moment(ms: Int?) -> Str {
   guard let value = ms else { return ONE }
   let c = civil_from_ms(value)
-  f"{month_name(c.month)} {c.day}, {c.year}, {pad2(c.hour)}:{pad2(c.minute)}"
-}
-
-## Format a clock time to seconds.
-export pure clock(ms: Int?) -> Str {
-  guard let value = ms else { return ONE }
-  let c = civil_from_ms(value)
-  let hour12 = if c.hour % 12 == 0 { 12 } else { c.hour % 12 }
-  let suffix = if c.hour < 12 { "AM" } else { "PM" }
-  f"{hour12}:{pad2(c.minute)}:{pad2(c.second)} {suffix}"
+  f"{month_name(c.month)} {c.day}, {c.year}, {pad2(c.hour)}:{pad2(c.minute)} UTC"
 }
 
 ## Format an axis tick for a span of milliseconds.
@@ -292,12 +283,6 @@ export pure axis_time(ms: Int, span_ms: Int) -> Str {
   if span_ms <= 129600000 { return time }
   let c = civil_from_ms(ms)
   f"{month_name(c.month)} {c.day} {time}"
-}
-
-## Format a compact clock time for event labels.
-export pure range_text(ms: Int, span_ms: Int) -> Str {
-  let c = civil_from_ms(ms)
-  if span_ms <= 900000 { f"{pad2(c.hour)}:{pad2(c.minute)}:{pad2(c.second)}" } else { f"{pad2(c.hour)}:{pad2(c.minute)}" }
 }
 
 ## Format two bounds as a UTC comparison span.

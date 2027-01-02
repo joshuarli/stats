@@ -321,13 +321,15 @@ resources, deployment comparisons, errors and signals. Applications send events 
 
 Host controls:
 
-- Choose 1 h, 6 h, 24 h, 7 d or 90 d, or drag a chart to zoom all charts to the
-  same window. The minimum zoom is two samples of the selected storage tier.
-- `z` zooms out, `[` and `]` pan, `Escape` resets zoom, `l` toggles live refresh,
-  and `/` focuses host search, which appears with more than ten hosts. Live refresh pauses while zoomed or hidden.
-- Hover a status band to inspect its interval and peak. Pressure panels share
-  the kernel's 10 s, 1 min or 5 min average selector. Host facts appear beside
-  the name; device tables show devices still reporting.
+- Choose 1 h, 6 h, 24 h, 7 d or 30 d, or drag across a chart to zoom every chart to the
+  same window. The minimum zoom is two samples of the selected storage tier. The arrows
+  beside the ranges pan a zoomed page, and its reset link returns to the range.
+- Hover a chart, or focus it and use the arrow keys, for the values at one time. Each
+  chart's data table lists the same values. Axes use the browser's time zone; deployment
+  windows are labelled UTC.
+- Live refresh runs every 15 seconds and pauses while the page is zoomed or hidden.
+- Pressure charts share the kernel's 10 s, 1 min or 5 min average selector. Host facts
+  are behind the button beside the name; device tables show devices still reporting.
 
 A host is online when a sample arrived in the last 45 seconds, or within the
 limit of its [collection profile](docs/architecture.md#collection-profiles). Missing values

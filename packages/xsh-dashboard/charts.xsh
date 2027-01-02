@@ -3,29 +3,28 @@ use format
 use html
 use metrics
 
-const CHART_W = 640
-const CHART_H = 160
-const PLOT_LEFT = 64
-const PLOT_RIGHT = 12
-const PLOT_TOP = 10
-const PLOT_BOTTOM = 22
+const PLOT_W = 1000.0
+const PLOT_H = 128.0
 const MAX_POINTS = 160
 const SPARK_W = 160
 const SPARK_H = 40
 
 type LimitLevel = {value: Float, tone: Str}
-type AreaPath = {area: Str, path: Str}
+type AreaPath = {area: Str, path: Str, points: Str}
+type YTick = {y: Float, text: Str}
+type EventLabel = {x: Float, text: Str, count: Int}
+const TIME_STEPS: List[Int] = [1000, 5000, 15000, 60000, 300000, 600000, 900000, 1800000, 3600000, 7200000, 14400000, 21600000, 43200000, 86400000, 172800000, 432000000]
 
-pure chart_x(time: Int, from_ms: Int, to_ms: Int, plot_w: Float) -> Float {
+pure chart_x(time: Int, from_ms: Int, to_ms: Int) -> Float {
   let span = if to_ms <= from_ms { 1.0 } else { (to_ms - from_ms).float() }
   let frac = (time - from_ms).float() / span
   let clamped = if frac < 0.0 { 0.0 } else if frac > 1.0 { 1.0 } else { frac }
-  PLOT_LEFT.float() + clamped * plot_w
+  clamped * PLOT_W
 }
 
-pure chart_y(value: Float, low: Float, high: Float, plot_h: Float) -> Float {
+pure chart_y(value: Float, low: Float, high: Float) -> Float {
   let span = if high <= low { 1.0 } else { high - low }
-  PLOT_TOP.float() + (1.0 - (value - low) / span) * plot_h
+  (1.0 - (value - low) / span) * PLOT_H
 }
 
 ## Value formatter used by charts and service summaries.
@@ -75,9 +74,49 @@ pure nice_ceiling(value: Float) -> Float {
   if value <= 0.0 { return 1.0 }
   var magnitude = 1.0
   while value / magnitude >= 10.0 { magnitude = magnitude * 10.0 }
+  while value / magnitude < 1.0 { magnitude = magnitude / 10.0 }
   let scaled = value / magnitude
   let pick = if scaled <= 1.0 { 1.0 } else if scaled <= 2.0 { 2.0 } else if scaled <= 5.0 { 5.0 } else { 10.0 }
   pick * magnitude
+}
+
+pure y_ticks(low: Float, high: Float, mirrored: Bool, kind: Format) -> List[YTick] {
+  let target = if mirrored { high / 2.5 } else { (high - low) / 4.0 }
+  let binary = match kind { ByteSize => true, Rate => true, else => false }
+  var unit = 1.0
+  if binary { while target / unit >= 1024.0 { unit = unit * 1024.0 } }
+  let step = nice_ceiling(target / unit) * unit
+  var ticks: List[YTick] = []
+  var index = -((-low / step + 0.000001).floor() ?? 0)
+  while index.float() * step <= high + step * 0.000001 {
+    let value = index.float() * step
+    let text = format_value(kind, if mirrored { value.abs() } else { value })
+    if ticks.is_empty() or ticks[-1].text != text { ticks += [YTick(y: chart_y(value, low, high), text:)] }
+    index = index + 1
+  }
+  ticks
+}
+
+## Time labels positioned as percentages of the plot width.
+export pure time_labels(from_ms: Int, to_ms: Int, y: Int) -> Str {
+  let span = if to_ms <= from_ms { 1 } else { to_ms - from_ms }
+  var step = TIME_STEPS[-1]
+  for candidate in TIME_STEPS {
+    if span / candidate <= 7 { step = candidate; break }
+  }
+  while span / step > 7 { step = step * 2 }
+  var out: List[Str] = []
+  var index = 0
+  var time = (from_ms + step - 1) / step * step
+  while time <= to_ms {
+    let share = (time - from_ms).float() / span.float() * 100.0
+    let anchor = if share > 95.0 { "end" } else if share < 2.0 { "start" } else { "middle" }
+    let spare = if span > 129600000 and index % 3 != 0 { " chart-x-spare" } else { "" }
+    out += [f"<text class=\"chart-x-label{spare}\" x=\"{coord(share)}%\" y=\"{y}\" text-anchor=\"{anchor}\" data-ms=\"{time}\" data-span=\"{span}\">{format.axis_time(time, span)}</text>"]
+    time = time + step
+    index = index + 1
+  }
+  out.join("")
 }
 
 type SampledColumns = {times: List[Int], columns: List[List[Float?]]}
@@ -156,28 +195,10 @@ export pure build_chart(key: Str, label: Str, raw: List[RawSeries], step_ms: Int
   ChartSpec(key:, label:, aria: f"{label}; latest {latest}", times: final_times, series:, format: format_kind, limits:, min:, max:, area:, time_axis:, show_stats:, events:, from_ms:, to_ms:, min_zoom_ms:)
 }
 
-pure axis_xs(times: List[Int], from_ms: Int, to_ms: Int, plot_w: Float) -> List[Str] {
-  let span_x = if to_ms <= from_ms { 1.0 } else { (to_ms - from_ms).float() }
-  var xs: List[Str] = []
-  for time in times {
-    let frac = ((time - from_ms).float() / span_x)
-    let clamped = if frac < 0.0 { 0.0 } else if frac > 1.0 { 1.0 } else { frac }
-    xs += [coord(PLOT_LEFT.float() + clamped * plot_w)]
-  }
-  xs
-}
-
 pure series_path(xs: List[Str], values: List[Float?], low: Float, high: Float, mirrored: Bool, join_gaps: Bool, fill_area: Bool) -> AreaPath {
-  let plot_h = (CHART_H - PLOT_TOP - PLOT_BOTTOM).float()
-  let span_y = if high <= low { 1.0 } else { high - low }
-  var baseline = ""
-  if fill_area {
-    let baseline_y = if mirrored {
-      let zero_frac = (0.0 - low) / span_y
-      PLOT_TOP.float() + (1.0 - zero_frac) * plot_h
-    } else { (PLOT_TOP + CHART_H - PLOT_BOTTOM).float() }
-    baseline = coord(baseline_y)
-  }
+  let baseline = coord(chart_y(if low < 0.0 and high > 0.0 { 0.0 } else { low }, low, high))
+  var lone_points: List[Str] = []
+  var run_length = 0
   var line_paths: List[Str] = []
   var line_parts: List[Str] = []
   var last_point = ""
@@ -188,9 +209,8 @@ pure series_path(xs: List[Str], values: List[Float?], low: Float, high: Float, m
   for i in range(values.len()) {
     if let raw_value = values[i] {
       let value = if mirrored { -raw_value } else { raw_value }
-      let y_frac = if span_y == 0.0 { 0.5 } else { (value - low) / span_y }
-      let y = PLOT_TOP.float() + (1.0 - y_frac) * plot_h
-      let point = xs[i] + "," + coord(y)
+      let point = xs[i] + "," + coord(chart_y(value, low, high))
+      run_length = run_length + 1
       if line_parts.is_empty() { line_parts += ["M" + point] } else { line_parts += ["L" + point] }
       last_point = point
       if fill_area {
@@ -199,9 +219,10 @@ pure series_path(xs: List[Str], values: List[Float?], low: Float, high: Float, m
         area_points += [point]
       }
     } else {
-      if !line_parts.is_empty() {
-        line_paths += [line_parts.join(" ")]
+      if run_length > 0 {
+        if line_parts.len() == 1 { lone_points += [line_parts[0] + "h0"] } else { line_paths += [line_parts.join(" ")] }
         line_parts = []
+        run_length = 0
         if join_gaps and last_point != "" { line_parts += ["M" + last_point] }
       }
       if fill_area and !area_points.is_empty() and !join_gaps {
@@ -210,11 +231,13 @@ pure series_path(xs: List[Str], values: List[Float?], low: Float, high: Float, m
       }
     }
   }
-  if !line_parts.is_empty() { line_paths += [line_parts.join(" ")] }
+  if run_length > 0 {
+    if line_parts.len() == 1 { lone_points += [line_parts[0] + "h0"] } else { line_paths += [line_parts.join(" ")] }
+  }
   if fill_area and !area_points.is_empty() {
     area_paths += [f"M{first_x},{baseline} L" + area_points.join(" L") + f" L{last_x},{baseline} Z"]
   }
-  AreaPath(area: area_paths.join(" "), path: line_paths.join(" "))
+  AreaPath(area: area_paths.join(" "), path: line_paths.join(" "), points: lone_points.join(" "))
 }
 
 pure health_mark_html(health: Str?) -> Str {
@@ -229,17 +252,13 @@ pure episode_title(episode: metrics.Episode, times: List[Int]) -> Str {
   if times.is_empty() { return "" }
   let start_index = if episode.startIndex < 0 { 0 } else if episode.startIndex > times.len() - 1 { times.len() - 1 } else { episode.startIndex }
   let end_index = if episode.endIndex == null { times.len() - 1 } else if (episode.endIndex ?? 0) < 0 { 0 } else if (episode.endIndex ?? 0) > times.len() - 1 { times.len() - 1 } else { episode.endIndex ?? 0 }
-  let start = times[start_index]
-  let finish = times[end_index]
-  let label = format.health_label(episode.peak)
-  let note = if episode.endIndex == null { f"{label} since {format.clock(start)} · ongoing" } else { f"{label} · {format.clock(start)} to {format.clock(finish)} · {format.duration_ms((finish - start).float())}" }
-  note
+  let lasted = format.duration_ms((times[end_index] - times[start_index]).float())
+  let ongoing = if episode.endIndex == null { " · ongoing" } else { "" }
+  f"{format.health_label(episode.peak)} for {lasted}{ongoing}"
 }
 
 ## Render one chart with its legend, data table and crosshair target.
 export pure render_chart(spec: ChartSpec) -> Str {
-  let plot_w = (CHART_W - PLOT_LEFT - PLOT_RIGHT).float()
-  let plot_h = (CHART_H - PLOT_TOP - PLOT_BOTTOM).float()
   let mirrored = spec.series |> any { .mirror }
   var has_data = false
   var low_seen = false
@@ -272,7 +291,7 @@ export pure render_chart(spec: ChartSpec) -> Str {
   var high = spec.max ?? 1.0
   if mirrored {
     let reach_raw = (if low_value.abs() > high_value.abs() { low_value.abs() } else { high_value.abs() })
-    let reach = if reach_raw > 0.0 { nice_ceiling(reach_raw) } else { 1.0 }
+    let reach = if reach_raw > 0.0 { reach_raw * 1.08 } else { 1.0 }
     low = -reach
     high = reach
   } else if low_seen {
@@ -288,34 +307,19 @@ export pure render_chart(spec: ChartSpec) -> Str {
     high = spec.max ?? (top + adjusted_pad)
   }
   if high <= low { high = low + 1.0 }
-  let span_y = high - low
   let span_x = if spec.to_ms <= spec.from_ms { 1 } else { spec.to_ms - spec.from_ms }
+  let stats_class = if has_data and spec.show_stats { " with-stats" } else { "" }
+  let axis_class = if spec.time_axis { "" } else { " untimed" }
   var out: List[Str] = []
-  out += [f"<div class=\"chart\" data-chart=\"{html.escape(spec.key)}\" data-from=\"{spec.from_ms}\" data-to=\"{spec.to_ms}\" data-min-zoom=\"{spec.min_zoom_ms}\" data-width=\"{CHART_W}\">"]
-  out += [f"<div class=\"chart-plot\" data-chart-plot tabindex=\"0\" role=\"img\" aria-label=\"{html.escape(spec.aria)}\">"]
-  out += [f"<svg class=\"chart-svg\" viewBox=\"0 0 {CHART_W} {CHART_H}\" preserveAspectRatio=\"xMidYMid meet\" aria-hidden=\"true\">"]
-  let left_s = PLOT_LEFT.float()
-  let right_s = (CHART_W - PLOT_RIGHT).float()
-  let top_s = PLOT_TOP.float()
-  let bottom_s = (PLOT_TOP + CHART_H - PLOT_BOTTOM).float()
-  let mid_value = (low + high) / 2.0
-  let mid_y = chart_y(mid_value, low, high, plot_h)
-  out += [f"<line class=\"chart-grid\" x1=\"{coord(left_s)}\" y1=\"{coord(top_s)}\" x2=\"{coord(right_s)}\" y2=\"{coord(top_s)}\"></line>"]
-  out += [f"<line class=\"chart-grid\" x1=\"{coord(left_s)}\" y1=\"{coord(mid_y)}\" x2=\"{coord(right_s)}\" y2=\"{coord(mid_y)}\"></line>"]
-  out += [f"<line class=\"chart-grid\" x1=\"{coord(left_s)}\" y1=\"{coord(bottom_s)}\" x2=\"{coord(right_s)}\" y2=\"{coord(bottom_s)}\"></line>"]
-  let ticks = if mirrored { [low, 0.0, high] } else { [low, mid_value, high] }
-  for tick in ticks {
-    let label_value = if mirrored { tick.abs() } else { tick }
-    let tick_y = chart_y(tick, low, high, plot_h)
-    out += [f"<text class=\"chart-y-label\" x=\"{coord(left_s - 6.0)}\" y=\"{coord(tick_y + 3.0)}\" text-anchor=\"end\">{format_value(spec.format, label_value)}</text>"]
+  var labels: List[Str] = []
+  out += [f"<div class=\"chart{stats_class}\" data-chart=\"{html.escape(spec.key)}\" data-from=\"{spec.from_ms}\" data-to=\"{spec.to_ms}\" data-min-zoom=\"{spec.min_zoom_ms}\"><div class=\"chart-main\">"]
+  out += [f"<div class=\"chart-plot{axis_class}\" data-chart-plot tabindex=\"0\" role=\"img\" aria-label=\"{html.escape(spec.aria)}\">"]
+  out += [f"<svg class=\"chart-svg\" viewBox=\"0 0 {coord(PLOT_W)} {coord(PLOT_H)}\" preserveAspectRatio=\"none\" aria-hidden=\"true\">"]
+  for tick in y_ticks(low, high, mirrored, spec.format) {
+    out += [f"<line class=\"chart-grid\" x1=\"0\" y1=\"{coord(tick.y)}\" x2=\"{coord(PLOT_W)}\" y2=\"{coord(tick.y)}\"></line>"]
+    labels += [f"<text class=\"chart-y-label\" x=\"-6\" y=\"{coord(tick.y + 3.0)}\" text-anchor=\"end\">{html.escape(tick.text)}</text>"]
   }
-  if spec.time_axis {
-    for i in range(5) {
-      let time = spec.from_ms + (spec.to_ms - spec.from_ms) * i / 4
-      let x = chart_x(time, spec.from_ms, spec.to_ms, plot_w)
-      out += [f"<text class=\"chart-x-label\" x=\"{coord(x)}\" y=\"{coord(bottom_s + 14.0)}\" text-anchor=\"middle\">{format.axis_time(time, span_x)}</text>"]
-    }
-  }
+  if spec.time_axis { labels += [time_labels(spec.from_ms, spec.to_ms, 142)] }
   if let limits = spec.limits {
     var scored_columns: List[List[Float?]] = []
     for series in spec.series {
@@ -326,32 +330,42 @@ export pure render_chart(spec: ChartSpec) -> Str {
       if spec.times.is_empty() { continue }
       let start_i = if episode.startIndex < 0 { 0 } else if episode.startIndex > spec.times.len() - 1 { spec.times.len() - 1 } else { episode.startIndex }
       let end_i = if episode.endIndex == null { spec.times.len() - 1 } else if (episode.endIndex ?? 0) > spec.times.len() - 1 { spec.times.len() - 1 } else { episode.endIndex ?? 0 }
-      let x1 = chart_x(spec.times[start_i], spec.from_ms, spec.to_ms, plot_w)
-      let x2 = chart_x(spec.times[end_i], spec.from_ms, spec.to_ms, plot_w)
+      let x1 = chart_x(spec.times[start_i], spec.from_ms, spec.to_ms)
+      let x2 = chart_x(spec.times[end_i], spec.from_ms, spec.to_ms)
       let width = x2 - x1
       if width > 0.0 {
         let note = html.escape(episode_title(episode, spec.times))
-        out += [f"<rect class=\"chart-episode episode-{html.escape(episode.peak)}\" x=\"{coord(x1)}\" y=\"{coord(top_s)}\" width=\"{coord(width)}\" height=\"{coord(plot_h)}\"><title>{note}</title></rect>"]
+        out += [f"<rect class=\"chart-episode episode-{html.escape(episode.peak)}\" x=\"{coord(x1)}\" y=\"0\" width=\"{coord(width)}\" height=\"{coord(PLOT_H)}\"><title>{note}</title></rect>"]
       }
     }
     var levels: List[LimitLevel] = [LimitLevel(value: limits.critical, tone: "critical"), LimitLevel(value: limits.elevated, tone: "elevated")]
+    var label_bottom = -1.0
     for item in levels {
-      let value = item.value
-      let tone = item.tone
-      let y = chart_y(value, low, high, plot_h)
-      if y >= top_s and y <= bottom_s {
-        out += [f"<line class=\"chart-limit limit-{tone}\" x1=\"{coord(left_s)}\" y1=\"{coord(y)}\" x2=\"{coord(right_s)}\" y2=\"{coord(y)}\"></line>"]
-        out += [f"<text class=\"chart-limit-label limit-{tone}\" x=\"{coord(right_s - 4.0)}\" y=\"{coord(y - 4.0)}\" text-anchor=\"end\">{format_value(spec.format, value)}</text>"]
+      let y = chart_y(item.value, low, high)
+      if y >= 0.0 and y <= PLOT_H {
+        out += [f"<line class=\"chart-limit limit-{item.tone}\" x1=\"0\" y1=\"{coord(y)}\" x2=\"{coord(PLOT_W)}\" y2=\"{coord(y)}\"></line>"]
+        if y >= label_bottom {
+          labels += [f"<text class=\"chart-limit-label\" x=\"100%\" dx=\"-4\" y=\"{coord(y + 11.0)}\" text-anchor=\"end\">{html.escape(format_value(spec.format, item.value))}</text>"]
+          label_bottom = y + 11.0
+        }
       }
     }
   }
-  for event in spec.events {
+  var event_labels: List[EventLabel] = []
+  for event in spec.events |> sort-by { |item| item.atMs } {
     if event.atMs < spec.from_ms or event.atMs > spec.to_ms { continue }
-    let x = chart_x(event.atMs, spec.from_ms, spec.to_ms, plot_w)
-    out += [f"<line class=\"chart-event\" x1=\"{coord(x)}\" y1=\"{coord(top_s)}\" x2=\"{coord(x)}\" y2=\"{coord(bottom_s)}\"></line>"]
-    out += [f"<text class=\"chart-event-label\" x=\"{coord(x + 3.0)}\" y=\"{coord(top_s + 11.0)}\">{html.escape(event.label)}</text>"]
+    let x = chart_x(event.atMs, spec.from_ms, spec.to_ms)
+    out += [f"<line class=\"chart-event\" x1=\"{coord(x)}\" y1=\"0\" x2=\"{coord(x)}\" y2=\"{coord(PLOT_H)}\"></line>"]
+    if !event_labels.is_empty() and x - event_labels[-1].x < 100.0 and event_labels[-1].text == event.label {
+      event_labels[event_labels.len() - 1] = EventLabel(x: event_labels[-1].x, text: event.label, count: event_labels[-1].count + 1)
+    } else { event_labels += [EventLabel(x:, text: event.label, count: 1)] }
   }
-  let xs = axis_xs(spec.times, spec.from_ms, spec.to_ms, plot_w)
+  for item in event_labels {
+    let text = if item.count == 1 { item.text } else { f"{item.count} {item.text}s" }
+    let side = if item.x > 800.0 { "dx=\"-3\" text-anchor=\"end\"" } else { "dx=\"3\"" }
+    labels += [f"<text class=\"chart-event-label\" x=\"{coord(item.x / PLOT_W * 100.0)}%\" y=\"11\" {side}>{html.escape(text)}</text>"]
+  }
+  let xs = [coord(chart_x(time, spec.from_ms, spec.to_ms)) for time in spec.times]
   for idx in range(spec.series.len()) {
     let series = spec.series[idx]
     let fill_area = spec.area and (idx == 0 or series.mirror)
@@ -363,17 +377,19 @@ export pure render_chart(spec: ChartSpec) -> Str {
       let dashed = if series.dashed { " dashed" } else { "" }
       out += [f"<path class=\"chart-line viz-{html.escape(series.color)}{dashed}\" d=\"{html.escape(shapes.path)}\"></path>"]
     }
+    if shapes.points != "" {
+      out += [f"<path class=\"chart-point viz-{html.escape(series.color)}\" d=\"{html.escape(shapes.points)}\"></path>"]
+    }
   }
-  out += [f"<line class=\"chart-crosshair\" x1=\"{coord(left_s)}\" y1=\"{coord(top_s)}\" x2=\"{coord(left_s)}\" y2=\"{coord(bottom_s)}\"></line>"]
-  out += [f"<rect class=\"chart-zoom\" x=\"{coord(left_s)}\" y=\"{coord(top_s)}\" width=\"0\" height=\"{coord(plot_h)}\"></rect>"]
-  out += [f"<line class=\"chart-axis\" x1=\"{coord(left_s)}\" y1=\"{coord(top_s)}\" x2=\"{coord(left_s)}\" y2=\"{coord(bottom_s)}\"></line>"]
-  out += ["</svg>"]
+  out += [f"<line class=\"chart-crosshair\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"{coord(PLOT_H)}\"></line>"]
+  out += [f"<rect class=\"chart-zoom\" x=\"0\" y=\"0\" width=\"0\" height=\"{coord(PLOT_H)}\"></rect>"]
+  out += [f"</svg><svg class=\"chart-labels\" aria-hidden=\"true\">{labels.join("")}</svg>"]
   if !has_data {
     out += ["<div class=\"chart-empty\">No samples in this range.</div>"]
   }
   out += ["<div class=\"chart-tip\" hidden></div>"]
   out += ["</div>"]
-  if has_data {
+  if has_data and !spec.show_stats {
     out += ["<div class=\"chart-legend-inline\">"]
     for series in spec.series {
       let latest = metrics.last_value(series.values)
@@ -383,23 +399,25 @@ export pure render_chart(spec: ChartSpec) -> Str {
       out += [f"<span class=\"inline-key\"><span class=\"legend-swatch viz-{html.escape(series.color)}{dashed}\"></span><span>{html.escape(series.label)}</span><b>{format_value(spec.format, latest)}</b>{mark}</span>"]
     }
     out += ["</div>"]
-    if spec.show_stats {
-      out += [f"<table class=\"chart-stats\" aria-label=\"{html.escape(spec.label)} series statistics\">"]
-      out += ["<thead><tr><th scope=\"col\"><span class=\"sr-only\">Series</span></th><th scope=\"col\">Series</th><th scope=\"col\">Min</th><th scope=\"col\">Avg</th><th scope=\"col\">Max</th><th scope=\"col\">Last</th></tr></thead><tbody>"]
-      for series in spec.series {
-        let stats = metrics.window_stats(series.values, 0, series.values.len() - 1)
-        let dashed = if series.dashed { " dashed" } else { "" }
-        let min_text = if let found = stats { format_value(spec.format, found.min) } else { format.ONE }
-        let avg_text = if let found = stats { format_value(spec.format, found.avg) } else { format.ONE }
-        let max_text = if let found = stats { format_value(spec.format, found.max) } else { format.ONE }
-        let last_text = if let found = stats { format_value(spec.format, found.last) } else { format.ONE }
-        out += [f"<tr><td><span class=\"legend-swatch viz-{html.escape(series.color)}{dashed}\"></span></td><td>{html.escape(series.label)}</td><td>{min_text}</td><td>{avg_text}</td><td>{max_text}</td><td>{last_text}</td></tr>"]
-      }
-      out += ["</tbody></table>"]
+  }
+  out += ["</div>"]
+  if has_data and spec.show_stats {
+    out += [f"<table class=\"chart-stats\" aria-label=\"{html.escape(spec.label)} series statistics\">"]
+    out += ["<thead><tr><th scope=\"col\"><span class=\"sr-only\">Series</span></th><th scope=\"col\">Series</th><th scope=\"col\">Min</th><th scope=\"col\">Avg</th><th scope=\"col\">Max</th><th scope=\"col\">Last</th></tr></thead><tbody>"]
+    for series in spec.series {
+      let stats = metrics.window_stats(series.values, 0, series.values.len() - 1)
+      let dashed = if series.dashed { " dashed" } else { "" }
+      let min_text = if let found = stats { format_value(spec.format, found.min) } else { format.ONE }
+      let avg_text = if let found = stats { format_value(spec.format, found.avg) } else { format.ONE }
+      let max_text = if let found = stats { format_value(spec.format, found.max) } else { format.ONE }
+      let mark = if series.scored { health_mark_html(format.health_of(metrics.last_value(series.values), spec.limits)) } else { "" }
+      let last_text = if let found = stats { format_value(spec.format, found.last) } else { format.ONE }
+      out += [f"<tr><td><span class=\"legend-swatch viz-{html.escape(series.color)}{dashed}\"></span></td><td>{html.escape(series.label)}{mark}</td><td>{min_text}</td><td>{avg_text}</td><td>{max_text}</td><td>{last_text}</td></tr>"]
     }
+    out += ["</tbody></table>"]
   }
   out += ["<details class=\"chart-data\"><summary>Data table</summary><div class=\"table-scroll\">"]
-  out += [f"<table class=\"data-table compact\" data-chart-table aria-label=\"{html.escape(spec.label)} data\">"]
+  out += [f"<table class=\"data-table compact\" data-chart-table data-span=\"{span_x}\" aria-label=\"{html.escape(spec.label)} data\">"]
   out += ["<thead><tr><th scope=\"col\">Time</th>"]
   for series in spec.series {
     out += [f"<th scope=\"col\">{html.escape(series.label)}</th>"]

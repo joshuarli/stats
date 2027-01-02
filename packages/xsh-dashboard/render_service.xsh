@@ -199,6 +199,8 @@ pure health_widget(history: model.ServiceHealthHistory, zoom: metrics.Zoom?, min
   render_common.widget("health-check", "Health check", meta, "", chart)
 }
 
+const EVENT_DECADES_MS: List[Float] = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0]
+
 pure event_plot_svg(events: List[AppView], summary: model.ApplicationSummary) -> Str {
   let width = 600.0
   let height = 200.0
@@ -248,12 +250,17 @@ pure event_plot_svg(events: List[AppView], summary: model.ApplicationSummary) ->
     let y_frac = if top <= bottom { 0.5 } else { (log_ms - bottom) / (top - bottom) }
     let clamped = if y_frac < 0.0 { 0.0 } else if y_frac > 1.0 { 1.0 } else { y_frac }
     let y = dots_top + (1.0 - clamped) * (height - dots_top - 8.0)
-    parts += [f"<circle class=\"event-dot result-{html.escape(event.tone)}\" cx=\"{x}\" cy=\"{y.format(precision: 2)}\" r=\"2.5\"></circle>"]
+    parts += [f"<path class=\"event-dot result-{html.escape(event.tone)}\" d=\"M{x},{y.format(precision: 2)}h0\"></path>"]
   }
-  for i in range(5) {
-    let _ = i
+  var labels: List[Str] = [charts.time_labels(summary.fromMs, summary.toMs, 214)]
+  for decade in EVENT_DECADES_MS {
+    let position = decade.log(10.0)
+    if position < bottom or position > top { continue }
+    let y = dots_top + (1.0 - (position - bottom) / (top - bottom)) * (height - dots_top - 8.0)
+    labels += [f"<text class=\"chart-y-label\" x=\"-6\" y=\"{(y + 3.0).format(precision: 2)}\" text-anchor=\"end\">{format.elapsed(decade)}</text>"]
+    parts += [f"<line class=\"chart-grid\" x1=\"0\" y1=\"{y.format(precision: 2)}\" x2=\"600\" y2=\"{y.format(precision: 2)}\"></line>"]
   }
-  parts += ["</svg>"]
+  parts += [f"</svg><svg class=\"event-plot-labels\" aria-hidden=\"true\">{labels.join("")}</svg>"]
   parts.join("")
 }
 
@@ -311,8 +318,7 @@ pure event_inspector_html(event: AppView, shown: List[AppView], params: List[rou
   if next_disabled { out += [f"<span class=\"event-step is-disabled\" aria-label=\"{next_label}\">›</span>"] } else { out += [f"<a class=\"event-step\" href=\"{html.escape(next_href)}\" aria-label=\"{next_label}\">›</a>"] }
   out += ["</span></div>"]
   let op_label = operation_label(event.operation)
-  let when_text = f"{op_label}, {format.date_time(event.atMs)}"
-  out += [f"<span class=\"cell-note\">{html.escape(when_text)}</span>"]
+  out += [f"<span class=\"cell-note\">{html.escape(op_label)}, {render_common.time_html(event.atMs)}</span>"]
   if event.message != null {
     let msg = event.message ?? ""
     out += [f"<p class=\"event-message\">{html.escape(msg)}</p>"]
@@ -360,7 +366,7 @@ pure event_table_html(events: List[AppView], summary: model.ApplicationSummary) 
     rows += [f"<tr data-at=\"{event.atMs}\"><th scope=\"row\">{html.escape(format.axis_time(event.atMs, span))}</th><td>{html.escape(event.result)}</td><td>{html.escape(operation_label(event.operation))}</td><td>{html.escape(format.elapsed(event.durationMs.float()))}</td></tr>"]
   }
   let row_html = rows.join("")
-  f"<details class=\"chart-data\"><summary>Event data table</summary><div class=\"table-scroll\"><table class=\"data-table compact\" aria-label=\"Events data\"><thead><tr><th scope=\"col\">Time</th><th scope=\"col\">Result</th><th scope=\"col\">Operation</th><th scope=\"col\">Duration</th></tr></thead><tbody>{row_html}</tbody></table></div></details>"
+  f"<details class=\"chart-data\"><summary>Event data table</summary><div class=\"table-scroll\"><table class=\"data-table compact\" data-span=\"{span}\" aria-label=\"Events data\"><thead><tr><th scope=\"col\">Time</th><th scope=\"col\">Result</th><th scope=\"col\">Operation</th><th scope=\"col\">Duration</th></tr></thead><tbody>{row_html}</tbody></table></div></details>"
 }
 
 pure quantile(sorted: List[Float], share: Float) -> Float {
@@ -400,7 +406,7 @@ pure results_by_operation_html(events: List[AppView], params: List[routes.QueryP
     body += [f"<tr><td><a class=\"operation-name\" href=\"{html.escape(op_href)}\">{html.escape(operation_label(row.operation))}</a></td><td>{render_services.result_bar_html(row.shares)}</td><td class=\"numeric\">{format.count(row.count.float())}</td>{failed_html}<td class=\"numeric\">{html.escape(format.elapsed(row.median))}</td><td class=\"numeric\">{html.escape(format.elapsed(row.p95))}</td></tr>"]
   }
   let content = body.join("")
-  f"<div class=\"table-scroll operation-results\"><table class=\"data-table\" aria-label=\"Results by operation\"><thead><tr><th scope=\"col\">Operation</th><th scope=\"col\">Results</th><th scope=\"col\">Events</th><th scope=\"col\">Failed</th><th scope=\"col\">Median</th><th scope=\"col\">95th pct</th></tr></thead><tbody>{content}</tbody></table></div>"
+  f"<div class=\"table-scroll operation-results\"><table class=\"data-table\" aria-label=\"Results by operation\"><thead><tr><th scope=\"col\">Operation</th><th scope=\"col\">Results</th><th scope=\"col\" class=\"numeric\">Events</th><th scope=\"col\" class=\"numeric\">Failed</th><th scope=\"col\" class=\"numeric\">Median</th><th scope=\"col\" class=\"numeric\">95th pct</th></tr></thead><tbody>{content}</tbody></table></div>"
 }
 
 ## Render the overview section.
@@ -758,7 +764,7 @@ pure measurement_text(value: model.WorkMeasurement?) -> Str {
   parts.join(", ")
 }
 
-pure work_timeline_svg(before: model.WorkSide, after: model.WorkSide, marker: Int) -> Str {
+pure work_timeline_svg(before: model.WorkSide, after: model.WorkSide) -> Str {
   var peak = 1.0
   for bucket in before.buckets {
     let total = bucket.successes + bucket.failures
@@ -772,8 +778,7 @@ pure work_timeline_svg(before: model.WorkSide, after: model.WorkSide, marker: In
   let count_b = before.buckets.len()
   let count_a = after.buckets.len()
   let max_bars = if count_b + count_a > 0 { count_b + count_a } else { 1 }
-  let width = 540.0
-  let slot = width / max_bars.float()
+  let slot = 1000.0 / max_bars.float()
   for i in range(count_b) {
     let bucket = before.buckets[i]
     let total = bucket.successes + bucket.failures
@@ -792,9 +797,9 @@ pure work_timeline_svg(before: model.WorkSide, after: model.WorkSide, marker: In
     bars += [f"<rect class=\"{cls}\" x=\"{(x).format(precision: 2)}\" y=\"{(64.0 - height).format(precision: 2)}\" width=\"{(slot - 1.0).format(precision: 2)}\" height=\"{height.format(precision: 2)}\"><title>{html.escape(text)}</title></rect>"]
   }
   let marker_x = (count_b.float() * slot).format(precision: 2)
-  let labels = f"<text class=\"service-work-label\" x=\"4\" y=\"74\">before</text><text class=\"service-work-label\" x=\"{((count_b + 1).float() * slot).format(precision: 2)}\" y=\"74\">after</text>"
+  let labels = f"<svg class=\"service-work-labels\" aria-hidden=\"true\"><text x=\"0\" y=\"12\">before</text><text x=\"{(count_b.float() * slot / 10.0).format(precision: 2)}%\" dx=\"4\" y=\"12\">after</text></svg>"
   let bars_html = bars.join("")
-  f"<svg class=\"service-work-chart\" viewBox=\"0 0 580 84\" role=\"img\" aria-label=\"Application events per five-minute bucket before and after the deployment marker\">{bars_html}<line class=\"service-work-marker\" x1=\"{marker_x}\" y1=\"4\" x2=\"{marker_x}\" y2=\"68\"></line>{labels}</svg>"
+  f"{labels}<svg class=\"service-work-chart\" viewBox=\"0 0 1000 68\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"Application events per five-minute bucket before and after the deployment marker\">{bars_html}<line class=\"service-work-marker\" x1=\"{marker_x}\" y1=\"4\" x2=\"{marker_x}\" y2=\"68\"></line></svg>"
 }
 
 pure work_keys_html(summary: model.WorkSummary) -> Str {
@@ -845,7 +850,7 @@ pure service_work_html(comparison: model.ServiceComparison?, app_detail: Str?, w
   if !comparison.reasons.is_empty() {
     body += ["<p class=\"service-work-note\">The comparison has limitations; see the deployment comparison above for details.</p>"]
   }
-  let timeline = work_timeline_svg(first.before, first.after, comparison.after.fromMs)
+  let timeline = work_timeline_svg(first.before, first.after)
   var rows: List[Str] = []
   for summary in work {
     let before_events = summary.before.successes + summary.before.failures
@@ -933,13 +938,14 @@ pure render_resources_section(service: model.Service, params: List[routes.QueryP
   if !rows.is_empty() {
     let sorted_rows = rows |> sort-by(desc: true) { |row| row.cpu_mean ?? -1.0 }
     var table_rows: List[Str] = []
-    for row in sorted_rows {
-      let cpu_now = html.escape(charts.cores_value(row.cpu_now ?? -1.0))
-      let cpu_mean = html.escape(charts.cores_value(row.cpu_mean ?? -1.0))
-      let cpu_peak = html.escape(charts.cores_value(row.cpu_peak ?? -1.0))
+    for index in range(sorted_rows.len()) {
+      let row = sorted_rows[index]
+      let cpu_now = html.escape(charts.format_value(.Cores, row.cpu_now))
+      let cpu_mean = html.escape(charts.format_value(.Cores, row.cpu_mean))
+      let cpu_peak = html.escape(charts.format_value(.Cores, row.cpu_peak))
       let memory = html.escape(format.bytes_text(row.memory_now))
       let io = html.escape(format.rate(row.io_mean))
-      table_rows += [f"<tr><th scope=\"row\"><span class=\"series-swatch series-{row.host_id.count_chars() % 8}\" aria-hidden=\"true\"></span><span class=\"mono\">{html.escape(row.name)}</span></th><td class=\"numeric\">{cpu_now}</td><td class=\"numeric\">{cpu_mean}</td><td class=\"numeric\">{cpu_peak}</td><td class=\"numeric\">{memory}</td><td class=\"numeric\">{io}</td></tr>"]
+      table_rows += [f"<tr><th scope=\"row\"><span class=\"series-swatch series-{index % 8}\" aria-hidden=\"true\"></span><span class=\"mono\">{html.escape(row.name)}</span></th><td class=\"numeric\">{cpu_now}</td><td class=\"numeric\">{cpu_mean}</td><td class=\"numeric\">{cpu_peak}</td><td class=\"numeric\">{memory}</td><td class=\"numeric\">{io}</td></tr>"]
     }
     let table_rows_html = table_rows.join("")
     let table = f"<div class=\"table-scroll\" role=\"region\" aria-label=\"Service resource table\"><table class=\"data-table compact\" aria-label=\"Service resources\"><thead><tr><th scope=\"col\">Host</th><th scope=\"col\" class=\"numeric\">CPU now</th><th scope=\"col\" class=\"numeric\">CPU mean</th><th scope=\"col\" class=\"numeric\">CPU peak</th><th scope=\"col\" class=\"numeric\">Memory</th><th scope=\"col\" class=\"numeric\">Disk I/O mean</th></tr></thead><tbody>{table_rows_html}</tbody></table></div>"

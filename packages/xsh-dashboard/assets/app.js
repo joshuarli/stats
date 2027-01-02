@@ -3,9 +3,8 @@
   const STORE_THEME = "stats.theme";
   const STORE_LIVE = "stats.live";
   const REFRESH_MS = 15000;
-  const PLOT_LEFT = 64;
-  const PLOT_WIDTH = 564;
-  const VIEW_WIDTH = 640;
+  const PLOT_WIDTH = 1000;
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   const read = (key) => { try { return window.localStorage.getItem(key); } catch { return null; } };
   const write = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* optional */ } };
@@ -82,7 +81,30 @@
     }
   };
 
+  const pad = (value) => String(value).padStart(2, "0");
+  // Matches the UTC text from format.xsh, in the reader's time zone.
+  const localText = (ms, span) => {
+    const at = new Date(ms);
+    const day = `${MONTHS[at.getMonth()]} ${at.getDate()}`;
+    const minute = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+    const second = `${minute}:${pad(at.getSeconds())}`;
+    if (span === undefined) return `${day}, ${second}`;
+    return span <= 900000 ? second : span <= 129600000 ? minute : `${day} ${minute}`;
+  };
+  const localizeTimes = () => {
+    for (const element of document.querySelectorAll("[data-ms]")) {
+      element.textContent = localText(Number(element.dataset.ms), element.dataset.span === undefined ? undefined : Number(element.dataset.span));
+    }
+    for (const table of document.querySelectorAll("table[data-span]")) {
+      for (const row of table.querySelectorAll("tr[data-at]")) {
+        const heading = row.querySelector("th");
+        if (heading !== null) heading.textContent = localText(Number(row.dataset.at), Number(table.dataset.span));
+      }
+    }
+  };
+
   const initCharts = () => {
+    localizeTimes();
     for (const chart of document.querySelectorAll(".chart[data-chart]")) {
       const plot = chart.querySelector("[data-chart-plot]");
       const svg = plot?.querySelector("svg");
@@ -97,6 +119,7 @@
       }));
       if (rows.length === 0) continue;
       const labels = Array.from(table.querySelectorAll("thead th")).slice(1).map((cell) => cell.textContent ?? "");
+      const colors = Array.from(chart.querySelectorAll(".legend-swatch")).map((swatch) => Array.from(swatch.classList).find((name) => name.startsWith("viz-")) ?? "");
       const from = Number(chart.getAttribute("data-from"));
       const to = Number(chart.getAttribute("data-to"));
       const minZoom = Number(chart.getAttribute("data-min-zoom"));
@@ -106,16 +129,15 @@
 
       const plotTime = (clientX) => {
         const box = svg.getBoundingClientRect();
-        const viewX = ((clientX - box.left) / Math.max(box.width, 1)) * VIEW_WIDTH;
-        const frac = Math.min(1, Math.max(0, (viewX - PLOT_LEFT) / PLOT_WIDTH));
-        return { viewX, time: from + frac * span, frac };
+        const frac = Math.min(1, Math.max(0, (clientX - box.left) / Math.max(box.width, 1)));
+        return { viewX: frac * PLOT_WIDTH, time: from + frac * span };
       };
       const showAt = (index, clientX) => {
         if (index < 0 || index >= rows.length) return;
         selected = index;
         const row = rows[index];
         const frac = (row.at - from) / span;
-        const viewX = PLOT_LEFT + Math.min(1, Math.max(0, frac)) * PLOT_WIDTH;
+        const viewX = Math.min(1, Math.max(0, frac)) * PLOT_WIDTH;
         if (crosshair instanceof SVGElement) {
           crosshair.classList.add("active");
           crosshair.setAttribute("x1", String(viewX));
@@ -130,11 +152,13 @@
             const cell = row.cells[i];
             if (cell === undefined || cell.empty) continue;
             const line = document.createElement("div");
+            const swatch = document.createElement("i");
+            swatch.className = colors[i] ?? "";
             const name = document.createElement("span");
             name.textContent = labels[i];
             const amount = document.createElement("em");
             amount.textContent = cell.value;
-            line.append(name, amount);
+            line.append(swatch, name, amount);
             tip.appendChild(line);
           }
           tip.hidden = false;
